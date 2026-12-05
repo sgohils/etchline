@@ -33,10 +33,18 @@ fn number(raw: &str) -> Result<f64> {
 }
 
 fn coord(entity: &[Group<'_>], code: u16) -> Result<f64> {
-    number(value(entity, code).ok_or_else(|| format!("missing DXF group {code}"))?)
+    let mut values = entity.iter().filter(|group| group.0 == code);
+    let raw = values
+        .next()
+        .ok_or_else(|| format!("missing DXF group {code}"))?
+        .1;
+    if values.next().is_some() {
+        return Err(format!("duplicate DXF coordinate group {code}").into());
+    }
+    number(raw)
 }
 
-fn entity(kind: &str, groups: &[Group<'_>], segments: &mut Vec<Segment>) -> Result<()> {
+fn plane(groups: &[Group<'_>]) -> Result<()> {
     for &(code, raw) in groups {
         match code {
             30 | 31 | 38 | 39 | 210 | 220 if number(raw)? != 0.0 => {
@@ -50,19 +58,32 @@ fn entity(kind: &str, groups: &[Group<'_>], segments: &mut Vec<Segment>) -> Resu
             _ => {}
         }
     }
+    Ok(())
+}
+
+fn closed(groups: &[Group<'_>]) -> Result<()> {
+    let flags = value(groups, 70).unwrap_or("0").parse::<u16>()?;
+    if flags & !129 != 0 {
+        return Err("unsupported polyline flags".into());
+    }
+    if flags & 1 == 0 {
+        return Err("open DXF polyline".into());
+    }
+    Ok(())
+}
+
+fn entity(kind: &str, groups: &[Group<'_>], segments: &mut Vec<Segment>) -> Result<()> {
+    if !matches!(kind, "LINE" | "LWPOLYLINE") {
+        return Err("unsupported DXF outline entity".into());
+    }
+    plane(groups)?;
     match kind {
         "LINE" => segments.push([
             [coord(groups, 10)?, coord(groups, 20)?],
             [coord(groups, 11)?, coord(groups, 21)?],
         ]),
         "LWPOLYLINE" => {
-            let flags = value(groups, 70).unwrap_or("0").parse::<u16>()?;
-            if flags & !129 != 0 {
-                return Err("unsupported polyline flags".into());
-            }
-            if flags & 1 == 0 {
-                return Err("open DXF polyline".into());
-            }
+            closed(groups)?;
             let count: usize = value(groups, 90)
                 .ok_or("missing DXF vertex count")?
                 .parse()?;
@@ -83,8 +104,47 @@ fn entity(kind: &str, groups: &[Group<'_>], segments: &mut Vec<Segment>) -> Resu
             }
             edges(&vertices, true, segments);
         }
-        _ => return Err("unsupported DXF outline entity".into()),
+        _ => unreachable!("supported entity checked above"),
     }
+    Ok(())
+}
+
+fn record<'a, 'b>(rest: &mut &'b [Group<'a>]) -> Result<(&'a str, &'b [Group<'a>])> {
+    let (&(code, tag), tail) = rest.split_first().ok_or("missing DXF entity")?;
+    if code != 0 {
+        return Err("expected DXF entity group 0".into());
+    }
+    let end = tail.iter().position(|g| g.0 == 0).unwrap_or(tail.len());
+    *rest = &tail[end..];
+    Ok((tag, &tail[..end]))
+}
+
+fn classic_polyline(
+    header: &[Group<'_>],
+    rest: &mut &[Group<'_>],
+    segments: &mut Vec<Segment>,
+) -> Result<()> {
+    plane(header)?;
+    closed(header)?;
+    let mut vertices = Vec::new();
+    loop {
+        if !matches!(rest.first(), Some((0, "VERTEX" | "SEQEND"))) {
+            return Err("DXF POLYLINE is missing SEQEND".into());
+        }
+        let (tag, vertex) = record(rest)?;
+        if tag == "SEQEND" {
+            break;
+        }
+        plane(vertex)?;
+        if value(vertex, 70).unwrap_or("0").parse::<u16>()? != 0 {
+            return Err("nonplanar or curved DXF vertex flags".into());
+        }
+        vertices.push([coord(vertex, 10)?, coord(vertex, 20)?]);
+    }
+    if vertices.len() < 3 {
+        return Err("invalid DXF polyline vertex count".into());
+    }
+    edges(&vertices, true, segments);
     Ok(())
 }
 
@@ -131,15 +191,16 @@ pub(in crate::import) fn parse(input: &str) -> Result<Plan> {
     let mut unsupported = Vec::new();
     let mut segments = Vec::new();
     let mut rest = entities;
-    while let Some((&(code, kind), tail)) = rest.split_first() {
-        if code != 0 {
-            return Err("expected DXF entity group 0".into());
-        }
-        let end = tail.iter().position(|g| g.0 == 0).unwrap_or(tail.len());
-        if let Err(error) = entity(kind, &tail[..end], &mut segments) {
+    while !rest.is_empty() {
+        let (kind, fields) = record(&mut rest)?;
+        let result = if kind == "POLYLINE" {
+            classic_polyline(fields, &mut rest, &mut segments)
+        } else {
+            entity(kind, fields, &mut segments)
+        };
+        if let Err(error) = result {
             unsupported.push(format!("{kind}: {error}"));
         }
-        rest = &tail[end..];
     }
     for p in segments.iter_mut().flatten() {
         *p = [p[0] * scale, -p[1] * scale];
