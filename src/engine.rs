@@ -1,4 +1,5 @@
 use crate::export;
+use crate::fab::{Bundle, Snapshot};
 use crate::model::{Edit, Result, edit};
 use crate::project::with_project;
 use crate::{parts, router};
@@ -38,6 +39,20 @@ struct Import {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ExportFormat {
+    Preview,
+    Fab,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Export {
+    revision: Option<u64>,
+    format: Option<ExportFormat>,
 }
 
 #[derive(Deserialize)]
@@ -136,8 +151,12 @@ impl Engine {
                 )
             }
             "export" => {
-                let Selected { revision } = args(input)?;
+                let Export { revision, format } = args(input)?;
                 with_project(&self.project, false, |project| {
+                    if matches!(format, Some(ExportFormat::Fab)) {
+                        let bundle = Bundle::build(Snapshot::select(project, revision)?)?;
+                        return bundle.publish(&self.output_path(&bundle.filename())?);
+                    }
                     let revision = revision.unwrap_or_else(|| project.head());
                     let png = self.output_path(&format!("board-r{revision}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;

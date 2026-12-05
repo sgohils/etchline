@@ -69,8 +69,8 @@ fn tools() -> Value {
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Write the top-view PNG and native Etchline project for a revision (default head).",
-            "inputSchema":selected}
+        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status.",
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab"],"default":"preview"}}), &[])}
     ]})
 }
 
