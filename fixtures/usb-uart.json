@@ -1,6 +1,6 @@
 [
   {"op":"outline","min":[0,0],"max":[38,27]},
-  {"op":"footprint","id":"UART-TEST-3","revision":1,"description":"Three soldered UART test wires","source":"Etchline fixture drawing: 2.54 mm pitch, 0.9 mm drills, custom order TX/RX/GND","pads":{"TX":{"at":[0,0],"diameter":1.6,"drill":0.9},"RX":{"at":[0,2.54],"diameter":1.6,"drill":0.9},"GND":{"at":[0,5.08],"diameter":1.6,"drill":0.9}}},
+  {"op":"footprint","id":"UART-TEST-3","revision":1,"description":"Three soldered UART test wires","source":"Etchline fixture drawing: 2.54 mm pitch, 0.9 mm drills, custom order TX/RX/GND","assembly":"wire_termination","pads":{"TX":{"at":[0,0],"diameter":1.6,"drill":0.9},"RX":{"at":[0,2.54],"diameter":1.6,"drill":0.9},"GND":{"at":[0,5.08],"diameter":1.6,"drill":0.9}}},
   {"op":"place","id":"J1","part":"USB-CABLE","library_revision":1,"at":[33,17],"rotation":180,"side":"top"},
   {"op":"place","id":"U1","part":"FT232RL","library_revision":1,"at":[17,13],"rotation":0,"side":"top"},
   {"op":"place","id":"J2","part":"UART-TEST-3","library_revision":1,"at":[5,8],"rotation":0,"side":"top"},

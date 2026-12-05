@@ -1,4 +1,4 @@
-use crate::model::{Board, Footprint, PadSpec, Point};
+use crate::model::{Assembly, Board, Footprint, PadSpec, Point};
 use serde_json::{Value, json};
 
 const FTDI: &str = "FTDI FT232R v2.12 §§3.1–3.3, 6.1, 8.1; https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7";
@@ -23,6 +23,20 @@ fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
         b: at,
         diameter,
         drill,
+    }
+}
+
+pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static str)> {
+    if revision != 1 {
+        return None;
+    }
+    match id {
+        "R-0805" | "C-0805" => Some((Assembly::Smd, "0805")),
+        "FT232RL" => Some((Assembly::Smd, "SSOP-28")),
+        "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
+        "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
+        "POWER-2" => Some((Assembly::WireTermination, "POWER-2")),
+        _ => None,
     }
 }
 
@@ -105,7 +119,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
         description: description.into(),
         source: source.into(),
         pads,
-        assembly: None,
+        assembly: assembly(id, revision).map(|(mounting, _)| mounting),
     })
 }
 
