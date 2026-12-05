@@ -6,14 +6,41 @@ use std::process::{Command, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_etchline");
 
 fn temporary(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "etchline-{name}-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    loop {
+        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-{name}-{}-{timestamp}-{id}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return dir,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("cannot create test directory: {error}"),
+        }
+    }
+}
+
+#[test]
+fn parallel_temporary_directories_are_distinct() {
+    let workers: Vec<_> = (0..16)
+        .map(|_| std::thread::spawn(|| temporary("mcp")))
+        .collect();
+    let directories: Vec<_> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
+    let unique: std::collections::HashSet<_> = directories.iter().collect();
+    assert_eq!(unique.len(), directories.len());
+    for dir in &directories {
+        assert!(dir.is_dir());
+        std::fs::remove_dir(dir).unwrap();
+    }
 }
 
 #[test]
@@ -28,8 +55,12 @@ fn fabrication_reference_workflow() {
 
 fn reference_workflow(fab: bool, retain_env: &str) {
     let retained = std::env::var_os(retain_env).map(PathBuf::from);
-    let dir = retained.clone().unwrap_or_else(|| temporary("mcp"));
-    std::fs::create_dir(&dir).expect("the demo needs a new directory");
+    let dir = if let Some(path) = &retained {
+        std::fs::create_dir(path).expect("the demo needs a new directory");
+        path.clone()
+    } else {
+        temporary("mcp")
+    };
     let project = dir.join("usb-uart.etch");
     let artifact_dir = dir.join("artifacts");
     let mut server = Command::new(BIN)
@@ -174,7 +205,6 @@ fn reference_workflow(fab: bool, retain_env: &str) {
 #[test]
 fn separate_cli_processes_recover_and_reject_stale_or_malformed_updates() {
     let dir = temporary("restart");
-    std::fs::create_dir(&dir).unwrap();
     let project = dir.join("board.etch");
     let cli = |tool, tail: &[&str]| {
         Command::new(BIN)
