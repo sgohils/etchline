@@ -1,0 +1,149 @@
+use crate::model::{Board, Footprint, PadSpec, Point};
+use serde_json::{Value, json};
+
+const FTDI: &str = "FTDI FT232R v2.12 §§3.1–3.3, 6.1, 8.1; https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7";
+const LED: &str = "Kingbright WP7113ID package and recommended PCB layout; https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf";
+const FTDI_PINS: [&str; 28] = [
+    "TXD", "DTR#", "RTS#", "VCCIO", "RXD", "RI#", "GND", "NC", "DSR#", "DCD#", "CTS#", "CBUS4",
+    "CBUS2", "CBUS3", "USBDP", "USBDM", "3V3OUT", "GND", "RESET#", "VCC", "GND", "CBUS1", "CBUS0",
+    "NC", "AGND", "TEST", "OSCI", "OSCO",
+];
+const BUILTINS: [&str; 6] = [
+    "LED-5MM",
+    "R-0805",
+    "C-0805",
+    "POWER-2",
+    "FT232RL",
+    "USB-CABLE",
+];
+
+fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
+    PadSpec {
+        a: at,
+        b: at,
+        diameter,
+        drill,
+    }
+}
+
+pub fn get(id: &str, revision: u32) -> Option<Footprint> {
+    if revision != 1 {
+        return None;
+    }
+    let (description, source, pads) = match id {
+        "LED-5MM" => (
+            "WP7113ID red through-hole LED",
+            LED,
+            [
+                ("A".into(), pad([0, 0], 1600, Some(900))),
+                ("K".into(), pad([2540, 0], 1600, Some(900))),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        "R-0805" | "C-0805" => (
+            if id == "R-0805" {
+                "Generic 0805 resistor"
+            } else {
+                "Generic 0805 capacitor"
+            },
+            "Etchline generic 2.0 × 1.25 mm passive land pattern",
+            [
+                ("1".into(), pad([-950, 0], 1100, None)),
+                ("2".into(), pad([950, 0], 1100, None)),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        "POWER-2" => (
+            "Two soldered power terminals",
+            "Etchline 2.54 mm wire termination",
+            [
+                ("POS".into(), pad([0, 0], 1600, Some(900))),
+                ("GND".into(), pad([0, 2540], 1600, Some(900))),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        "USB-CABLE" => (
+            "USB cable solder lands (VBUS, D−, D+, ground, shield)",
+            "Etchline wired termination, 2.54 mm pitch; signal names per FTDI FT232R v2.12 §6.1",
+            ["VBUS", "DM", "DP", "GND", "SHIELD"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, pin)| (pin.into(), pad([0, i as i32 * 2540], 1600, Some(900))))
+                .collect(),
+        ),
+        "FT232RL" => (
+            "FTDI USB-to-UART bridge, SSOP-28",
+            FTDI,
+            (1..=28)
+                .map(|pin: i32| {
+                    let (sign, index) = if pin <= 14 {
+                        (-1, pin - 1)
+                    } else {
+                        (1, 28 - pin)
+                    };
+                    let y = index * 650 - 4225;
+                    (
+                        pin.to_string(),
+                        PadSpec {
+                            a: [sign * 2325, y],
+                            b: [sign * 3625, y],
+                            diameter: 350,
+                            drill: None,
+                        },
+                    )
+                })
+                .collect(),
+        ),
+        _ => return None,
+    };
+    Some(Footprint {
+        id: id.into(),
+        revision,
+        description: description.into(),
+        source: source.into(),
+        pads,
+    })
+}
+
+pub fn find(board: &Board, query: &str) -> Vec<Value> {
+    let terms: Vec<_> = query
+        .split_whitespace()
+        .map(str::to_ascii_lowercase)
+        .collect();
+    BUILTINS
+        .into_iter()
+        .filter_map(|id| get(id, 1))
+        .chain(
+            board
+                .custom
+                .values()
+                .flat_map(|revisions| revisions.values().cloned()),
+        )
+        .filter_map(|part| {
+            let tags = match part.id.as_str() {
+                "LED-5MM" | "R-0805" | "POWER-2" => "led",
+                "FT232RL" | "USB-CABLE" | "C-0805" => "usb-uart",
+                _ => "",
+            };
+            let searchable =
+                format!("{} {} {tags}", part.id, part.description).to_ascii_lowercase();
+            if !terms.iter().all(|term| searchable.contains(term)) {
+                return None;
+            }
+            let pins: Vec<_> = if part.id == "FT232RL" && part.revision == 1 {
+                FTDI_PINS
+                    .iter()
+                    .enumerate()
+                    .map(|(i, signal)| format!("{}:{signal}", i + 1))
+                    .collect()
+            } else {
+                part.pads.keys().cloned().collect()
+            };
+            Some(json!({"part":part.id,"library_revision":part.revision,
+                "description":part.description,"pins":pins,"source":part.source}))
+        })
+        .collect()
+}

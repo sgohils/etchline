@@ -1,0 +1,9 @@
+[
+  {"op":"outline","min":[0,0],"max":[24,16]},
+  {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+  {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[9,5],"rotation":0,"side":"top"},
+  {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[15,5],"rotation":0,"side":"top"},
+  {"op":"connect","net":"VIN","pads":["J1.POS","R1.1"]},
+  {"op":"connect","net":"LED","pads":["R1.2","D1.A"]},
+  {"op":"connect","net":"GND","pads":["D1.K","J1.GND"]}
+]
