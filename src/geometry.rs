@@ -1,4 +1,6 @@
-use crate::model::{ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, Point, Rect, Side, TRACK};
+use crate::model::{
+    ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Point, Rect, Side, TRACK,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -152,6 +154,15 @@ pub fn drill_gap(a: Point, a_drill: i32, b: Point, b_drill: i32) -> f64 {
     point_distance(a, b, b) - f64::from(a_drill + b_drill) / 2.0
 }
 
+pub fn hole_extent(hole: &MechanicalHole) -> Copper {
+    Copper {
+        a: hole.at,
+        b: hole.at,
+        radius: f64::from(hole.diameter) / 2.0,
+        side: None,
+    }
+}
+
 pub struct Connectivity {
     parents: Vec<usize>,
 }
@@ -206,6 +217,39 @@ pub fn check(board: &Board) -> Vec<Issue> {
     };
     if board.outline.is_none() {
         add("missing_outline", None, vec![]);
+    }
+    for (name, hole) in &board.holes {
+        let id = format!("hole/{name}");
+        let extent = hole_extent(hole);
+        if board.outline.is_some_and(|rect| !within(extent, rect)) {
+            add("board_edge", None, vec![id.clone()]);
+        }
+        if hole.diameter < MIN_DRILL {
+            add("drill_rule", None, vec![id.clone()]);
+        }
+        for (other, previous) in board.holes.range::<String, _>(..name) {
+            if extent.gap(hole_extent(previous)) < CLEARANCE - 1e-7 {
+                add(
+                    "drill_clearance",
+                    None,
+                    vec![id.clone(), format!("hole/{other}")],
+                );
+            }
+        }
+        for item in &items {
+            if extent.near(item.copper, CLEARANCE) && extent.gap(item.copper) < CLEARANCE - 1e-7 {
+                add(
+                    "hole_copper_clearance",
+                    item.net,
+                    vec![id.clone(), item.id.clone()],
+                );
+            }
+            if item.drill.is_some_and(|diameter| {
+                drill_gap(hole.at, hole.diameter, item.copper.a, diameter) < CLEARANCE - 1e-7
+            }) {
+                add("drill_clearance", None, vec![id.clone(), item.id.clone()]);
+            }
+        }
     }
     for (i, first) in items.iter().enumerate() {
         let copper = first.copper;
