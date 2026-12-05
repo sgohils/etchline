@@ -73,3 +73,40 @@ fn write(frame: Frame, hits: &Hits, plating: &str, function: &str) -> Option<Str
     output.push_str("M30\n");
     Some(output)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Edit, edit};
+    use crate::parts;
+
+    #[test]
+    fn drills_split_by_plating_and_sort_tools_by_diameter() {
+        let mut board = Board::default();
+        for input in [
+            r#"{"op":"outline","min":[-3,2],"max":[13,14]}"#,
+            r#"{"op":"hole","id":"a","at":[1,10],"diameter":1.2}"#,
+            r#"{"op":"hole","id":"z","at":[5,8],"diameter":0.8}"#,
+            r#"{"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[3,5],"rotation":0,"side":"top"}"#,
+            r#"{"op":"connect","net":"GND","pads":["D1.K"]}"#,
+            r#"{"op":"via","id":"v","net":"GND","at":[7,5],"diameter":0.6,"drill":0.3}"#,
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_str::<Edit>(input).unwrap(),
+                parts::get,
+            )
+            .unwrap();
+        }
+        let frame = Frame::new(board.outline);
+        let drills = Drills::from_board(&board);
+        assert!(drills.unsupported.is_empty());
+        let plated = drills.plated(frame).unwrap();
+        assert!(plated.contains(";TYPE=PLATED\nT01C0.300\n;TYPE=PLATED\nT02C0.900"));
+        assert!(plated.ends_with("T01\nX10.000Y9.000\nT02\nX6.000Y9.000\nX8.540Y9.000\nM30\n"));
+        let non_plated = drills.non_plated(frame).unwrap();
+        assert!(non_plated.contains(";TYPE=NON_PLATED\nT01C0.800\n;TYPE=NON_PLATED\nT02C1.200"));
+        assert!(non_plated.ends_with("T01\nX8.000Y6.000\nT02\nX4.000Y4.000\nM30\n"));
+        assert!(Drills::default().plated(frame).is_none());
+    }
+}
