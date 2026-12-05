@@ -1,21 +1,26 @@
-use crate::model::{Board, Edit, Result, edit};
+use crate::model::{Board, Edit, Footprint, Result, edit};
 use crate::parts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod kicad;
 mod netlist;
+mod sexpr;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Format {
     Netlist,
+    Kicad,
 }
 
 impl Format {
-    pub fn prepare(self, path: &std::path::Path) -> Result<Plan> {
+    pub fn prepare(self, path: &std::path::Path, options: Option<Value>) -> Result<Plan> {
         let text = std::fs::read_to_string(path)?;
         match self {
-            Self::Netlist => netlist::parse(&text),
+            Self::Netlist if options.is_none() => netlist::parse(&text),
+            Self::Kicad => kicad::parse(&text, path, options),
+            _ => Err("this import format takes no options".into()),
         }
     }
 }
@@ -27,12 +32,15 @@ pub(crate) struct Preview {
     pub missing_mappings: Vec<String>,
     pub unsupported_geometry: Vec<String>,
     pub errors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub omissions: Vec<String>,
 }
 
 #[derive(Default)]
 pub(crate) struct Plan {
     pub preview: Preview,
     pub edits: Vec<Edit>,
+    pub footprint: Option<Footprint>,
 }
 
 impl Plan {
@@ -52,6 +60,7 @@ impl Plan {
                 ..Preview::default()
             },
             edits: vec![footprint],
+            ..Self::default()
         })
     }
 
@@ -62,6 +71,9 @@ impl Plan {
     }
 
     pub fn execute(self, board: &mut Board) -> Result<()> {
+        if let Some(footprint) = self.footprint {
+            board.add_footprint(footprint, parts::get)?;
+        }
         for change in self.edits {
             edit(board, change, parts::get)?;
         }

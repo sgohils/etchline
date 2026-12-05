@@ -1,0 +1,351 @@
+use super::{
+    Plan, Preview,
+    sexpr::{self, Expr},
+};
+use crate::model::{
+    Assembly, Body, Footprint, FootprintGeometry, MechanicalHole, PadSpec, Rect, Result, Side,
+    SilkLine, id, point, size,
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Options {
+    id: Option<String>,
+    library_revision: Option<u32>,
+    source: Option<String>,
+    pin_map: BTreeMap<String, String>,
+    assembly: Option<Assembly>,
+    body: Option<BodyInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BodyInput {
+    min: [f64; 2],
+    max: [f64; 2],
+    height: f64,
+}
+
+fn atom(values: &[Expr], index: usize) -> Result<&str> {
+    values.get(index).ok_or("missing KiCad argument")?.atom()
+}
+
+fn number(values: &[Expr], index: usize) -> Result<f64> {
+    let value: f64 = atom(values, index)?.parse()?;
+    if !value.is_finite() {
+        return Err("KiCad dimension or angle must be finite".into());
+    }
+    Ok(value)
+}
+
+fn field<'a>(node: &'a Expr, name: &str) -> Result<&'a [Expr]> {
+    node.field(name)
+        .ok_or_else(|| format!("missing KiCad {name}").into())
+}
+
+fn xy(values: &[Expr]) -> Result<[f64; 2]> {
+    Ok([number(values, 1)?, number(values, 2)?])
+}
+
+fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
+    let group = node.list()?;
+    let kind = atom(group, 2)?;
+    let shape = atom(group, 3)?;
+    let at = field(node, "at")?;
+    let center = xy(at)?;
+    if !(3..=4).contains(&at.len()) {
+        return Err("unsupported pad position".into());
+    }
+    let rotation = if at.len() == 4 {
+        number(at, 3)?.to_radians()
+    } else {
+        0.0
+    };
+    let [width, height] = xy(field(node, "size")?)?;
+    size(width)?;
+    size(height)?;
+    let mechanical = kind == "np_thru_hole";
+    let layers: Vec<_> = field(node, "layers")?[1..]
+        .iter()
+        .map(Expr::atom)
+        .collect::<Result<_>>()?;
+    let copper: Vec<_> = layers
+        .into_iter()
+        .filter(|layer| layer.ends_with(".Cu"))
+        .collect();
+    let opposite = match (kind, copper.as_slice()) {
+        ("smd", ["F.Cu"]) => None,
+        ("smd", ["B.Cu"]) => Some(true),
+        (
+            "thru_hole" | "np_thru_hole",
+            ["*.Cu"] | ["F&B.Cu"] | ["F.Cu", "B.Cu"] | ["B.Cu", "F.Cu"],
+        ) => None,
+        ("np_thru_hole", []) => None,
+        _ => return Err(format!("unsupported {kind} pad copper layers {copper:?}").into()),
+    };
+    if node.field("rect_delta").is_some()
+        || node.field("primitives").is_some()
+        || node.field("offset").is_some()
+        || node.field("padstack").is_some()
+        || node.field("remove_unused_layers").is_some()
+        || node.field("zone_layer_connections").is_some()
+    {
+        return Err("pad uses custom, offset, or per-layer copper geometry".into());
+    }
+    match shape {
+        "circle" if width == height => {}
+        "oval" => {}
+        "roundrect" if number(field(node, "roundrect_rratio")?, 1)? == 0.5 => {}
+        _ => return Err(format!("pad shape {shape} is not a circle or exact capsule").into()),
+    }
+    let drill = match (node.field("drill"), kind) {
+        (None, "smd") => None,
+        (Some(values), "thru_hole" | "np_thru_hole") if values.len() == 2 => {
+            Some(size(number(values, 1)?)?)
+        }
+        _ => return Err("expected a centered circular drill on a through pad".into()),
+    };
+    if drill.is_some() && width != height {
+        return Err("drilled copper pads must be circular".into());
+    }
+    let diameter = size(width.min(height))?;
+    if mechanical && drill != Some(diameter) {
+        return Err("non-plated pad opening differs from its drill".into());
+    }
+    // KiCad angles are counterclockwise in the top view; file Y increases downward.
+    let (sin, cos) = rotation.sin_cos();
+    let half = (width - height).abs() / 2.0;
+    let delta = if width >= height {
+        [half * cos, -half * sin]
+    } else {
+        [half * sin, half * cos]
+    };
+    let a = point([center[0] - delta[0], center[1] - delta[1]])?;
+    let b = point([center[0] + delta[0], center[1] + delta[1]])?;
+    Ok((
+        PadSpec {
+            a,
+            b,
+            diameter,
+            drill,
+            opposite,
+        },
+        mechanical,
+    ))
+}
+
+fn legend(node: &Expr, side: Side) -> Result<Vec<SilkLine>> {
+    let tag = node.tag().unwrap_or_default();
+    let width = match node.field("stroke") {
+        Some(stroke) => {
+            let stroke_type = stroke.iter().find(|node| node.tag() == Some("type"));
+            if let Some(kind) = stroke_type
+                && !matches!(atom(kind.list()?, 1)?, "solid" | "default")
+            {
+                return Err("patterned legend stroke".into());
+            }
+            let width = stroke
+                .iter()
+                .find(|node| node.tag() == Some("width"))
+                .ok_or("missing legend stroke width")?;
+            size(number(width.list()?, 1)?)?
+        }
+        None => size(number(field(node, "width")?, 1)?)?,
+    };
+    if let Some(fill) = node.field("fill")
+        && atom(fill, 1)? != "none"
+    {
+        return Err("filled legend geometry".into());
+    }
+    let mut points = if tag == "fp_poly" {
+        field(node, "pts")?[1..]
+            .iter()
+            .map(|vertex| {
+                if vertex.tag() != Some("xy") {
+                    return Err("unsupported legend polygon vertex".into());
+                }
+                point(xy(vertex.list()?)?)
+            })
+            .collect::<Result<Vec<_>>>()?
+    } else {
+        let a = point(xy(field(node, "start")?)?)?;
+        let b = point(xy(field(node, "end")?)?)?;
+        if tag == "fp_rect" {
+            vec![a, [b[0], a[1]], b, [a[0], b[1]]]
+        } else {
+            vec![a, b]
+        }
+    };
+    if tag != "fp_line"
+        && let Some(first) = points.first().copied()
+        && points.last() != Some(&first)
+    {
+        points.push(first);
+    }
+    if points.len() < 2 || points.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err("empty legend segment".into());
+    }
+    Ok(points
+        .windows(2)
+        .map(|p| SilkLine {
+            a: p[0],
+            b: p[1],
+            side,
+            width,
+        })
+        .collect())
+}
+
+pub(super) fn parse(
+    text: &str,
+    path: &std::path::Path,
+    options: Option<serde_json::Value>,
+) -> Result<Plan> {
+    let options: Options = options
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let root = sexpr::parse(text)?;
+    if !matches!(root.tag(), Some("footprint" | "module")) {
+        return Err("expected a KiCad footprint or module".into());
+    }
+    if let Some(layer) = root.field("layer")
+        && atom(layer, 1)? != "F.Cu"
+    {
+        return Err("import the library footprint in its front-side coordinate frame".into());
+    }
+    let nodes = root.list()?;
+    let name = atom(nodes, 1)?;
+    let description = root
+        .field("descr")
+        .map(|field| atom(field, 1))
+        .transpose()?
+        .unwrap_or(name);
+    let mut footprint = Footprint {
+        id: options
+            .id
+            .unwrap_or_else(|| name.rsplit(':').next().unwrap_or(name).into()),
+        revision: options.library_revision.unwrap_or(1),
+        description: description.into(),
+        source: options
+            .source
+            .unwrap_or_else(|| format!("KiCad {name} ({})", path.display())),
+        pads: BTreeMap::new(),
+        assembly: options.assembly,
+        geometry: FootprintGeometry {
+            body: options
+                .body
+                .map(|body| -> Result<_> {
+                    Ok(Body {
+                        profile: Rect::from_mm(body.min, body.max)?,
+                        height: size(body.height)?,
+                    })
+                })
+                .transpose()?,
+            ..FootprintGeometry::default()
+        },
+    };
+    let mut preview = Preview {
+        units: Some("mm"),
+        ..Preview::default()
+    };
+    let mut used = BTreeSet::new();
+    let pad_nodes: Vec<_> = nodes
+        .iter()
+        .filter(|node| node.tag() == Some("pad"))
+        .collect();
+    let mut numbers = BTreeMap::new();
+    for node in &pad_nodes {
+        *numbers.entry(atom(node.list()?, 1)?).or_insert(0) += 1;
+    }
+    for (index, node) in pad_nodes.into_iter().enumerate() {
+        let number = atom(node.list()?, 1)?;
+        let selector = format!("#{}", index + 1);
+        let (spec, mechanical) = match pad(node) {
+            Ok(value) => value,
+            Err(error) => {
+                preview
+                    .unsupported_geometry
+                    .push(format!("pad {selector} {number:?}: {error}"));
+                continue;
+            }
+        };
+        if mechanical {
+            footprint.geometry.holes.push(MechanicalHole {
+                at: spec.a,
+                diameter: spec.diameter,
+            });
+            preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":spec.a,"drill_um":spec.diameter}));
+            continue;
+        }
+        let key = if options.pin_map.contains_key(&selector) {
+            selector.as_str()
+        } else {
+            number
+        };
+        let pin = match options.pin_map.get(key) {
+            Some(pin) => {
+                used.insert(key.to_owned());
+                Some(pin.as_str())
+            }
+            None if id(number).is_ok() && numbers[number] == 1 => Some(number),
+            None => None,
+        };
+        preview.objects.push(
+            json!({"kind":"pad","selector":selector,"number":number,"pin":pin,"geometry_um":spec}),
+        );
+        let Some(pin) = pin else {
+            preview.missing_mappings.push(format!(
+                "pad {selector} {number:?} requires an explicit pin"
+            ));
+            continue;
+        };
+        id(pin)?;
+        if footprint.pads.insert(pin.into(), spec).is_some() {
+            preview
+                .errors
+                .push(format!("multiple pads map to pin {pin}"));
+        }
+        footprint
+            .geometry
+            .pad_numbers
+            .insert(pin.into(), number.into());
+    }
+    for key in options.pin_map.keys().filter(|key| !used.contains(*key)) {
+        preview.errors.push(format!("unused pin mapping {key:?}"));
+    }
+    for node in nodes {
+        let Some(tag) = node.tag() else { continue };
+        if !(tag.starts_with("fp_") || tag == "property") {
+            continue;
+        }
+        let Some(layer) = node.field("layer") else {
+            continue;
+        };
+        let side = match atom(layer, 1)? {
+            "F.SilkS" => Side::Top,
+            "B.SilkS" => Side::Bottom,
+            _ => continue,
+        };
+        if matches!(tag, "fp_line" | "fp_rect" | "fp_poly") {
+            match legend(node, side) {
+                Ok(strokes) => footprint.geometry.silk.extend(strokes),
+                Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),
+            }
+        } else {
+            preview
+                .omissions
+                .push(format!("{tag} on {} omitted from legend", atom(layer, 1)?));
+        }
+    }
+    preview.objects.insert(0, json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,
+        "source":footprint.source,"legend_segments":footprint.geometry.silk.len(),"body":footprint.geometry.body}));
+    Ok(Plan {
+        preview,
+        footprint: Some(footprint),
+        ..Plan::default()
+    })
+}

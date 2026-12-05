@@ -41,6 +41,7 @@ struct AssetImport {
     revision: u64,
     format: crate::import::Format,
     path: PathBuf,
+    options: Option<Value>,
     #[serde(default)]
     preview: bool,
 }
@@ -135,8 +136,9 @@ impl Engine {
                     revision,
                     format,
                     path,
+                    options,
                     preview,
-                }) => self.import(revision, preview, || format.prepare(&path)),
+                }) => self.import(revision, preview, || format.prepare(&path, options)),
             },
             "inspect" => {
                 let Selected { revision } = args(input)?;

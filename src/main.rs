@@ -8,6 +8,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION netlist FILE [--preview]\n\
+    import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
@@ -66,6 +67,20 @@ fn run() -> Result<()> {
                 None,
                 json!({"revision":revision(rev)?,"format":format,"path":file,"preview":!tail.is_empty()}),
             )
+        }
+        ["import", path, rev, "kicad", file, tail @ ..] => {
+            let (preview, tail) = match tail.strip_suffix(&["--preview"]) {
+                Some(rest) => (true, rest),
+                None => (false, tail),
+            };
+            let mut args =
+                json!({"revision":revision(rev)?,"format":"kicad","path":file,"preview":preview});
+            match tail {
+                [] => {}
+                ["--options", options] => args["options"] = read_json(options)?,
+                _ => return Err(USAGE.into()),
+            }
+            ("import", *path, None, args)
         }
         ["route", path, rev, selector @ ..] => {
             let command = ["route"]
