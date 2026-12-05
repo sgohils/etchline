@@ -1,8 +1,7 @@
 use etchline::engine::Engine;
 use serde_json::{Value, json};
 
-#[test]
-fn selected_revision_exports_valid_png_and_reopens_as_project() {
+fn artifact_directory() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "etchline-export-{}-{}",
         std::process::id(),
@@ -12,6 +11,12 @@ fn selected_revision_exports_valid_png_and_reopens_as_project() {
             .as_nanos()
     ));
     std::fs::create_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn selected_revision_exports_valid_png_and_reopens_as_project() {
+    let dir = artifact_directory();
     let engine = Engine::new(dir.join("led.etch"), Some(dir.join("out")));
     let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json")).unwrap();
     engine
@@ -43,5 +48,92 @@ fn selected_revision_exports_valid_png_and_reopens_as_project() {
     let frame = image.next_frame(&mut pixels).unwrap();
     assert!(frame.width > frame.height);
     assert!(pixels.as_chunks::<3>().0.contains(&[241, 209, 145]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn fabrication_keeps_drafts_and_selects_historical_geometry() {
+    let dir = artifact_directory();
+    let engine = Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    engine
+        .call("apply", json!({"revision":1,"route":"route"}))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{"op":"outline","min":[-1,-1],"max":[25,17]}]}),
+        )
+        .unwrap();
+    let fab = |revision| {
+        engine
+            .call("export", json!({"revision":revision,"format":"fab"}))
+            .unwrap()
+    };
+    let draft = fab(1);
+    assert_eq!(draft["check_status"], "fail");
+    assert!(
+        draft["zip"]
+            .as_str()
+            .unwrap()
+            .ends_with("board-r1-fab-draft.zip")
+    );
+    assert_eq!(draft["issue_count"], 3);
+    assert_eq!(draft["issue_summary"], json!({"unconnected":3}));
+    let read = |reply: &Value, name: &str| {
+        use std::io::Read;
+        let file = std::fs::File::open(reply["zip"].as_str().unwrap()).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut contents = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        contents
+    };
+    let manifest: Value = serde_json::from_str(&read(&draft, "manifest.json")).unwrap();
+    assert_eq!(manifest["status"], "draft");
+    assert_eq!(manifest["source_revision"], 1);
+    assert_eq!(manifest["checks"]["issues"].as_array().unwrap().len(), 3);
+    assert!(!read(&draft, "copper-bottom.gbr").contains("D01*"));
+    let old = fab(2);
+    assert_eq!(old["check_status"], "pass");
+    assert!(read(&old, "copper-bottom.gbr").contains("D01*"));
+    assert!(read(&old, "outline.gbr").contains("X24000000Y16000000D01*"));
+    let head = engine.call("export", json!({"format":"fab"})).unwrap();
+    assert_eq!(head["revision"], 3);
+    assert!(read(&head, "outline.gbr").contains("X26000000Y18000000D01*"));
+    let path = old["zip"].as_str().unwrap();
+    let bytes = std::fs::read(path).unwrap();
+    assert_eq!(fab(2), old);
+    assert_eq!(std::fs::read(path).unwrap(), bytes);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn fabrication_cleans_staging_if_publication_fails() {
+    let dir = artifact_directory();
+    let out = dir.join("out");
+    let engine = Engine::new(dir.join("board.etch"), Some(out.clone()));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,10]}]}),
+        )
+        .unwrap();
+    let blocked = out.join("board-r1-fab.zip");
+    std::fs::create_dir_all(&blocked).unwrap();
+    assert!(engine.call("export", json!({"format":"fab"})).is_err());
+    assert!(blocked.is_dir());
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+    std::fs::remove_dir(&blocked).unwrap();
+    let retry = engine.call("export", json!({"format":"fab"})).unwrap();
+    assert_eq!(retry["check_status"], "pass");
+    assert!(blocked.is_file());
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
     std::fs::remove_dir_all(dir).unwrap();
 }

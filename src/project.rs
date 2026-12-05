@@ -213,3 +213,41 @@ pub fn with_project<T>(
     }
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn interrupted_archive_write_leaves_existing_final_file_intact() {
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-atomic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("bundle.zip");
+        for existing in [None, Some(b"existing archive")] {
+            if let Some(bytes) = existing {
+                fs::write(&path, bytes).unwrap();
+            }
+            let result = publish_atomic(&path, |out| {
+                out.write_all(b"partial archive")?;
+                Err("injected write failure".into())
+            });
+            assert!(result.is_err());
+            assert_eq!(
+                fs::read(&path).ok().as_deref(),
+                existing.map(|bytes| bytes.as_slice())
+            );
+            assert_eq!(
+                fs::read_dir(&dir).unwrap().count(),
+                usize::from(existing.is_some())
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
