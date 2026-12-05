@@ -1,0 +1,10 @@
+(footprint "UART-TEST-3"
+  (version 20240108)
+  (generator "Etchline fixture")
+  (layer "F.Cu")
+  (descr "Three soldered UART test wires")
+  (attr through_hole)
+  (fp_line (start -1 -1) (end 1 -1) (stroke (width 0.15) (type default)) (layer "F.SilkS"))
+  (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.9) (layers "*.Cu" "*.Mask"))
+  (pad "2" thru_hole circle (at 0 2.54) (size 1.6 1.6) (drill 0.9) (layers "*.Cu" "*.Mask"))
+  (pad "3" thru_hole circle (at 0 5.08) (size 1.6 1.6) (drill 0.9) (layers "*.Cu" "*.Mask")))

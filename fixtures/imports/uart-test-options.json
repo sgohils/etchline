@@ -1,0 +1,5 @@
+{
+  "source": "Etchline USB-to-UART fixture drawing: 2.54 mm pitch, 0.9 mm drills, custom order TX/RX/GND",
+  "assembly": "wire_termination",
+  "pin_map": {"1":"TX","2":"RX","3":"GND"}
+}
