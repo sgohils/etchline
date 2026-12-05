@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+earcutr = "0.5"
 png = "0.18.1"
 roxmltree = "0.21.1"
 serde = { version = "1.0.229", features = ["derive"] }

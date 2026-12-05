@@ -67,6 +67,7 @@ enum ExportFormat {
     Preview,
     Fab,
     Svg,
+    Glb,
 }
 
 #[derive(Deserialize)]
@@ -188,6 +189,13 @@ impl Engine {
                         let path = self.output_path(&format!("board-r{revision}.svg"))?;
                         crate::visual::svg::save(board, &path)?;
                         return Ok(json!({"revision":revision,"svg":path}));
+                    }
+                    if matches!(format, Some(ExportFormat::Glb)) {
+                        let board = project.board(revision)?;
+                        let path = self.output_path(&format!("board-r{revision}.glb"))?;
+                        let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
+                        crate::visual::glb::save(board, revision, &path, &report)?;
+                        return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
                     let png = self.output_path(&format!("board-r{revision}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;

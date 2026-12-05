@@ -4,6 +4,7 @@ use crate::project::publish_atomic;
 use std::io::Write;
 use std::path::Path;
 
+pub(crate) mod glb;
 pub(crate) mod svg;
 
 pub(super) struct Frame {
