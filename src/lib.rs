@@ -1,5 +1,6 @@
 pub mod engine;
 pub mod export;
+pub mod fab;
 pub mod geometry;
 pub mod mcp;
 pub mod model;

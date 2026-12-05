@@ -45,3 +45,39 @@ pub fn mm(um: i64) -> String {
     let magnitude = um.unsigned_abs();
     format!("{sign}{}.{:03}", magnitude / 1000, magnitude % 1000)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_existing_revision_and_rejects_unknown_revision() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.outline = Some(Rect::from_mm([-3.0, 2.0], [4.0, 7.0])?);
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            Snapshot::select(&project, Some(0))
+                .unwrap()
+                .board
+                .outline
+                .is_none()
+        );
+        assert_eq!(Snapshot::select(&project, None).unwrap().revision, 1);
+        assert!(Snapshot::select(&project, Some(2)).is_err());
+    }
+
+    #[test]
+    fn converts_signed_coordinates_without_rounding() {
+        let frame = Frame::new(Some(Rect {
+            min: [-3000, 2000],
+            max: [4000, 7000],
+        }));
+        assert_eq!(frame.point([-3000, 7000]), [0, 0]);
+        assert_eq!(frame.point([4000, 2000]), [7000, 5000]);
+        assert_eq!(frame.point([-3001, 7001]).map(mm), ["-0.001", "-0.001"]);
+    }
+}
