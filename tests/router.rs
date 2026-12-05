@@ -21,6 +21,9 @@ fn both_fixtures_route_cleanly_and_repeat_exactly() {
         let mut a = board(fixture);
         let mut b = a.clone();
         assert_eq!(router::route(&mut a, "route").unwrap(), vec![]);
+        for side in [Side::Top, Side::Bottom] {
+            assert!(a.tracks.values().any(|track| track.side == side));
+        }
         let issues = geometry::check(&a);
         assert!(issues.is_empty(), "{issues:?}");
         assert_eq!(router::route(&mut b, "route").unwrap(), vec![]);
