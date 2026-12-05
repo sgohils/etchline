@@ -103,6 +103,12 @@ pub(crate) fn save(board: &Board, revision: u64, path: &Path, report: &Path) -> 
     let (approximate, missing) = bodies::add(&mut scene, board, &frame)?;
     let report_json = json!({
         "revision":revision,
+        "frame":{
+            "unit":"m","x":"native +X","y":"toward top","z":"native +Y",
+            "origin_native_um":[frame.outline.min[0],frame.outline.min[1]],
+            "y_zero":"board midplane"
+        },
+        "thickness_m":{"board":2.0*BOARD_HALF,"copper":COPPER},
         "approximations":["1.6 mm board and 35 um copper thickness are nominal",
             "circular copper and bores are tessellated; drill plating, mask, and legend are omitted",
             "component envelopes and orientation marks are schematic"],

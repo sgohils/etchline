@@ -67,6 +67,12 @@ fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
         serde_json::from_slice(&std::fs::read(output["report"].as_str().unwrap()).unwrap())
             .unwrap();
     assert_eq!(report["revision"], 1);
+    assert_eq!(report["frame"]["origin_native_um"], json!([2000, 3000]));
+    assert_eq!(report["frame"]["unit"], "m");
+    assert_eq!(
+        report["thickness_m"],
+        json!({"board":0.0016,"copper":0.000035})
+    );
     assert_eq!(report["missing_component_models"], json!([]));
     assert_eq!(report["approximate_component_bodies"], json!(["B1", "T1"]));
     assert_eq!(report["omitted_board_drills"], json!([]));
