@@ -66,7 +66,7 @@ impl Engine {
 
     fn output_path(&self, name: &str) -> Result<PathBuf> {
         std::fs::create_dir_all(&self.artifacts)?;
-        let path = self.artifacts.join(name);
+        let path = std::path::absolute(self.artifacts.join(name))?;
         if let (Ok(project), Ok(output)) = (self.project.canonicalize(), path.canonicalize())
             && project == output
         {

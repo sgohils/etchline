@@ -1,5 +1,5 @@
 use etchline::engine::{Engine, read_json};
-use etchline::model::Result;
+use etchline::{mcp, model::Result};
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -10,6 +10,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]]\n\
+    mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
 fn main() {
@@ -29,6 +30,12 @@ fn run() -> Result<()> {
     if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
         println!("{USAGE}");
         return Ok(());
+    }
+    if let ["mcp", path, artifacts @ ..] = args.as_slice()
+        && artifacts.len() <= 1
+    {
+        let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
+        return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
     let (tool, project, artifacts, input) = match args.as_slice() {
         ["find", path] => ("find", *path, None, json!({})),

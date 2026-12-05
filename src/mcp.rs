@@ -1,0 +1,141 @@
+use crate::engine::Engine;
+use crate::model::Result;
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+
+const PROTOCOL: &str = "2025-11-25";
+
+fn object(properties: Value, required: &[&str]) -> Value {
+    json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
+}
+
+fn edit(op: &str, properties: Value, required: &[&str]) -> Value {
+    let mut schema = object(properties, required);
+    schema["properties"]["op"] = json!({"const":op});
+    schema["required"]
+        .as_array_mut()
+        .expect("array")
+        .push(json!("op"));
+    schema
+}
+
+fn tools() -> Value {
+    let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
+    let name = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
+    let text = json!({"type":"string"});
+    let dimension = json!({"type":"number","exclusiveMinimum":0});
+    let revision = json!({"type":"integer","minimum":0});
+    let library_rev = json!({"type":"integer","minimum":1});
+    let side = json!({"enum":["top","bottom"]});
+    let pad = object(
+        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension}),
+        &["at", "diameter"],
+    );
+    let footprint = edit(
+        "footprint",
+        json!({"id":name,"revision":library_rev,"description":text,
+        "source":text,"pads":{"type":"object","additionalProperties":pad}}),
+        &["id", "revision", "description", "source", "pads"],
+    );
+    let edits = json!({"type":"array","items":{"oneOf":[
+        edit("outline",json!({"min":point,"max":point}), &["min","max"]),
+        edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
+        footprint,
+        edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
+            "at":point,"rotation":{"enum":[0,90,180,270]},"side":side}),
+            &["id","part","library_revision","at","rotation","side"]),
+        edit("connect", json!({"net":name,"pads":{"type":"array","items":{"type":"string","description":"COMPONENT.PIN"}}}),
+            &["net","pads"]),
+        edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
+            &["id","net","side","from","to","width"]),
+        edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
+            &["id","net","at","diameter","drill"])
+    ]}});
+    let selected = object(json!({"revision":revision}), &[]);
+    json!({"tools":[
+        {"name":"find", "description":"Search offline parts by space-separated terms. Empty query lists the catalog.",
+            "inputSchema":object(json!({"query":text}), &[])},
+        {"name":"apply", "description":"Atomically apply ordered edits and/or route. Use millimeters; rotation is clockwise.",
+            "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
+                "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
+        {"name":"import", "description":"Add a native Etchline footprint definition.",
+            "inputSchema":object(json!({"revision":revision,"footprint":footprint}), &["revision","footprint"])},
+        {"name":"inspect", "description":"Check a revision (default head). Return counts and the full DRC report path.",
+            "inputSchema":selected},
+        {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
+            "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
+                "revision":revision,"name":name}), &["action"])},
+        {"name":"export", "description":"Write the top-view PNG and native Etchline project for a revision (default head).",
+            "inputSchema":selected}
+    ]})
+}
+
+fn error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+
+fn dispatch(engine: &Engine, request: Value) -> Option<Value> {
+    let id = &request["id"];
+    let method = request["method"].as_str();
+    if request["jsonrpc"] != "2.0"
+        || method.is_none()
+        || request
+            .get("id")
+            .is_some_and(|id| !id.is_string() && !id.is_i64() && !id.is_u64())
+    {
+        return Some(error(&Value::Null, -32600, "Invalid Request"));
+    }
+    request.get("id")?;
+    let params = &request["params"];
+    let result = match method.expect("validated method") {
+        "initialize" => {
+            let Some(requested) = params["protocolVersion"].as_str() else {
+                return Some(error(id, -32602, "Expected protocolVersion"));
+            };
+            let version = match requested {
+                "2025-03-26" | "2025-06-18" | PROTOCOL => requested,
+                _ => PROTOCOL,
+            };
+            json!({"protocolVersion":version,"capabilities":{"tools":{}},
+                "serverInfo":{"name":"etchline","version":env!("CARGO_PKG_VERSION")}})
+        }
+        "ping" => json!({}),
+        "tools/list" => tools(),
+        "tools/call" => {
+            let Some(name) = params["name"].as_str() else {
+                return Some(error(id, -32602, "Expected tool name"));
+            };
+            if !["find", "apply", "import", "inspect", "tx", "export"].contains(&name) {
+                return Some(error(id, -32602, "Unknown tool"));
+            }
+            let args = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match engine.call(name, args) {
+                Ok(result) => json!({"content":[{"type":"text","text":result.to_string()}]}),
+                Err(error) => {
+                    json!({"content":[{"type":"text","text":error.to_string()}],"isError":true})
+                }
+            }
+        }
+        _ => return Some(error(id, -32601, "Method not found")),
+    };
+    Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
+
+pub fn serve(engine: &Engine, input: impl BufRead, mut output: impl Write) -> Result<()> {
+    for line in input.lines() {
+        let line = line?;
+        let response = match serde_json::from_str(&line) {
+            Ok(request) => dispatch(engine, request),
+            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+        };
+        if let Some(response) = response {
+            serde_json::to_writer(&mut output, &response)?;
+            output.write_all(b"\n")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
