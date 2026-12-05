@@ -9,7 +9,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION FOOTPRINT.json\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -37,7 +37,11 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (tool, project, artifacts, input) = match args.as_slice() {
+    let (args, fab) = match args.as_slice() {
+        ["export", _, .., "--fab"] => (&args[..args.len() - 1], true),
+        _ => (args.as_slice(), false),
+    };
+    let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
         ["apply", path, rev, batch] => (
@@ -71,7 +75,11 @@ fn run() -> Result<()> {
                 *tool,
                 *path,
                 selection.get(1).map(PathBuf::from),
-                json!({"revision":rev}),
+                if fab {
+                    json!({"revision":rev,"format":"fab"})
+                } else {
+                    json!({"revision":rev})
+                },
             )
         }
         ["tx", path, "status"] => ("tx", *path, None, json!({"action":"status"})),
