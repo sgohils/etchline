@@ -1,0 +1,64 @@
+use crate::geometry::Item;
+use crate::model::{Board, Point, Rect, Result};
+use crate::project::publish_atomic;
+use std::io::Write;
+use std::path::Path;
+
+pub(crate) mod svg;
+
+pub(super) struct Frame {
+    outline: Rect,
+}
+
+impl Frame {
+    fn new(board: &Board) -> Result<Self> {
+        Ok(Self {
+            outline: board.outline.ok_or("visual export requires an outline")?,
+        })
+    }
+
+    fn size(&self) -> Point {
+        [
+            self.outline.max[0] - self.outline.min[0],
+            self.outline.max[1] - self.outline.min[1],
+        ]
+    }
+
+    fn position(&self, point: Point) -> [f64; 2] {
+        std::array::from_fn(|i| f64::from(point[i] - self.outline.min[i]))
+    }
+}
+
+pub(super) struct Drill {
+    id: String,
+    at: Point,
+    diameter: i32,
+    plated: bool,
+}
+
+fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
+    items
+        .iter()
+        .filter_map(|item| {
+            item.drill.map(|diameter| Drill {
+                id: item.id.clone(),
+                at: item.copper.a,
+                diameter,
+                plated: true,
+            })
+        })
+        .chain(board.holes.iter().map(|(id, hole)| Drill {
+            id: id.clone(),
+            at: hole.at,
+            diameter: hole.diameter,
+            plated: false,
+        }))
+        .collect()
+}
+
+pub(super) fn publish(path: &Path, bytes: &[u8]) -> Result<()> {
+    publish_atomic(path, |out| {
+        out.write_all(bytes)?;
+        Ok(())
+    })
+}

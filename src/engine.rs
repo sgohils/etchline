@@ -66,6 +66,7 @@ struct Selected {
 enum ExportFormat {
     Preview,
     Fab,
+    Svg,
 }
 
 #[derive(Deserialize)]
@@ -182,6 +183,12 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(format, Some(ExportFormat::Svg)) {
+                        let board = project.board(revision)?;
+                        let path = self.output_path(&format!("board-r{revision}.svg"))?;
+                        crate::visual::svg::save(board, &path)?;
+                        return Ok(json!({"revision":revision,"svg":path}));
+                    }
                     let png = self.output_path(&format!("board-r{revision}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
                     export::save(project, revision, &png, &native)

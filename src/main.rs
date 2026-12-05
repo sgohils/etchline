@@ -11,7 +11,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg]\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -39,9 +39,11 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (args, fab) = match args.as_slice() {
-        ["export", _, .., "--fab"] => (&args[..args.len() - 1], true),
-        _ => (args.as_slice(), false),
+    let (args, format) = match args.as_slice() {
+        ["export", _, .., flag @ ("--fab" | "--svg")] => {
+            (&args[..args.len() - 1], Some(&flag[2..]))
+        }
+        _ => (args.as_slice(), None),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -104,8 +106,8 @@ fn run() -> Result<()> {
                 *tool,
                 *path,
                 selection.get(1).map(PathBuf::from),
-                if fab {
-                    json!({"revision":rev,"format":"fab"})
+                if let Some(format) = format {
+                    json!({"revision":rev,"format":format})
                 } else {
                     json!({"revision":rev})
                 },
