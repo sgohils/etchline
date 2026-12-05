@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 mod kicad;
 mod netlist;
+mod outline;
 mod sexpr;
 
 #[derive(Deserialize)]
@@ -12,6 +13,7 @@ mod sexpr;
 pub(crate) enum Format {
     Netlist,
     Kicad,
+    Dxf,
 }
 
 impl Format {
@@ -20,6 +22,7 @@ impl Format {
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::Kicad => kicad::parse(&text, path, options),
+            Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             _ => Err("this import format takes no options".into()),
         }
     }
