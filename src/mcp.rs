@@ -48,6 +48,8 @@ fn tools() -> Value {
             &["net","pads"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
+        edit("silk_line",json!({"id":name,"side":side,"from":point,"to":point,"width":dimension}),
+            &["id","side","from","to","width"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
             &["id","net","at","diameter","drill"])
     ]}});

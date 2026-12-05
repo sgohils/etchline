@@ -70,7 +70,25 @@ pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
     write(frame, function, "Negative", &openings)
 }
 
-pub fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> String {
+pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
+    let strokes: Vec<_> = board
+        .silk
+        .values()
+        .filter(|line| line.side == side)
+        .map(|line| Stroke {
+            a: line.a,
+            b: line.b,
+            width: line.width,
+        })
+        .collect();
+    let function = match side {
+        Side::Top => "Legend,Top",
+        Side::Bottom => "Legend,Bot",
+    };
+    (!strokes.is_empty()).then(|| write(frame, function, "Positive", &strokes))
+}
+
+fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> String {
     let mut output = format!(
         "%FSLAX43Y43*%\n%MOMM*%\n%TF.FileFunction,{function}*%\n%TF.FilePolarity,{polarity}*%\n%LPD*%\nG01*\n"
     );

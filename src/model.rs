@@ -135,6 +135,14 @@ pub struct Via {
     pub net: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SilkLine {
+    pub a: Point,
+    pub b: Point,
+    pub width: i32,
+    pub side: Side,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     pub outline: Option<Rect>,
@@ -144,6 +152,8 @@ pub struct Board {
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
     pub vias: BTreeMap<String, Via>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub silk: BTreeMap<String, SilkLine>,
 }
 
 impl Board {
@@ -218,6 +228,13 @@ pub enum Edit {
         diameter: f64,
         drill: f64,
     },
+    SilkLine {
+        id: String,
+        side: Side,
+        from: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    },
 }
 
 fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<()> {
@@ -240,6 +257,22 @@ pub fn edit(
 ) -> Result<()> {
     match edit {
         Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
+        Edit::SilkLine {
+            id,
+            side,
+            from,
+            to,
+            width,
+        } => unique(
+            &mut board.silk,
+            id,
+            SilkLine {
+                a: point(from)?,
+                b: point(to)?,
+                width: size(width)?,
+                side,
+            },
+        )?,
         Edit::Keepout { id, min, max } => {
             unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
         }
