@@ -14,6 +14,7 @@ pub(crate) enum Format {
     Netlist,
     Kicad,
     Dxf,
+    Svg,
 }
 
 impl Format {
@@ -23,6 +24,7 @@ impl Format {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::Kicad => kicad::parse(&text, path, options),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
+            Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
         }
     }

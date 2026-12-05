@@ -7,7 +7,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     find PROJECT [QUERY]\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
-    import PROJECT REVISION (netlist|dxf) FILE [--preview]\n\
+    import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
@@ -62,7 +62,7 @@ fn run() -> Result<()> {
             "import",
             path,
             rev,
-            format @ ("netlist" | "dxf"),
+            format @ ("netlist" | "dxf" | "svg"),
             file,
             tail @ ..,
         ] if matches!(tail, [] | ["--preview"]) => (

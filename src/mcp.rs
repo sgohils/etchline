@@ -65,7 +65,7 @@ fn tools() -> Value {
         {"name":"import", "description":"Preview or atomically import a footprint or a local asset.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
-                object(json!({"revision":revision,"format":{"enum":["netlist","dxf"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":name},

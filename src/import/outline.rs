@@ -4,6 +4,7 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) mod dxf;
+pub(super) mod svg;
 
 type Segment = [[f64; 2]; 2];
 
