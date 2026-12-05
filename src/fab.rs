@@ -2,9 +2,12 @@
 
 use crate::geometry::{self, Issue};
 use crate::model::{Board, Point, Rect, Result, Side};
-use crate::project::Project;
-use serde_json::json;
+use crate::project::{Project, publish_atomic};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+use zip::write::SimpleFileOptions;
 
 pub mod assembly;
 pub mod drill;
@@ -167,6 +170,36 @@ impl Bundle {
 
     pub fn files(&self) -> &BTreeMap<&'static str, String> {
         &self.files
+    }
+
+    pub fn publish(&self, path: &Path) -> Result<Value> {
+        publish_atomic(path, |out| {
+            let mut archive = zip::ZipWriter::new(out);
+            let options = SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored)
+                .last_modified_time(zip::DateTime::default())
+                .unix_permissions(0o644);
+            for (name, contents) in self.files() {
+                archive.start_file(*name, options)?;
+                archive.write_all(contents.as_bytes())?;
+            }
+            archive.finish()?;
+            Ok(())
+        })?;
+        let mut reply = json!({
+            "zip": path,
+            "revision": self.revision,
+            "check_status": if self.issues.is_empty() { "pass" } else { "fail" },
+            "issue_count": self.issues.len(),
+        });
+        if !self.issues.is_empty() {
+            let mut by_code = BTreeMap::new();
+            for issue in &self.issues {
+                *by_code.entry(issue.code).or_insert(0usize) += 1;
+            }
+            reply["issue_summary"] = json!(by_code);
+        }
+        Ok(reply)
     }
 }
 

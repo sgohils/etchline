@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -139,14 +140,39 @@ pub fn write_atomic(
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
     let pending = sibling(path, ".pending");
+    let file = File::create(&pending)?;
+    finish_atomic(path, &pending, file, write)
+}
+
+pub(crate) fn publish_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let pending = sibling(path, &format!(".pending-{}-{id}", std::process::id()));
+        match File::create_new(&pending) {
+            Ok(file) => return finish_atomic(path, &pending, file, write),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+fn finish_atomic(
+    path: &Path,
+    pending: &Path,
+    file: File,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
     let result = (|| {
-        let file = File::create(&pending)?;
         let mut writer = BufWriter::new(file);
         write(&mut writer)?;
         writer.flush()?;
         writer.get_ref().sync_all()?;
         drop(writer);
-        fs::rename(&pending, path)?;
+        fs::rename(pending, path)?;
         Ok(())
     })();
     if result.is_err() {
