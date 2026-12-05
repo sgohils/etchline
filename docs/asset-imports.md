@@ -1,0 +1,47 @@
+# Asset imports
+
+Run from the Etchline repository root. Build with `cargo build --locked --bin etchline`. The executable reads local asset files directly and needs no KiCad installation. CLI paths resolve from the CLI working directory. MCP paths resolve from the server working directory.
+
+## Preview and apply
+
+`import PROJECT REVISION FORMAT FILE [--preview]` supports `kicad`, `netlist`, `svg`, and `dxf`. For KiCad, insert `--options OPTIONS.json` before the optional `--preview`. Native imports still use `import PROJECT REVISION FOOTPRINT.json [--preview]`.
+
+The MCP `import` tool accepts `{"revision":0,"format":"svg","path":"fixtures/imports/usb-uart-outline.svg","preview":true}`. For KiCad, supply the options as an inline `options` object. Native MCP requests use `{"revision":0,"footprint":{...}}`.
+
+Preview reads the specified revision, including revision 0 on a blank project. Its reply contains `ready` and a `preview` object with detected `units`, imported `objects`, `missing_mappings`, `unsupported_geometry`, and validation `errors`. Netlists have no units. When present, `omissions` identifies ignored legend text. Apply checks the expected head revision under the project lock and commits one revision only when every edit validates. It returns the revision and any omissions.
+
+## KiCad footprints
+
+Etchline reads front-side library `.kicad_mod` files with a `footprint` or legacy `module` root. The local origin is KiCad's footprint anchor and coordinates are in millimeters. File Y increases downward. KiCad pad angles are counterclockwise in the top view. Placement transforms the imported pad, hole and stroke positions with Etchline's normal side and rotation rules.
+
+- Land shapes include circles, ovals, and rounded rectangles with a corner ratio of 0.5. Copper must fit the native circle or capsule geometry at micrometer resolution.
+- Surface lands can use either outside copper face relative to the footprint's top. Plated through holes use both faces and require round pads and centered circular drills. Circular non-plated holes require a matching opening and drill diameter.
+- Front and back silk support solid lines, unfilled rectangles, and unfilled polygons. Reference, value, and other silk text are reported as omissions. Unsupported graphic shapes on silk block the import. Mechanical and fabrication drawings on other layers, paste and mask overrides, zones, and external 3D model references are outside this import.
+- Rectangular, custom and mixed-layer lands, slotted or offset drills, and geometry finer than the micrometer grid are reported as unsupported.
+
+A unique pad number that matches the Etchline identifier rules is also its default pin identifier. Use `pin_map` to rename it or to supply a name for an empty, repeated, or invalid number. A key such as `"#3"` refers to the third pad declaration, including mechanical pads in the count. Ordinal mapping overrides number mapping. Electrical aliases must be unique. Set an entry to `null` for a plated mechanical land that has a drill and should have no electrical pin. Non-plated pads already carry mechanical intent. The native library retains the KiCad name, original pad numbers, and source attribution.
+
+Optional fields include `id`, `library_revision` (default 1), `source` (default KiCad name and local path), `assembly` (explicit override for fabrication), and `body` (local, axis-aligned `min`, `max`, and positive `height` in mm for the GLB envelope). The [UART options](../fixtures/imports/uart-test-options.json) map pad numbers 1–3 to TX, RX, and GND.
+
+## JSON netlists
+
+Version 1 describes assignments to existing placed components. For example:
+
+```json
+{
+  "version": 1,
+  "nets": [
+    {"name": "USB_DP", "pins": ["J1.DP", "U1.15"]},
+    {"name": "USB_DM", "pins": ["J1.DM", "U1.16"]}
+  ]
+}
+```
+
+Net names and component and pin identifiers use letters, digits, underscores, and hyphens. References and pins are case-sensitive. Every net needs at least one pin. A net name and a pin can each appear only once in the file. Imports add assignments to named nets, including existing nets. Pins already assigned to a different net cause the entire import to fail. Run a separate placement batch before importing and route separately afterward.
+
+## Board outlines
+
+A profile must be one closed, axis-aligned rectangular perimeter at native micrometer resolution. Etchline checks the entire connected contour, including subdivided edges. Curves, open segments, extra contours, cuts, and nonrectangular profiles fail validation.
+
+- SVG supports rectangles with square corners, lines, polygons, polylines, and paths using M/L/H/V/Z and their relative forms. Root width and height must be explicit absolute lengths. Supported units are mm, cm, in, px or unitless CSS pixels at 96 dpi, pt, pc, and Q. Etchline applies the root `viewBox` mapping with `preserveAspectRatio`, then group and element affine transforms in SVG order. The viewport's upper-left is native zero. Profile coordinates outside the viewport, CSS geometry, clipping, nested viewports, and references to other elements are unsupported.
+- ASCII DXF supports LINE, closed LWPOLYLINE, and closed planar POLYLINE with VERTEX/SEQEND in the ENTITIES section. Set header `$INSUNITS` to 1 (in), 2 (ft), 4 (mm), 5 (cm), 6 (m), or 13 (µm). Etchline preserves the drawing's absolute coordinates while converting from Y-up to native Y-down. Bulges, wide polylines, off-plane entities, blocks and inserts, and nonstandard extrusion are unsupported.

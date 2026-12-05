@@ -1,6 +1,6 @@
 # Etchline
 
-Etchline is an offline-first Rust PCB tool for AI agents. It supports explicit placement and wiring, two-layer autorouting, design-rule checks, PNG and native project exports, and fabrication bundles through a CLI and local MCP.
+Etchline is an offline-first Rust PCB tool for AI agents. It supports explicit placement and wiring, two-layer autorouting, design-rule checks, asset imports, PNG, SVG, GLB, native project exports, and fabrication bundles through a CLI and local MCP.
 
 ## Reproduce the workflow
 
@@ -26,6 +26,8 @@ Remove-Item Env:ETCHLINE_DEMO_DIR
 | 5 | `export` | Return `board-r2.png` and `board-r2.etch` in the artifact directory |
 
 To connect an MCP client directly, build with `cargo build --locked --bin etchline` and launch the resulting executable with arguments `mcp PROJECT [ARTIFACT_DIR]`. Use a writable project path whose parent exists. A missing project has revision 0. The default artifact directory is `PROJECT.artifacts`. The server uses newline-delimited JSON-RPC over stdio. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
+
+See [Asset imports](docs/asset-imports.md) for preview and apply syntax and the supported file subsets.
 
 ### LED board through the CLI
 
