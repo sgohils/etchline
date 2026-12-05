@@ -59,7 +59,7 @@ pub fn mm(um: i64) -> String {
 pub struct Bundle {
     revision: u64,
     issues: Vec<Issue>,
-    files: BTreeMap<&'static str, String>,
+    files: BTreeMap<String, String>,
 }
 
 impl Bundle {
@@ -78,8 +78,8 @@ impl Bundle {
                 "silk-bottom.gbr",
             ),
         ] {
-            files.insert(copper, gerber::copper(board, frame, side));
-            files.insert(mask, gerber::mask(board, frame, side));
+            files.insert(copper.into(), gerber::copper(board, frame, side));
+            files.insert(mask.into(), gerber::mask(board, frame, side));
             record(
                 &mut files,
                 &mut omitted,
@@ -97,20 +97,16 @@ impl Bundle {
         );
 
         let drills = drill::Drills::from_board(board);
-        record(
-            &mut files,
-            &mut omitted,
-            "plated.drl",
-            drills.plated(frame),
-            "no_supported_plated_holes",
-        );
-        record(
-            &mut files,
-            &mut omitted,
-            "non-plated.drl",
-            drills.non_plated(frame),
-            "no_non_plated_holes",
-        );
+        for (group, programs) in drills.files(frame) {
+            if programs.is_empty() {
+                let (filename, reason) = match group {
+                    "plated" => ("plated.drl", "no_supported_plated_holes"),
+                    _ => ("non-plated.drl", "no_non_plated_holes"),
+                };
+                omitted.insert(filename, reason);
+            }
+            files.extend(programs);
+        }
         let unsupported = drills.unsupported;
         issues.extend(unsupported.iter().map(|id| Issue {
             code: "unsupported_drill_slot",
@@ -118,12 +114,16 @@ impl Bundle {
             items: vec![id.clone()],
         }));
         let tables = assembly::tables(board, frame);
-        files.insert("bom.csv", tables.bom);
-        files.insert("placement.csv", tables.placement);
+        files.insert("bom.csv".into(), tables.bom);
+        files.insert("placement.csv".into(), tables.placement);
         omitted.insert("paste-top.gbr", "paste_geometry_unavailable");
         omitted.insert("paste-bottom.gbr", "paste_geometry_unavailable");
         let manifest_name = "manifest.json";
-        let names: Vec<_> = files.keys().copied().chain([manifest_name]).collect();
+        let names: Vec<_> = files
+            .keys()
+            .map(String::as_str)
+            .chain([manifest_name])
+            .collect();
         let manifest = json!({
             "format": 1,
             "source_revision": revision,
@@ -155,7 +155,7 @@ impl Bundle {
             },
         });
         files.insert(
-            manifest_name,
+            manifest_name.into(),
             serde_json::to_string_pretty(&manifest)? + "\n",
         );
         Ok(Self {
@@ -170,7 +170,7 @@ impl Bundle {
         format!("board-r{}-fab{draft}.zip", self.revision)
     }
 
-    pub fn files(&self) -> &BTreeMap<&'static str, String> {
+    pub fn files(&self) -> &BTreeMap<String, String> {
         &self.files
     }
 
@@ -182,7 +182,7 @@ impl Bundle {
                 .last_modified_time(zip::DateTime::default())
                 .unix_permissions(0o644);
             for (name, contents) in self.files() {
-                archive.start_file(*name, options)?;
+                archive.start_file(name, options)?;
                 archive.write_all(contents.as_bytes())?;
             }
             archive.finish()?;
@@ -206,14 +206,14 @@ impl Bundle {
 }
 
 fn record(
-    files: &mut BTreeMap<&'static str, String>,
+    files: &mut BTreeMap<String, String>,
     omitted: &mut BTreeMap<&'static str, &'static str>,
     name: &'static str,
     contents: Option<String>,
     reason: &'static str,
 ) {
     if let Some(contents) = contents {
-        files.insert(name, contents);
+        files.insert(name.into(), contents);
     } else {
         omitted.insert(name, reason);
     }

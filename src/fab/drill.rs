@@ -39,31 +39,52 @@ impl Drills {
         drills
     }
 
-    pub fn plated(&self, frame: Frame) -> Option<String> {
-        write(frame, &self.plated, "PLATED", "Plated,1,2,PTH")
-    }
-
-    pub fn non_plated(&self, frame: Frame) -> Option<String> {
-        write(frame, &self.non_plated, "NON_PLATED", "NonPlated,1,2,NPTH")
+    pub fn files(
+        &self,
+        frame: Frame,
+    ) -> impl Iterator<Item = (&'static str, Vec<(String, String)>)> {
+        [
+            ("plated", &self.plated, "PLATED", "Plated,1,2,PTH"),
+            (
+                "non-plated",
+                &self.non_plated,
+                "NON_PLATED",
+                "NonPlated,1,2,NPTH",
+            ),
+        ]
+        .into_iter()
+        .map(move |(name, hits, plating, function)| {
+            let tools: Vec<_> = hits.iter().collect();
+            let programs = tools
+                .chunks(99)
+                .enumerate()
+                .map(|(index, batch)| {
+                    let filename = if index == 0 {
+                        format!("{name}.drl")
+                    } else {
+                        format!("{name}-{}.drl", index + 1)
+                    };
+                    (filename, write(frame, batch, plating, function))
+                })
+                .collect();
+            (name, programs)
+        })
     }
 }
 
-fn write(frame: Frame, hits: &Hits, plating: &str, function: &str) -> Option<String> {
-    if hits.is_empty() {
-        return None;
-    }
+fn write(frame: Frame, hits: &[(&i32, &BTreeSet<Point>)], plating: &str, function: &str) -> String {
     let mut output = format!("M48\n; #@! TF.FileFunction,{function}\nMETRIC\n");
-    for (index, diameter) in hits.keys().enumerate() {
+    for (index, (diameter, _)) in hits.iter().enumerate() {
         writeln!(
             output,
             ";TYPE={plating}\nT{:02}C{}",
             index + 1,
-            mm(i64::from(*diameter))
+            mm(i64::from(**diameter))
         )
         .unwrap();
     }
-    output.push_str("%\nG90\nG05\n");
-    for (index, points) in hits.values().enumerate() {
+    output.push_str("%\nG05\n");
+    for (index, &(_, points)) in hits.iter().enumerate() {
         writeln!(output, "T{:02}", index + 1).unwrap();
         for point in points {
             let [x, y] = frame.point(*point).map(mm);
@@ -71,7 +92,7 @@ fn write(frame: Frame, hits: &Hits, plating: &str, function: &str) -> Option<Str
         }
     }
     output.push_str("M30\n");
-    Some(output)
+    output
 }
 
 #[cfg(test)]
@@ -101,12 +122,37 @@ mod tests {
         let frame = Frame::new(board.outline);
         let drills = Drills::from_board(&board);
         assert!(drills.unsupported.is_empty());
-        let plated = drills.plated(frame).unwrap();
+        let groups: BTreeMap<_, _> = drills.files(frame).collect();
+        let (name, plated) = &groups["plated"][0];
+        assert_eq!(name, "plated.drl");
+        assert!(plated.starts_with("M48\n; #@! TF.FileFunction,Plated,1,2,PTH\nMETRIC\n"));
         assert!(plated.contains(";TYPE=PLATED\nT01C0.300\n;TYPE=PLATED\nT02C0.900"));
         assert!(plated.ends_with("T01\nX10.000Y9.000\nT02\nX6.000Y9.000\nX8.540Y9.000\nM30\n"));
-        let non_plated = drills.non_plated(frame).unwrap();
+        let (name, non_plated) = &groups["non-plated"][0];
+        assert_eq!(name, "non-plated.drl");
         assert!(non_plated.contains(";TYPE=NON_PLATED\nT01C0.800\n;TYPE=NON_PLATED\nT02C1.200"));
         assert!(non_plated.ends_with("T01\nX8.000Y6.000\nT02\nX4.000Y4.000\nM30\n"));
-        assert!(Drills::default().plated(frame).is_none());
+        assert!(
+            Drills::default()
+                .files(frame)
+                .all(|(_, programs)| programs.is_empty())
+        );
+    }
+
+    #[test]
+    fn continues_with_a_fresh_tool_table_after_tool_99() {
+        let drills = Drills {
+            plated: (250..351)
+                .map(|diameter| (diameter, BTreeSet::from([[diameter, 0]])))
+                .collect(),
+            ..Drills::default()
+        };
+        let groups: BTreeMap<_, _> = drills.files(Frame::new(None)).collect();
+        let programs = &groups["plated"];
+        assert_eq!(programs.len(), 2);
+        assert!(programs[0].1.contains("T99C0.348"));
+        assert_eq!(programs[1].0, "plated-2.drl");
+        assert!(programs[1].1.contains("T01C0.349"));
+        assert!(programs[1].1.contains("T02C0.350"));
     }
 }
