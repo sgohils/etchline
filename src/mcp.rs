@@ -34,7 +34,8 @@ fn tools() -> Value {
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
-        "source":text,"pads":{"type":"object","additionalProperties":pad}}),
+        "source":text,"pads":{"type":"object","additionalProperties":pad},
+        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]}}),
         &["id", "revision", "description", "source", "pads"],
     );
     let edits = json!({"type":"array","items":{"oneOf":[

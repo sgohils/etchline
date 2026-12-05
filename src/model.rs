@@ -98,6 +98,15 @@ pub struct PadSpec {
     pub drill: Option<i32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Assembly {
+    Smd,
+    ThroughHole,
+    BareLand,
+    WireTermination,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Footprint {
     pub id: String,
@@ -105,6 +114,8 @@ pub struct Footprint {
     pub description: String,
     pub source: String,
     pub pads: BTreeMap<String, PadSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assembly: Option<Assembly>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -208,6 +219,7 @@ pub enum Edit {
         description: String,
         source: String,
         pads: BTreeMap<String, PadInput>,
+        assembly: Option<Assembly>,
     },
     Place {
         id: String,
@@ -303,6 +315,7 @@ pub fn edit(
             description,
             source,
             pads,
+            assembly,
         } => {
             id(&name)?;
             if revision == 0
@@ -343,6 +356,7 @@ pub fn edit(
                 description,
                 source,
                 pads,
+                assembly,
             };
             board
                 .custom

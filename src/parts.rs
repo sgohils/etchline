@@ -105,6 +105,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
         description: description.into(),
         source: source.into(),
         pads,
+        assembly: None,
     })
 }
 
