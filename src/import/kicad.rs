@@ -16,7 +16,7 @@ struct Options {
     id: Option<String>,
     library_revision: Option<u32>,
     source: Option<String>,
-    pin_map: BTreeMap<String, String>,
+    pin_map: BTreeMap<String, Option<String>>,
     assembly: Option<Assembly>,
     body: Option<BodyInput>,
 }
@@ -297,9 +297,27 @@ pub(super) fn parse(
             number
         };
         let pin = match options.pin_map.get(key) {
-            Some(pin) => {
+            Some(mapping) => {
                 used.insert(key.to_owned());
-                Some(pin.as_str())
+                if let Some(pin) = mapping {
+                    Some(pin.as_str())
+                } else {
+                    if spec.drill.is_none() {
+                        preview.errors.push(format!(
+                            "pad {selector} needs a plated drill to be mechanical"
+                        ));
+                        continue;
+                    }
+                    let internal = format!("mechanical.{}", index + 1);
+                    footprint
+                        .geometry
+                        .pad_numbers
+                        .insert(internal.clone(), number.into());
+                    footprint.geometry.mechanical_pads.insert(internal.clone());
+                    preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"geometry_um":spec}));
+                    footprint.pads.insert(internal, spec);
+                    continue;
+                }
             }
             None if id(number).is_ok() && numbers[number] == 1 => Some(number),
             None => None,

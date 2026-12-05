@@ -178,7 +178,11 @@ pub fn find(board: &Board, query: &str) -> Vec<Value> {
                     .map(|(i, signal)| format!("{}:{signal}", i + 1))
                     .collect()
             } else {
-                part.pads.keys().cloned().collect()
+                part.pads
+                    .keys()
+                    .filter(|pin| !part.geometry.mechanical_pads.contains(*pin))
+                    .cloned()
+                    .collect()
             };
             Some(json!({"part":part.id,"library_revision":part.revision,
                 "description":part.description,"pins":pins,"source":part.source}))

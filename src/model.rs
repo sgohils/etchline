@@ -121,6 +121,8 @@ pub struct FootprintGeometry {
     pub kicad_name: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hole_numbers: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub mechanical_pads: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pad_numbers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -135,6 +137,7 @@ impl FootprintGeometry {
     fn is_empty(&self) -> bool {
         self.kicad_name.is_none()
             && self.hole_numbers.is_empty()
+            && self.mechanical_pads.is_empty()
             && self.pad_numbers.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
@@ -164,6 +167,8 @@ pub struct Component {
     pub rotation: i16,
     pub side: Side,
     pub pads: BTreeMap<String, Pad>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub mechanical_pads: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -217,7 +222,8 @@ impl Board {
         let (component, pin) = endpoint.split_once('.').ok_or("use COMPONENT.PIN")?;
         self.components
             .get(component)
-            .and_then(|c| c.pads.get(pin))
+            .filter(|component| !component.mechanical_pads.contains(pin))
+            .and_then(|component| component.pads.get(pin))
             .ok_or_else(|| format!("unknown pad {endpoint}").into())
     }
 
@@ -478,6 +484,7 @@ pub fn edit(
                     part,
                     library_revision,
                     source: footprint.source,
+                    mechanical_pads: footprint.geometry.mechanical_pads,
                     at,
                     rotation,
                     side,

@@ -68,7 +68,7 @@ fn tools() -> Value {
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
-                        "pin_map":{"type":"object","additionalProperties":name},
+                        "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
                         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
                         "body":object(json!({"min":point,"max":point,"height":dimension}), &["min","max","height"])
                     }), &[])
