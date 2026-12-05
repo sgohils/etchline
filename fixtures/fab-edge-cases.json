@@ -1,0 +1,15 @@
+[
+  {"op":"outline","min":[-5,2],"max":[20,20]},
+  {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,6],"rotation":90,"side":"bottom"},
+  {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,6],"rotation":270,"side":"bottom"},
+  {"op":"place","id":"C1","part":"C-0805","library_revision":1,"at":[14,6],"rotation":90,"side":"top"},
+  {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[2,12],"rotation":0,"side":"top"},
+  {"op":"footprint","id":"LAND","revision":1,"description":"Bare probe land","source":"Synthetic fabrication fixture","assembly":"bare_land","pads":{"1":{"at":[0,0],"end":[1,0],"diameter":1}}},
+  {"op":"place","id":"TP1","part":"LAND","library_revision":1,"at":[14,12],"rotation":0,"side":"top"},
+  {"op":"footprint","id":"WIRE","revision":1,"description":"Soldered wire","source":"Synthetic fabrication fixture","assembly":"wire_termination","pads":{"1":{"at":[0,0],"diameter":1.5,"drill":0.8}}},
+  {"op":"place","id":"W1","part":"WIRE","library_revision":1,"at":[14,16],"rotation":0,"side":"bottom"},
+  {"op":"hole","id":"mount1","at":[8,13],"diameter":1.2},
+  {"op":"hole","id":"mount2","at":[11,14],"diameter":0.8},
+  {"op":"silk_line","id":"mark1","side":"top","from":[-2,4],"to":[0,4],"width":0.2},
+  {"op":"silk_line","id":"mark2","side":"bottom","from":[16,10],"to":[18,10],"width":0.25}
+]

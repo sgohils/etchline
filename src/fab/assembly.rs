@@ -101,3 +101,41 @@ fn row<const N: usize>(output: &mut String, fields: [&str; N]) {
     }
     output.push_str("\r\n");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Edit, edit};
+
+    #[test]
+    fn groups_purchasable_parts_and_places_only_smd() {
+        let mut board = Board::default();
+        let fixture = include_str!("../../fixtures/fab-edge-cases.json");
+        for change in serde_json::from_str::<Vec<Edit>>(fixture).unwrap() {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        let result = tables(&board, Frame::new(board.outline));
+        assert_eq!(
+            result.bom.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "C-0805,1,0805,smd,1,C1",
+                "LED-5MM,1,LED-5MM,through_hole,1,D1",
+                "R-0805,1,0805,smd,2,R1 R2",
+            ]
+        );
+        assert_eq!(
+            result.placement.lines().skip(1).collect::<Vec<_>>(),
+            [
+                "C1,C-0805,1,0805,19.000,14.000,top,270",
+                "R1,R-0805,1,0805,7.000,14.000,bottom,270",
+                "R2,R-0805,1,0805,13.000,14.000,bottom,90",
+            ]
+        );
+        assert_eq!(
+            result.omitted,
+            BTreeMap::from([("TP1", "bare_land"), ("W1", "wire_termination")])
+        );
+        assert_eq!(board.pad("R2.1").unwrap().a, [8000, 5050]);
+        assert!(crate::geometry::check(&board).is_empty());
+    }
+}
