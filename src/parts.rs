@@ -23,6 +23,7 @@ fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
         b: at,
         diameter,
         drill,
+        opposite: None,
     }
 }
 
@@ -106,6 +107,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
                             b: [sign * 3625, y],
                             diameter: 350,
                             drill: None,
+                            opposite: None,
                         },
                     )
                 })
@@ -120,6 +122,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
         source: source.into(),
         pads,
         assembly: assembly(id, revision).map(|(mounting, _)| mounting),
+        geometry: Default::default(),
     })
 }
 

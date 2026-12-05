@@ -96,6 +96,8 @@ pub struct PadSpec {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opposite: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -108,6 +110,33 @@ pub enum Assembly {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Body {
+    pub profile: Rect,
+    pub height: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct FootprintGeometry {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pad_numbers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holes: Vec<MechanicalHole>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub silk: Vec<SilkLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<Body>,
+}
+
+impl FootprintGeometry {
+    fn is_empty(&self) -> bool {
+        self.pad_numbers.is_empty()
+            && self.holes.is_empty()
+            && self.silk.is_empty()
+            && self.body.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Footprint {
     pub id: String,
     pub revision: u32,
@@ -116,6 +145,8 @@ pub struct Footprint {
     pub pads: BTreeMap<String, PadSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assembly: Option<Assembly>,
+    #[serde(default, skip_serializing_if = "FootprintGeometry::is_empty")]
+    pub geometry: FootprintGeometry,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -275,6 +306,37 @@ fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<(
     }
 }
 
+impl Board {
+    pub(crate) fn add_footprint(
+        &mut self,
+        footprint: Footprint,
+        catalog: fn(&str, u32) -> Option<Footprint>,
+    ) -> Result<()> {
+        let name = &footprint.id;
+        let revision = footprint.revision;
+        id(name)?;
+        if revision == 0
+            || (footprint.pads.is_empty() && footprint.geometry.holes.is_empty())
+            || footprint.source.trim().is_empty()
+            || self
+                .custom
+                .get(name)
+                .is_some_and(|revisions| revisions.contains_key(&revision))
+            || catalog(name, revision).is_some()
+        {
+            return Err(
+                "footprint requires a new positive revision, source and pads or mechanical holes"
+                    .into(),
+            );
+        }
+        self.custom
+            .entry(name.clone())
+            .or_default()
+            .insert(revision, footprint);
+        Ok(())
+    }
+}
+
 pub fn edit(
     board: &mut Board,
     edit: Edit,
@@ -317,18 +379,6 @@ pub fn edit(
             pads,
             assembly,
         } => {
-            id(&name)?;
-            if revision == 0
-                || pads.is_empty()
-                || source.trim().is_empty()
-                || board
-                    .custom
-                    .get(&name)
-                    .is_some_and(|revisions| revisions.contains_key(&revision))
-                || catalog(&name, revision).is_some()
-            {
-                return Err("footprint requires a new positive revision, source and pads".into());
-            }
             let pads = pads
                 .into_iter()
                 .map(|(pin, pad)| {
@@ -346,6 +396,7 @@ pub fn edit(
                             b,
                             diameter: size(pad.diameter)?,
                             drill,
+                            opposite: None,
                         },
                     ))
                 })
@@ -357,12 +408,9 @@ pub fn edit(
                 source,
                 pads,
                 assembly,
+                geometry: FootprintGeometry::default(),
             };
-            board
-                .custom
-                .entry(name)
-                .or_default()
-                .insert(revision, footprint);
+            board.add_footprint(footprint, catalog)?;
         }
         Edit::Place {
             id,
@@ -406,14 +454,18 @@ pub fn edit(
                             b: transform(p.b),
                             diameter: p.diameter,
                             drill: p.drill,
-                            side,
+                            side: if p.opposite == Some(true) {
+                                side.other()
+                            } else {
+                                side
+                            },
                         },
                     )
                 })
                 .collect();
             unique(
                 &mut board.components,
-                id,
+                id.clone(),
                 Component {
                     part,
                     library_revision,
@@ -424,6 +476,30 @@ pub fn edit(
                     pads,
                 },
             )?;
+            for (index, hole) in footprint.geometry.holes.into_iter().enumerate() {
+                board.holes.insert(
+                    format!("{id}.hole.{}", index + 1),
+                    MechanicalHole {
+                        at: transform(hole.at),
+                        diameter: hole.diameter,
+                    },
+                );
+            }
+            for (index, line) in footprint.geometry.silk.into_iter().enumerate() {
+                board.silk.insert(
+                    format!("{id}.silk.{}", index + 1),
+                    SilkLine {
+                        a: transform(line.a),
+                        b: transform(line.b),
+                        width: line.width,
+                        side: if line.side == Side::Top {
+                            side
+                        } else {
+                            side.other()
+                        },
+                    },
+                );
+            }
         }
         Edit::Connect { net, pads } => {
             id(&net)?;
