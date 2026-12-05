@@ -214,27 +214,38 @@ impl Engine {
     ) -> Result<Value> {
         if !preview {
             return with_project(&self.project, true, |project| {
-                project
-                    .apply(revision, |board| {
-                        let plan = prepare()?;
-                        if !plan.ready() {
-                            return Err(format!(
-                                "import blocked: {}",
-                                serde_json::to_string(&plan.preview)?
-                            )
-                            .into());
-                        }
-                        plan.execute(board)
-                    })
-                    .map(|()| json!({"revision":project.head()}))
+                let omissions = project.apply(revision, |board| {
+                    let mut plan = prepare()?;
+                    plan.check_mappings(board);
+                    if !plan.preview.ready() {
+                        return Err(format!(
+                            "import blocked: {}",
+                            serde_json::to_string(&plan.preview)?
+                        )
+                        .into());
+                    }
+                    let omissions = std::mem::take(&mut plan.preview.omissions);
+                    plan.execute(board)?;
+                    Ok(omissions)
+                })?;
+                let mut result = json!({"revision":project.head()});
+                if !omissions.is_empty() {
+                    result["omissions"] = json!(omissions);
+                }
+                Ok(result)
             });
         }
         let mut board = read_snapshot(&self.project)?.board(revision)?.clone();
         let plan = prepare();
         let (mut report, validation) = match plan {
             Ok(mut plan) => {
+                plan.check_mappings(&board);
                 let report = std::mem::take(&mut plan.preview);
-                let validation = plan.execute(&mut board);
+                let validation = if report.ready() {
+                    plan.execute(&mut board)
+                } else {
+                    Ok(())
+                };
                 (report, validation)
             }
             Err(error) => (crate::import::Preview::default(), Err(error)),
@@ -242,9 +253,7 @@ impl Engine {
         if let Err(error) = validation {
             report.errors.push(error.to_string());
         }
-        let ready = report.errors.is_empty()
-            && report.missing_mappings.is_empty()
-            && report.unsupported_geometry.is_empty();
+        let ready = report.ready();
         Ok(json!({"revision":revision,"ready":ready,"preview":report}))
     }
 

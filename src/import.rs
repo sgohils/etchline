@@ -48,6 +48,14 @@ pub(crate) struct Plan {
     pub footprint: Option<Footprint>,
 }
 
+impl Preview {
+    pub fn ready(&self) -> bool {
+        self.errors.is_empty()
+            && self.missing_mappings.is_empty()
+            && self.unsupported_geometry.is_empty()
+    }
+}
+
 impl Plan {
     pub fn native(footprint: Edit) -> Result<Self> {
         let Edit::Footprint {
@@ -69,10 +77,14 @@ impl Plan {
         })
     }
 
-    pub fn ready(&self) -> bool {
-        self.preview.errors.is_empty()
-            && self.preview.missing_mappings.is_empty()
-            && self.preview.unsupported_geometry.is_empty()
+    pub fn check_mappings(&mut self, board: &Board) {
+        for edit in &self.edits {
+            if let Edit::Connect { pads, .. } = edit {
+                self.preview
+                    .missing_mappings
+                    .extend(pads.iter().filter(|pad| board.pad(pad).is_err()).cloned());
+            }
+        }
     }
 
     pub fn execute(self, board: &mut Board) -> Result<()> {
