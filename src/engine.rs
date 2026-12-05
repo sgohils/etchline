@@ -29,8 +29,25 @@ struct Apply {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum Import {
+    Native(NativeImport),
+    Asset(AssetImport),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Import {
+struct AssetImport {
+    revision: u64,
+    format: crate::import::Format,
+    path: PathBuf,
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeImport {
     revision: u64,
     footprint: Edit,
     #[serde(default)]
@@ -108,14 +125,19 @@ impl Engine {
                 } = args(input)?;
                 self.apply(revision, edits, route.as_deref())
             }
-            "import" => {
-                let Import {
+            "import" => match args(input)? {
+                Import::Native(NativeImport {
                     revision,
                     footprint,
                     preview,
-                } = args(input)?;
-                self.import(revision, preview, || crate::import::Plan::native(footprint))
-            }
+                }) => self.import(revision, preview, || crate::import::Plan::native(footprint)),
+                Import::Asset(AssetImport {
+                    revision,
+                    format,
+                    path,
+                    preview,
+                }) => self.import(revision, preview, || format.prepare(&path)),
+            },
             "inspect" => {
                 let Selected { revision } = args(input)?;
                 with_project(&self.project, false, |project| {

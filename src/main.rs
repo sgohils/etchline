@@ -7,6 +7,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     find PROJECT [QUERY]\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
+    import PROJECT REVISION netlist FILE [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
@@ -56,6 +57,16 @@ fn run() -> Result<()> {
             None,
             json!({"revision":revision(rev)?,"footprint":read_json(file)?,"preview":args.len() == 5}),
         ),
+        ["import", path, rev, format @ "netlist", file, tail @ ..]
+            if matches!(tail, [] | ["--preview"]) =>
+        {
+            (
+                "import",
+                *path,
+                None,
+                json!({"revision":revision(rev)?,"format":format,"path":file,"preview":!tail.is_empty()}),
+            )
+        }
         ["route", path, rev, selector @ ..] => {
             let command = ["route"]
                 .into_iter()

@@ -62,8 +62,11 @@ fn tools() -> Value {
         {"name":"apply", "description":"Atomically apply ordered edits and/or route. Use millimeters; rotation is clockwise.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
-        {"name":"import", "description":"Preview or atomically add a native Etchline footprint definition.",
-            "inputSchema":object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"])},
+        {"name":"import", "description":"Preview or atomically import a footprint or a local asset.",
+            "inputSchema":{"type":"object","oneOf":[
+                object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"])
+            ]}},
         {"name":"inspect", "description":"Check a revision (default head). Return counts and the full DRC report path.",
             "inputSchema":selected},
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",

@@ -1,7 +1,24 @@
 use crate::model::{Board, Edit, Result, edit};
 use crate::parts;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+
+mod netlist;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Format {
+    Netlist,
+}
+
+impl Format {
+    pub fn prepare(self, path: &std::path::Path) -> Result<Plan> {
+        let text = std::fs::read_to_string(path)?;
+        match self {
+            Self::Netlist => netlist::parse(&text),
+        }
+    }
+}
 
 #[derive(Default, Serialize)]
 pub(crate) struct Preview {
