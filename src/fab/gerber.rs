@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 #[derive(Clone, Copy)]
-pub struct Stroke {
-    pub a: Point,
-    pub b: Point,
-    pub width: i32,
+struct Stroke {
+    a: Point,
+    b: Point,
+    width: i32,
 }
 
 pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
@@ -95,7 +95,7 @@ pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
 
 fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> String {
     let mut output = format!(
-        "%FSLAX43Y43*%\n%MOMM*%\n%TF.FileFunction,{function}*%\n%TF.FilePolarity,{polarity}*%\n%LPD*%\nG01*\n"
+        "%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,{function}*%\n%TF.FilePolarity,{polarity}*%\n%LPD*%\nG01*\n"
     );
     let mut apertures: BTreeMap<_, _> = strokes.iter().map(|stroke| (stroke.width, 0)).collect();
     for (index, (width, aperture)) in apertures.iter_mut().enumerate() {
@@ -109,11 +109,11 @@ fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> St
             writeln!(output, "D{aperture}*").unwrap();
             active = Some(aperture);
         }
-        let [x, y] = frame.point(stroke.a);
+        let [x, y] = frame.point(stroke.a).map(|um| um * 1000);
         if stroke.a == stroke.b {
             writeln!(output, "X{x}Y{y}D03*").unwrap();
         } else {
-            let [end_x, end_y] = frame.point(stroke.b);
+            let [end_x, end_y] = frame.point(stroke.b).map(|um| um * 1000);
             writeln!(output, "X{x}Y{y}D02*\nX{end_x}Y{end_y}D01*").unwrap();
         }
     }
@@ -148,9 +148,11 @@ mod tests {
                 },
             ],
         );
-        assert!(output.starts_with("%FSLAX43Y43*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%"));
+        assert!(output.starts_with("%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%"));
         assert!(output.contains("%ADD10C,0.350*%\n%ADD11C,0.601*%"));
-        assert!(output.ends_with("D11*\nX-1Y-1D02*\nX1100Y400D01*\nD10*\nX105Y393D03*\nM02*\n"));
+        assert!(output.ends_with(
+            "D11*\nX-1000Y-1000D02*\nX1100000Y400000D01*\nD10*\nX105000Y393000D03*\nM02*\n"
+        ));
     }
 
     #[test]
@@ -169,11 +171,11 @@ mod tests {
         }
         let frame = Frame::new(board.outline);
         assert!(profile(board.outline.unwrap(), frame).contains(
-            "X0Y0D02*\nX0Y4000D01*\nX0Y4000D02*\nX6000Y4000D01*\nX6000Y4000D02*\nX6000Y0D01*\nX6000Y0D02*\nX0Y0D01*"
+            "X0Y0D02*\nX0Y4000000D01*\nX0Y4000000D02*\nX6000000Y4000000D01*\nX6000000Y4000000D02*\nX6000000Y0D01*\nX6000000Y0D02*\nX0Y0D01*"
         ));
         assert!(silk(&board, frame, Side::Top).is_none());
         let bottom = silk(&board, frame, Side::Bottom).unwrap();
         assert!(bottom.contains("%TF.FileFunction,Legend,Bot*%"));
-        assert!(bottom.contains("X1000Y2000D02*\nX2000Y2000D01*"));
+        assert!(bottom.contains("X1000000Y2000000D02*\nX2000000Y2000000D01*"));
     }
 }
