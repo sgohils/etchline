@@ -51,6 +51,19 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
     write(frame, "Profile,NP", "Positive", &edges)
 }
 
+pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
+    let openings: Vec<_> = board.components.values()
+        .flat_map(|component| component.pads.values())
+        .filter(|pad| pad.drill.is_some() || pad.side == side)
+        .map(|pad| Stroke { a: pad.a, b: pad.b, width: pad.diameter })
+        .collect();
+    let function = match side {
+        Side::Top => "Soldermask,Top",
+        Side::Bottom => "Soldermask,Bot",
+    };
+    write(frame, function, "Negative", &openings)
+}
+
 pub fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> String {
     let mut output = format!(
         "%FSLAX43Y43*%\n%MOMM*%\n%TF.FileFunction,{function}*%\n%TF.FilePolarity,{polarity}*%\n%LPD*%\nG01*\n"
