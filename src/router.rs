@@ -1,6 +1,8 @@
-use crate::geometry::{Connectivity, Copper, Item, drill_gap, intersects_keepout, items, within};
+use crate::geometry::{
+    Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within,
+};
 use crate::model::{
-    Board, CLEARANCE, Pad, Point, Rect, Result, Side, TRACK, Track, VIA, Via, point,
+    Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, TRACK, Track, VIA, Via, point,
 };
 use serde::Serialize;
 use std::cmp::Reverse;
@@ -44,6 +46,7 @@ pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
 struct Space<'a> {
     outline: Rect,
     keepouts: &'a BTreeMap<String, Rect>,
+    holes: &'a BTreeMap<String, MechanicalHole>,
     items: Vec<Item<'a>>,
     net: &'a str,
 }
@@ -55,6 +58,10 @@ impl Space<'_> {
                 .keepouts
                 .values()
                 .any(|rect| intersects_keepout(copper, *rect))
+            && !self.holes.values().any(|hole| {
+                let extent = hole_extent(hole);
+                copper.near(extent, CLEARANCE) && copper.gap(extent) < CLEARANCE - 1e-7
+            })
             && !self.items.iter().any(|item| {
                 if let (Some(a), Some(b)) = (drill, item.drill)
                     && drill_gap(copper.a, a, item.copper.a, b) < CLEARANCE - 1e-7
@@ -367,6 +374,7 @@ fn route_net(
         let space = Space {
             outline,
             keepouts: &board.keepouts,
+            holes: &board.holes,
             items: copper,
             net,
         };

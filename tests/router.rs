@@ -65,6 +65,27 @@ fn reports_a_blocked_net_without_removing_copper() {
 }
 
 #[test]
+fn routes_around_a_non_plated_hole() {
+    let mut board = board(TEST_BOARD);
+    change(
+        &mut board,
+        r#"{"op":"hole","id":"mount","at":[12,7],"diameter":2}"#,
+    );
+    let mut colliding = board.clone();
+    change(
+        &mut colliding,
+        r#"{"op":"track","id":"collision","net":"SDA","side":"bottom","from":[10,7],"to":[14,7],"width":0.2}"#,
+    );
+    assert!(
+        geometry::check(&colliding)
+            .iter()
+            .any(|issue| issue.code == "hole_copper_clearance")
+    );
+    assert!(router::route(&mut board, "route SDA").unwrap().is_empty());
+    assert!(geometry::check(&board).is_empty());
+}
+
+#[test]
 fn crosses_a_top_layer_barrier_without_moving_existing_copper() {
     let mut board = board(TEST_BOARD);
     change(
