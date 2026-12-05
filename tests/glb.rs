@@ -1,0 +1,98 @@
+#[path = "support/glb.rs"]
+mod reader;
+
+use etchline::engine::Engine;
+use reader::Glb;
+use serde_json::{Value, json};
+use std::path::Path;
+use std::process::Command;
+
+#[test]
+fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-visual-glb-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let engine = Engine::new(&project, None);
+    let edits: Value =
+        serde_json::from_str(include_str!("../fixtures/imports/visual-sides.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"outline","min":[2,3],"max":[32,23]}]}),
+        )
+        .unwrap();
+    let output = engine
+        .call("export", json!({"format":"glb","revision":1}))
+        .unwrap();
+    let glb = Glb::open(Path::new(output["glb"].as_str().unwrap()));
+    glb.bounds_mm("Board", [0.0, -0.8, 0.0], [20.0, 0.8, 15.0]);
+    for y in [-0.8, 0.8] {
+        assert!(!glb.solid_face_at_mm("Board", [3.0, y, 2.0]));
+        assert!(!glb.solid_face_at_mm("Board", [3.49, y, 2.0]));
+        assert!(glb.solid_face_at_mm("Board", [3.51, y, 2.0]));
+        assert!(!glb.solid_face_at_mm("Board", [17.0, y, 9.95]));
+        assert!(glb.solid_face_at_mm("Board", [17.16, y, 9.95]));
+    }
+    glb.bounds_mm("top/track/one", [1.875, 0.8, 3.925], [4.125, 0.835, 4.175]);
+    glb.bounds_mm(
+        "bottom/track/two",
+        [13.875, -0.835, 9.825],
+        [17.125, -0.8, 10.075],
+    );
+    glb.bounds_mm("top/T1.1", [3.45, 0.8, 3.5], [4.55, 0.835, 4.6]);
+    glb.bounds_mm("bottom/B1.1", [13.45, -0.835, 9.4], [14.55, -0.8, 10.5]);
+    glb.bounds_mm("top/body/T1", [3.375, 0.835, 4.0], [4.625, 1.635, 6.0]);
+    glb.bounds_mm(
+        "bottom/body/B1",
+        [13.375, -1.635, 8.0],
+        [14.625, -0.835, 10.0],
+    );
+    glb.bounds_mm(
+        "top/orientation/T1",
+        [4.125, 1.635, 4.25],
+        [4.375, 1.645, 4.5],
+    );
+    glb.bounds_mm(
+        "bottom/orientation/B1",
+        [14.125, -1.645, 9.5],
+        [14.375, -1.635, 9.75],
+    );
+    assert!(!glb.solid_face_at_mm("top/via/v1", [17.0, 0.835, 9.95]));
+    assert!(glb.solid_face_at_mm("top/via/v1", [17.2, 0.835, 9.95]));
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(output["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["missing_component_models"], json!([]));
+    assert_eq!(report["approximate_component_bodies"], json!(["B1", "T1"]));
+    assert_eq!(report["omitted_board_drills"], json!([]));
+
+    let cli = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .arg(directory.join("cli"))
+        .arg("--glb")
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(cli["glb"].as_str().unwrap()).unwrap(),
+        std::fs::read(output["glb"].as_str().unwrap()).unwrap()
+    );
+    assert!(
+        engine
+            .call("export", json!({"format":"glb","revision":999}))
+            .is_err()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
