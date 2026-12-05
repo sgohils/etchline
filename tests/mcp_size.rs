@@ -17,6 +17,10 @@ fn measure_release_and_mcp_wire_bytes() {
     println!(
         "build executable discovery status find apply route inspect PNG/native fabrication outline-preview SVG GLB"
     );
+    let edge: Value =
+        serde_json::from_str(include_str!("../fixtures/fab-edge-cases.json")).unwrap();
+    let mut old_replies = None;
+    let mut old_archives = None;
     for (build, bin) in [("before", baseline), ("after_", current)] {
         let dir = root.join(build);
         fs::create_dir(&dir).unwrap();
@@ -29,7 +33,29 @@ fn measure_release_and_mcp_wire_bytes() {
         let (_, route) = server.tool("apply", json!({"route":"route","revision":1}));
         let (_, inspect) = server.tool("inspect", json!({"revision":2}));
         let (_, preview) = server.tool("export", json!({"revision":2}));
-        let (_, fabrication) = server.tool("export", json!({"format":"fab","revision":2}));
+        let (usb_zip, fabrication) = server.tool("export", json!({"format":"fab","revision":2}));
+        assert_eq!(usb_zip["check_status"], "pass");
+        let archives = |result: &Value| fs::read(result["zip"].as_str().unwrap()).unwrap();
+        let mut synthetic =
+            mcp::Session::spawn(&bin, &dir.join("edge.etch"), &dir.join("edge"), None);
+        synthetic.tool("apply", json!({"edits":edge,"revision":0}));
+        let (edge_zip, _) = synthetic.tool("export", json!({"format":"fab","revision":1}));
+        synthetic.close();
+        let new_archives = [archives(&usb_zip), archives(&edge_zip)];
+        let replies = [status, find, apply, route, inspect, preview, fabrication];
+        if let Some(previous) = &old_archives {
+            assert!(
+                previous == &new_archives,
+                "fabrication changed for the USB or synthetic fixture"
+            );
+            assert_eq!(
+                old_replies,
+                Some(replies),
+                "routine reply wire sizes changed"
+            );
+        }
+        old_archives = Some(new_archives);
+        old_replies = Some(replies);
         let size = fs::metadata(Path::new(&bin)).unwrap().len();
         print!(
             "{build} {size} {discovery} {status} {find} {apply} {route} {inspect} {preview} {fabrication}"
@@ -46,5 +72,6 @@ fn measure_release_and_mcp_wire_bytes() {
         println!();
         server.close();
     }
+    println!("USB and synthetic fabrication archives are byte-identical across builds");
     fs::remove_dir_all(root).unwrap();
 }
