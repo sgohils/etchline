@@ -115,3 +115,60 @@ fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> St
     output.push_str("M02*\n");
     output
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Edit, edit};
+    use crate::parts;
+
+    #[test]
+    fn x2_emits_exact_strokes_and_flashes_with_sorted_apertures() {
+        let output = write(
+            Frame {
+                origin: [-100, 400],
+            },
+            "Copper,L1,Top",
+            "Positive",
+            &[
+                Stroke {
+                    a: [-101, 401],
+                    b: [1000, 0],
+                    width: 601,
+                },
+                Stroke {
+                    a: [5, 7],
+                    b: [5, 7],
+                    width: 350,
+                },
+            ],
+        );
+        assert!(output.starts_with("%FSLAX43Y43*%\n%MOMM*%\n%TF.FileFunction,Copper,L1,Top*%"));
+        assert!(output.contains("%ADD10C,0.350*%\n%ADD11C,0.601*%"));
+        assert!(output.ends_with("D11*\nX-1Y-1D02*\nX1100Y400D01*\nD10*\nX105Y393D03*\nM02*\n"));
+    }
+
+    #[test]
+    fn profile_and_silk_share_the_same_unmirrored_frame() {
+        let mut board = Board::default();
+        for data in [
+            r#"{"op":"outline","min":[-1,2],"max":[5,6]}"#,
+            r#"{"op":"silk_line","id":"mark","side":"bottom","from":[0,4],"to":[1,4],"width":0.2}"#,
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_str::<Edit>(data).unwrap(),
+                parts::get,
+            )
+            .unwrap();
+        }
+        let frame = Frame::new(board.outline);
+        assert!(profile(board.outline.unwrap(), frame).contains(
+            "X0Y0D02*\nX0Y4000D01*\nX0Y4000D02*\nX6000Y4000D01*\nX6000Y4000D02*\nX6000Y0D01*\nX6000Y0D02*\nX0Y0D01*"
+        ));
+        assert!(silk(&board, frame, Side::Top).is_none());
+        let bottom = silk(&board, frame, Side::Bottom).unwrap();
+        assert!(bottom.contains("%TF.FileFunction,Legend,Bot*%"));
+        assert!(bottom.contains("X1000Y2000D02*\nX2000Y2000D01*"));
+    }
+}
