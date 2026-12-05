@@ -41,6 +41,10 @@ cargo run --locked -- inspect $led 2
 cargo run --locked -- export $led 2
 ```
 
+### Visual exports
+
+Append `--svg` for a dimensioned top view or `--glb` for a binary 3D scene and its geometry report. See [Visual exports](docs/visual-exports.md) for the coordinate and thickness conventions.
+
 ### Fabrication exports
 
 Append `--fab` to `export PROJECT [REVISION [ARTIFACT_DIR]]`, or call the MCP `export` tool with `{"format":"fab","revision":2}`. Omit the revision to export head. The result includes the absolute ZIP path, revision, check status, and issue count. Failed checks add an issue summary by code and produce a `board-rN-fab-draft.zip`. The default export writes the PNG and native project.
