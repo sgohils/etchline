@@ -1,0 +1,436 @@
+use crate::geometry::{Connectivity, Copper, Item, drill_gap, intersects_keepout, items, within};
+use crate::model::{
+    Board, CLEARANCE, Pad, Point, Rect, Result, Side, TRACK, Track, VIA, Via, point,
+};
+use serde::Serialize;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
+
+const STEP: i32 = 250;
+const SEARCH_LIMIT: usize = 12_000;
+const DIRECTIONS: [Point; 8] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+    [1, 1],
+    [-1, 1],
+    [-1, -1],
+    [1, -1],
+];
+type Node = (Point, Side);
+type Path = Vec<Node>;
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Unresolved {
+    pub net: String,
+    pub reason: &'static str,
+}
+
+pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
+    match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["route"] => Ok((None, None)),
+        ["route", net] => Ok((Some(net), None)),
+        ["route", net, "through", coordinate] => {
+            let (x, y) = coordinate
+                .split_once(',')
+                .ok_or("expected waypoint x,y in mm")?;
+            Ok((Some(net), Some(point([x.parse()?, y.parse()?])?)))
+        }
+        _ => Err("expected route [NET [through X,Y]]".into()),
+    }
+}
+
+struct Space<'a> {
+    outline: Rect,
+    keepouts: &'a BTreeMap<String, Rect>,
+    items: Vec<Item<'a>>,
+    net: &'a str,
+}
+
+impl Space<'_> {
+    fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
+        within(copper, self.outline)
+            && !self
+                .keepouts
+                .values()
+                .any(|rect| intersects_keepout(copper, *rect))
+            && !self.items.iter().any(|item| {
+                if let (Some(a), Some(b)) = (drill, item.drill)
+                    && drill_gap(copper.a, a, item.copper.a, b) < CLEARANCE - 1e-7
+                {
+                    return true;
+                }
+                item.net != Some(self.net)
+                    && copper.layers_overlap(item.copper)
+                    && copper.near(item.copper, CLEARANCE)
+                    && copper.gap(item.copper) < CLEARANCE - 1e-7
+            })
+    }
+
+    fn trace(&self, a: Point, b: Point, side: Side) -> bool {
+        self.allowed(
+            Copper {
+                a,
+                b,
+                side: Some(side),
+                radius: f64::from(TRACK) / 2.0,
+            },
+            None,
+        )
+    }
+
+    fn via(&self, at: Point) -> bool {
+        self.allowed(
+            Copper {
+                a: at,
+                b: at,
+                side: None,
+                radius: f64::from(VIA[0]) / 2.0,
+            },
+            Some(VIA[1]),
+        )
+    }
+
+    fn direct(&self, start: Node, end: Node) -> Option<Path> {
+        let ((a, side), (b, target_side)) = (start, end);
+        if side != target_side {
+            return None;
+        }
+        let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        let diagonal = dx.abs().min(dy.abs());
+        let diagonal_delta = [dx.signum() * diagonal, dy.signum() * diagonal];
+        for middle in [
+            [a[0] + diagonal_delta[0], a[1] + diagonal_delta[1]],
+            [b[0] - diagonal_delta[0], b[1] - diagonal_delta[1]],
+        ] {
+            if self.trace(a, middle, side) && self.trace(middle, b, side) {
+                let mut path = vec![start, (middle, side), end];
+                path.dedup();
+                return Some(path);
+            }
+        }
+        None
+    }
+
+    fn anchors(&self, endpoints: &[Node]) -> BTreeMap<Node, Path> {
+        let mut result = BTreeMap::new();
+        for &(p, side) in endpoints {
+            let grid = p.map(|value| value.div_euclid(STEP) * STEP);
+            for dx in -2..=3 {
+                for dy in -2..=3 {
+                    let node = ([grid[0] + dx * STEP, grid[1] + dy * STEP], side);
+                    if let Some(path) = self.direct((p, side), node) {
+                        let current = result.entry(node).or_insert_with(|| path.clone());
+                        if path_cost(&path) < path_cost(current) {
+                            *current = path;
+                        }
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    fn search(&self, starts: &[Node], ends: &[Node]) -> std::result::Result<Path, &'static str> {
+        let starts = self.anchors(starts);
+        let goals = self.anchors(ends);
+        if starts.is_empty() || goals.is_empty() {
+            return Err("pad_access_blocked");
+        }
+        let heuristic = |p| {
+            ends.iter()
+                .map(|&(end, _)| distance(p, end))
+                .min()
+                .unwrap_or(0)
+        };
+        let mut queue = BinaryHeap::new();
+        let mut best = HashMap::new();
+        for (&node, path) in &starts {
+            let cost = path_cost(path);
+            best.insert(node, (cost, None));
+            queue.push(Reverse((cost + heuristic(node.0), cost, node)));
+        }
+        let mut visited = 0;
+        while let Some(Reverse((_, cost, node))) = queue.pop() {
+            if best[&node].0 != cost {
+                continue;
+            }
+            if let Some(tail) = goals.get(&node) {
+                let mut path = vec![node];
+                let mut root = node;
+                while let Some(parent) = best[&root].1 {
+                    path.push(parent);
+                    root = parent;
+                }
+                path.extend(starts[&root].iter().rev().skip(1));
+                path.reverse();
+                path.extend(tail.iter().rev().skip(1));
+                return Ok(path);
+            }
+            visited += 1;
+            if visited >= SEARCH_LIMIT {
+                return Err("search_limit");
+            }
+            let (p, side) = node;
+            let mut add = |next: Node, step_cost| {
+                let new_cost = cost + step_cost;
+                if best.get(&next).is_none_or(|&(prior, _)| new_cost < prior) {
+                    best.insert(next, (new_cost, Some(node)));
+                    queue.push(Reverse((new_cost + heuristic(next.0), new_cost, next)));
+                }
+            };
+            for [dx, dy] in DIRECTIONS {
+                let q = [p[0] + dx * STEP, p[1] + dy * STEP];
+                if self.trace(p, q, side) {
+                    add((q, side), distance(p, q));
+                }
+            }
+            if self.via(p) {
+                add((p, side.other()), 2500);
+            }
+        }
+        Err("no_path")
+    }
+}
+
+fn distance(a: Point, b: Point) -> i32 {
+    let [x, y] = [(a[0] - b[0]).abs(), (a[1] - b[1]).abs()];
+    x.max(y) + x.min(y) * 414 / 1000
+}
+
+fn path_cost(path: &[Node]) -> i32 {
+    path.windows(2)
+        .map(|w| {
+            if w[0].1 == w[1].1 {
+                distance(w[0].0, w[1].0)
+            } else {
+                2500
+            }
+        })
+        .sum()
+}
+
+fn access(pad: &Pad) -> Vec<Node> {
+    let mut points = vec![
+        pad.a,
+        pad.b,
+        [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2],
+    ];
+    points.sort_unstable();
+    points.dedup();
+    points
+        .into_iter()
+        .flat_map(|p| {
+            [(p, pad.side), (p, pad.side.other())]
+                .into_iter()
+                .take(if pad.drill.is_some() { 2 } else { 1 })
+        })
+        .collect()
+}
+
+fn direct(space: &Space<'_>, starts: &[Node], ends: &[Node]) -> Option<Path> {
+    starts
+        .iter()
+        .flat_map(|&a| ends.iter().filter_map(move |&b| space.direct(a, b)))
+        .min_by_key(|p| path_cost(p))
+}
+
+fn follow_waypoint(
+    space: &Space<'_>,
+    starts: &[Node],
+    ends: &[Node],
+    waypoint: Point,
+    search: bool,
+) -> std::result::Result<Path, &'static str> {
+    let leg = |a: &[Node], b: &[Node]| {
+        direct(space, a, b).map_or_else(
+            || {
+                if search {
+                    space.search(a, b)
+                } else {
+                    Err("waypoint_blocked")
+                }
+            },
+            Ok,
+        )
+    };
+    let mut reason = "waypoint_blocked";
+    let mut paths = Vec::new();
+    for side in [Side::Top, Side::Bottom] {
+        let through = &[(waypoint, side)];
+        match leg(starts, through).and_then(|mut first| {
+            first.extend(leg(through, ends)?.into_iter().skip(1));
+            Ok(first)
+        }) {
+            Ok(path) => paths.push(path),
+            Err("search_limit") => reason = "search_limit",
+            Err(_) => {}
+        }
+    }
+    paths
+        .into_iter()
+        .min_by_key(|path| path_cost(path))
+        .ok_or(reason)
+}
+
+fn unique_id<T>(items: &BTreeMap<String, T>, next: &mut usize) -> String {
+    loop {
+        let id = format!("auto-{}", *next);
+        *next += 1;
+        if !items.contains_key(&id) {
+            return id;
+        }
+    }
+}
+
+fn add_path(board: &mut Board, net: &str, mut path: Path) {
+    let mut index = 1;
+    while index + 1 < path.len() {
+        let [(a, s), (b, t), (c, u)] = [path[index - 1], path[index], path[index + 1]];
+        if s == t
+            && t == u
+            && (0..2).all(|axis| (b[axis] - a[axis]).signum() == (c[axis] - b[axis]).signum())
+        {
+            path.remove(index);
+        } else {
+            index += 1;
+        }
+    }
+    let (mut track_id, mut via_id) = (board.tracks.len() + 1, board.vias.len() + 1);
+    for pair in path.windows(2) {
+        let [(a, side), (b, next_side)] = [pair[0], pair[1]];
+        if side != next_side {
+            if !board.vias.values().any(|v| v.at == a && v.net == net) {
+                let id = unique_id(&board.vias, &mut via_id);
+                board.vias.insert(
+                    id,
+                    Via {
+                        at: a,
+                        net: net.into(),
+                        diameter: VIA[0],
+                        drill: VIA[1],
+                    },
+                );
+            }
+        } else if a != b {
+            let id = unique_id(&board.tracks, &mut track_id);
+            board.tracks.insert(
+                id,
+                Track {
+                    a,
+                    b,
+                    side,
+                    width: TRACK,
+                    net: net.into(),
+                },
+            );
+        }
+    }
+}
+
+fn route_net(
+    board: &mut Board,
+    outline: Rect,
+    net: &str,
+    mut waypoint: Option<Point>,
+) -> Option<&'static str> {
+    loop {
+        let copper = items(board);
+        let connectivity = Connectivity::new(&copper);
+        let endpoints: Vec<_> = copper
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                if board.nets[net].contains(&item.id) {
+                    Some((
+                        connectivity.root(i),
+                        access(board.pad(&item.id).expect("assigned pad exists")),
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let mut pairs = Vec::new();
+        for (i, (root, a)) in endpoints.iter().enumerate() {
+            for (j, (other, b)) in endpoints[..i].iter().enumerate() {
+                if root != other {
+                    pairs.push((distance(a[0].0, b[0].0), i, j));
+                }
+            }
+        }
+        if pairs.is_empty() {
+            return None;
+        }
+        pairs.sort_unstable();
+        let space = Space {
+            outline,
+            keepouts: &board.keepouts,
+            items: copper,
+            net,
+        };
+        let mut path = None;
+        let mut reason = "no_path";
+        'attempt: for search in [false, true] {
+            for &(_, i, j) in pairs.iter().take(if search { 12 } else { usize::MAX }) {
+                let (starts, ends) = (&endpoints[i].1, &endpoints[j].1);
+                let attempt = if let Some(p) = waypoint {
+                    follow_waypoint(&space, starts, ends, p, search)
+                } else if search {
+                    space.search(starts, ends)
+                } else {
+                    direct(&space, starts, ends).ok_or("no_path")
+                };
+                match attempt {
+                    Ok(candidate) if valid_drill_spacing(&candidate) => {
+                        path = Some(candidate);
+                        break 'attempt;
+                    }
+                    Ok(_) | Err("no_path") => {}
+                    Err(code) if reason != "search_limit" => reason = code,
+                    Err(_) => {}
+                }
+            }
+        }
+        let Some(path) = path else {
+            return Some(reason);
+        };
+        add_path(board, net, path);
+        waypoint = None;
+    }
+}
+
+fn valid_drill_spacing(path: &[Node]) -> bool {
+    let mut vias = Vec::new();
+    for pair in path.windows(2) {
+        if pair[0].1 != pair[1].1 && !vias.contains(&pair[0].0) {
+            if vias
+                .iter()
+                .any(|&p| drill_gap(p, VIA[1], pair[0].0, VIA[1]) < CLEARANCE - 1e-7)
+            {
+                return false;
+            }
+            vias.push(pair[0].0);
+        }
+    }
+    true
+}
+
+pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
+    let (net, waypoint) = parse(command)?;
+    let outline = board.outline.ok_or("routing requires an outline")?;
+    let nets = if let Some(net) = net {
+        board.require_net(net)?;
+        vec![net.to_owned()]
+    } else {
+        board.nets.keys().cloned().collect()
+    };
+    let mut unresolved = Vec::new();
+    for net in nets {
+        if let Some(reason) = route_net(board, outline, &net, waypoint) {
+            unresolved.push(Unresolved { net, reason });
+        }
+    }
+    Ok(unresolved)
+}

@@ -15,7 +15,7 @@ pub const ANNULUS: i32 = 125;
 pub fn um(value: f64) -> Result<i32> {
     let scaled = value * 1000.0;
     if !scaled.is_finite() || scaled.abs() > f64::from(LIMIT) {
-        return Err("coordinate or dimension outside ±200 mm".into());
+        return Err("coordinate or dimension outside Â±200 mm".into());
     }
     if (scaled - scaled.round()).abs() > 1e-7 {
         return Err("use millimeters with micrometer precision".into());
@@ -46,7 +46,7 @@ pub fn id(value: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Side {
     Top,

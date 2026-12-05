@@ -1,0 +1,267 @@
+use crate::model::{ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, Point, Rect, Side, TRACK};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy)]
+pub struct Copper {
+    pub a: Point,
+    pub b: Point,
+    pub radius: f64,
+    pub side: Option<Side>,
+}
+
+impl Copper {
+    pub fn layers_overlap(self, other: Self) -> bool {
+        self.side.is_none() || other.side.is_none() || self.side == other.side
+    }
+
+    pub fn gap(self, other: Self) -> f64 {
+        segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
+    }
+
+    pub fn near(self, other: Self, clearance: f64) -> bool {
+        let limit = self.radius + other.radius + clearance;
+        (0..2).all(|i| {
+            f64::from(self.a[i].min(self.b[i]) - other.a[i].max(other.b[i])) <= limit
+                && f64::from(other.a[i].min(other.b[i]) - self.a[i].max(self.b[i])) <= limit
+        })
+    }
+}
+
+pub struct Item<'a> {
+    pub id: String,
+    pub net: Option<&'a str>,
+    pub copper: Copper,
+    pub drill: Option<i32>,
+}
+
+pub fn items(board: &Board) -> Vec<Item<'_>> {
+    let assignments: BTreeMap<_, _> = board
+        .nets
+        .iter()
+        .flat_map(|(net, pads)| pads.iter().map(move |pad| (pad.as_str(), net.as_str())))
+        .collect();
+    let mut result = Vec::new();
+    for (component, placed) in &board.components {
+        for (pin, pad) in &placed.pads {
+            let id = format!("{component}.{pin}");
+            result.push(Item {
+                net: assignments.get(id.as_str()).copied(),
+                id,
+                copper: Copper {
+                    a: pad.a,
+                    b: pad.b,
+                    radius: f64::from(pad.diameter) / 2.0,
+                    side: if pad.drill.is_some() {
+                        None
+                    } else {
+                        Some(pad.side)
+                    },
+                },
+                drill: pad.drill,
+            });
+        }
+    }
+    result.extend(board.tracks.iter().map(|(id, track)| Item {
+        id: format!("track/{id}"),
+        net: Some(&track.net),
+        copper: Copper {
+            a: track.a,
+            b: track.b,
+            radius: f64::from(track.width) / 2.0,
+            side: Some(track.side),
+        },
+        drill: None,
+    }));
+    result.extend(board.vias.iter().map(|(id, via)| Item {
+        id: format!("via/{id}"),
+        net: Some(&via.net),
+        copper: Copper {
+            a: via.at,
+            b: via.at,
+            radius: f64::from(via.diameter) / 2.0,
+            side: None,
+        },
+        drill: Some(via.drill),
+    }));
+    result
+}
+
+pub fn point_distance(p: Point, a: Point, b: Point) -> f64 {
+    let [x, y] = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+    let [u, v] = [f64::from(p[0] - a[0]), f64::from(p[1] - a[1])];
+    let length_squared = x * x + y * y;
+    if length_squared == 0.0 {
+        return u.hypot(v);
+    }
+    let t = ((u * x + v * y) / length_squared).clamp(0.0, 1.0);
+    (u - t * x).hypot(v - t * y)
+}
+
+fn cross(a: Point, b: Point, c: Point) -> i64 {
+    i64::from(b[0] - a[0]) * i64::from(c[1] - a[1])
+        - i64::from(b[1] - a[1]) * i64::from(c[0] - a[0])
+}
+
+fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
+    let abc = cross(a, b, c);
+    let abd = cross(a, b, d);
+    let cda = cross(c, d, a);
+    let cdb = cross(c, d, b);
+    if abc.signum() * abd.signum() <= 0
+        && cda.signum() * cdb.signum() <= 0
+        && (0..2).all(|i| a[i].min(b[i]) <= c[i].max(d[i]) && c[i].min(d[i]) <= a[i].max(b[i]))
+    {
+        return 0.0;
+    }
+    point_distance(a, c, d)
+        .min(point_distance(b, c, d))
+        .min(point_distance(c, a, b))
+        .min(point_distance(d, a, b))
+}
+
+pub fn within(copper: Copper, rect: Rect) -> bool {
+    [copper.a, copper.b].iter().all(|p| {
+        (0..2).all(|i| {
+            f64::from(p[i] - rect.min[i]).min(f64::from(rect.max[i] - p[i])) >= copper.radius + EDGE
+        })
+    })
+}
+
+pub fn intersects_keepout(copper: Copper, rect: Rect) -> bool {
+    let [x1, y1] = rect.min;
+    let [x2, y2] = rect.max;
+    let corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+    let extent = Copper {
+        a: rect.min,
+        b: rect.max,
+        radius: 0.0,
+        side: None,
+    };
+    copper.near(extent, CLEARANCE)
+        && ([copper.a, copper.b]
+            .into_iter()
+            .any(|p| (0..2).all(|i| p[i] >= rect.min[i] && p[i] <= rect.max[i]))
+            || (0..4).any(|i| {
+                segment_distance(copper.a, copper.b, corners[i], corners[(i + 1) % 4])
+                    < copper.radius + CLEARANCE
+            }))
+}
+
+pub fn drill_gap(a: Point, a_drill: i32, b: Point, b_drill: i32) -> f64 {
+    point_distance(a, b, b) - f64::from(a_drill + b_drill) / 2.0
+}
+
+pub struct Connectivity {
+    parents: Vec<usize>,
+}
+
+impl Connectivity {
+    pub fn new(items: &[Item<'_>]) -> Self {
+        let mut connectivity = Self {
+            parents: (0..items.len()).collect(),
+        };
+        for (i, first) in items.iter().enumerate() {
+            for (j, second) in items[..i].iter().enumerate() {
+                if first.net.is_some()
+                    && first.net == second.net
+                    && first.copper.layers_overlap(second.copper)
+                    && first.copper.near(second.copper, 0.0)
+                    && first.copper.gap(second.copper) <= 1e-7
+                {
+                    let root = connectivity.root(i);
+                    connectivity.parents[root] = connectivity.root(j);
+                }
+            }
+        }
+        connectivity
+    }
+
+    pub fn root(&self, mut index: usize) -> usize {
+        while self.parents[index] != index {
+            index = self.parents[index];
+        }
+        index
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Issue {
+    pub code: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
+    pub items: Vec<String>,
+}
+
+pub fn check(board: &Board) -> Vec<Issue> {
+    let items = items(board);
+    let connectivity = Connectivity::new(&items);
+    let mut issues = Vec::new();
+    let mut add = |code, net: Option<&str>, items| {
+        issues.push(Issue {
+            code,
+            net: net.map(str::to_owned),
+            items,
+        })
+    };
+    if board.outline.is_none() {
+        add("missing_outline", None, vec![]);
+    }
+    for (i, first) in items.iter().enumerate() {
+        let copper = first.copper;
+        if board.outline.is_some_and(|rect| !within(copper, rect)) {
+            add("board_edge", first.net, vec![first.id.clone()]);
+        }
+        for (name, rect) in &board.keepouts {
+            if intersects_keepout(copper, *rect) {
+                add("keepout", first.net, vec![first.id.clone(), name.clone()]);
+            }
+        }
+        if first.id.starts_with("track/") && copper.radius * 2.0 < f64::from(TRACK) {
+            add("trace_width", first.net, vec![first.id.clone()]);
+        }
+        if first.drill.is_some_and(|d| {
+            d < MIN_DRILL || copper.radius * 2.0 - f64::from(d) < f64::from(2 * ANNULUS)
+        }) {
+            add("drill_rule", first.net, vec![first.id.clone()]);
+        }
+        for second in &items[..i] {
+            if let (Some(a), Some(b)) = (first.drill, second.drill)
+                && drill_gap(copper.a, a, second.copper.a, b) < CLEARANCE - 1e-7
+            {
+                add(
+                    "drill_clearance",
+                    None,
+                    vec![first.id.clone(), second.id.clone()],
+                );
+            }
+            if (first.net.is_none() || first.net != second.net)
+                && copper.layers_overlap(second.copper)
+                && copper.near(second.copper, CLEARANCE)
+            {
+                let gap = copper.gap(second.copper);
+                if gap <= 1e-7 {
+                    add("short", None, vec![first.id.clone(), second.id.clone()]);
+                } else if gap < CLEARANCE - 1e-7 {
+                    add("clearance", None, vec![first.id.clone(), second.id.clone()]);
+                }
+            }
+        }
+    }
+    for (net, pads) in &board.nets {
+        let mut groups = BTreeMap::new();
+        for (index, item) in items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| pads.contains(&item.id))
+        {
+            groups
+                .entry(connectivity.root(index))
+                .or_insert_with(|| item.id.clone());
+        }
+        if groups.len() > 1 {
+            add("unconnected", Some(net), groups.into_values().collect());
+        }
+    }
+    issues
+}

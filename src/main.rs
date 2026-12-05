@@ -1,6 +1,6 @@
 use etchline::model::{Edit, Result, edit};
-use etchline::parts;
 use etchline::project::with_project;
+use etchline::{geometry, parts, router};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -29,8 +29,13 @@ fn run() -> Result<()> {
                 Ok(json!({"revision": p.head()}))
             })?
         }
+        ["route", path, revision, selector @ ..] => with_project(Path::new(path), true, |p| {
+            let command = ["route"].into_iter().chain(selector.iter().copied()).collect::<Vec<_>>().join(" ");
+            let unresolved = p.apply(revision.parse()?, |board| router::route(board, &command))?;
+            Ok(json!({"revision": p.head(), "unresolved": unresolved}))
+        })?,
         ["inspect", path] => with_project(Path::new(path), false, |p| {
-            Ok(json!({"revision": p.head(), "board": p.board(p.head())?, "checkpoints": p.checkpoints()}))
+            Ok(json!({"revision": p.head(), "issues": geometry::check(p.board(p.head())?), "checkpoints": p.checkpoints()}))
         })?,
         ["tx", path, "undo", revision] => with_project(Path::new(path), true, |p| {
             p.undo(revision.parse()?)?;
@@ -46,7 +51,7 @@ fn run() -> Result<()> {
                 Ok(json!({"revision": p.head()}))
             })?
         }
-        _ => return Err("usage: etchline find PROJECT QUERY | apply PROJECT REVISION BATCH.json | inspect PROJECT | tx PROJECT (checkpoint|restore|undo) REVISION [NAME]".into()),
+        _ => return Err("usage: etchline find PROJECT QUERY | apply PROJECT REVISION BATCH.json | route PROJECT REVISION [NET [through X,Y]] | inspect PROJECT | tx PROJECT (checkpoint|restore|undo) REVISION [NAME]".into()),
     };
     println!("{output}");
     Ok(())
