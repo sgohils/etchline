@@ -24,7 +24,10 @@ impl Svg {
                                 (
                                     std::str::from_utf8(attribute.key.as_ref()).unwrap().into(),
                                     attribute
-                                        .decode_and_unescape_value(reader.decoder())
+                                        .decoded_and_normalized_value(
+                                            quick_xml::XmlVersion::Implicit1_0,
+                                            reader.decoder(),
+                                        )
                                         .unwrap()
                                         .into_owned(),
                                 )

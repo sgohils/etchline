@@ -68,7 +68,7 @@ pub(super) fn volume(
     }
     let flat: Vec<_> = points.iter().flatten().copied().collect();
     let mut triangles = Vec::new();
-    for face in earcutr::earcut(&flat, &offsets, 2)?.chunks_exact(3) {
+    for face in earcutr::earcut(&flat, &offsets, 2)?.as_chunks::<3>().0 {
         let [a, mut b, mut c] = [points[face[0]], points[face[1]], points[face[2]]];
         let winding = cross(a, b, c);
         if winding == 0.0 {

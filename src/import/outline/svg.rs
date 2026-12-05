@@ -275,8 +275,7 @@ fn primitive(node: Node<'_, '_>, result: &mut Vec<Segment>) -> Result<()> {
             if points.len() < 4 || points.len() % 2 != 0 {
                 return Err("invalid SVG points".into());
             }
-            let vertices: Vec<_> = points.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
-            edges(&vertices, kind == "polygon", result);
+            edges(points.as_chunks::<2>().0, kind == "polygon", result);
         }
         "path" => path(attr("d")?, result)?,
         "circle" | "ellipse" => return Err("curved SVG outline primitive".into()),

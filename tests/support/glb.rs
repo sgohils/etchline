@@ -41,7 +41,12 @@ impl Glb {
             let normals: Vec<_> = reader.read_normals().unwrap().collect();
             assert_eq!(positions.len() % 3, 0);
             assert_eq!(positions.len(), normals.len());
-            for (triangle, normals) in positions.chunks_exact(3).zip(normals.chunks_exact(3)) {
+            for (triangle, normals) in positions
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(normals.as_chunks::<3>().0)
+            {
                 assert!(triangle.iter().flatten().all(|v| v.is_finite()));
                 let [x, y, z]: Point = std::array::from_fn(|i| triangle[1][i] - triangle[0][i]);
                 let [a, b, c]: Point = std::array::from_fn(|i| triangle[2][i] - triangle[0][i]);
@@ -87,7 +92,7 @@ impl Glb {
 
     pub fn solid_face_at_mm(&self, mesh: &str, [x, y, z]: Point) -> bool {
         let (x, y, z) = (x / 1000.0, y / 1000.0, z / 1000.0);
-        self.meshes[mesh].chunks_exact(3).any(|p| {
+        self.meshes[mesh].as_chunks::<3>().0.iter().any(|p| {
             if !p.iter().all(|v| (v[1] - y).abs() < 1e-8) {
                 return false;
             }
