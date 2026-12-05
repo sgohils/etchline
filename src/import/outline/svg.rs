@@ -114,7 +114,8 @@ fn transform(mut s: &str) -> Result<Matrix> {
             .split_once('(')
             .ok_or("invalid SVG transform")?;
         let (parameters, rest) = rest.split_once(')').ok_or("unclosed SVG transform")?;
-        let matrix = match (name.trim(), numbers(parameters)?.as_slice()) {
+        let values = numbers(parameters)?;
+        let matrix = match (name.trim(), values.as_slice()) {
             ("matrix", [a, b, c, d, e, f]) => Matrix([*a, *b, *c, *d, *e, *f]),
             ("translate", [x]) => Matrix::translate(*x, 0.0),
             ("translate", [x, y]) => Matrix::translate(*x, *y),
@@ -123,7 +124,7 @@ fn transform(mut s: &str) -> Result<Matrix> {
             ("rotate", [angle] | [angle, _, _]) => {
                 let (sin, cos) = angle.to_radians().sin_cos();
                 let rotate = Matrix([cos, sin, -sin, cos, 0.0, 0.0]);
-                if let [_, x, y] = numbers(parameters)?.as_slice() {
+                if let [_, x, y] = values.as_slice() {
                     Matrix::translate(-x, -y)
                         .then(rotate)
                         .then(Matrix::translate(*x, *y))
@@ -297,38 +298,47 @@ fn geometry_attributes(node: Node<'_, '_>) -> Result<()> {
 }
 
 fn collect(
-    node: Node<'_, '_>,
+    root: Node<'_, '_>,
     matrix: Matrix,
     segments: &mut Vec<Segment>,
     unsupported: &mut Vec<String>,
 ) {
-    let tag = node.tag_name().name();
-    let collect = || -> Result<Matrix> {
-        if node.tag_name().namespace().is_some_and(|ns| ns != NS) {
-            return Err("foreign geometry namespace".into());
-        }
-        geometry_attributes(node)?;
-        Ok(transform(node.attribute("transform").unwrap_or(""))?.then(matrix))
-    };
-    match collect() {
-        Ok(matrix) if tag == "g" => {
-            for child in node.children().filter(Node::is_element) {
-                self::collect(child, matrix, segments, unsupported);
+    let mut pending: Vec<_> = root
+        .children()
+        .rev()
+        .filter(Node::is_element)
+        .map(|node| (node, matrix))
+        .collect();
+    while let Some((node, parent)) = pending.pop() {
+        let tag = node.tag_name().name();
+        let local = || -> Result<Matrix> {
+            if node.tag_name().namespace().is_some_and(|ns| ns != NS) {
+                return Err("foreign geometry namespace".into());
             }
-        }
-        Ok(_) if matches!(tag, "title" | "desc" | "metadata" | "defs") => {}
-        Ok(matrix) => {
-            let mut local = Vec::new();
-            match primitive(node, &mut local) {
-                Ok(()) => segments.extend(
-                    local
-                        .into_iter()
-                        .map(|[a, b]| [matrix.apply(a), matrix.apply(b)]),
-                ),
-                Err(error) => unsupported.push(format!("{tag}: {error}")),
+            geometry_attributes(node)?;
+            Ok(transform(node.attribute("transform").unwrap_or(""))?.then(parent))
+        };
+        match local() {
+            Ok(matrix) if tag == "g" => pending.extend(
+                node.children()
+                    .rev()
+                    .filter(Node::is_element)
+                    .map(|child| (child, matrix)),
+            ),
+            Ok(_) if matches!(tag, "title" | "desc" | "metadata" | "defs") => {}
+            Ok(matrix) => {
+                let mut local = Vec::new();
+                match primitive(node, &mut local) {
+                    Ok(()) => segments.extend(
+                        local
+                            .into_iter()
+                            .map(|[a, b]| [matrix.apply(a), matrix.apply(b)]),
+                    ),
+                    Err(error) => unsupported.push(format!("{tag}: {error}")),
+                }
             }
+            Err(error) => unsupported.push(format!("{tag}: {error}")),
         }
-        Err(error) => unsupported.push(format!("{tag}: {error}")),
     }
 }
 
@@ -369,9 +379,10 @@ pub(in crate::import) fn parse(input: &str) -> Result<Plan> {
     {
         unsupported.push("root SVG transforms or offsets are unsupported; use a group".into());
     }
-    for node in root.children().filter(Node::is_element) {
-        collect(node, matrix, &mut segments, &mut unsupported);
+    if root.descendants().any(|node| node.has_tag_name("style")) {
+        unsupported.push("SVG stylesheets can change outline geometry".into());
     }
+    collect(root, matrix, &mut segments, &mut unsupported);
     if segments
         .iter()
         .flatten()
