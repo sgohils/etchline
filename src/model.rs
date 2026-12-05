@@ -337,6 +337,19 @@ impl Board {
     }
 }
 
+pub(crate) fn placed_point([mut x, y]: Point, at: Point, rotation: i16, side: Side) -> Point {
+    if side == Side::Bottom {
+        x = -x;
+    }
+    let [x, y] = match rotation {
+        90 => [-y, x],
+        180 => [-x, -y],
+        270 => [y, -x],
+        _ => [x, y],
+    };
+    [at[0] + x, at[1] + y]
+}
+
 pub fn edit(
     board: &mut Board,
     edit: Edit,
@@ -431,18 +444,7 @@ pub fn edit(
                 .cloned()
                 .or_else(|| catalog(&part, library_revision))
                 .ok_or_else(|| format!("unknown footprint {part}@{library_revision}"))?;
-            let transform = |[mut x, y]: Point| {
-                if side == Side::Bottom {
-                    x = -x;
-                }
-                let [x, y] = match rotation {
-                    90 => [-y, x],
-                    180 => [-x, -y],
-                    270 => [y, -x],
-                    _ => [x, y],
-                };
-                [at[0] + x, at[1] + y]
-            };
+            let transform = |local| placed_point(local, at, rotation, side);
             let pads = footprint
                 .pads
                 .into_iter()
