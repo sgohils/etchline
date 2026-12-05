@@ -1,8 +1,16 @@
-use etchline::model::{Edit, Result, edit};
-use etchline::project::with_project;
-use etchline::{geometry, parts, router};
-use serde_json::{Value, json};
-use std::path::Path;
+use etchline::engine::{Engine, read_json};
+use etchline::model::Result;
+use serde_json::json;
+use std::path::PathBuf;
+
+const USAGE: &str = "etchline <command> PROJECT\n\
+    find PROJECT [QUERY]\n\
+    apply PROJECT REVISION BATCH.json\n\
+    import PROJECT REVISION FOOTPRINT.json\n\
+    route PROJECT REVISION [NET [through X,Y]]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]]\n\
+    tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
 fn main() {
     if let Err(error) = run() {
@@ -11,48 +19,69 @@ fn main() {
     }
 }
 
+fn revision(value: &str) -> Result<u64> {
+    Ok(value.parse()?)
+}
+
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let output: Value = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["find", path, query] => with_project(Path::new(path), false, |p| {
-            Ok(json!({"parts": parts::find(p.board(p.head())?, query)}))
-        })?,
-        ["apply", path, revision, batch] => {
-            let edits: Vec<Edit> = serde_json::from_reader(std::fs::File::open(batch)?)?;
-            with_project(Path::new(path), true, |p| {
-                p.apply(revision.parse()?, |board| {
-                    for change in edits {
-                        edit(board, change, parts::get)?;
-                    }
-                    Ok(())
-                })?;
-                Ok(json!({"revision": p.head()}))
-            })?
+    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let (tool, project, artifacts, input) = match args.as_slice() {
+        ["find", path] => ("find", *path, None, json!({})),
+        ["find", path, query] => ("find", *path, None, json!({"query":query})),
+        ["apply", path, rev, batch] => (
+            "apply",
+            *path,
+            None,
+            json!({"revision":revision(rev)?,"edits":read_json(batch)?}),
+        ),
+        ["import", path, rev, file] => (
+            "import",
+            *path,
+            None,
+            json!({"revision":revision(rev)?,"footprint":read_json(file)?}),
+        ),
+        ["route", path, rev, selector @ ..] => {
+            let command = ["route"]
+                .into_iter()
+                .chain(selector.iter().copied())
+                .collect::<Vec<_>>()
+                .join(" ");
+            (
+                "apply",
+                *path,
+                None,
+                json!({"revision":revision(rev)?,"route":command}),
+            )
         }
-        ["route", path, revision, selector @ ..] => with_project(Path::new(path), true, |p| {
-            let command = ["route"].into_iter().chain(selector.iter().copied()).collect::<Vec<_>>().join(" ");
-            let unresolved = p.apply(revision.parse()?, |board| router::route(board, &command))?;
-            Ok(json!({"revision": p.head(), "unresolved": unresolved}))
-        })?,
-        ["inspect", path] => with_project(Path::new(path), false, |p| {
-            Ok(json!({"revision": p.head(), "issues": geometry::check(p.board(p.head())?), "checkpoints": p.checkpoints()}))
-        })?,
-        ["tx", path, "undo", revision] => with_project(Path::new(path), true, |p| {
-            p.undo(revision.parse()?)?;
-            Ok(json!({"revision": p.head()}))
-        })?,
-        ["tx", path, action @ ("checkpoint" | "restore"), revision, name] => {
-            with_project(Path::new(path), true, |p| {
-                if *action == "checkpoint" {
-                    p.checkpoint(revision.parse()?, name.to_string())?;
-                } else {
-                    p.restore(revision.parse()?, name)?;
-                }
-                Ok(json!({"revision": p.head()}))
-            })?
+        [tool @ ("inspect" | "export"), path, selection @ ..] if selection.len() <= 2 => {
+            let rev = selection.first().map(|r| revision(r)).transpose()?;
+            (
+                *tool,
+                *path,
+                selection.get(1).map(PathBuf::from),
+                json!({"revision":rev}),
+            )
         }
-        _ => return Err("usage: etchline find PROJECT QUERY | apply PROJECT REVISION BATCH.json | route PROJECT REVISION [NET [through X,Y]] | inspect PROJECT | tx PROJECT (checkpoint|restore|undo) REVISION [NAME]".into()),
+        ["tx", path, "status"] => ("tx", *path, None, json!({"action":"status"})),
+        ["tx", path, "undo", rev] => (
+            "tx",
+            *path,
+            None,
+            json!({"action":"undo","revision":revision(rev)?}),
+        ),
+        ["tx", path, action @ ("checkpoint" | "restore"), rev, name] => (
+            "tx",
+            *path,
+            None,
+            json!({"action":action,"revision":revision(rev)?,"name":name}),
+        ),
+        _ => return Err(USAGE.into()),
     };
-    println!("{output}");
+    println!("{}", Engine::new(project, artifacts).call(tool, input)?);
     Ok(())
 }
