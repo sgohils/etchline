@@ -18,7 +18,16 @@ fn temporary(name: &str) -> PathBuf {
 
 #[test]
 fn five_call_reference_workflow() {
-    let retained = std::env::var_os("ETCHLINE_DEMO_DIR").map(PathBuf::from);
+    reference_workflow(false, "ETCHLINE_DEMO_DIR");
+}
+
+#[test]
+fn fabrication_reference_workflow() {
+    reference_workflow(true, "ETCHLINE_FAB_DEMO_DIR");
+}
+
+fn reference_workflow(fab: bool, retain_env: &str) {
+    let retained = std::env::var_os(retain_env).map(PathBuf::from);
     let dir = retained.clone().unwrap_or_else(|| temporary("mcp"));
     std::fs::create_dir(&dir).expect("the demo needs a new directory");
     let project = dir.join("usb-uart.etch");
@@ -95,10 +104,65 @@ fn five_call_reference_workflow() {
     assert_eq!(inspected["ok"], true);
     assert_eq!(inspected["components"], 6);
     assert_eq!(inspected["nets"], 7);
-    let exported = tool(6, "export", json!({"revision":2}));
-    for name in ["report", "png", "native"] {
-        let path = inspected.get(name).or_else(|| exported.get(name)).unwrap();
-        assert!(Path::new(path.as_str().unwrap()).is_file(), "{name}");
+    assert!(Path::new(inspected["report"].as_str().unwrap()).is_file());
+    if fab {
+        let export_tool = listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "export")
+            .unwrap();
+        assert_eq!(
+            export_tool["inputSchema"]["properties"]["format"]["enum"],
+            json!(["preview", "fab"])
+        );
+        let exported = tool(6, "export", json!({"revision":2,"format":"fab"}));
+        let zip = exported["zip"].as_str().unwrap();
+        assert_eq!(
+            exported,
+            json!({"revision":2,"check_status":"pass","issue_count":0,"zip":zip})
+        );
+        assert!(exported.to_string().len() < 512);
+        let cli = Command::new(BIN)
+            .arg("export")
+            .arg(&project)
+            .arg("2")
+            .arg(dir.join("cli"))
+            .arg("--fab")
+            .output()
+            .unwrap();
+        assert!(
+            cli.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cli.stderr)
+        );
+        let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+        let bytes = std::fs::read(zip).unwrap();
+        assert_eq!(bytes, std::fs::read(cli["zip"].as_str().unwrap()).unwrap());
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let manifest: Value =
+            serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+        assert_eq!(manifest["source_revision"], 2);
+        assert_eq!(
+            manifest["checks"],
+            json!({"status":"pass","issue_count":0,"issues":[]})
+        );
+        assert_eq!(
+            manifest["assembly"]["omitted_components"],
+            json!({"J1":"bare_land","J2":"wire_termination"})
+        );
+        for name in ["silk-top.gbr", "silk-bottom.gbr", "non-plated.drl"] {
+            assert!(manifest["omitted_files"][name].is_string(), "{name}");
+            assert!(archive.by_name(name).is_err(), "{name}");
+        }
+    } else {
+        let exported = tool(6, "export", json!({"revision":2}));
+        for name in ["png", "native"] {
+            assert!(
+                Path::new(exported[name].as_str().unwrap()).is_file(),
+                "{name}"
+            );
+        }
     }
     drop(input);
     assert!(server.wait().unwrap().success());
