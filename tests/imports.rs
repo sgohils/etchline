@@ -243,3 +243,78 @@ fn kicad_rejects_rectangular_pads_and_slots() {
     );
     assert!(!dir.project().exists());
 }
+
+#[test]
+fn native_import_preview_preserves_the_legacy_request_and_projects() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let footprint = json!({"op":"footprint","id":"NATIVE","revision":1,"description":"legacy",
+        "source":"fixture","pads":{"A":{"at":[0,0],"diameter":1.5,"drill":0.8}}});
+    let preview = engine
+        .call(
+            "import",
+            json!({"revision":0,"footprint":footprint,"preview":true}),
+        )
+        .unwrap();
+    assert_eq!(preview["ready"], true);
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    let applied = engine
+        .call("import", json!({"revision":0,"footprint":footprint}))
+        .unwrap();
+    assert_eq!(applied, json!({"revision":1}));
+    let original = fs::read(&project).unwrap();
+    let duplicate = engine
+        .call(
+            "import",
+            json!({"revision":1,"footprint":footprint,"preview":true}),
+        )
+        .unwrap();
+    assert_eq!(duplicate["ready"], false);
+    assert!(
+        engine
+            .call("import", json!({"revision":1,"footprint":footprint}))
+            .is_err()
+    );
+    assert_eq!(fs::read(&project).unwrap(), original);
+}
+
+#[test]
+fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let path = dir.asset(
+        "mount.kicad_mod",
+        r#"
+        (footprint "MOUNT" (layer "F.Cu") (attr through_hole)
+          (fp_text reference "REF**" (at 0 0) (layer "F.SilkS"))
+          (pad "" thru_hole circle (at 0 0) (size 2 2) (drill 1) (layers "*.Cu" "*.Mask")))
+    "#,
+    );
+    let mut request = asset(0, "kicad", &path, false);
+    request["options"] = json!({"pin_map":{"#1":null}});
+    let imported = engine.call("import", request).unwrap();
+    assert_eq!(imported["omissions"].as_array().unwrap().len(), 1);
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"place","id":"M1","part":"MOUNT",
+        "library_revision":1,"at":[5,6],"rotation":0,"side":"top"}]}),
+        )
+        .unwrap();
+    let found = engine.call("find", json!({"query":"MOUNT"})).unwrap();
+    assert_eq!(found["parts"][0]["pins"], json!([]));
+    with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        assert!(board.pad("M1.mechanical.1").is_err());
+        let items = etchline::geometry::items(board);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].copper.a, [5000, 6000]);
+        assert_eq!(items[0].copper.side, None);
+        assert_eq!(items[0].drill, Some(1000));
+        assert_eq!(items[0].net, None);
+        Ok(())
+    })
+    .unwrap();
+}
