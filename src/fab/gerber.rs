@@ -52,10 +52,16 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
 }
 
 pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
-    let openings: Vec<_> = board.components.values()
+    let openings: Vec<_> = board
+        .components
+        .values()
         .flat_map(|component| component.pads.values())
         .filter(|pad| pad.drill.is_some() || pad.side == side)
-        .map(|pad| Stroke { a: pad.a, b: pad.b, width: pad.diameter })
+        .map(|pad| Stroke {
+            a: pad.a,
+            b: pad.b,
+            width: pad.diameter,
+        })
         .collect();
     let function = match side {
         Side::Top => "Soldermask,Top",
