@@ -3,6 +3,8 @@
 use crate::model::{Board, Point, Rect, Result};
 use crate::project::Project;
 
+pub mod gerber;
+
 pub struct Snapshot<'a> {
     pub revision: u64,
     pub board: &'a Board,

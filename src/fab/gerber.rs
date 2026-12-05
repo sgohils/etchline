@@ -1,5 +1,6 @@
 use super::{Frame, mm};
-use crate::model::Point;
+use crate::geometry;
+use crate::model::{Board, Point, Rect, Side};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -8,6 +9,46 @@ pub struct Stroke {
     pub a: Point,
     pub b: Point,
     pub width: i32,
+}
+
+pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
+    let strokes: Vec<_> = geometry::items(board)
+        .into_iter()
+        .map(|item| item.copper)
+        .filter(|copper| copper.side.is_none() || copper.side == Some(side))
+        .map(|copper| Stroke {
+            a: copper.a,
+            b: copper.b,
+            width: (copper.radius * 2.0) as i32,
+        })
+        .collect();
+    let function = match side {
+        Side::Top => "Copper,L1,Top",
+        Side::Bottom => "Copper,L2,Bot",
+    };
+    write(frame, function, "Positive", &strokes)
+}
+
+pub fn profile(outline: Rect, frame: Frame) -> String {
+    let [left, top] = outline.min;
+    let [right, bottom] = outline.max;
+    let corners = [
+        [left, bottom],
+        outline.min,
+        [right, top],
+        outline.max,
+        [left, bottom],
+    ];
+    let edges: Vec<_> = corners
+        .windows(2)
+        .map(|ends| Stroke {
+            a: ends[0],
+            b: ends[1],
+            // The centerline defines the finished board edge.
+            width: 100,
+        })
+        .collect();
+    write(frame, "Profile,NP", "Positive", &edges)
 }
 
 pub fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> String {
