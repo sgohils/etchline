@@ -1,0 +1,423 @@
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+pub type Point = [i32; 2];
+
+pub const LIMIT: i32 = 200_000;
+pub const CLEARANCE: f64 = 150.0;
+pub const EDGE: f64 = 250.0;
+pub const TRACK: i32 = 200;
+pub const VIA: [i32; 2] = [600, 300];
+pub const MIN_DRILL: i32 = 250;
+pub const ANNULUS: i32 = 125;
+
+pub fn um(value: f64) -> Result<i32> {
+    let scaled = value * 1000.0;
+    if !scaled.is_finite() || scaled.abs() > f64::from(LIMIT) {
+        return Err("coordinate or dimension outside ±200 mm".into());
+    }
+    if (scaled - scaled.round()).abs() > 1e-7 {
+        return Err("use millimeters with micrometer precision".into());
+    }
+    Ok(scaled.round() as i32)
+}
+
+pub fn point(mm: [f64; 2]) -> Result<Point> {
+    Ok([um(mm[0])?, um(mm[1])?])
+}
+
+pub fn size(mm: f64) -> Result<i32> {
+    match um(mm)? {
+        value if value > 0 => Ok(value),
+        _ => Err("dimension must be positive".into()),
+    }
+}
+
+pub fn id(value: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+    {
+        return Err(format!("invalid identifier {value:?}").into());
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Top,
+    Bottom,
+}
+
+impl Side {
+    pub fn other(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Rect {
+    pub min: Point,
+    pub max: Point,
+}
+
+impl Rect {
+    pub fn from_mm(min: [f64; 2], max: [f64; 2]) -> Result<Self> {
+        let rect = Self {
+            min: point(min)?,
+            max: point(max)?,
+        };
+        if (0..2).any(|axis| rect.min[axis] >= rect.max[axis]) {
+            return Err("rectangle min must be below max on both axes".into());
+        }
+        Ok(rect)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Pad {
+    pub a: Point,
+    pub b: Point,
+    pub diameter: i32,
+    pub drill: Option<i32>,
+    pub side: Side,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PadSpec {
+    pub a: Point,
+    pub b: Point,
+    pub diameter: i32,
+    pub drill: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Footprint {
+    pub id: String,
+    pub revision: u32,
+    pub description: String,
+    pub source: String,
+    pub pads: BTreeMap<String, PadSpec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Component {
+    pub part: String,
+    pub library_revision: u32,
+    pub source: String,
+    pub at: Point,
+    pub rotation: i16,
+    pub side: Side,
+    pub pads: BTreeMap<String, Pad>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Track {
+    pub a: Point,
+    pub b: Point,
+    pub side: Side,
+    pub width: i32,
+    pub net: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Via {
+    pub at: Point,
+    pub diameter: i32,
+    pub drill: i32,
+    pub net: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Board {
+    pub outline: Option<Rect>,
+    pub keepouts: BTreeMap<String, Rect>,
+    pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
+    pub components: BTreeMap<String, Component>,
+    pub nets: BTreeMap<String, BTreeSet<String>>,
+    pub tracks: BTreeMap<String, Track>,
+    pub vias: BTreeMap<String, Via>,
+}
+
+impl Board {
+    pub fn pad(&self, endpoint: &str) -> Result<&Pad> {
+        let (component, pin) = endpoint.split_once('.').ok_or("use COMPONENT.PIN")?;
+        self.components
+            .get(component)
+            .and_then(|c| c.pads.get(pin))
+            .ok_or_else(|| format!("unknown pad {endpoint}").into())
+    }
+
+    pub fn require_net(&self, net: &str) -> Result<()> {
+        if !self.nets.contains_key(net) {
+            return Err(format!("unknown net {net}").into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PadInput {
+    at: [f64; 2],
+    end: Option<[f64; 2]>,
+    diameter: f64,
+    drill: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Edit {
+    Outline {
+        min: [f64; 2],
+        max: [f64; 2],
+    },
+    Keepout {
+        id: String,
+        min: [f64; 2],
+        max: [f64; 2],
+    },
+    Footprint {
+        id: String,
+        revision: u32,
+        description: String,
+        source: String,
+        pads: BTreeMap<String, PadInput>,
+    },
+    Place {
+        id: String,
+        part: String,
+        library_revision: u32,
+        at: [f64; 2],
+        rotation: i16,
+        side: Side,
+    },
+    Connect {
+        net: String,
+        pads: Vec<String>,
+    },
+    Track {
+        id: String,
+        net: String,
+        side: Side,
+        from: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    },
+    Via {
+        id: String,
+        net: String,
+        at: [f64; 2],
+        diameter: f64,
+        drill: f64,
+    },
+}
+
+fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<()> {
+    id(&key)?;
+    match items.entry(key) {
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            entry.insert(value);
+            Ok(())
+        }
+        std::collections::btree_map::Entry::Occupied(entry) => {
+            Err(format!("duplicate identifier {}", entry.key()).into())
+        }
+    }
+}
+
+pub fn edit(
+    board: &mut Board,
+    edit: Edit,
+    catalog: fn(&str, u32) -> Option<Footprint>,
+) -> Result<()> {
+    match edit {
+        Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
+        Edit::Keepout { id, min, max } => {
+            unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
+        }
+        Edit::Footprint {
+            id: name,
+            revision,
+            description,
+            source,
+            pads,
+        } => {
+            id(&name)?;
+            if revision == 0
+                || pads.is_empty()
+                || source.trim().is_empty()
+                || board
+                    .custom
+                    .get(&name)
+                    .is_some_and(|revisions| revisions.contains_key(&revision))
+                || catalog(&name, revision).is_some()
+            {
+                return Err("footprint requires a new positive revision, source and pads".into());
+            }
+            let pads = pads
+                .into_iter()
+                .map(|(pin, pad)| {
+                    id(&pin)?;
+                    let a = point(pad.at)?;
+                    let b = pad.end.map(point).transpose()?.unwrap_or(a);
+                    let drill = pad.drill.map(size).transpose()?;
+                    if drill.is_some() && a != b {
+                        return Err("drilled pads must be circular".into());
+                    }
+                    Ok((
+                        pin,
+                        PadSpec {
+                            a,
+                            b,
+                            diameter: size(pad.diameter)?,
+                            drill,
+                        },
+                    ))
+                })
+                .collect::<Result<_>>()?;
+            let footprint = Footprint {
+                id: name.clone(),
+                revision,
+                description,
+                source,
+                pads,
+            };
+            board
+                .custom
+                .entry(name)
+                .or_default()
+                .insert(revision, footprint);
+        }
+        Edit::Place {
+            id,
+            part,
+            library_revision,
+            at,
+            rotation,
+            side,
+        } => {
+            let at = point(at)?;
+            if ![0, 90, 180, 270].contains(&rotation) {
+                return Err("rotation must be 0, 90, 180 or 270 degrees".into());
+            }
+            let footprint = board
+                .custom
+                .get(&part)
+                .and_then(|revs| revs.get(&library_revision))
+                .cloned()
+                .or_else(|| catalog(&part, library_revision))
+                .ok_or_else(|| format!("unknown footprint {part}@{library_revision}"))?;
+            let transform = |[mut x, y]: Point| {
+                if side == Side::Bottom {
+                    x = -x;
+                }
+                let [x, y] = match rotation {
+                    90 => [-y, x],
+                    180 => [-x, -y],
+                    270 => [y, -x],
+                    _ => [x, y],
+                };
+                [at[0] + x, at[1] + y]
+            };
+            let pads = footprint
+                .pads
+                .into_iter()
+                .map(|(pin, p)| {
+                    (
+                        pin,
+                        Pad {
+                            a: transform(p.a),
+                            b: transform(p.b),
+                            diameter: p.diameter,
+                            drill: p.drill,
+                            side,
+                        },
+                    )
+                })
+                .collect();
+            unique(
+                &mut board.components,
+                id,
+                Component {
+                    part,
+                    library_revision,
+                    source: footprint.source,
+                    at,
+                    rotation,
+                    side,
+                    pads,
+                },
+            )?;
+        }
+        Edit::Connect { net, pads } => {
+            id(&net)?;
+            if pads.is_empty() {
+                return Err("connect requires pads".into());
+            }
+            for endpoint in &pads {
+                board.pad(endpoint)?;
+                if board
+                    .nets
+                    .iter()
+                    .any(|(other, existing)| *other != net && existing.contains(endpoint))
+                {
+                    return Err(format!("pad {endpoint} already assigned to another net").into());
+                }
+            }
+            board.nets.entry(net).or_default().extend(pads);
+        }
+        Edit::Track {
+            id,
+            net,
+            side,
+            from,
+            to,
+            width,
+        } => {
+            board.require_net(&net)?;
+            let (a, b) = (point(from)?, point(to)?);
+            if a == b {
+                return Err("track endpoints must differ".into());
+            }
+            unique(
+                &mut board.tracks,
+                id,
+                Track {
+                    a,
+                    b,
+                    side,
+                    width: size(width)?,
+                    net,
+                },
+            )?;
+        }
+        Edit::Via {
+            id,
+            net,
+            at,
+            diameter,
+            drill,
+        } => {
+            board.require_net(&net)?;
+            unique(
+                &mut board.vias,
+                id,
+                Via {
+                    at: point(at)?,
+                    diameter: size(diameter)?,
+                    drill: size(drill)?,
+                    net,
+                },
+            )?;
+        }
+    }
+    Ok(())
+}

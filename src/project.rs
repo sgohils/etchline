@@ -1,0 +1,189 @@
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct Revision {
+    parent: Option<u64>,
+    board: Board,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Project {
+    format: u32,
+    head: u64,
+    revisions: Vec<Revision>,
+    checkpoints: BTreeMap<String, u64>,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Self {
+            format: 1,
+            head: 0,
+            revisions: vec![Revision {
+                parent: None,
+                board: Board::default(),
+            }],
+            checkpoints: BTreeMap::new(),
+        }
+    }
+}
+
+impl Project {
+    pub fn head(&self) -> u64 {
+        self.head
+    }
+
+    pub fn board(&self, revision: u64) -> Result<&Board> {
+        Ok(&self.entry(revision)?.board)
+    }
+
+    fn entry(&self, revision: u64) -> Result<&Revision> {
+        usize::try_from(revision)
+            .ok()
+            .and_then(|index| self.revisions.get(index))
+            .ok_or_else(|| format!("unknown revision {revision}").into())
+    }
+
+    pub fn check_head(&self, expected: u64) -> Result<()> {
+        if expected != self.head {
+            return Err(format!("stale_revision: expected {expected}, head {}", self.head).into());
+        }
+        Ok(())
+    }
+
+    pub fn apply<T>(
+        &mut self,
+        expected: u64,
+        change: impl FnOnce(&mut Board) -> Result<T>,
+    ) -> Result<T> {
+        self.check_head(expected)?;
+        let mut board = self.board(self.head)?.clone();
+        let result = change(&mut board)?;
+        self.append(board, Some(self.head));
+        Ok(result)
+    }
+
+    fn append(&mut self, board: Board, parent: Option<u64>) {
+        self.head = self.revisions.len() as u64;
+        self.revisions.push(Revision { parent, board });
+    }
+
+    pub fn checkpoint(&mut self, expected: u64, name: String) -> Result<()> {
+        self.check_head(expected)?;
+        id(&name)?;
+        self.checkpoints.insert(name, self.head);
+        Ok(())
+    }
+
+    pub fn restore(&mut self, expected: u64, name: &str) -> Result<()> {
+        self.check_head(expected)?;
+        let revision = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
+        self.append(self.board(revision)?.clone(), Some(self.head));
+        Ok(())
+    }
+
+    pub fn undo(&mut self, expected: u64) -> Result<()> {
+        self.check_head(expected)?;
+        let target = self.entry(self.head)?.parent.ok_or("nothing to undo")?;
+        let entry = self.entry(target)?;
+        self.append(entry.board.clone(), entry.parent);
+        Ok(())
+    }
+
+    pub fn checkpoints(&self) -> &BTreeMap<String, u64> {
+        &self.checkpoints
+    }
+
+    pub fn selected(&self, revision: u64) -> Result<Self> {
+        self.entry(revision)?;
+        let mut selected = self.clone();
+        selected.head = revision;
+        selected.revisions.truncate(revision as usize + 1);
+        selected.checkpoints.retain(|_, saved| *saved <= revision);
+        Ok(selected)
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        let project: Self = serde_json::from_reader(File::open(path)?)?;
+        if project.format != 1
+            || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
+            || project
+                .revisions
+                .iter()
+                .enumerate()
+                .any(|(index, entry)| entry.parent.is_some_and(|p| p >= index as u64))
+            || project
+                .checkpoints
+                .values()
+                .any(|revision| *revision > project.head)
+        {
+            return Err("invalid or unsupported Etchline project".into());
+        }
+        Ok(project)
+    }
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+pub fn write_atomic(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    let pending = sibling(path, ".pending");
+    let result = (|| {
+        let file = File::create(&pending)?;
+        let mut writer = BufWriter::new(file);
+        write(&mut writer)?;
+        writer.flush()?;
+        writer.get_ref().sync_all()?;
+        drop(writer);
+        fs::rename(&pending, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(pending);
+    }
+    result
+}
+
+pub fn with_project<T>(
+    path: &Path,
+    save: bool,
+    action: impl FnOnce(&mut Project) -> Result<T>,
+) -> Result<T> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(sibling(path, ".lock"))?;
+    lock.lock()?;
+    let mut project = match Project::read(path) {
+        Ok(project) => project,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Project::default()
+        }
+        Err(error) => return Err(error),
+    };
+    let result = action(&mut project)?;
+    if save {
+        write_atomic(path, |out| {
+            serde_json::to_writer(out, &project)?;
+            Ok(())
+        })?;
+    }
+    Ok(result)
+}
