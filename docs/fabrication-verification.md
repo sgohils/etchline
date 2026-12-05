@@ -1,0 +1,83 @@
+# Milestone 2 fabrication verification
+
+Run the commands from the repository root in PowerShell. The Rust exporter runs offline after the locked dependencies are available. Python and Node are used only by the independent verification scripts.
+
+## Rebuild and export
+
+```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
+$usb = Join-Path .dev ("fab-usb-uart-" + [guid]::NewGuid())
+$env:ETCHLINE_FAB_DEMO_DIR = $usb
+cargo test --locked --test mcp fabrication_reference_workflow -- --nocapture
+$env:ETCHLINE_FAB_DEMO_DIR = $null
+$usbZip = Join-Path $usb artifacts/board-r2-fab.zip
+$cliZip = Join-Path $usb cli/board-r2-fab.zip
+Get-FileHash $usbZip, $cliZip
+
+$edge = Join-Path .dev ("fab-edge-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Force $edge | Out-Null
+$edgeProject = Join-Path $edge edge.etch
+$edgeArtifacts = Join-Path $edge artifacts
+cargo run --locked -- apply $edgeProject 0 fixtures/fab-edge-cases.json
+cargo run --locked -- export $edgeProject 1 $edgeArtifacts --fab
+$edgeZip = Join-Path $edgeArtifacts board-r1-fab.zip
+```
+
+The MCP test creates revision 1 from `fixtures/usb-uart.json`, routes revision 2, runs `inspect`, then calls `export` once with `{"format":"fab","revision":2}`. It also exports revision 2 through the CLI into a separate artifact directory and asserts byte equality. It prints the exact tool arguments and replies.
+
+The retained USB-to-UART run from December 5, 2026 is at `.dev/fab-usb-uart-final`. Its MCP artifact is `artifacts/board-r2-fab.zip`, and the CLI artifact is `cli/board-r2-fab.zip`. Both have SHA-256 `bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245`. The synthetic run is at `.dev/fab-edge-final`. The native projects, full DRC report, extracted files, and archives are run artifacts.
+
+## Open and compare the fabrication data
+
+```powershell
+py -m venv .dev/fab-verify
+.dev/fab-verify/Scripts/python -m pip install gerbonara==1.6.3 shapely==2.1.2
+npm install --prefix .dev/fab-parser gerber-parser@4.2.7
+
+$usbRead = Join-Path $usb unpacked
+$edgeRead = Join-Path $edge unpacked
+.dev/fab-verify/Scripts/python scripts/verify-fab.py (Join-Path $usb usb-uart.etch) $usbZip $usbRead
+node scripts/verify-fab-parser.cjs $usbRead .dev/fab-parser
+.dev/fab-verify/Scripts/python scripts/verify-fab.py $edgeProject $edgeZip $edgeRead
+node scripts/verify-fab-parser.cjs $edgeRead .dev/fab-parser
+```
+
+Both readers opened every emitted Gerber and drill file. The comparison matched every flash, stroke endpoint, aperture width, hole center, and drill diameter against the native board at the manifest's source revision. The outline, copper, mask, legend, and drill comparisons all use the same coordinate frame. Gerbonara also verified the Gerber file function and polarity attributes, metric 4.6 precision, and drill plating. The tracespace parser reports that it ignores the X2 attributes and assumes a zero-suppression mode for Excellon. The drill coordinates carry literal decimal points, and both readers decoded every hit at the same position with its expected tool diameter. [Gerbonara 1.6.3](https://pypi.org/project/gerbonara/1.6.3/), [tracespace gerber-parser 4.2.7](https://www.npmjs.com/package/gerber-parser/v/4.2.7)
+
+| Check | USB-to-UART revision 2 | Synthetic revision 1 |
+| --- | --- | --- |
+| Profile centerline | 38 × 27 mm | 25 × 18 mm with an offset native origin |
+| Copper | 23 flashes and 67 strokes on top, 17 flashes and 18 strokes on bottom | 5 flashes and 1 stroke on top, 7 flashes on bottom |
+| Mask | 14 flashes and 28 strokes on top, 8 flashes on bottom | 7 flashes and 1 stroke on top, 9 flashes on bottom |
+| Legend | Both sides recorded as unavailable | One explicit stroke per side |
+| Drill | 17 plated hits from 8 pad drills and 9 vias, 2 tool diameters | 3 plated hits and 2 non-plated hits, 2 tool diameters in each file |
+| Assembly | Two BOM groups for C1/C2/C3 and U1, four SMD placements. J1 and J2 are excluded. | Three BOM groups including hand-mounted D1, three SMD placements. TP1 and W1 are excluded. |
+
+The reference board routed 57 tracks with zero design-rule issues. The connectivity check used Shapely 2.1.2 to join touching parsed copper capsule geometries on each side and bridge matching annuli through parsed plated drill hits. All seven reference nets formed distinct connected groups, and all 16 unassigned pads stayed isolated. The CSV checks matched part IDs, library revisions, packages, reference groups, position, side, and rotation against the selected native revision. The synthetic placement rows include bottom rotations of 270° and 90°.
+
+The Gerber coordinates follow the current six-digit fractional precision for metric files. The drill program uses the decimal Excellon subset described by XNC. [Ucamco Gerber and XNC specifications](https://www.ucamco.com/en/guest/downloads/gerber-format)
+
+## Rust regressions and binary size
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The Rust suite exercises older and current revision geometry, draft status and issue summaries, repeated byte-identical exports, a simulated mid-write error, a blocked final rename and retry, PNG decoding, native reopening, and concise MCP replies.
+
+Measured with Rust 1.100.1 on Windows x86-64 using `cargo rustc --locked --release --bin etchline -- -C strip=symbols`.
+
+| Build | Stripped executable |
+| --- | ---: |
+| Milestone 1 at `f6934f5` | 2,077,696 bytes |
+| Milestone 2 | 2,379,264 bytes |
+| Change | +301,568 bytes (+14.5%) |
+
+```powershell
+git worktree add --detach .dev/fab-baseline f6934f5
+cargo rustc --locked --release --manifest-path .dev/fab-baseline/Cargo.toml --bin etchline -- -C strip=symbols
+cargo rustc --locked --release --bin etchline -- -C strip=symbols
+Get-Item .dev/fab-baseline/target/release/etchline.exe, target/release/etchline.exe | Select-Object FullName, Length
+```
