@@ -1,7 +1,10 @@
 //! Fabrication exports use a single immutable board and a shared coordinate frame.
 
-use crate::model::{Board, Point, Rect, Result};
+use crate::geometry::{self, Issue};
+use crate::model::{Board, Point, Rect, Result, Side};
 use crate::project::Project;
+use serde_json::json;
+use std::collections::BTreeMap;
 
 pub mod assembly;
 pub mod drill;
@@ -48,6 +51,137 @@ pub fn mm(um: i64) -> String {
     let sign = if um < 0 { "-" } else { "" };
     let magnitude = um.unsigned_abs();
     format!("{sign}{}.{:03}", magnitude / 1000, magnitude % 1000)
+}
+
+pub struct Bundle {
+    revision: u64,
+    issues: Vec<Issue>,
+    files: BTreeMap<&'static str, String>,
+}
+
+impl Bundle {
+    pub fn build(snapshot: Snapshot<'_>) -> Result<Self> {
+        let Snapshot { revision, board } = snapshot;
+        let frame = Frame::new(board.outline);
+        let mut issues = geometry::check(board);
+        let mut files = BTreeMap::new();
+        let mut omitted = BTreeMap::new();
+        for (side, copper, mask, silk) in [
+            (Side::Top, "copper-top.gbr", "mask-top.gbr", "silk-top.gbr"),
+            (
+                Side::Bottom,
+                "copper-bottom.gbr",
+                "mask-bottom.gbr",
+                "silk-bottom.gbr",
+            ),
+        ] {
+            files.insert(copper, gerber::copper(board, frame, side));
+            files.insert(mask, gerber::mask(board, frame, side));
+            record(
+                &mut files,
+                &mut omitted,
+                silk,
+                gerber::silk(board, frame, side),
+                "no_silkscreen_geometry",
+            );
+        }
+        record(
+            &mut files,
+            &mut omitted,
+            "outline.gbr",
+            board.outline.map(|outline| gerber::profile(outline, frame)),
+            "missing_board_outline",
+        );
+
+        let drills = drill::Drills::from_board(board);
+        record(
+            &mut files,
+            &mut omitted,
+            "plated.drl",
+            drills.plated(frame),
+            "no_supported_plated_holes",
+        );
+        record(
+            &mut files,
+            &mut omitted,
+            "non-plated.drl",
+            drills.non_plated(frame),
+            "no_non_plated_holes",
+        );
+        let unsupported = drills.unsupported;
+        issues.extend(unsupported.iter().map(|id| Issue {
+            code: "unsupported_drill_slot",
+            net: None,
+            items: vec![id.clone()],
+        }));
+        let tables = assembly::tables(board, frame);
+        files.insert("bom.csv", tables.bom);
+        files.insert("placement.csv", tables.placement);
+        omitted.insert("paste-top.gbr", "paste_geometry_unavailable");
+        omitted.insert("paste-bottom.gbr", "paste_geometry_unavailable");
+        let manifest_name = "manifest.json";
+        let names: Vec<_> = files.keys().copied().chain([manifest_name]).collect();
+        let manifest = json!({
+            "format": 1,
+            "source_revision": revision,
+            "status": if issues.is_empty() { "ready" } else { "draft" },
+            "units": "mm",
+            "coordinates": {
+                "origin": if board.outline.is_some() { "outline_lower_left" } else { "native_zero" },
+                "origin_native_mm": frame.origin.map(|um| f64::from(um) / 1000.0),
+                "axes": "x_right_y_up_top_view",
+                "gerber_integer_digits": 4,
+                "decimal_digits": 3,
+                "bottom_layers_mirrored": false,
+            },
+            "files": names,
+            "omitted_files": omitted,
+            "unsupported_geometry": {"drilled_slots": unsupported},
+            "solder_mask": {"pad_expansion_mm": 0, "vias": "tented_both_sides"},
+            "assembly": {
+                "placement": "smd_only",
+                "rotation": "ccw_top_view_after_bottom_local_x_mirror",
+                "omitted_components": tables.omitted,
+            },
+            "checks": {
+                "status": if issues.is_empty() { "pass" } else { "fail" },
+                "issue_count": issues.len(),
+                "issues": issues,
+            },
+        });
+        files.insert(
+            manifest_name,
+            serde_json::to_string_pretty(&manifest)? + "\n",
+        );
+        Ok(Self {
+            revision,
+            issues,
+            files,
+        })
+    }
+
+    pub fn filename(&self) -> String {
+        let draft = if self.issues.is_empty() { "" } else { "-draft" };
+        format!("board-r{}-fab{draft}.zip", self.revision)
+    }
+
+    pub fn files(&self) -> &BTreeMap<&'static str, String> {
+        &self.files
+    }
+}
+
+fn record(
+    files: &mut BTreeMap<&'static str, String>,
+    omitted: &mut BTreeMap<&'static str, &'static str>,
+    name: &'static str,
+    contents: Option<String>,
+    reason: &'static str,
+) {
+    if let Some(contents) = contents {
+        files.insert(name, contents);
+    } else {
+        omitted.insert(name, reason);
+    }
 }
 
 #[cfg(test)]

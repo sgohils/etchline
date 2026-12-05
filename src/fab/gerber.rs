@@ -62,6 +62,11 @@ pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
             b: pad.b,
             width: pad.diameter,
         })
+        .chain(board.holes.values().map(|hole| Stroke {
+            a: hole.at,
+            b: hole.at,
+            width: hole.diameter,
+        }))
         .collect();
     let function = match side {
         Side::Top => "Soldermask,Top",
