@@ -1,0 +1,244 @@
+use etchline::engine::Engine;
+use etchline::model::Side;
+use etchline::project::with_project;
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "etchline-imports-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&root).unwrap();
+        Self(root)
+    }
+
+    fn asset(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn project(&self) -> PathBuf {
+        self.0.join("board.etch")
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn asset(revision: u64, format: &str, path: &Path, preview: bool) -> Value {
+    json!({"revision":revision,"format":format,"path":path,"preview":preview})
+}
+
+#[test]
+fn checks_pin_assignments_and_revision_without_partial_writes() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let place: Value =
+        serde_json::from_str(include_str!("../fixtures/imports/usb-uart-placement.json")).unwrap();
+    let mut edits = place.as_array().unwrap().clone();
+    edits.retain(|item| item["id"] != "J2");
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let original = fs::read(&project).unwrap();
+    for source in [
+        r#"{"version":2,"nets":[{"name":"GND","pins":["J1.GND"]}]}"#,
+        r#"{"version":1,"nets":[{"name":"GND","pins":["J1.GND"]},{"name":"TX","pins":["J1.BAD","X.1"]}]}"#,
+        r#"{"version":1,"nets":[{"name":"GND","pins":["J1.GND"]},{"name":"TX","pins":["J1.GND"]}]}"#,
+        r#"{"version":1,"nets":[{"name":"GND","pins":["J1.GND"]},{"name":"GND","pins":["U1.7"]}]}"#,
+    ] {
+        let path = dir.asset("net.json", source);
+        let preview = engine
+            .call("import", asset(1, "netlist", &path, true))
+            .unwrap();
+        assert_eq!(preview["ready"], false, "{preview}");
+        if source.contains("BAD") {
+            assert_eq!(
+                preview["preview"]["missing_mappings"],
+                json!(["J1.BAD", "X.1"])
+            );
+        }
+        assert!(
+            engine
+                .call("import", asset(1, "netlist", &path, false))
+                .is_err()
+        );
+        assert_eq!(fs::read(&project).unwrap(), original);
+    }
+    let valid = dir.asset(
+        "net.json",
+        r#"{"version":1,"nets":[{"name":"GND","pins":["J1.GND","U1.7"]}]}"#,
+    );
+    let stale = engine
+        .call("import", asset(0, "netlist", &valid, false))
+        .unwrap_err();
+    assert!(stale.to_string().contains("stale_revision"));
+    assert_eq!(fs::read(&project).unwrap(), original);
+    assert_eq!(
+        engine
+            .call("import", asset(1, "netlist", &valid, false))
+            .unwrap()["revision"],
+        2
+    );
+    let conflict = dir.asset(
+        "net.json",
+        r#"{"version":1,"nets":[{"name":"VBUS","pins":["J1.GND"]}]}"#,
+    );
+    assert!(
+        engine
+            .call("import", asset(2, "netlist", &conflict, false))
+            .unwrap_err()
+            .to_string()
+            .contains("assigned")
+    );
+}
+
+#[test]
+fn previews_are_read_only_and_cli_matches_the_engine() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let path = Path::new("fixtures/imports/usb-uart-outline.svg");
+    let expected = engine.call("import", asset(0, "svg", path, true)).unwrap();
+    let cli = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "import",
+            project.to_str().unwrap(),
+            "0",
+            "svg",
+            path.to_str().unwrap(),
+            "--preview",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&cli.stdout).unwrap(),
+        expected
+    );
+    assert_eq!(expected["ready"], true);
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+
+    let bad = dir.asset(
+        "outline.svg",
+        r#"<svg width="100%" height="27mm"><rect width="38" height="27"/></svg>"#,
+    );
+    let failed = engine.call("import", asset(0, "svg", &bad, true)).unwrap();
+    assert_eq!(failed["ready"], false);
+    assert!(
+        failed["preview"]["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("unit")
+    );
+    assert!(engine.call("import", asset(0, "svg", &bad, false)).is_err());
+    assert!(!project.exists());
+}
+
+#[test]
+fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let kicad = dir.asset("part.kicad_mod",r#"
+        (footprint "DEMO" (layer "F.Cu")
+          (pad "" smd oval (at 1 2 90) (size 2 1) (layers "F.Cu" "F.Mask"))
+          (pad "B" smd circle (at 3 1) (size 1 1) (layers "B.Cu"))
+          (pad "0" np_thru_hole circle (at -1 0) (size 1 1) (drill 1) (layers "*.Cu" "*.Mask"))
+          (fp_rect (start 0 0) (end 3 3) (stroke (width 0.15) (type solid)) (fill none) (layer "B.SilkS")))
+    "#);
+    let preview = engine
+        .call("import", asset(0, "kicad", &kicad, true))
+        .unwrap();
+    assert_eq!(preview["preview"]["units"], "mm");
+    assert_eq!(
+        preview["preview"]["missing_mappings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        engine
+            .call("import", asset(0, "kicad", &kicad, false))
+            .is_err()
+    );
+    assert!(!project.exists());
+    let mut request = asset(0, "kicad", &kicad, false);
+    request["options"] = json!({"pin_map":{"#1":"A"}});
+    engine.call("import", request).unwrap();
+    engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"place","id":"P1","part":"DEMO","library_revision":1,"at":[10,10],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    with_project(&project, false, |p| {
+        let board = p.board(2)?;
+        let local = &board.custom["DEMO"][&1];
+        assert_eq!(local.geometry.pad_numbers["A"], "");
+        assert_eq!(local.geometry.kicad_name.as_deref(), Some("DEMO"));
+        assert_eq!(local.geometry.hole_numbers, ["0"]);
+        assert_eq!(local.pads["A"].a, [1000, 2500]);
+        assert_eq!(local.pads["A"].b, [1000, 1500]);
+        assert!(local.source.contains("KiCad DEMO"));
+        let pad = board.pad("P1.A")?;
+        assert_eq!(
+            (pad.a, pad.b, pad.diameter, pad.side),
+            ([7500, 9000], [8500, 9000], 1000, Side::Bottom)
+        );
+        assert_eq!(board.pad("P1.B")?.side, Side::Top);
+        assert!(board.pad("P1.0").is_err());
+        assert_eq!(board.holes["P1.hole.1"].at, [10000, 11000]);
+        assert_eq!(board.silk.len(), 4);
+        assert!(board.silk.values().all(|line| line.side == Side::Top));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn kicad_rejects_rectangular_pads_and_slots() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let path = dir.asset(
+        "unsupported.kicad_mod",
+        r#"
+        (footprint "UNSUPPORTED"
+          (pad "1" smd rect (at 0 0) (size 2 1) (layers "F.Cu"))
+          (pad "2" thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu")))
+    "#,
+    );
+    let result = engine
+        .call("import", asset(0, "kicad", &path, true))
+        .unwrap();
+    assert_eq!(result["ready"], false);
+    assert_eq!(
+        result["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(
+        engine
+            .call("import", asset(0, "kicad", &path, false))
+            .is_err()
+    );
+    assert!(!dir.project().exists());
+}

@@ -117,6 +117,10 @@ pub struct Body {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct FootprintGeometry {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kicad_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hole_numbers: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pad_numbers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -129,7 +133,9 @@ pub struct FootprintGeometry {
 
 impl FootprintGeometry {
     fn is_empty(&self) -> bool {
-        self.pad_numbers.is_empty()
+        self.kicad_name.is_none()
+            && self.hole_numbers.is_empty()
+            && self.pad_numbers.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
             && self.body.is_none()

@@ -224,6 +224,14 @@ pub(super) fn parse(
         .map(|field| atom(field, 1))
         .transpose()?
         .unwrap_or(name);
+    let assembly = options.assembly.or_else(|| {
+        let attributes = root.field("attr")?;
+        attributes.iter().find_map(|item| match item.atom().ok()? {
+            "smd" => Some(Assembly::Smd),
+            "through_hole" => Some(Assembly::ThroughHole),
+            _ => None,
+        })
+    });
     let mut footprint = Footprint {
         id: options
             .id
@@ -234,8 +242,9 @@ pub(super) fn parse(
             .source
             .unwrap_or_else(|| format!("KiCad {name} ({})", path.display())),
         pads: BTreeMap::new(),
-        assembly: options.assembly,
+        assembly,
         geometry: FootprintGeometry {
+            kicad_name: Some(name.into()),
             body: options
                 .body
                 .map(|body| -> Result<_> {
@@ -274,6 +283,7 @@ pub(super) fn parse(
             }
         };
         if mechanical {
+            footprint.geometry.hole_numbers.push(number.into());
             footprint.geometry.holes.push(MechanicalHole {
                 at: spec.a,
                 diameter: spec.diameter,
