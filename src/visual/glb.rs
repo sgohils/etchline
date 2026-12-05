@@ -1,3 +1,4 @@
+mod bodies;
 mod container;
 mod mesh;
 
@@ -99,11 +100,14 @@ pub(crate) fn save(board: &Board, revision: u64, path: &Path, report: &Path) -> 
             }
         }
     }
+    let (approximate, missing) = bodies::add(&mut scene, board, &frame)?;
     let report_json = json!({
         "revision":revision,
         "approximations":["1.6 mm board and 35 um copper thickness are nominal",
-            "circular copper and bores are tessellated; drill plating, mask, and legend are omitted"],
-        "missing_component_models":board.components.keys().collect::<Vec<_>>(),
+            "circular copper and bores are tessellated; drill plating, mask, and legend are omitted",
+            "component envelopes and orientation marks are schematic"],
+        "approximate_component_bodies":approximate,
+        "missing_component_models":missing,
         "omitted_board_drills":omitted_drills,
         "omitted_copper":omitted_copper
     });
