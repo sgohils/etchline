@@ -363,10 +363,15 @@ pub(super) fn parse(
                 Ok(strokes) => footprint.geometry.silk.extend(strokes),
                 Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),
             }
-        } else {
+        } else if matches!(tag, "fp_text" | "property") {
             preview
                 .omissions
                 .push(format!("{tag} on {} omitted from legend", atom(layer, 1)?));
+        } else {
+            preview.unsupported_geometry.push(format!(
+                "{tag} on {} is not a supported legend stroke",
+                atom(layer, 1)?
+            ));
         }
     }
     preview.objects.insert(0, json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,

@@ -221,7 +221,8 @@ fn kicad_rejects_rectangular_pads_and_slots() {
         r#"
         (footprint "UNSUPPORTED"
           (pad "1" smd rect (at 0 0) (size 2 1) (layers "F.Cu"))
-          (pad "2" thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu")))
+          (pad "2" thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu"))
+          (fp_circle (center 0 0) (end 1 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS")))
     "#,
     );
     let result = engine
@@ -233,7 +234,7 @@ fn kicad_rejects_rectangular_pads_and_slots() {
             .as_array()
             .unwrap()
             .len(),
-        2
+        3
     );
     assert!(
         engine
