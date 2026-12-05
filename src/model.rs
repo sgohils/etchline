@@ -143,6 +143,12 @@ pub struct SilkLine {
     pub side: Side,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct MechanicalHole {
+    pub at: Point,
+    pub diameter: i32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     pub outline: Option<Rect>,
@@ -154,6 +160,8 @@ pub struct Board {
     pub vias: BTreeMap<String, Via>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk: BTreeMap<String, SilkLine>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub holes: BTreeMap<String, MechanicalHole>,
 }
 
 impl Board {
@@ -235,6 +243,11 @@ pub enum Edit {
         to: [f64; 2],
         width: f64,
     },
+    Hole {
+        id: String,
+        at: [f64; 2],
+        diameter: f64,
+    },
 }
 
 fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<()> {
@@ -257,6 +270,14 @@ pub fn edit(
 ) -> Result<()> {
     match edit {
         Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
+        Edit::Hole { id, at, diameter } => unique(
+            &mut board.holes,
+            id,
+            MechanicalHole {
+                at: point(at)?,
+                diameter: size(diameter)?,
+            },
+        )?,
         Edit::SilkLine {
             id,
             side,
