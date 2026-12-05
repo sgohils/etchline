@@ -193,17 +193,7 @@ pub fn with_project<T>(
         .write(true)
         .open(sibling(path, ".lock"))?;
     lock.lock()?;
-    let mut project = match Project::read(path) {
-        Ok(project) => project,
-        Err(error)
-            if error
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            Project::default()
-        }
-        Err(error) => return Err(error),
-    };
+    let mut project = read_snapshot(path)?;
     let result = action(&mut project)?;
     if save {
         write_atomic(path, |out| {
@@ -212,6 +202,20 @@ pub fn with_project<T>(
         })?;
     }
     Ok(result)
+}
+
+pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
+    match Project::read(path) {
+        Ok(project) => Ok(project),
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(Project::default())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Edit, Result, edit};
-use crate::project::with_project;
+use crate::project::{read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -33,6 +33,8 @@ struct Apply {
 struct Import {
     revision: u64,
     footprint: Edit,
+    #[serde(default)]
+    preview: bool,
 }
 
 #[derive(Deserialize)]
@@ -110,11 +112,9 @@ impl Engine {
                 let Import {
                     revision,
                     footprint,
+                    preview,
                 } = args(input)?;
-                if !matches!(footprint, Edit::Footprint { .. }) {
-                    return Err("import expects an Etchline footprint edit".into());
-                }
-                self.apply(revision, vec![footprint], None)
+                self.import(revision, preview, || crate::import::Plan::native(footprint))
             }
             "inspect" => {
                 let Selected { revision } = args(input)?;
@@ -165,6 +165,48 @@ impl Engine {
             }
             _ => Err(format!("unknown tool {name}").into()),
         }
+    }
+
+    fn import(
+        &self,
+        revision: u64,
+        preview: bool,
+        prepare: impl FnOnce() -> Result<crate::import::Plan>,
+    ) -> Result<Value> {
+        if !preview {
+            return with_project(&self.project, true, |project| {
+                project
+                    .apply(revision, |board| {
+                        let plan = prepare()?;
+                        if !plan.ready() {
+                            return Err(format!(
+                                "import blocked: {}",
+                                serde_json::to_string(&plan.preview)?
+                            )
+                            .into());
+                        }
+                        plan.execute(board)
+                    })
+                    .map(|()| json!({"revision":project.head()}))
+            });
+        }
+        let mut board = read_snapshot(&self.project)?.board(revision)?.clone();
+        let plan = prepare();
+        let (mut report, validation) = match plan {
+            Ok(mut plan) => {
+                let report = std::mem::take(&mut plan.preview);
+                let validation = plan.execute(&mut board);
+                (report, validation)
+            }
+            Err(error) => (crate::import::Preview::default(), Err(error)),
+        };
+        if let Err(error) = validation {
+            report.errors.push(error.to_string());
+        }
+        let ready = report.errors.is_empty()
+            && report.missing_mappings.is_empty()
+            && report.unsupported_geometry.is_empty();
+        Ok(json!({"revision":revision,"ready":ready,"preview":report}))
     }
 
     fn apply(&self, revision: u64, edits: Vec<Edit>, command: Option<&str>) -> Result<Value> {

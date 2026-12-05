@@ -6,7 +6,7 @@ use std::path::PathBuf;
 const USAGE: &str = "etchline <command> PROJECT\n\
     find PROJECT [QUERY]\n\
     apply PROJECT REVISION BATCH.json\n\
-    import PROJECT REVISION FOOTPRINT.json\n\
+    import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
@@ -50,11 +50,11 @@ fn run() -> Result<()> {
             None,
             json!({"revision":revision(rev)?,"edits":read_json(batch)?}),
         ),
-        ["import", path, rev, file] => (
+        ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
             "import",
             *path,
             None,
-            json!({"revision":revision(rev)?,"footprint":read_json(file)?}),
+            json!({"revision":revision(rev)?,"footprint":read_json(file)?,"preview":args.len() == 5}),
         ),
         ["route", path, rev, selector @ ..] => {
             let command = ["route"]
