@@ -98,6 +98,7 @@ pub(super) fn report(
         result["symbols"] = json!(sheet.symbols);
         result["layout"] = json!(sheet.layout);
         result["label_positions"] = json!(sheet.data.labels);
+        result["layout_diagnostics"] = super::svg::diagnostics(sheet);
         result["pins"] = json!(pins);
         result["nets"] = json!(board.nets);
     }

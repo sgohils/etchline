@@ -91,7 +91,21 @@ fn selected_revision_exports_valid_png_and_reopens_as_project() {
     let mut pixels = vec![0; image.output_buffer_size().unwrap()];
     let frame = image.next_frame(&mut pixels).unwrap();
     assert!(frame.width > frame.height);
-    assert!(pixels.as_chunks::<3>().0.contains(&[241, 209, 145]));
+    for color in [
+        [247, 216, 151],
+        [107, 175, 224],
+        [225, 161, 83],
+        [10, 15, 21],
+    ] {
+        assert!(pixels.as_chunks::<3>().0.contains(&color), "{color:?}");
+    }
+    let svg = engine.call("export", json!({"format":"svg"})).unwrap();
+    let source = std::fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(&source).unwrap();
+    assert!(
+        doc.descendants()
+            .any(|node| node.attribute("data-side") == Some("bottom") && node.text() == Some("R1"))
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

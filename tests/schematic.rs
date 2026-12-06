@@ -198,13 +198,24 @@ fn svg_layout_and_connections(bytes: &[u8], report: &Value) {
             .find(|node| node.attribute("class") == Some("net-label"));
         if nets.is_empty() {
             assert!(label.is_none(), "{pin}");
-        } else {
-            assert_eq!(label.unwrap().text().unwrap(), nets[0], "{pin}");
+        } else if let Some(label) = label {
+            assert_eq!(label.text().unwrap(), nets[0], "{pin}");
             assert_eq!(
                 node.children()
                     .filter(|node| node.attribute("stroke") == Some("#006652"))
                     .count(),
                 2
+            );
+        } else {
+            assert!(
+                doc.descendants()
+                    .any(|wire| wire.attribute("data-net") == Some(nets[0])
+                        && wire
+                            .attribute("data-endpoints")
+                            .unwrap()
+                            .split_whitespace()
+                            .any(|id| id == pin)),
+                "connected pin has neither a wire nor a label: {pin}"
             );
         }
         groups += 1;
@@ -444,6 +455,138 @@ fn apply(engine: &Engine, revision: u64, edits: Value) -> Value {
     engine
         .call("apply", json!({"revision":revision,"edits":edits}))
         .unwrap()
+}
+
+#[test]
+fn auto_layout_wires_short_links_and_keeps_manual_overrides_until_relayout() {
+    let run = Run::new("visual-layout", false);
+    let engine = Engine::new(run.root.join("led.etch"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json")).unwrap();
+    let long = "Z_INTENTIONALLY_LONG_NET_NAME_FOR_COLLISION_AND_VIEWBOX_TESTING";
+    apply(&engine, 0, edits);
+    let inspect = || report(&engine.call("inspect", json!({"view":"schematic"})).unwrap());
+    let svg = || {
+        read(
+            &engine
+                .call("export", json!({"format":"schematic"}))
+                .unwrap()["svg"],
+        )
+    };
+    let normal = svg();
+    let parsed = Document::parse(std::str::from_utf8(&normal).unwrap()).unwrap();
+    assert!(
+        parsed
+            .descendants()
+            .any(|n| n.attribute("class") == Some("wire"))
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"disconnect","net":"GND","pads":["D1.K","J1.GND"]},
+            {"op":"connect","net":long,"pads":["D1.K","J1.GND"]}
+        ]),
+    );
+    let auto = svg();
+    let parsed = Document::parse(std::str::from_utf8(&auto).unwrap()).unwrap();
+    assert!(
+        parsed
+            .descendants()
+            .any(|n| n.attribute("class") == Some("net-label") && n.text() == Some(long))
+    );
+    assert_eq!(svg(), auto);
+    assert_eq!(inspect()["layout_diagnostics"]["overlap_count"], 0);
+
+    apply(
+        &engine,
+        2,
+        json!([
+            {"op":"move_symbol","id":"D1","at":[10,10],"rotation":90},
+            {"op":"move_symbol","id":"R1","at":[10,10],"rotation":90},
+            {"op":"move_label","pin":"D1.K","at":[900,600]},
+            {"op":"move_label","pin":"J1.GND","at":[900,600]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let manual = inspect();
+    assert_eq!(manual["layout"]["D1"], json!({"at":[10,10],"rotation":90}));
+    assert_eq!(manual["label_positions"]["D1.K"], json!([900, 600]));
+    assert!(
+        manual["layout_diagnostics"]["overlap_count"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    let image = svg();
+    let parsed = Document::parse(std::str::from_utf8(&image).unwrap()).unwrap();
+    let root = parsed.root_element();
+    let box_values: Vec<i32> = root
+        .attribute("viewBox")
+        .unwrap()
+        .split_whitespace()
+        .map(|n| n.parse().unwrap())
+        .collect();
+    assert!(box_values[0] + box_values[2] > 900 + (long.len() as i32 * 8));
+    assert!(box_values[1] + box_values[3] > 600);
+    let pcb = |revision| {
+        etchline::project::with_project(&run.root.join("led.etch"), false, |project| {
+            let board = project.board(revision)?;
+            Ok((board.components.clone(), board.nets.clone()))
+        })
+        .unwrap()
+    };
+    apply(&engine, 3, json!([{"op":"relayout_schematic"}]));
+    assert_eq!(inspect()["label_positions"], json!({}));
+    assert_eq!(inspect()["layout_diagnostics"]["overlap_count"], 0);
+    assert_eq!(pcb(3), pcb(4));
+    assert_eq!(svg(), auto);
+}
+
+#[test]
+fn dense_layout_packs_related_port_symbols_into_readable_rows() {
+    let run = Run::new("dense-visual-layout", false);
+    let engine = Engine::new(run.root.join("dense.etch"), None);
+    let mut edits =
+        vec![json!({"op":"add_component","id":"U1","part":"FT232RL","library_revision":1})];
+    for i in 1..=4 {
+        let port = format!("J{i}");
+        edits.push(json!({"op":"add_component","id":port,"part":"USB-CABLE","library_revision":1}));
+        for (pin, row) in [("DM", 0), ("DP", 1)] {
+            let index = 2 * i + row;
+            let resistor = format!("R{index}");
+            edits.push(
+                json!({"op":"add_component","id":resistor,"part":"R-0805","library_revision":1}),
+            );
+            edits.push(json!({"op":"connect","net":format!("SIG{index}"),
+                "pads":[format!("U1.{index}"),format!("{port}.{pin}"),format!("{resistor}.1")]}));
+        }
+    }
+    apply(&engine, 0, json!(edits));
+    let result = report(&engine.call("inspect", json!({"view":"schematic"})).unwrap());
+    assert_eq!(result["layout_diagnostics"]["overlap_count"], 0);
+    for i in 1..=4 {
+        let port = &result["layout"][format!("J{i}")]["at"];
+        for row in 0..=1 {
+            let resistor = &result["layout"][format!("R{}", 2 * i + row)]["at"];
+            let distance: i64 = (0..2)
+                .map(|axis| (port[axis].as_i64().unwrap() - resistor[axis].as_i64().unwrap()).abs())
+                .sum();
+            assert!(distance < 350, "R near its corresponding port");
+        }
+    }
+    let file = engine
+        .call("export", json!({"format":"schematic"}))
+        .unwrap();
+    let svg = std::fs::read_to_string(file["svg"].as_str().unwrap()).unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let bounds: Vec<i32> = doc
+        .root_element()
+        .attribute("viewBox")
+        .unwrap()
+        .split_whitespace()
+        .map(|item| item.parse().unwrap())
+        .collect();
+    assert!(bounds[2] >= bounds[3], "wide layout: {bounds:?}");
 }
 
 #[test]

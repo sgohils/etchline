@@ -327,18 +327,22 @@ fn glb(path: &Path, depth: f32) -> Vec<(String, Vec<Triangle>)> {
     glb.default_scene()
         .unwrap()
         .nodes()
-        .map(|node| {
-            let primitive = node.mesh().unwrap().primitives().next().unwrap();
-            let reader = primitive.reader(|_| Some(blob));
-            let positions: Vec<_> = reader
-                .read_positions()
-                .unwrap()
-                .map(|[x, y, z]| [x * 1000.0, depth - z * 1000.0, y * 1000.0 + 0.8])
+        .filter_map(|node| {
+            let positions: Vec<_> = node
+                .mesh()?
+                .primitives()
+                .flat_map(|primitive| {
+                    primitive
+                        .reader(|_| Some(blob))
+                        .read_positions()
+                        .unwrap()
+                        .map(|[x, y, z]| [x * 1000.0, depth - z * 1000.0, y * 1000.0 + 0.8])
+                })
                 .collect();
-            (
+            Some((
                 node.name().unwrap().into(),
                 positions.as_chunks::<3>().0.to_vec(),
-            )
+            ))
         })
         .collect()
 }

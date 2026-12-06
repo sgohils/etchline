@@ -1,11 +1,31 @@
+mod dense;
+
 use super::{Artwork, Kind, Pose, Sheet, Symbol};
 use crate::model::{Point, Result, Side, placed_point};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
 
 const INK: &str = "#172637";
 const NET: &str = "#006652";
+const MUTED: &str = "#40596b";
+const PAPER: &str = "#fcfdfc";
+
+fn text_width(value: &str, size: i32) -> i32 {
+    // Reserve a full em for glyphs that can use a fallback font.
+    value
+        .chars()
+        .map(|c| {
+            if c.is_ascii() {
+                (size * 2 + 2) / 3
+            } else {
+                size
+            }
+        })
+        .sum()
+}
 
 #[derive(Debug, Clone, Copy)]
 struct Bounds {
@@ -27,12 +47,33 @@ impl Bounds {
             self.max[axis] = self.max[axis].max(value);
         }
     }
+
+    fn overlaps(self, other: Self) -> bool {
+        (0..2).all(|axis| self.min[axis] < other.max[axis] && other.min[axis] < self.max[axis])
+    }
+
+    fn translated(mut self, at: Point) -> Self {
+        for (i, offset) in at.into_iter().enumerate() {
+            self.min[i] += offset;
+            self.max[i] += offset;
+        }
+        self
+    }
+
+    fn padded(mut self, margin: i32) -> Self {
+        for axis in 0..2 {
+            self.min[axis] -= margin;
+            self.max[axis] += margin;
+        }
+        self
+    }
 }
 
 struct Drawing {
     xml: String,
     bounds: Bounds,
     measure: bool,
+    ink: Vec<(String, Bounds)>,
 }
 
 impl Drawing {
@@ -41,6 +82,7 @@ impl Drawing {
             xml: String::new(),
             bounds: Bounds::at(at),
             measure,
+            ink: Vec::new(),
         }
     }
 
@@ -68,6 +110,15 @@ impl Drawing {
         }
     }
 
+    fn body(&mut self, a: Point, b: Point, fill: &str) {
+        self.rect(a, b, fill);
+        if !self.measure {
+            let mut bounds = Bounds::at(a);
+            bounds.include(b);
+            self.ink.push((String::new(), bounds));
+        }
+    }
+
     fn text(&mut self, at: Point, value: &str, size: i32, anchor: i32, color: &str, class: &str) {
         self.oriented_text(at, value, size, [anchor, 0], color, class);
     }
@@ -81,30 +132,27 @@ impl Drawing {
         color: &str,
         class: &str,
     ) {
-        // Monospace ASCII occupies about 0.6 em. Reserve a full em for non-ASCII glyphs.
-        let width: i32 = value
-            .chars()
-            .map(|c| {
-                if c.is_ascii() {
-                    (size * 2 + 2) / 3
-                } else {
-                    size
-                }
-            })
-            .sum();
+        let width = text_width(value, size);
         let left = match anchor {
             -1 => -width,
             1 => 0,
             _ => -width / 2,
         };
-        if rotation == -90 {
-            self.bounds.include([x - size, y - left - width]);
-            self.bounds.include([x + 4, y - left]);
+        let bounds = if rotation == -90 {
+            Bounds {
+                min: [x - size, y - left - width],
+                max: [x + 3, y - left],
+            }
         } else {
-            self.bounds.include([x + left, y - size]);
-            self.bounds.include([x + left + width, y + 4]);
-        }
+            Bounds {
+                min: [x + left, y - size],
+                max: [x + left + width, y + 3],
+            }
+        };
+        self.bounds.include(bounds.min);
+        self.bounds.include(bounds.max);
         if !self.measure {
+            self.ink.push((value.into(), bounds));
             let anchor = match anchor {
                 -1 => "end",
                 1 => "start",
@@ -176,7 +224,13 @@ fn body(symbol: &Symbol<'_>) -> Bounds {
     }
 }
 
-fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool) -> Drawing {
+fn draw_symbol(
+    sheet: &Sheet<'_>,
+    symbol: &Symbol<'_>,
+    pose: Pose,
+    measure: bool,
+    wired: &BTreeSet<String>,
+) -> Drawing {
     let mut draw = Drawing::new(pose.at, measure);
     let pt = |p| placed_point(p, pose.at, pose.rotation, Side::Top);
     let artwork = symbol.definition.artwork;
@@ -199,7 +253,7 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
                 draw.line(pt([x, -13]), pt([x, 13]), INK);
             }
         }
-        Artwork::Resistor => draw.rect(pt([-18, -9]), pt([18, 9]), "#fff"),
+        Artwork::Resistor => draw.body(pt([-18, -9]), pt([18, 9]), PAPER),
         Artwork::Led => {
             for (a, b) in [
                 ([-12, -11], [-12, 11]),
@@ -216,9 +270,13 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
                 draw.line(pt(a), pt(b), INK);
             }
         }
-        _ => draw.rect(pt(bounds.min), pt(bounds.max), "#f2f6fa"),
+        _ => draw.body(pt(bounds.min), pt(bounds.max), "#edf2f4"),
+    }
+    if !measure && matches!(artwork, Artwork::Capacitor | Artwork::Led) {
+        draw.ink.push((String::new(), draw.bounds.padded(1)));
     }
     let heading_x = (draw.bounds.min[0] + draw.bounds.max[0]) / 2;
+    let top = draw.bounds.min[1];
 
     for pin in &symbol.definition.pins {
         let endpoint = format!("{}.{}", symbol.reference, pin.number);
@@ -268,7 +326,7 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
                 (tip[1] + inside[1]) / 2 - dx.abs() * 5,
             ],
             &pin.number,
-            11,
+            10,
             [0, text_rotation],
             INK,
             "pin-number",
@@ -278,14 +336,14 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
             draw.oriented_text(
                 [label[0] + dy.abs() * 5, label[1] + dx.abs() * 5],
                 &pin.label,
-                13,
+                12,
                 [dy - dx, text_rotation],
                 INK,
                 "pin-label",
             );
         }
 
-        if !nets.is_empty() {
+        if !nets.is_empty() && !wired.contains(&endpoint) {
             let (at, orientation) =
                 if let Some(at) = sheet.data.labels.get(&endpoint).filter(|_| !measure) {
                     let anchor = if at[0] < tip[0] { -1 } else { 1 };
@@ -305,7 +363,7 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
                         [dx - dy, text_rotation],
                     )
                 };
-            draw.oriented_text(at, &nets.join(" / "), 13, orientation, NET, "net-label");
+            draw.oriented_text(at, &nets.join(" / "), 12, orientation, NET, "net-label");
         }
         if marked {
             let [x, y] = tip;
@@ -316,80 +374,389 @@ fn draw_symbol(sheet: &Sheet<'_>, symbol: &Symbol<'_>, pose: Pose, measure: bool
             draw.xml.push_str("</g>\n");
         }
     }
-    let heading_y = draw.bounds.min[1] - 11;
+    // Keep IDs and descriptions separate. Symbol definitions without a value
+    // expose the catalog name and stable part ID.
+    let heading_y = top - 12;
+    let name = symbol.definition.name.as_str();
     draw.text(
-        [heading_x, heading_y - 19],
+        [heading_x, heading_y - 16],
         symbol.reference,
         16,
         0,
         INK,
         "reference",
     );
-    draw.text(
-        [heading_x, heading_y],
-        &symbol.definition.name,
-        13,
-        0,
-        INK,
-        "part",
-    );
+    if name == symbol.part {
+        draw.text([heading_x, heading_y], symbol.part, 11, 0, MUTED, "part");
+    } else {
+        let leading = text_width(name, 12) + 9;
+        let start = heading_x - (leading + text_width(symbol.part, 11)) / 2;
+        draw.text([start, heading_y], name, 12, 1, INK, "value");
+        draw.text(
+            [start + leading, heading_y],
+            symbol.part,
+            11,
+            1,
+            MUTED,
+            "part",
+        );
+    }
     if !measure {
         draw.xml.push_str("</g>\n");
     }
     draw
 }
 
-pub(super) fn arrange(sheet: &mut Sheet<'_>) {
-    let mut missing: Vec<_> = sheet
-        .symbols
-        .iter()
-        .filter(|symbol| !sheet.layout.contains_key(symbol.reference))
-        .collect();
-    if missing.is_empty() {
-        return;
-    }
-    missing.sort_by_key(|symbol| {
-        (
-            match symbol.definition.artwork {
-                Artwork::Box => 0,
-                Artwork::Connector => 1,
-                _ => 2,
-            },
-            symbol.reference,
-        )
-    });
-    let mut cursor = [32, 76];
-    // New symbols occupy fresh space below saved poses, which are never shifted.
-    for symbol in &sheet.symbols {
-        if let Some(pose) = sheet.layout.get(symbol.reference) {
-            let bounds = draw_symbol(sheet, symbol, *pose, false).bounds;
-            cursor[1] = cursor[1].max(bounds.max[1] + 46);
+struct Endpoint {
+    symbol: usize,
+    id: String,
+    at: Point,
+    direct: bool,
+}
+
+fn connections(sheet: &Sheet<'_>) -> BTreeMap<String, Vec<Endpoint>> {
+    let mut nets = BTreeMap::<String, Vec<Endpoint>>::new();
+    for (index, symbol) in sheet.symbols.iter().enumerate() {
+        for pin in &symbol.definition.pins {
+            let Some(pad) = symbol.mapped_pad(pin) else {
+                continue;
+            };
+            let names = sheet.nets_for(symbol.reference, pad);
+            let id = format!("{}.{}", symbol.reference, pin.number);
+            for net in names {
+                nets.entry((*net).to_owned()).or_default().push(Endpoint {
+                    symbol: index,
+                    id: id.clone(),
+                    at: pin.at,
+                    direct: names.len() == 1
+                        && pin.kind != Kind::NoConnect
+                        && !sheet.data.no_connects.contains(&id)
+                        && !sheet.data.labels.contains_key(&id),
+                });
+            }
         }
     }
-    let mut row_bottom = cursor[1];
-    for symbol in missing {
-        let pose = Pose {
+    nets
+}
+
+fn point(pose: Pose, local: Point) -> Point {
+    placed_point(local, pose.at, pose.rotation, Side::Top)
+}
+
+fn direction(pose: Pose, at: Point) -> Point {
+    let tip = point(pose, at);
+    let step = point(pose, [at[0] + at[0].signum(), at[1]]);
+    [step[0] - tip[0], step[1] - tip[1]]
+}
+
+fn supply(net: &str) -> bool {
+    [
+        "GND", "VBUS", "VCC", "VDD", "VSS", "VIN", "3V3", "V3V3", "5V",
+    ]
+    .iter()
+    .any(|name| net.eq_ignore_ascii_case(name))
+}
+
+pub(super) fn arrange(sheet: &mut Sheet<'_>) {
+    if sheet
+        .symbols
+        .iter()
+        .all(|s| sheet.layout.contains_key(s.reference))
+    {
+        return;
+    }
+    let nets = connections(sheet);
+    if sheet.symbols.len() >= 12
+        && sheet.layout.is_empty()
+        && sheet.data.labels.is_empty()
+        && dense::arrange(sheet, &nets)
+    {
+        return;
+    }
+    let mut occupied: BTreeMap<_, _> = sheet
+        .symbols
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            sheet.layout.get(s.reference).map(|pose| {
+                (
+                    i,
+                    draw_symbol(sheet, s, *pose, false, &BTreeSet::new()).bounds,
+                )
+            })
+        })
+        .collect();
+    let kind = |s: &Symbol<'_>| match s.definition.artwork {
+        Artwork::Box => 0,
+        Artwork::Connector => 1,
+        Artwork::Generic => 2,
+        _ => 3,
+    };
+    let mut supply_only = vec![false; sheet.symbols.len()];
+    let mut signal = vec![false; sheet.symbols.len()];
+    for (net, endpoints) in &nets {
+        let supply = supply(net);
+        for pin in endpoints {
+            if supply {
+                supply_only[pin.symbol] = true;
+            } else {
+                signal[pin.symbol] = true;
+            }
+        }
+    }
+    for (i, symbol) in sheet.symbols.iter().enumerate() {
+        supply_only[i] &= !signal[i] && matches!(symbol.definition.artwork, Artwork::Capacitor);
+    }
+    let mut missing: BTreeSet<_> = (0..sheet.symbols.len())
+        .filter(|i| !occupied.contains_key(i))
+        .collect();
+    while !missing.is_empty() {
+        let unplaced = &missing;
+        let link = nets
+            .iter()
+            .filter(|(_, endpoints)| endpoints.len() <= 8)
+            .flat_map(|(net, endpoints)| {
+                endpoints
+                    .iter()
+                    .filter(|pin| occupied.contains_key(&pin.symbol))
+                    .flat_map(move |anchor| {
+                        endpoints
+                            .iter()
+                            .filter(|pin| unplaced.contains(&pin.symbol))
+                            .map(move |pin| (net, endpoints.len(), anchor, pin))
+                    })
+            })
+            .min_by_key(|(net, count, anchor, pin)| {
+                (
+                    supply_only[pin.symbol],
+                    net.eq_ignore_ascii_case("gnd"),
+                    *count,
+                    kind(&sheet.symbols[pin.symbol]),
+                    sheet.symbols[anchor.symbol].reference,
+                    net.as_str(),
+                    pin.id.as_str(),
+                )
+            });
+        let index = link.map(|(_, _, _, pin)| pin.symbol).unwrap_or_else(|| {
+            *missing
+                .iter()
+                .min_by_key(|i| (kind(&sheet.symbols[**i]), sheet.symbols[**i].reference))
+                .unwrap()
+        });
+        let symbol = &sheet.symbols[index];
+        let mut pose = Pose {
             at: [0, 0],
             rotation: 0,
         };
-        let Bounds { min, max } = draw_symbol(sheet, symbol, pose, true).bounds;
-        if cursor[0] > 32 && cursor[0] + max[0] - min[0] > 1050 {
-            cursor = [32, row_bottom + 38];
+        if let Some((_, _, anchor, pin)) = link {
+            let neighbor = sheet.layout[sheet.symbols[anchor.symbol].reference];
+            let dir = direction(neighbor, anchor.at)[0];
+            if dir != 0 && pin.at[0].signum() == dir {
+                pose.rotation = 180;
+            }
+            let [x, y] = point(neighbor, anchor.at);
+            let local = point(pose, pin.at);
+            pose.at = [x + dir * 36 - local[0], y - local[1]];
+        } else if matches!(symbol.definition.artwork, Artwork::Connector) {
+            pose.rotation = 180;
         }
-        let at = [cursor[0] - min[0], cursor[1] - min[1]];
-        sheet
-            .layout
-            .insert(symbol.reference.into(), Pose { at, ..pose });
-        cursor[0] += max[0] - min[0] + 48;
-        row_bottom = row_bottom.max(at[1] + max[1]);
+        if supply_only[index] {
+            pose.rotation = 0;
+        }
+        let extent = draw_symbol(
+            sheet,
+            symbol,
+            Pose { at: [0, 0], ..pose },
+            true,
+            &BTreeSet::new(),
+        )
+        .bounds;
+        let clear = |at| {
+            let candidate = extent.translated(at).padded(9);
+            occupied.values().all(|bounds| !candidate.overlaps(*bounds))
+        };
+        let origin = pose.at;
+        let side = link
+            .map_or(1, |(_, _, anchor, _)| {
+                direction(
+                    sheet.layout[sheet.symbols[anchor.symbol].reference],
+                    anchor.at,
+                )[0]
+            })
+            .clamp(-1, 1);
+        let side = if side == 0 { 1 } else { side };
+        let linked_at = [0, 48, -48, 96, -96, 144, -144].into_iter().find_map(|dy| {
+            (0..=7)
+                .map(|column| [origin[0] + side * column * 24, origin[1] + dy])
+                .find(|&at| clear(at))
+        });
+        let fallback = || {
+            [
+                -extent.min[0],
+                occupied
+                    .values()
+                    .map(|b| b.max[1])
+                    .max()
+                    .unwrap_or_default()
+                    + 32
+                    - extent.min[1],
+            ]
+        };
+        pose.at = if supply_only[index] {
+            let baseline = occupied
+                .iter()
+                .filter(|(i, _)| !supply_only[**i])
+                .map(|(_, bounds)| bounds.max[1])
+                .max()
+                .unwrap_or_default()
+                + 36;
+            let left = occupied
+                .values()
+                .map(|b| b.min[0])
+                .min()
+                .unwrap_or_default();
+            let at = [left - extent.min[0], baseline - extent.min[1]];
+            (0..=48)
+                .map(|step| [at[0] + 24 * step, at[1]])
+                .find(|&at| clear(at))
+                .unwrap_or_else(fallback)
+        } else {
+            linked_at.unwrap_or_else(fallback)
+        };
+        occupied.insert(index, extent.translated(pose.at));
+        sheet.layout.insert(symbol.reference.into(), pose);
+        missing.remove(&index);
     }
 }
 
+struct Wire {
+    a: Point,
+    b: Point,
+    net: String,
+    pins: [String; 2],
+}
+
+fn wires(sheet: &Sheet<'_>) -> Vec<Wire> {
+    let mut net_counts = BTreeMap::new();
+    for names in sheet.nets.values() {
+        for name in names {
+            *net_counts.entry(*name).or_insert(0) += 1;
+        }
+    }
+    let occupied: Vec<_> = sheet
+        .symbols
+        .iter()
+        .map(|symbol| {
+            draw_symbol(
+                sheet,
+                symbol,
+                sheet.layout[symbol.reference],
+                false,
+                &BTreeSet::new(),
+            )
+            .bounds
+        })
+        .collect();
+    let mut wires: Vec<Wire> = Vec::new();
+    for (net, endpoints) in connections(sheet) {
+        let [first, second] = endpoints.as_slice() else {
+            continue;
+        };
+        if net_counts.get(net.as_str()) != Some(&2)
+            || !first.direct
+            || !second.direct
+            || first.symbol == second.symbol
+        {
+            continue;
+        }
+        let place = |pin: &Endpoint| sheet.layout[sheet.symbols[pin.symbol].reference];
+        let a = point(place(first), first.at);
+        let b = point(place(second), second.at);
+        let delta = [b[0] - a[0], b[1] - a[1]];
+        let length = delta[0].abs() + delta[1].abs();
+        if !(16..=225).contains(&length)
+            || delta != direction(place(first), first.at).map(|d| d * length)
+            || delta != direction(place(second), second.at).map(|d| -d * length)
+        {
+            continue;
+        }
+        let area = |a, b| {
+            let mut bounds = Bounds::at(a);
+            bounds.include(b);
+            bounds.padded(3)
+        };
+        let bounds = area(a, b);
+        if occupied
+            .iter()
+            .enumerate()
+            .any(|(i, other)| i != first.symbol && i != second.symbol && bounds.overlaps(*other))
+            || wires
+                .iter()
+                .any(|wire| bounds.overlaps(area(wire.a, wire.b)))
+        {
+            continue;
+        }
+        wires.push(Wire {
+            a,
+            b,
+            net,
+            pins: [first.id.clone(), second.id.clone()],
+        });
+    }
+    wires
+}
+
+fn drawings(sheet: &Sheet<'_>, wires: &[Wire]) -> Vec<Drawing> {
+    let wired = wires.iter().flat_map(|wire| wire.pins.clone()).collect();
+    sheet
+        .symbols
+        .iter()
+        .map(|symbol| draw_symbol(sheet, symbol, sheet.layout[symbol.reference], false, &wired))
+        .collect()
+}
+
+pub(super) fn diagnostics(sheet: &Sheet<'_>) -> Value {
+    let drawings = drawings(sheet, &wires(sheet));
+    let mut issues = Vec::new();
+    let mut count = 0;
+    for (i, draw) in drawings.iter().enumerate() {
+        for (j, other) in drawings[..=i].iter().enumerate() {
+            if i != j && !draw.bounds.overlaps(other.bounds) {
+                continue;
+            }
+            for (k, (first, bounds)) in draw.ink.iter().enumerate() {
+                let prior = if i == j { &other.ink[..k] } else { &other.ink };
+                for (second, region) in prior {
+                    // Pin labels belong inside their own symbol body.
+                    if i == j && (first.is_empty() || second.is_empty()) {
+                        continue;
+                    }
+                    if bounds.overlaps(*region) {
+                        count += 1;
+                        if issues.len() < 64 {
+                            issues.push(json!({"code":"layout_overlap",
+                                "symbols":[sheet.symbols[i].reference,sheet.symbols[j].reference],
+                                "text":[first,second]}));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    json!({"overlap_count":count,"issues":issues})
+}
+
 pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
+    let wires = wires(sheet);
     let mut bounds = None::<Bounds>;
     let mut artwork = String::new();
-    for symbol in &sheet.symbols {
-        let draw = draw_symbol(sheet, symbol, sheet.layout[symbol.reference], false);
+    for wire in &wires {
+        let [x1, y1] = wire.a;
+        let [x2, y2] = wire.b;
+        writeln!(artwork, r#"<line class="wire" data-net="{}" data-endpoints="{} {}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{NET}"/>"#,
+            escape(&wire.net), escape(&wire.pins[0]), escape(&wire.pins[1])).unwrap();
+    }
+    for draw in drawings(sheet, &wires) {
         let bounds = bounds.get_or_insert(draw.bounds);
         bounds.include(draw.bounds.min);
         bounds.include(draw.bounds.max);
@@ -400,31 +767,27 @@ pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
         max: [right, bottom],
     } = bounds.unwrap_or_else(|| Bounds::at([0, 0]));
     let mut legend = Drawing::new([x, y], false);
+    legend.text([x, y - 43], "Schematic", 21, 1, INK, "sheet-title");
     legend.text(
-        [x + 12, y - 35],
-        "Etchline schematic",
-        19,
+        [x, y - 22],
+        "Matching labels join nets · × no-connect",
+        11,
         1,
-        INK,
-        "sheet-title",
-    );
-    legend.text(
-        [x + 12, y - 12],
-        "Matching net labels are electrically joined. An X marks no-connect.",
-        13,
-        1,
-        INK,
+        MUTED,
         "legend",
     );
-    let [left, top] = [x - 24, y - 68];
-    let width = right.max(legend.bounds.max[0]) - left + 24;
-    let height = bottom - top + 26;
+    let [left, top] = [x - 28, y - 83];
+    let width = right.max(legend.bounds.max[0]) - left + 28;
+    let height = bottom - top + 28;
+    let (header_right, rule_y) = (left + width - 28, y - 13);
     crate::project::publish_atomic(path, |out| {
         writeln!(
             out,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" width="{width}" height="{height}" role="img" aria-label="Etchline schematic">
-<rect x="{left}" y="{top}" width="{width}" height="{height}" fill="#fff"/>
-<g font-family="monospace" stroke-width="1.7" stroke-linecap="round">
+<rect x="{left}" y="{top}" width="{width}" height="{height}" fill="{PAPER}"/>
+<style>.sheet-title,.reference{{font-weight:700}}.pin-number{{fill:#506776}}.wire{{stroke-width:2}}</style>
+<line x1="{x}" y1="{rule_y}" x2="{header_right}" y2="{rule_y}" stroke="#c9d5da"/>
+<g font-family="Consolas,monospace" stroke-width="1.65" stroke-linecap="round">
 {}{}</g>
 </svg>"##,
             legend.xml, artwork

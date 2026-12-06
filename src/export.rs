@@ -1,26 +1,35 @@
 use crate::geometry::{self, Copper, point_distance};
 use crate::model::{Board, Point, Result, Side};
 use crate::project::{Project, publish_atomic};
+use crate::visual::preview::{self, Color};
+use font8x8::{BASIC_FONTS, UnicodeFonts};
 use serde_json::{Value, json};
 use std::path::Path;
 
-const MARGIN: u32 = 22;
-const BACKGROUND: [u8; 3] = [18, 25, 35];
-const HOLE: [u8; 3] = [11, 16, 22];
+const MARGIN: u32 = 24;
+const KEY: [(&str, Color); 6] = [
+    ("Top", preview::TOP),
+    ("Bottom", preview::BOTTOM),
+    ("Pad", preview::PAD),
+    ("Via", preview::VIA),
+    ("Drill", preview::DRILL),
+    ("Silk", preview::SILK),
+];
 
 struct Raster {
     width: u32,
     height: u32,
     scale: f64,
     origin: Point,
+    offset: Point,
     pixels: Vec<u8>,
 }
 
 impl Raster {
     fn position(&self, p: Point) -> Point {
         [
-            (f64::from(p[0] - self.origin[0]) * self.scale).round() as i32 + MARGIN as i32,
-            (f64::from(p[1] - self.origin[1]) * self.scale).round() as i32 + MARGIN as i32,
+            (f64::from(p[0] - self.origin[0]) * self.scale).round() as i32 + self.offset[0],
+            (f64::from(p[1] - self.origin[1]) * self.scale).round() as i32 + self.offset[1],
         ]
     }
 
@@ -34,17 +43,74 @@ impl Raster {
     fn shape(&mut self, copper: Copper, color: [u8; 3]) {
         let (a, b) = (self.position(copper.a), self.position(copper.b));
         let radius = (copper.radius * self.scale).max(0.75);
-        let bound = radius.ceil() as i32;
+        let bound = (radius + 0.5).ceil() as i32;
         for y in
             (a[1].min(b[1]) - bound).max(0)..=(a[1].max(b[1]) + bound).min(self.height as i32 - 1)
         {
             for x in (a[0].min(b[0]) - bound).max(0)
                 ..=(a[0].max(b[0]) + bound).min(self.width as i32 - 1)
             {
-                if point_distance([x, y], a, b) <= radius {
+                let coverage = radius + 0.5 - point_distance([x, y], a, b);
+                if coverage >= 1.0 {
                     self.pixel(x, y, color);
+                } else if coverage > 0.0 {
+                    let offset = (y as usize * self.width as usize + x as usize) * 3;
+                    let mixed = std::array::from_fn(|i| {
+                        let old = f64::from(self.pixels[offset + i]);
+                        (old + (f64::from(color[i]) - old) * coverage).round() as u8
+                    });
+                    self.pixel(x, y, mixed);
                 }
             }
+        }
+    }
+
+    fn text(&mut self, [x, y]: Point, text: &str, color: Color, zoom: i32) {
+        for (i, character) in text.chars().enumerate() {
+            let Some(glyph) = BASIC_FONTS.get(character) else {
+                continue;
+            };
+            for (row, bits) in glyph.into_iter().enumerate() {
+                for col in 0..8 {
+                    if bits & (1 << col) == 0 {
+                        continue;
+                    }
+                    for dy in 0..zoom {
+                        for dx in 0..zoom {
+                            self.pixel(
+                                x + (i as i32 * 8 + col) * zoom + dx,
+                                y + row as i32 * zoom + dy,
+                                color,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn key(&mut self, y: i32) {
+        let width: i32 = KEY
+            .iter()
+            .map(|(name, _)| 34 + name.len() as i32 * 16)
+            .sum();
+        let mut x = (self.width as i32 - width) / 2 + 7;
+        for (name, color) in KEY {
+            for dy in 2..13 {
+                for dx in 0..12 {
+                    self.pixel(
+                        x + dx,
+                        y + dy,
+                        if name == "Drill" && (dy == 2 || dy == 12 || dx == 0 || dx == 11) {
+                            preview::NON_PLATED
+                        } else {
+                            color
+                        },
+                    );
+                }
+            }
+            self.text([x + 18, y], name, preview::SILK, 2);
+            x += 34 + name.len() as i32 * 16;
         }
     }
 }
@@ -56,20 +122,23 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
         outline.max[1] - outline.min[1],
     ];
     let scale = (1040.0 / f64::from(dx.max(dy))).min(0.045);
+    let board_width = (f64::from(dx) * scale).ceil() as u32;
+    let width = (board_width + 2 * MARGIN + 1).max(612);
     let mut canvas = Raster {
-        width: (f64::from(dx) * scale).ceil() as u32 + 2 * MARGIN + 1,
-        height: (f64::from(dy) * scale).ceil() as u32 + 2 * MARGIN + 1,
+        width,
+        height: (f64::from(dy) * scale).ceil() as u32 + 2 * MARGIN + 37,
         scale,
         origin: outline.min,
+        offset: [((width - board_width) / 2) as i32, MARGIN as i32],
         pixels: Vec::new(),
     };
-    canvas.pixels = BACKGROUND.repeat((canvas.width * canvas.height) as usize);
+    canvas.pixels = preview::SURROUND.repeat((canvas.width * canvas.height) as usize);
     let [x0, y0] = canvas.position(outline.min);
     let [x1, y1] = canvas.position(outline.max);
     for y in y0..=y1 {
         for x in x0..=x1 {
             let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
-            canvas.pixel(x, y, if edge { [104, 158, 139] } else { [29, 64, 60] });
+            canvas.pixel(x, y, if edge { preview::EDGE } else { preview::BOARD });
         }
     }
     for rect in board.keepouts.values() {
@@ -84,28 +153,62 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
         }
     }
     let items = geometry::items(board);
-    for (side, color) in [(Side::Bottom, [102, 166, 216]), (Side::Top, [239, 171, 89])] {
+    for side in [Side::Bottom, Side::Top] {
         for item in items.iter().filter(|item| item.copper.side == Some(side)) {
+            canvas.shape(item.copper, preview::copper(item, side));
+        }
+    }
+    for side in [Side::Bottom, Side::Top] {
+        for line in board.silk.values().filter(|line| line.side == side) {
             canvas.shape(
-                item.copper,
-                if item.id.starts_with("track/") {
-                    color
-                } else {
-                    [241, 209, 145]
+                Copper {
+                    a: line.a,
+                    b: line.b,
+                    radius: f64::from(line.width) / 2.0,
+                    side: Some(side),
                 },
+                preview::legend_color(side),
             );
         }
     }
     for item in items.iter().filter(|item| item.drill.is_some()) {
-        canvas.shape(item.copper, [240, 218, 160]);
+        canvas.shape(item.copper, preview::copper(item, Side::Top));
         canvas.shape(
             Copper {
                 radius: f64::from(item.drill.unwrap_or_default()) / 2.0,
                 ..item.copper
             },
-            HOLE,
+            preview::DRILL,
         );
     }
+    for hole in board.holes.values() {
+        let bore = Copper {
+            a: hole.at,
+            b: hole.at,
+            side: None,
+            radius: f64::from(hole.diameter) / 2.0,
+        };
+        canvas.shape(
+            Copper {
+                radius: bore.radius + 1.0 / scale,
+                ..bore
+            },
+            preview::NON_PLATED,
+        );
+        canvas.shape(bore, preview::DRILL);
+    }
+    for reference in preview::references(board, outline, &items) {
+        let size = (f64::from(reference.height) * scale / 8.0).round() as i32;
+        if size >= 1 {
+            canvas.text(
+                canvas.position(reference.at),
+                reference.text,
+                preview::legend_color(reference.side),
+                size,
+            );
+        }
+    }
+    canvas.key(y1 + 23);
     publish_atomic(path, |out| {
         let mut encoder = png::Encoder::new(out, canvas.width, canvas.height);
         encoder.set_color(png::ColorType::Rgb);

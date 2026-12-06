@@ -307,6 +307,7 @@ pub enum Edit {
         net: String,
     },
     GenerateSchematic,
+    RelayoutSchematic,
     DefineSymbol {
         id: String,
         name: String,
@@ -471,6 +472,7 @@ pub fn edit(
 ) -> Result<()> {
     match edit {
         Edit::GenerateSchematic => crate::schematic::generate(board),
+        Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {
             crate::schematic::move_symbol(board, &id, at, rotation)?

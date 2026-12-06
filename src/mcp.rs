@@ -67,6 +67,7 @@ fn full_tools() -> Value {
         edit("disconnect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
         edit("clear_route",json!({"net":name}), &["net"]),
         edit("generate_schematic",json!({}), &[]),
+        edit("relayout_schematic",json!({}), &[]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
         edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
         edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),

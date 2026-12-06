@@ -1,6 +1,7 @@
 mod container;
 
 use super::{
+    mesh::Vertex,
     publish,
     scene::{self, BOARD_HALF, COPPER},
 };
@@ -11,12 +12,74 @@ use std::path::Path;
 pub(crate) fn save(board: &Board, revision: u64, path: &Path, report: &Path) -> Result<()> {
     let (geometry, frame) = scene::build(board, false)?;
     let mut scene = container::Scene::default();
-    for material in geometry.materials {
-        scene.material(&material.name, material.color, material.metallic);
-    }
+    let laminate = scene.material(
+        "Laminate edges and drill walls",
+        [0.20, 0.135, 0.067, 1.0],
+        0.0,
+        0.8,
+    );
+    let mask = scene.material("Solder mask", [0.023, 0.117, 0.088, 1.0], 0.0, 0.52);
+    let tracks = scene.material("Copper under mask", [0.036, 0.155, 0.113, 1.0], 0.0, 0.52);
+    let copper = scene.material("Exposed lands", [0.76, 0.46, 0.18, 1.0], 0.62, 0.38);
+    let package = scene.material(
+        "Molded package envelope",
+        [0.049, 0.055, 0.065, 1.0],
+        0.0,
+        0.72,
+    );
+    let ceramic = scene.material(
+        "Ceramic package envelope",
+        [0.38, 0.24, 0.14, 1.0],
+        0.0,
+        0.64,
+    );
+    let red = scene.material("LED package envelope", [0.48, 0.045, 0.037, 1.0], 0.0, 0.42);
+    let orientation = scene.material("Orientation mark", [0.72, 0.69, 0.60, 1.0], 0.0, 0.82);
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
     for mesh in geometry.meshes {
-        scene.mesh(&mesh.name, mesh.material, mesh.triangles)?;
+        for point in mesh.triangles.iter().flatten() {
+            for axis in 0..3 {
+                low[axis] = low[axis].min(point[axis]);
+                high[axis] = high[axis].max(point[axis]);
+            }
+        }
+        if mesh.name == "Board" {
+            // Reuse the exact substrate geometry and give its horizontal faces a mask finish.
+            let (faces, walls) = mesh
+                .triangles
+                .into_iter()
+                .partition(|[a, b, c]| a[1] == b[1] && a[1] == c[1]);
+            scene.mesh_parts(&mesh.name, [(mask, faces), (laminate, walls)])?;
+        } else {
+            let (_, item) = mesh
+                .name
+                .split_once('/')
+                .expect("a populated mesh has a side");
+            let material = if let Some(reference) = item.strip_prefix("body/") {
+                match board.components[reference].part.as_str() {
+                    "C-0805" => ceramic,
+                    "LED-5MM" => red,
+                    _ => package,
+                }
+            } else if item.starts_with("orientation/") {
+                orientation
+            } else if item.starts_with("track/") || item.starts_with("via/") {
+                tracks
+            } else {
+                copper
+            };
+            scene.mesh(&mesh.name, material, mesh.triangles)?;
+        }
     }
+    fit_camera(&mut scene, "Assembled top", [0.46, 1.0, 0.74], low, high);
+    fit_camera(
+        &mut scene,
+        "Assembled bottom",
+        [0.46, -1.0, 0.74],
+        low,
+        high,
+    );
     let report_json = json!({
         "revision":revision,
         "frame":{
@@ -26,8 +89,10 @@ pub(crate) fn save(board: &Board, revision: u64, path: &Path, report: &Path) -> 
         },
         "thickness_m":{"board":2.0*BOARD_HALF,"copper":COPPER},
         "approximations":["1.6 mm board and 35 um copper thickness are nominal",
-            "circular copper and bores are tessellated; drill plating, mask, and legend are omitted",
+            "circular copper and bores are tessellated; drill plating and legend are omitted",
+            "solder mask is represented by materials on the board faces and trace surfaces",
             "component envelopes and orientation marks are schematic"],
+        "views":["Assembled top","Assembled bottom"],
         "approximate_component_bodies":geometry.approximate,
         "missing_component_models":geometry.missing,
         "omitted_board_drills":geometry.omitted_drills,
@@ -36,4 +101,39 @@ pub(crate) fn save(board: &Board, revision: u64, path: &Path, report: &Path) -> 
     let bytes = scene.encode()?;
     publish(path, &bytes)?;
     publish(report, &serde_json::to_vec_pretty(&report_json)?)
+}
+
+fn unit(v: Vertex) -> Vertex {
+    let length = v[0].hypot(v[1]).hypot(v[2]);
+    v.map(|axis| axis / length)
+}
+
+fn dot(a: Vertex, b: Vertex) -> f32 {
+    a.into_iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn fit_camera(scene: &mut container::Scene, name: &str, angle: Vertex, low: Vertex, high: Vertex) {
+    // glTF cameras look down local -Z and use local +Y as screen up.
+    let back = unit(angle);
+    let right = unit([back[2], 0.0, -back[0]]);
+    let up = [
+        back[1] * right[2],
+        back[2] * right[0] - back[0] * right[2],
+        -back[1] * right[0],
+    ];
+    let center: Vertex = std::array::from_fn(|i| (low[i] + high[i]) * 0.5);
+    let radius: Vertex = std::array::from_fn(|i| (high[i] - low[i]) * 0.5);
+    let extent = |axis: Vertex| dot(axis.map(f32::abs), radius);
+    let half_width = 1.14 * extent(right).max(extent(up) / 0.75);
+    let distance = extent(back) + 2.0 * half_width;
+    let [x, y, z] = std::array::from_fn(|i| center[i] + back[i] * distance);
+    scene.camera(
+        name,
+        [
+            right[0], right[1], right[2], 0.0, up[0], up[1], up[2], 0.0, back[0], back[1], back[2],
+            0.0, x, y, z, 1.0,
+        ],
+        half_width,
+        2.0 * distance,
+    );
 }
