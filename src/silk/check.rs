@@ -88,6 +88,15 @@ impl Rules {
         }
     }
 
+    pub(super) fn allows(&self, line: &SilkLine) -> bool {
+        self.outline
+            .is_some_and(|outline| beyond_edge(line, outline).is_none())
+            && self
+                .openings(line.side)
+                .iter()
+                .all(|opening| !near_opening(extent(line), opening))
+    }
+
     fn masks(&self, side: Side, strokes: &[SilkLine]) -> impl Iterator<Item = (&Opening, Point)> {
         self.openings(side).iter().filter_map(move |opening| {
             strokes

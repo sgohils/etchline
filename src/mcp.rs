@@ -83,6 +83,7 @@ fn full_tools() -> Value {
             "width":dimension,"align":{"enum":["left","center","right"],"default":"left"},"reference":name}),
             &["id","text","at","side","rotation","height","width"]),
         edit("delete_silk",json!({"id":text}), &["id"]),
+        edit("generate_silk_refs",json!({}), &[]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
             &["id","net","at","diameter","drill"])
@@ -183,7 +184,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "units":"Native top-view mm. Text anchors use the top of the capital strokes. Bottom text is mirrored before clockwise rotation.",
             "review":{"view":"silkscreen"},
             "edit":"Set or replace silk_text by ID. Use silk_line with replace:true to replace a stroke. Use delete_silk to remove either.",
-            "topics":["edit:silk_text","edit:silk_line","edit:delete_silk"],
+            "topics":["edit:silk_text","edit:silk_line","edit:delete_silk","edit:generate_silk_refs"],
+            "references":{"op":"generate_silk_refs"},
             "example":{"revision":2,"edits":[
                 {"op":"silk_text","id":"usb","text":"USB","at":[33,11],"side":"top","rotation":0,
                     "height":1.05,"width":0.15,"align":"center"},

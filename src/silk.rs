@@ -1,8 +1,10 @@
 mod check;
 mod font;
+mod references;
 
 use crate::model::{Board, Point, Result, Side, SilkLine, id, placed_point, point, size};
 pub(crate) use check::{issues, mask_openings};
+pub(crate) use references::{ReferenceReport, generate};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_TEXT_BYTES: usize = 64;

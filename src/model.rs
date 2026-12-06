@@ -364,6 +364,7 @@ pub enum Edit {
     DeleteSilk {
         id: String,
     },
+    GenerateSilkRefs,
     Hole {
         id: String,
         at: [f64; 2],
@@ -478,6 +479,14 @@ pub fn edit(
     edit: Edit,
     catalog: fn(&str, u32) -> Option<Footprint>,
 ) -> Result<()> {
+    edit_with_report(board, edit, catalog).map(drop)
+}
+
+pub(crate) fn edit_with_report(
+    board: &mut Board,
+    edit: Edit,
+    catalog: fn(&str, u32) -> Option<Footprint>,
+) -> Result<Option<crate::silk::ReferenceReport>> {
     match edit {
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
@@ -489,11 +498,11 @@ pub fn edit(
         Edit::NoConnect { pin, marked } => crate::schematic::no_connect(board, pin, marked)?,
         Edit::ConnectPins { net, pins } => {
             let pads = crate::schematic::pad_endpoints(board, pins)?;
-            return self::edit(board, Edit::Connect { net, pads }, catalog);
+            return edit_with_report(board, Edit::Connect { net, pads }, catalog);
         }
         Edit::DisconnectPins { net, pins } => {
             let pads = crate::schematic::pad_endpoints(board, pins)?;
-            return self::edit(board, Edit::Disconnect { net, pads }, catalog);
+            return edit_with_report(board, Edit::Disconnect { net, pads }, catalog);
         }
         Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
         Edit::Hole { id, at, diameter } => unique(
@@ -524,6 +533,7 @@ pub fn edit(
         )?,
         Edit::SilkText(text) => text.put(board)?,
         Edit::DeleteSilk { id } => crate::silk::delete(board, &id)?,
+        Edit::GenerateSilkRefs => return Ok(Some(crate::silk::generate(board))),
         Edit::Keepout { id, min, max } => {
             unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
         }
@@ -597,7 +607,7 @@ pub fn edit(
                 .get(&id)
                 .ok_or_else(|| format!("unknown unplaced component {id}"))?
                 .clone();
-            return self::edit(
+            return edit_with_report(
                 board,
                 Edit::Place {
                     id,
@@ -780,5 +790,5 @@ pub fn edit(
             )?;
         }
     }
-    Ok(())
+    Ok(None)
 }

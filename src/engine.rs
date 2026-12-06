@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Result, edit};
+use crate::model::{Board, Result, edit_with_report};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -461,7 +461,7 @@ impl Engine {
 
     fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
         with_project(&self.project, true, |p| {
-            let unresolved = p.apply(revision, |board| {
+            let (unresolved, references) = p.apply(revision, |board| {
                 let edits: Vec<Value> = args(edits).map_err(|error| {
                     CallError::new("invalid_batch", error)
                         .at("edits")
@@ -482,9 +482,10 @@ impl Engine {
                     .at_revision(revision)
                     .into());
                 }
+                let mut references = None;
                 for (index, change) in edits.into_iter().enumerate() {
-                    args(change)
-                        .and_then(|change| edit(board, change, parts::get))
+                    let report = args(change)
+                        .and_then(|change| edit_with_report(board, change, parts::get))
                         .map_err(|error| {
                             let mut error = CallError::new("invalid_edit", error)
                                 .at("edits")
@@ -492,12 +493,16 @@ impl Engine {
                             error.edit_index = Some(index);
                             error
                         })?;
+                    if report.is_some() {
+                        references = report;
+                    }
                 }
-                Ok(command
+                let unresolved = command
                     .as_deref()
                     .map(|cmd| router::route(board, cmd))
                     .transpose()
-                    .map_err(|error| route_error(&error))?)
+                    .map_err(|error| route_error(&error))?;
+                Ok((unresolved, references))
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});
@@ -510,6 +515,17 @@ impl Engine {
                 } else {
                     result = report;
                 }
+            }
+            if let Some(references) = references {
+                let mut summary = json!({"generated":references.generated,"preserved":references.preserved,
+                    "unplaced_count":references.unplaced.len()});
+                let bytes = serde_json::to_vec(&references)?;
+                if bytes.len() > INLINE_REPORT_BYTES {
+                    summary["report"] = json!(self.write_report("silk-refs", revision, &bytes)?);
+                } else {
+                    summary["unplaced"] = json!(references.unplaced);
+                }
+                result["silk_references"] = summary;
             }
             board_sync_summary(p.board(p.head())?, &mut result);
             Ok(result)
