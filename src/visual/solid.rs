@@ -10,10 +10,12 @@ use std::path::Path;
 mod artifacts;
 mod obj;
 mod stl;
+mod three_mf;
 
 pub(crate) enum Format {
     Stl,
     Obj,
+    ThreeMf,
 }
 
 impl Format {
@@ -21,6 +23,7 @@ impl Format {
         match self {
             Self::Stl => "stl",
             Self::Obj => "obj",
+            Self::ThreeMf => "3mf",
         }
     }
 
@@ -59,6 +62,7 @@ impl Format {
         }
         match self {
             Self::Stl => publish(path, &stl::encode(&scene)?)?,
+            Self::ThreeMf => publish(path, &three_mf::encode(&scene)?)?,
             Self::Obj => {
                 let (obj, mtl) = obj::encode(&scene, "board.mtl")?;
                 artifacts::publish_directory(

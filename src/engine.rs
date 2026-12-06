@@ -70,6 +70,8 @@ enum ExportFormat {
     Glb,
     Stl,
     Obj,
+    #[serde(rename = "3mf")]
+    ThreeMf,
 }
 
 #[derive(Deserialize)]
@@ -189,6 +191,7 @@ impl Engine {
                 let solid = match format {
                     Some(ExportFormat::Stl) => Some(crate::visual::solid::Format::Stl),
                     Some(ExportFormat::Obj) => Some(crate::visual::solid::Format::Obj),
+                    Some(ExportFormat::ThreeMf) => Some(crate::visual::solid::Format::ThreeMf),
                     _ => None,
                 };
                 if board_only && solid.is_none() {

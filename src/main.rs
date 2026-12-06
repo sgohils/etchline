@@ -11,7 +11,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl|--obj] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -45,7 +45,9 @@ fn run() -> Result<()> {
             let (mut format, mut board_only) = (None, false);
             for option in &tail[positional_count..] {
                 match *option {
-                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" if format.is_none() => {
+                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf"
+                        if format.is_none() =>
+                    {
                         format = Some(&option[2..])
                     }
                     "--board-only" if !board_only => board_only = true,
