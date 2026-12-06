@@ -8,7 +8,9 @@ Run from the Etchline repository root. Build with `cargo build --locked --bin et
 
 The MCP `import` tool accepts `{"revision":0,"format":"svg","path":"fixtures/imports/usb-uart-outline.svg","preview":true}`. For KiCad, supply the options as an inline `options` object. Native MCP requests use `{"revision":0,"footprint":{...}}`.
 
-Preview reads the specified revision, including revision 0 on a blank project. Its reply contains `ready` and a `preview` object with detected `units`, imported `objects`, `missing_mappings`, `unsupported_geometry`, and validation `errors`. Netlists have no units. When present, `omissions` identifies ignored legend text. Apply checks the expected head revision under the project lock and commits one revision only when every edit validates. It returns the revision and any omissions.
+Preview reads the specified revision, including revision 0 on a blank project. It returns `ready` and a `preview` object with detected `units`, imported `objects`, `missing_mappings`, `unsupported_geometry`, and validation `errors`. When the full reply exceeds 640 bytes of compact JSON, the reply carries counts and an absolute `report` path. The report file contains the full reply with the `preview` object. Netlists have no units. When present, `omissions` identifies ignored legend text.
+
+Apply checks the expected head revision under the project lock and commits one revision only when every edit validates. It returns the revision and any omissions. A large omissions list returns `omission_count` and a report path. An `import_blocked` error carries the report path and current revision. Ask MCP `inspect` for topic `import` or a format such as `import:kicad` to see its request schema.
 
 ## KiCad footprints
 

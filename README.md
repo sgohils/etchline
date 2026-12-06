@@ -67,24 +67,34 @@ Remove-Item Env:ETCHLINE_DEMO_DIR
 
 | Call | Tool | Expected result |
 | --- | --- | --- |
-| 1 | `find` | Look up the FT232RL, USB cable lands, and capacitor |
+| 1 | `find` | Get the FT232RL, USB cable, and capacitor IDs and library revisions in one batch |
 | 2 | `apply` | Create revision 1 from `fixtures/usb-uart.json`, including the custom UART test footprint |
 | 3 | `apply` | Run `route` and create revision 2 with an empty unresolved list |
 | 4 | `inspect` | Report zero DRC issues and return the full report path |
 | 5 | `export` | Return `board-r2.png` and `board-r2.etch` in the artifact directory |
 
-To connect an MCP client directly, build with `cargo build --locked --bin etchline` and launch the resulting executable with arguments `mcp PROJECT [ARTIFACT_DIR]`. Use a writable project path whose parent exists. A missing project has revision 0. The default artifact directory is `PROJECT.artifacts`. The server uses newline-delimited JSON-RPC over stdio. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
+To connect an MCP client directly, build with `cargo build --locked --bin etchline` and launch the resulting executable with arguments `mcp PROJECT [ARTIFACT_DIR]`. Use a writable project path whose parent exists. A missing project has revision 0. The default artifact directory is `PROJECT.artifacts`. The server uses newline-delimited JSON-RPC over stdio. Append `--full-schema` for clients that need nested edit and import schemas during discovery. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
 
 | MCP tool | What an agent can do |
 | --- | --- |
-| `find` | Look up a part, its available library revision, and its pin identifiers. |
+| `find` | Batch compact ranked searches or use the legacy full-detail query. |
 | `apply` | Submit an atomic batch of schematic, connectivity, or PCB edits, or run the router. |
 | `import` | Preview a local asset to identify mapping issues before applying it. |
-| `inspect` | Get a schematic, electrical check, or PCB design-rule report. |
+| `inspect` | Get tool help or a schematic, electrical check, or PCB design-rule report. |
 | `tx` | Read the project revision, checkpoint, restore, or undo. |
 | `export` | Get paths to drawings, models, the native project, or the fabrication ZIP. |
 
 See [Asset imports](docs/asset-imports.md) for preview and apply syntax and the supported file subsets. [Milestone 3 verification](docs/import-verification.md) rebuilds USB-to-UART from imported assets and records the visual and fabrication checks.
+
+Ask `inspect` for `{"topic":"quickstart"}` on a fresh session or `{"topic":"edit:place"}` for a single edit schema. Use `edits` for the operation list, `import:kicad` for KiCad options, and `route` for route selectors. The CLI equivalent is `inspect PROJECT --help-topic TOPIC`. The quick start includes this first edit for a blank project.
+
+```json
+{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}
+```
+
+Send `{"queries":["FT232RL","USB-CABLE","C-0805"],"limit":1}` to `find` to get stable `part` and `library_revision` values. Each batch accepts one to eight queries. The default result limit is three per query and the maximum is five. Exact part numbers match first, followed by ID matches and then description or tag matches. Ties sort by part ID and newest revision first within an ID. Set `pins` or `source` to `true` to add those fields. In the CLI, pass the same object in a file with `find PROJECT --batch REQUEST.json`. Single `query` requests and the CLI's positional query retain their full results.
+
+When an edit fails, `invalid_edit` includes the explanation, a zero-based `edit_index`, and the `current_revision`. Fix that edit and retry the batch. For `stale_revision`, read the current project state before retrying so the batch reflects any intervening changes. The CLI writes the same diagnostic to stderr that MCP returns in its error text. [Milestone 6 verification](docs/agent-efficiency.md)
 
 ### Schematics
 
@@ -130,7 +140,7 @@ The exporter runs offline. KiCad is optional. See the retained run results and c
 
 - Use millimeters with up to three decimal places. The project stores integer micrometers. The origin is the top-left in the preview. Placement takes a stable component ID, part ID, library revision, position, clockwise rotation in 90° steps, and board side. Bottom placement mirrors local X before rotation.
 - Apply ordered JSON edits with `apply PROJECT REVISION BATCH.json`. The two fixture files show the outline, custom footprint, placement, and net assignment formats. `import PROJECT REVISION FOOTPRINT.json` accepts one native `footprint` edit object. Placed pads retain their geometry and source when a new library revision is added.
-- Run `route PROJECT REVISION`, append a net ID such as `SDA`, or append `SDA through 18,9` to require a waypoint on a new connection. Explicit `track` and `via` edits use the same board model. A routing run keeps existing copper fixed and saves any connections it completed. Unresolved entries carry a net ID and a reason such as `pad_access_blocked`, `waypoint_blocked`, `search_limit`, or `no_path`.
+- Run `route PROJECT REVISION`, append a net ID such as `SDA`, or append `SDA through 18,9` to require a waypoint on a new connection. Explicit `track` and `via` edits use the same board model. A routing run keeps existing copper fixed and saves any connections it completed. Unresolved entries carry a net ID and a reason such as `pad_access_blocked`, `waypoint_blocked`, `search_limit`, or `no_path`. Large lists return `unresolved_count` and a `report` path containing the full list.
 - `tx PROJECT status` reads the current revision. Use `tx PROJECT checkpoint REVISION NAME`, `tx PROJECT restore REVISION NAME`, and `tx PROJECT undo REVISION` to checkpoint, restore, and undo. A restore or undo creates a new revision. A failed batch leaves the project unchanged. Concurrent edits with the same expected revision can succeed only once.
 - `inspect` and `export` accept an optional revision, defaulting to head. The PNG draws top copper in amber, bottom traces in blue, and plated holes in dark fill. The exported native project opens directly with the selected revision as its head.
 
