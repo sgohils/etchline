@@ -72,6 +72,7 @@ enum ExportFormat {
     Obj,
     #[serde(rename = "3mf")]
     ThreeMf,
+    Step,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +82,8 @@ struct Export {
     format: Option<ExportFormat>,
     #[serde(default)]
     board_only: bool,
+    #[serde(default)]
+    experimental: bool,
 }
 
 #[derive(Deserialize)]
@@ -187,11 +190,16 @@ impl Engine {
                     revision,
                     format,
                     board_only,
+                    experimental,
                 } = args(input)?;
+                if matches!(format, Some(ExportFormat::Step)) != experimental {
+                    return Err("use experimental only with STEP, which requires opting in".into());
+                }
                 let solid = match format {
                     Some(ExportFormat::Stl) => Some(crate::visual::solid::Format::Stl),
                     Some(ExportFormat::Obj) => Some(crate::visual::solid::Format::Obj),
                     Some(ExportFormat::ThreeMf) => Some(crate::visual::solid::Format::ThreeMf),
+                    Some(ExportFormat::Step) => Some(crate::visual::solid::Format::Step),
                     _ => None,
                 };
                 if board_only && solid.is_none() {

@@ -30,6 +30,7 @@ pub(super) struct Scene {
     pub meshes: Vec<Mesh>,
     pub approximate: Vec<String>,
     pub missing: Vec<String>,
+    pub accepted_drills: Vec<(Plane, f64)>,
     pub omitted_drills: Vec<String>,
     pub omitted_copper: Vec<String>,
 }
@@ -98,6 +99,7 @@ pub(super) fn build(board: &Board, board_only: bool) -> Result<(Scene, Frame)> {
             BOARD_HALF,
         )?,
     );
+    scene.accepted_drills = accepted;
     scene.omitted_drills = omitted_drills;
     if board_only {
         return Ok((scene, frame));

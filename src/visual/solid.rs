@@ -9,6 +9,7 @@ use std::path::Path;
 
 mod artifacts;
 mod obj;
+mod step;
 mod stl;
 mod three_mf;
 
@@ -16,6 +17,7 @@ pub(crate) enum Format {
     Stl,
     Obj,
     ThreeMf,
+    Step,
 }
 
 impl Format {
@@ -24,6 +26,7 @@ impl Format {
             Self::Stl => "stl",
             Self::Obj => "obj",
             Self::ThreeMf => "3mf",
+            Self::Step => "step",
         }
     }
 
@@ -40,6 +43,9 @@ impl Format {
         board_only: bool,
         path: &Path,
     ) -> Result<Value> {
+        if matches!(self, Self::Step) && !board_only {
+            return Err("experimental STEP requires board-only output".into());
+        }
         let (mut scene, frame) = scene::build(board, board_only)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         for mesh in &mut scene.meshes {
@@ -63,6 +69,16 @@ impl Format {
         match self {
             Self::Stl => publish(path, &stl::encode(&scene)?)?,
             Self::ThreeMf => publish(path, &three_mf::encode(&scene)?)?,
+            Self::Step => {
+                let size = frame.size().map(|um| f64::from(um) / 1000.0);
+                let holes: Vec<_> = scene
+                    .accepted_drills
+                    .iter()
+                    .map(|&([x, z], r)| ([x * 1000.0, size[1] - z * 1000.0], r * 1000.0))
+                    .collect();
+                let data = step::encode(size, scene::BOARD_HALF * 2000.0, &holes);
+                publish(path, data.as_bytes())?;
+            }
             Self::Obj => {
                 let (obj, mtl) = obj::encode(&scene, "board.mtl")?;
                 artifacts::publish_directory(

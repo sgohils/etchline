@@ -12,6 +12,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --experimental --step --board-only\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -39,24 +40,30 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (args, format, board_only) = match args.as_slice() {
+    let (args, format, board_only, experimental) = match args.as_slice() {
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
-            let (mut format, mut board_only) = (None, false);
+            let (mut format, mut board_only, mut experimental) = (None, false, false);
             for option in &tail[positional_count..] {
                 match *option {
-                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf"
+                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])
                     }
                     "--board-only" if !board_only => board_only = true,
+                    "--experimental" if !experimental => experimental = true,
                     _ => return Err(USAGE.into()),
                 }
             }
-            (&args[..2 + positional_count], format, board_only)
+            (
+                &args[..2 + positional_count],
+                format,
+                board_only,
+                experimental,
+            )
         }
-        _ => (args.as_slice(), None, false),
+        _ => (args.as_slice(), None, false, false),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -120,7 +127,7 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":format,"board_only":board_only})
+                    json!({"revision":rev,"format":format,"board_only":board_only,"experimental":experimental})
                 } else {
                     json!({"revision":rev})
                 },
