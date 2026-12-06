@@ -66,8 +66,8 @@ impl Bundle {
     pub fn build(snapshot: Snapshot<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
         let frame = Frame::new(board.outline);
-        let mut issues = geometry::check(board);
         let artwork = crate::silk::artwork(board);
+        let mut issues = geometry::check_with_silk(board, &artwork);
         let mut files = BTreeMap::new();
         let mut omitted = BTreeMap::new();
         for (side, copper, mask, silk) in [
@@ -113,6 +113,8 @@ impl Bundle {
             code: "unsupported_drill_slot",
             net: None,
             items: vec![id.clone()],
+            at_um: None,
+            side: None,
         }));
         let tables = assembly::tables(board, frame);
         files.insert("bom.csv".into(), tables.bom);

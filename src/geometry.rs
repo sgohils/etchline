@@ -202,9 +202,17 @@ pub struct Issue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub net: Option<String>,
     pub items: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at_um: Option<Point>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
 }
 
 pub fn check(board: &Board) -> Vec<Issue> {
+    check_with_silk(board, &crate::silk::artwork(board))
+}
+
+pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>]) -> Vec<Issue> {
     let items = items(board);
     let connectivity = Connectivity::new(&items);
     let mut issues = Vec::new();
@@ -213,6 +221,8 @@ pub fn check(board: &Board) -> Vec<Issue> {
             code,
             net: net.map(str::to_owned),
             items,
+            at_um: None,
+            side: None,
         })
     };
     if board.outline.is_none() {
@@ -317,5 +327,6 @@ pub fn check(board: &Board) -> Vec<Issue> {
     for reference in board.unplaced.keys() {
         add("unplaced_component", None, vec![reference.clone()]);
     }
+    issues.extend(crate::silk::issues(board, artwork));
     issues
 }

@@ -1,6 +1,8 @@
+mod check;
 mod font;
 
 use crate::model::{Board, Point, Result, Side, SilkLine, id, placed_point, point, size};
+pub(crate) use check::{issues, mask_openings};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const MAX_TEXT_BYTES: usize = 64;
@@ -192,7 +194,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &std::path::Path) -> Re
         .map(|mark| (mark.id, &mark.lines))
         .collect::<std::collections::BTreeMap<_, _>>();
     let data = json!({"revision":revision,"units":"um","lines":board.silk,
-        "text":board.silk_text,"strokes":strokes});
+        "text":board.silk_text,"strokes":strokes,"issues":issues(board,&artwork)});
     crate::project::publish_atomic(path, |out| {
         serde_json::to_writer_pretty(out, &data)?;
         Ok(())
