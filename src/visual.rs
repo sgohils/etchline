@@ -16,9 +16,15 @@ pub(super) struct Frame {
 
 impl Frame {
     fn new(board: &Board) -> Result<Self> {
-        Ok(Self {
-            outline: board.outline.ok_or("visual export requires an outline")?,
-        })
+        let outline = board.outline.ok_or("visual export requires an outline")?;
+        if (0..2).any(|axis| {
+            outline.max[axis]
+                .checked_sub(outline.min[axis])
+                .is_none_or(|extent| extent <= 0)
+        }) {
+            return Err("invalid outline for visual export".into());
+        }
+        Ok(Self { outline })
     }
 
     fn size(&self) -> Point {
@@ -29,7 +35,7 @@ impl Frame {
     }
 
     fn position(&self, point: Point) -> [f64; 2] {
-        std::array::from_fn(|i| f64::from(point[i] - self.outline.min[i]))
+        std::array::from_fn(|i| f64::from(point[i]) - f64::from(self.outline.min[i]))
     }
 }
 

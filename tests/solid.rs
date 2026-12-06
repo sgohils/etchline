@@ -493,3 +493,87 @@ fn offset_bottom_fixture_preserves_orientation_and_build_lift() {
     assert!(mark[0][0] > (body[0][0] + body[1][0]) / 2.0);
     verify_parity(&["stl", "obj", "3mf"].map(export), &reference);
 }
+
+#[test]
+fn failed_export_preserves_destination_and_corrupt_revision_writes_nothing() {
+    let run = Run::new("failure");
+    let engine = run.engine();
+    let project = run.0.join("board.etch");
+    let artifacts = run.0.join("artifacts");
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,12]}]}),
+        )
+        .unwrap();
+    let blocked = artifacts.join("board-r1-bare.stl");
+    fs::create_dir_all(&blocked).unwrap();
+    fs::write(blocked.join("sentinel"), b"keep").unwrap();
+    let call = |format, revision| {
+        engine.call(
+            "export",
+            json!({"format":format,"revision":revision,"board_only":true}),
+        )
+    };
+    assert!(call("stl", 1).is_err());
+    assert_eq!(fs::read(blocked.join("sentinel")).unwrap(), b"keep");
+    assert_eq!(fs::read_dir(&artifacts).unwrap().count(), 1);
+    assert!(call("obj", 88).is_err());
+    let mut snapshot: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    snapshot["revisions"][1]["board"]["outline"]["min"] = json!([-2147483648i64, 0]);
+    snapshot["revisions"][1]["board"]["outline"]["max"] = json!([2147483647, 12000]);
+    fs::write(&project, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    for format in ["stl", "obj", "3mf"] {
+        let error = call(format, 1).unwrap_err();
+        assert_eq!(error.to_string(), "invalid outline for visual export");
+    }
+    assert_eq!(fs::read_dir(artifacts).unwrap().count(), 1);
+}
+
+#[test]
+fn prototype_exports_require_opt_in_and_are_deterministic() {
+    let run = Run::new("experimental");
+    let engine = run.engine();
+    engine.call("apply", json!({"revision":0,"edits":[{"op":"outline","min":[2,3],"max":[22,15]},{"op":"hole","id":"H1","at":[6,7],"diameter":1}]})).unwrap();
+    for (format, signature) in [
+        ("step", b"ISO-10303-21;".as_slice()),
+        ("blend", b"BLENDER-v303".as_slice()),
+    ] {
+        let args = json!({"format":format,"revision":1,"board_only":true});
+        assert!(engine.call("export", args.clone()).is_err());
+        assert!(!run.0.join("artifacts").exists());
+        let mut requested = args;
+        requested["experimental"] = json!(true);
+        let published = engine.call("export", requested).unwrap();
+        let path = artifact(&published, format);
+        let bytes = fs::read(&path).unwrap();
+        assert!(bytes.starts_with(signature));
+        fs::remove_file(&path).unwrap();
+        let again = engine
+            .call(
+                "export",
+                json!({"format":format,"revision":1,"board_only":true,"experimental":true}),
+            )
+            .unwrap();
+        assert_eq!(path, artifact(&again, format));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(run.0.join("artifacts")).unwrap();
+    }
+    assert!(
+        engine
+            .call(
+                "export",
+                json!({"format":"step","revision":1,"experimental":true})
+            )
+            .is_err()
+    );
+    assert!(
+        engine
+            .call(
+                "export",
+                json!({"format":"stl","revision":1,"experimental":true})
+            )
+            .is_err()
+    );
+}
