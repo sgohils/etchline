@@ -1,0 +1,56 @@
+name: Build release archives
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [milestone/04-3d-exports-and-releases]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            executable: etchline.exe
+          - os: macos-15
+            target: aarch64-apple-darwin
+            executable: etchline
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            executable: etchline
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            executable: etchline
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: target
+      RELEASE_TARGET: ${{ matrix.target }}
+      RELEASE_EXECUTABLE: ${{ matrix.executable }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify native toolchain
+        run: rustc -vV | grep -Fx "host: $RELEASE_TARGET"
+      - name: Build stripped executable
+        run: cargo rustc --locked --release --target "$RELEASE_TARGET" --bin etchline -- -C strip=symbols
+      - name: Package executable and SHA-256 checksums
+        run: cargo run --locked --example release -- pack "$RELEASE_TARGET" "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" dist
+      - name: Verify unpacked executable and MCP export
+        run: cargo run --locked --example release -- smoke dist/*.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: etchline-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
