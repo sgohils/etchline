@@ -30,6 +30,10 @@ fn revision(value: &str) -> Result<u64> {
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    if args == ["--version"] {
+        println!("etchline {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
         println!("{USAGE}");
         return Ok(());

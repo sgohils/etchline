@@ -146,6 +146,15 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("release member checksum mismatch".into());
     }
+    let version = Command::new(&binary)
+        .current_dir(&scratch.0)
+        .arg("--version")
+        .output()?;
+    if !version.status.success()
+        || String::from_utf8(version.stdout)?.trim() != format!("etchline {VERSION}")
+    {
+        return Err("unpacked executable version disagrees with archive filename".into());
+    }
     let project = scratch.0.join("led.etch");
     let artifacts = scratch.0.join("artifacts");
     let status = Command::new(&binary)
