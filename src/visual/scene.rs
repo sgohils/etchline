@@ -63,8 +63,6 @@ pub(super) fn build(board: &Board, board_only: bool) -> Result<(Scene, Frame)> {
     let mut scene = Scene::default();
 
     let substrate = scene.material("Board substrate", [0.035, 0.19, 0.13, 1.0], 0.0);
-    let top = scene.material("Top copper", [0.9, 0.48, 0.13, 1.0], 0.42);
-    let bottom = scene.material("Bottom copper", [0.15, 0.44, 0.83, 1.0], 0.42);
     let mut omitted_drills = Vec::new();
     let mut accepted: Vec<(Plane, f64)> = Vec::new();
 
@@ -104,6 +102,8 @@ pub(super) fn build(board: &Board, board_only: bool) -> Result<(Scene, Frame)> {
     if board_only {
         return Ok((scene, frame));
     }
+    let top = scene.material("Top copper", [0.9, 0.48, 0.13, 1.0], 0.42);
+    let bottom = scene.material("Bottom copper", [0.15, 0.44, 0.83, 1.0], 0.42);
     let mut omitted_copper = Vec::new();
     for item in items {
         let a = at(item.copper.a);

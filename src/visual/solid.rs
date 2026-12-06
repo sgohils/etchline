@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 mod artifacts;
+mod blend;
 mod obj;
 mod step;
 mod stl;
@@ -18,6 +19,7 @@ pub(crate) enum Format {
     Obj,
     ThreeMf,
     Step,
+    Blend,
 }
 
 impl Format {
@@ -27,6 +29,7 @@ impl Format {
             Self::Obj => "obj",
             Self::ThreeMf => "3mf",
             Self::Step => "step",
+            Self::Blend => "blend",
         }
     }
 
@@ -69,6 +72,7 @@ impl Format {
         match self {
             Self::Stl => publish(path, &stl::encode(&scene)?)?,
             Self::ThreeMf => publish(path, &three_mf::encode(&scene)?)?,
+            Self::Blend => publish(path, &blend::encode(&scene)?)?,
             Self::Step => {
                 let size = frame.size().map(|um| f64::from(um) / 1000.0);
                 let holes: Vec<_> = scene
