@@ -11,9 +11,10 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc]\n\
+    inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
-    mcp PROJECT [ARTIFACT_DIR]\n\
+    mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
 fn main() {
@@ -38,11 +39,21 @@ fn run() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    if let ["mcp", path, artifacts @ ..] = args.as_slice()
-        && artifacts.len() <= 1
-    {
+    if let ["mcp", path, tail @ ..] = args.as_slice() {
+        let (full_schema, artifacts) = match tail.strip_suffix(&["--full-schema"]) {
+            Some(artifacts) => (true, artifacts),
+            None => (false, tail),
+        };
+        if artifacts.len() > 1 {
+            return Err(USAGE.into());
+        }
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
-        return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
+        return mcp::serve_with_schema(
+            &engine,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+            full_schema,
+        );
     }
     let (args, option, board_only, experimental) = match args.as_slice() {
         ["inspect", _, .., option @ ("--schematic" | "--erc")] => {
@@ -127,6 +138,9 @@ fn run() -> Result<()> {
                 None,
                 json!({"revision":revision(rev)?,"route":command}),
             )
+        }
+        ["inspect", path, "--help-topic", topic] => {
+            ("inspect", *path, None, json!({"topic":topic}))
         }
         [tool @ ("inspect" | "export"), path, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;

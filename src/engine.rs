@@ -60,6 +60,7 @@ struct NativeImport {
 struct Selected {
     revision: Option<u64>,
     view: Option<InspectView>,
+    topic: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -163,7 +164,17 @@ impl Engine {
                 }) => self.import(revision, preview, || format.prepare(&path, options)),
             },
             "inspect" => {
-                let Selected { revision, view } = args(input)?;
+                let Selected {
+                    revision,
+                    view,
+                    topic,
+                } = args(input)?;
+                if let Some(topic) = topic {
+                    if revision.is_some() || view.is_some() {
+                        return Err("topic cannot be combined with revision or view".into());
+                    }
+                    return crate::mcp::help(&topic);
+                }
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
                     let board = project.board(revision)?;
