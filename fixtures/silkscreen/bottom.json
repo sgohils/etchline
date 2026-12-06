@@ -1,0 +1,10 @@
+[
+  {"op":"outline","min":[-2,1],"max":[22,15]},
+  {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[10,7],"rotation":90,"side":"bottom"},
+  {"op":"hole","id":"mount","at":[19,11],"diameter":1.3},
+  {"op":"silk_text","id":"name","text":"BOTTOM","at":[13,3],"side":"bottom","rotation":0,"height":1.4,"width":0.2,"align":"center"},
+  {"op":"silk_text","id":"rotated","text":"L","at":[17,6],"side":"bottom","rotation":90,"height":0.7,"width":0.175},
+  {"op":"silk_text","id":"bad-edge","text":"L","at":[-1.8,13],"side":"bottom","rotation":0,"height":0.7,"width":0.1},
+  {"op":"silk_line","id":"top-mark","from":[18,2],"to":[18,2],"side":"top","width":0.38},
+  {"op":"generate_silk_refs"}
+]

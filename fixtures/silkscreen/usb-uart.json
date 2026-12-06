@@ -1,0 +1,10 @@
+[
+  {"op":"silk_text","id":"usb-port","text":"USB","at":[33,4.1],"side":"top","rotation":0,"height":1.4,"width":0.2,"align":"center"},
+  {"op":"silk_text","id":"uart-tx","text":"TX","at":[3.6,7.55],"side":"top","rotation":0,"height":0.91,"width":0.15,"align":"right"},
+  {"op":"silk_text","id":"uart-rx","text":"RX","at":[3.6,10.09],"side":"top","rotation":0,"height":0.91,"width":0.15,"align":"right"},
+  {"op":"silk_text","id":"uart-gnd","text":"GND","at":[3.6,12.63],"side":"top","rotation":0,"height":0.91,"width":0.15,"align":"right"},
+  {"op":"silk_text","id":"revision","text":"REV A","at":[35.5,23.9],"side":"top","rotation":0,"height":1.05,"width":0.17,"align":"right"},
+  {"op":"silk_text","id":"bridge-ref","text":"U1","at":[17,6.7],"side":"top","rotation":0,"height":0.91,"width":0.15,"align":"center","reference":"U1"},
+  {"op":"silk_line","id":"pin-one","from":[13.6,7.9],"to":[13.6,7.9],"side":"top","width":0.38},
+  {"op":"generate_silk_refs"}
+]
