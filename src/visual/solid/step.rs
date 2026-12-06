@@ -1,0 +1,218 @@
+use std::fmt::Write;
+
+const HEADER: &str = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Etchline drilled substrate'),'2;1');\nFILE_NAME('board.step','1970-01-01T00:00:00',('Etchline'),('Etchline'),'Etchline','Etchline','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n";
+
+struct Step {
+    text: String,
+    next: usize,
+}
+
+impl Step {
+    fn entity(&mut self, value: impl std::fmt::Display) -> usize {
+        let id = self.next;
+        self.next += 1;
+        writeln!(self.text, "#{id}={value};").expect("writing to String");
+        id
+    }
+
+    fn point(&mut self, point: [f64; 3]) -> usize {
+        self.entity(format_args!("CARTESIAN_POINT('',{})", xyz(point)))
+    }
+
+    fn direction(&mut self, direction: [f64; 3]) -> usize {
+        self.entity(format_args!("DIRECTION('',{})", xyz(direction)))
+    }
+
+    fn axis(&mut self, at: [f64; 3], normal: [f64; 3], x: [f64; 3]) -> usize {
+        let at = self.point(at);
+        let normal = self.direction(normal);
+        let x = self.direction(x);
+        self.entity(format_args!("AXIS2_PLACEMENT_3D('',#{at},#{normal},#{x})"))
+    }
+
+    fn vertex(&mut self, at: [f64; 3]) -> (usize, usize) {
+        let point = self.point(at);
+        (
+            self.entity(format_args!("VERTEX_POINT('',#{point})")),
+            point,
+        )
+    }
+
+    fn line(&mut self, start: (usize, usize), end: (usize, usize), along: [f64; 3]) -> usize {
+        let direction = self.direction(along);
+        let vector = self.entity(format_args!("VECTOR('',#{direction},1.)"));
+        let line = self.entity(format_args!("LINE('',#{},#{vector})", start.1));
+        self.edge(start.0, end.0, line)
+    }
+
+    fn edge(&mut self, a: usize, b: usize, curve: usize) -> usize {
+        self.entity(format_args!("EDGE_CURVE('',#{a},#{b},#{curve},.T.)"))
+    }
+
+    fn bound(&mut self, edges: impl IntoIterator<Item = (usize, bool)>, outer: bool) -> usize {
+        let edges: Vec<_> = edges
+            .into_iter()
+            .map(|(edge, forward)| {
+                self.entity(format_args!(
+                    "ORIENTED_EDGE('',*,*,#{edge},{})",
+                    logical(forward)
+                ))
+            })
+            .collect();
+        let edge_loop = self.entity(format_args!("EDGE_LOOP('',{})", list(&edges)));
+        let kind = if outer {
+            "FACE_OUTER_BOUND"
+        } else {
+            "FACE_BOUND"
+        };
+        self.entity(format_args!("{kind}('',#{edge_loop},.T.)"))
+    }
+
+    fn face(&mut self, bounds: &[usize], surface: usize, same_sense: bool) -> usize {
+        self.entity(format_args!(
+            "ADVANCED_FACE('',{},#{surface},{})",
+            list(bounds),
+            logical(same_sense)
+        ))
+    }
+
+    fn plane(&mut self, at: [f64; 3], normal: [f64; 3], x: [f64; 3]) -> usize {
+        let axis = self.axis(at, normal, x);
+        self.entity(format_args!("PLANE('',#{axis})"))
+    }
+
+    fn product(&mut self, faces: &[usize]) {
+        let shell = self.entity(format_args!("CLOSED_SHELL('',{})", list(faces)));
+        let solid = self.entity(format_args!("MANIFOLD_SOLID_BREP('Board',#{shell})"));
+        let app = self
+            .entity("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
+        self.entity(format_args!("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{app})"));
+        let product_context = self.entity(format_args!("PRODUCT_CONTEXT('',#{app},'mechanical')"));
+        let product = self.entity(format_args!(
+            "PRODUCT('Board','Board','',(#{product_context}))"
+        ));
+        let formation = self.entity(format_args!(
+            "PRODUCT_DEFINITION_FORMATION('','',#{product})"
+        ));
+        let design = self.entity(format_args!(
+            "PRODUCT_DEFINITION_CONTEXT('part definition',#{app},'design')"
+        ));
+        let definition = self.entity(format_args!(
+            "PRODUCT_DEFINITION('design','',#{formation},#{design})"
+        ));
+        let shape = self.entity(format_args!(
+            "PRODUCT_DEFINITION_SHAPE('','',#{definition})"
+        ));
+        let length = self.entity("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+        let angle = self.entity("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))");
+        let solid_angle = self.entity("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())");
+        let accuracy = self.entity(format_args!("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.000001),#{length},'distance_accuracy_value','')"));
+        let context = self.entity(format_args!("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{accuracy}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#{length},#{angle},#{solid_angle}))REPRESENTATION_CONTEXT('',''))"));
+        let representation = self.entity(format_args!(
+            "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid}),#{context})"
+        ));
+        self.entity(format_args!(
+            "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
+        ));
+    }
+}
+
+fn real(value: f64) -> String {
+    format!("{value:.9}")
+}
+
+fn xyz([x, y, z]: [f64; 3]) -> String {
+    format!("({},{},{})", real(x), real(y), real(z))
+}
+
+fn logical(value: bool) -> &'static str {
+    if value { ".T." } else { ".F." }
+}
+
+fn list(ids: &[usize]) -> String {
+    format!(
+        "({})",
+        ids.iter()
+            .map(|id| format!("#{id}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
+}
+
+pub(super) fn encode([width, depth]: [f64; 2], height: f64, holes: &[([f64; 2], f64)]) -> String {
+    let mut step = Step {
+        text: HEADER.into(),
+        next: 1,
+    };
+    let corners = [[0.0, 0.0], [width, 0.0], [width, depth], [0.0, depth]];
+    let z_up = [0.0, 0.0, 1.0];
+    let x_right = [1.0, 0.0, 0.0];
+    let along = [x_right, [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]];
+    let mut faces = Vec::new();
+    let vertices = [0.0, height].map(|z| corners.map(|[x, y]| step.vertex([x, y, z])));
+    let edges = vertices.map(|vertices| {
+        std::array::from_fn::<_, 4, _>(|i| step.line(vertices[i], vertices[(i + 1) % 4], along[i]))
+    });
+    let risers: [_; 4] = std::array::from_fn(|i| step.line(vertices[0][i], vertices[1][i], z_up));
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        let [x, y] = corners[i];
+        let [dx, dy, _] = along[i];
+        let surface = step.plane([x, y, 0.0], [dy, -dx, 0.0], along[i]);
+        let bound = step.bound(
+            [
+                (edges[0][i], true),
+                (risers[j], true),
+                (edges[1][i], false),
+                (risers[i], false),
+            ],
+            true,
+        );
+        faces.push(step.face(&[bound], surface, true));
+    }
+    let mut bottom = vec![step.bound(edges[0].into_iter().rev().map(|edge| (edge, false)), true)];
+    let mut top = vec![step.bound(edges[1].into_iter().map(|edge| (edge, true)), true)];
+    for &([x, y], radius) in holes {
+        let verts = [0.0, height].map(|z| {
+            [
+                step.vertex([x + radius, y, z]),
+                step.vertex([x - radius, y, z]),
+            ]
+        });
+        let circles = [0.0, height].map(|z| {
+            let axis = step.axis([x, y, z], z_up, x_right);
+            step.entity(format_args!("CIRCLE('',#{axis},{})", real(radius)))
+        });
+        let arcs = std::array::from_fn::<_, 2, _>(|layer| {
+            [0, 1].map(|i| step.edge(verts[layer][i].0, verts[layer][1 - i].0, circles[layer]))
+        });
+        let seams = [0, 1].map(|i| step.line(verts[0][i], verts[1][i], z_up));
+        bottom.push(step.bound(arcs[0].into_iter().map(|edge| (edge, true)), false));
+        top.push(step.bound(arcs[1].into_iter().rev().map(|edge| (edge, false)), false));
+        for i in 0..2 {
+            let radial = if i == 0 { x_right } else { [-1.0, 0.0, 0.0] };
+            let axis = step.axis([x, y, 0.0], z_up, radial);
+            let surface = step.entity(format_args!(
+                "CYLINDRICAL_SURFACE('',#{axis},{})",
+                real(radius)
+            ));
+            let bound = step.bound(
+                [
+                    (arcs[0][i], false),
+                    (seams[i], true),
+                    (arcs[1][i], true),
+                    (seams[1 - i], false),
+                ],
+                true,
+            );
+            faces.push(step.face(&[bound], surface, false));
+        }
+    }
+    let underside = step.plane([0.0; 3], [0.0, 0.0, -1.0], x_right);
+    let upperside = step.plane([0.0, 0.0, height], z_up, x_right);
+    faces.push(step.face(&bottom, underside, true));
+    faces.push(step.face(&top, upperside, true));
+    step.product(&faces);
+    step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+    step.text
+}

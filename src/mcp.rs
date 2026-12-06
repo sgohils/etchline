@@ -62,15 +62,25 @@ fn tools() -> Value {
         {"name":"apply", "description":"Atomically apply ordered edits and/or route. Use millimeters; rotation is clockwise.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
-        {"name":"import", "description":"Add a native Etchline footprint definition.",
-            "inputSchema":object(json!({"revision":revision,"footprint":footprint}), &["revision","footprint"])},
+        {"name":"import", "description":"Preview or atomically import a footprint or a local asset.",
+            "inputSchema":{"type":"object","oneOf":[
+                object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
+                    "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
+                        "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
+                        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
+                        "body":object(json!({"min":point,"max":point,"height":dimension}), &["min","max","height"])
+                    }), &[])
+                }), &["revision","format","path"])
+            ]}},
         {"name":"inspect", "description":"Check a revision (default head). Return counts and the full DRC report path.",
             "inputSchema":selected},
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab"],"default":"preview"}}), &[])}
+        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status. SVG writes a dimensioned top view. GLB writes a binary scene and report. STL, OBJ and 3MF support board-only output.",
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
     ]})
 }
 

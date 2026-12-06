@@ -6,10 +6,13 @@ use std::path::PathBuf;
 const USAGE: &str = "etchline <command> PROJECT\n\
     find PROJECT [QUERY]\n\
     apply PROJECT REVISION BATCH.json\n\
-    import PROJECT REVISION FOOTPRINT.json\n\
+    import PROJECT REVISION FOOTPRINT.json [--preview]\n\
+    import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
+    import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -27,6 +30,10 @@ fn revision(value: &str) -> Result<u64> {
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    if args == ["--version"] {
+        println!("etchline {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
         println!("{USAGE}");
         return Ok(());
@@ -37,9 +44,31 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (args, fab) = match args.as_slice() {
-        ["export", _, .., "--fab"] => (&args[..args.len() - 1], true),
-        _ => (args.as_slice(), false),
+    let (args, format, board_only, experimental) = match args.as_slice() {
+        ["export", _, tail @ ..] => {
+            let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
+            let (mut format, mut board_only, mut experimental) = (None, false, false);
+            for option in &tail[positional_count..] {
+                match *option {
+                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
+                    | "--blend"
+                        if format.is_none() =>
+                    {
+                        format = Some(&option[2..])
+                    }
+                    "--board-only" if !board_only => board_only = true,
+                    "--experimental" if !experimental => experimental = true,
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            (
+                &args[..2 + positional_count],
+                format,
+                board_only,
+                experimental,
+            )
+        }
+        _ => (args.as_slice(), None, false, false),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -50,12 +79,39 @@ fn run() -> Result<()> {
             None,
             json!({"revision":revision(rev)?,"edits":read_json(batch)?}),
         ),
-        ["import", path, rev, file] => (
+        ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
             "import",
             *path,
             None,
-            json!({"revision":revision(rev)?,"footprint":read_json(file)?}),
+            json!({"revision":revision(rev)?,"footprint":read_json(file)?,"preview":args.len() == 5}),
         ),
+        [
+            "import",
+            path,
+            rev,
+            format @ ("netlist" | "dxf" | "svg"),
+            file,
+            tail @ ..,
+        ] if matches!(tail, [] | ["--preview"]) => (
+            "import",
+            *path,
+            None,
+            json!({"revision":revision(rev)?,"format":format,"path":file,"preview":!tail.is_empty()}),
+        ),
+        ["import", path, rev, "kicad", file, tail @ ..] => {
+            let (preview, tail) = match tail.strip_suffix(&["--preview"]) {
+                Some(rest) => (true, rest),
+                None => (false, tail),
+            };
+            let mut args =
+                json!({"revision":revision(rev)?,"format":"kicad","path":file,"preview":preview});
+            match tail {
+                [] => {}
+                ["--options", options] => args["options"] = read_json(options)?,
+                _ => return Err(USAGE.into()),
+            }
+            ("import", *path, None, args)
+        }
         ["route", path, rev, selector @ ..] => {
             let command = ["route"]
                 .into_iter()
@@ -75,8 +131,8 @@ fn run() -> Result<()> {
                 *tool,
                 *path,
                 selection.get(1).map(PathBuf::from),
-                if fab {
-                    json!({"revision":rev,"format":"fab"})
+                if *tool == "export" {
+                    json!({"revision":rev,"format":format,"board_only":board_only,"experimental":experimental})
                 } else {
                     json!({"revision":rev})
                 },

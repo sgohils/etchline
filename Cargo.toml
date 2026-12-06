@@ -1,11 +1,19 @@
 [package]
 name = "etchline"
-version = "0.0.0"
+version = "0.4.0"
 edition = "2024"
 publish = false
 
 [dependencies]
+earcutr = "0.5"
 png = "0.18.1"
+roxmltree = "0.21.1"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 zip = { version = "4.6.1", default-features = false }
+
+[dev-dependencies]
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+quick-xml = "0.40"
+sha2 = "0.10"
+tobj = { version = "4", default-features = false }

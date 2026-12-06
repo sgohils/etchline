@@ -1,4 +1,4 @@
-use crate::model::{Assembly, Board, Footprint, PadSpec, Point};
+use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect};
 use serde_json::{Value, json};
 
 const FTDI: &str = "FTDI FT232R v2.12 §§3.1–3.3, 6.1, 8.1; https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7";
@@ -23,6 +23,7 @@ fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
         b: at,
         diameter,
         drill,
+        opposite: None,
     }
 }
 
@@ -106,6 +107,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
                             b: [sign * 3625, y],
                             diameter: 350,
                             drill: None,
+                            opposite: None,
                         },
                     )
                 })
@@ -120,6 +122,27 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
         source: source.into(),
         pads,
         assembly: assembly(id, revision).map(|(mounting, _)| mounting),
+        geometry: crate::model::FootprintGeometry {
+            body: body(id, revision),
+            ..Default::default()
+        },
+    })
+}
+
+pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
+    if revision != 1 {
+        return None;
+    }
+    let (min, max, height) = match id {
+        "FT232RL" => ([-2650, -5100], [2650, 5100], 2000),
+        "R-0805" => ([-1000, -625], [1000, 625], 550),
+        "C-0805" => ([-1000, -625], [1000, 625], 800),
+        "LED-5MM" => ([-1230, -2500], [3770, 2500], 8600),
+        _ => return None,
+    };
+    Some(Body {
+        profile: Rect { min, max },
+        height,
     })
 }
 
@@ -155,7 +178,11 @@ pub fn find(board: &Board, query: &str) -> Vec<Value> {
                     .map(|(i, signal)| format!("{}:{signal}", i + 1))
                     .collect()
             } else {
-                part.pads.keys().cloned().collect()
+                part.pads
+                    .keys()
+                    .filter(|pin| !part.geometry.mechanical_pads.contains(*pin))
+                    .cloned()
+                    .collect()
             };
             Some(json!({"part":part.id,"library_revision":part.revision,
                 "description":part.description,"pins":pins,"source":part.source}))

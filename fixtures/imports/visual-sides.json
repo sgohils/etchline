@@ -1,0 +1,11 @@
+[
+  {"op":"outline","min":[2,3],"max":[22,18]},
+  {"op":"place","id":"T1","part":"C-0805","library_revision":1,"at":[6,8],"rotation":90,"side":"top"},
+  {"op":"place","id":"B1","part":"C-0805","library_revision":1,"at":[16,12],"rotation":90,"side":"bottom"},
+  {"op":"connect","net":"TOP","pads":["T1.1"]},
+  {"op":"connect","net":"BOT","pads":["B1.1"]},
+  {"op":"track","id":"one","net":"TOP","side":"top","from":[6,7.05],"to":[4,7.05],"width":0.25},
+  {"op":"track","id":"two","net":"BOT","side":"bottom","from":[16,12.95],"to":[19,12.95],"width":0.25},
+  {"op":"via","id":"v1","net":"BOT","at":[19,12.95],"diameter":0.6,"drill":0.3},
+  {"op":"hole","id":"H1","at":[5,5],"diameter":1}
+]

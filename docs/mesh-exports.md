@@ -1,0 +1,34 @@
+# Mesh exports
+
+Use one format flag with `export PROJECT [REVISION [ARTIFACT_DIR]]`. The default revision is head. Omit `--board-only` to include copper, schematic component envelopes, and orientation marks.
+
+```sh
+etchline export usb-uart.etch 2 artifacts --stl
+etchline export usb-uart.etch 2 artifacts --obj
+etchline export usb-uart.etch 2 artifacts --3mf --board-only
+```
+
+The same MCP `export` tool accepts `{"format":"stl","revision":2}`, `{"format":"obj","revision":2}`, and `{"format":"3mf","revision":2,"board_only":true}`. Replies include revision and absolute file paths. When applicable, they include the approximate component IDs, the IDs with missing body geometry, and omitted drills or copper. Board-only output selects the drilled substrate. It omits component and copper diagnostics along with those objects. Artifacts use `board-rN` names for assembled exports and `board-rN-bare` for board-only exports.
+
+| Format | Artifacts | Geometry and materials |
+| --- | --- | --- |
+| STL | `board-rN.stl` | Binary triangle facets with normals. Interpret coordinates as millimeters. |
+| OBJ | `board-rN-obj/board.obj` and `board-rN-obj/board.mtl` | Millimeter coordinates, named objects, indexed vertices, and one diffuse material per object. Keep the two files together. |
+| 3MF | `board-rN.3mf` | Explicit millimeter units, named meshes, and core base materials with sRGB display colors. |
+
+OBJ publishes its directory only after staging both files. Repeating the same export to the same location reuses an identical bundle. Use a different artifact directory if the destination already contains a different OBJ bundle. STL and 3MF publish each file after the complete payload is ready.
+
+## Coordinate frame and geometry
+
+All three formats use a right-handed desktop mesh frame. +X points to the right in the native top view, +Y points toward the far edge, and +Z points out of the top face. The lower-left corner of the substrate underside is `[0,0,0]`. The substrate spans 0 to 1.6 mm in Z. Convert GLB coordinates in meters to STL, OBJ, or 3MF object coordinates by mapping `[x,y,z]` to `[1000x, depth_mm - 1000z, 1000y + 0.8]`. On assembled 3MF exports the build items share a vertical translation that raises the lowest object to the build plane. Object coordinates and placement relative to the board are preserved.
+
+The substrate has a nominal thickness of 1.6 mm. Copper is 35 µm thick per face. Circular drills and copper outlines use 32 segments per full circle. The writers reject a degenerate, open, or inconsistently wound substrate. Etchline reports draft drills that overlap or meet another accepted hole or the board edge. Assembled exports contain separate, potentially touching or overlapping solids. For workflows that require one watertight printable part, export the substrate with `--board-only`. Geometry detail and component model coverage match [GLB](visual-exports.md#glb-scene).
+
+## Experimental formats
+
+Add `--experimental` explicitly. Both writers run offline in Rust and both formats stay outside regular MCP discovery.
+
+- `etchline export PROJECT REVISION ARTIFACT_DIR --experimental --step --board-only` writes an AP214 rectangular substrate with planar faces and analytic cylindrical bores in millimeters. Each bore uses two half-cylinder faces joined along two vertical edges. The subset covers one solid and the same accepted drills as mesh export. Assembly, solder mask, drill plating, and further CAD reader interoperability are unverified or outside this subset.
+- `etchline export PROJECT REVISION ARTIFACT_DIR --experimental --blend [--board-only]` writes a Blender 3.3.21 scene with native meshes, material slots, and metric units. Geometry uses the mesh frame with meters per Blender unit. The workspace is minimal. Rendering, viewport layout, and other Blender versions are outside the verified subset.
+
+See [Milestone 4 verification](mesh-release-verification.md) for the reference-board workflow, independent readers, and results.

@@ -1,7 +1,7 @@
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Edit, Result, edit};
-use crate::project::with_project;
+use crate::project::{read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -29,10 +29,30 @@ struct Apply {
 }
 
 #[derive(Deserialize)]
+#[serde(untagged)]
+enum Import {
+    Native(NativeImport),
+    Asset(AssetImport),
+}
+
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Import {
+struct AssetImport {
+    revision: u64,
+    format: crate::import::Format,
+    path: PathBuf,
+    options: Option<Value>,
+    #[serde(default)]
+    preview: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeImport {
     revision: u64,
     footprint: Edit,
+    #[serde(default)]
+    preview: bool,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +66,14 @@ struct Selected {
 enum ExportFormat {
     Preview,
     Fab,
+    Svg,
+    Glb,
+    Stl,
+    Obj,
+    #[serde(rename = "3mf")]
+    ThreeMf,
+    Step,
+    Blend,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +81,10 @@ enum ExportFormat {
 struct Export {
     revision: Option<u64>,
     format: Option<ExportFormat>,
+    #[serde(default)]
+    board_only: bool,
+    #[serde(default)]
+    experimental: bool,
 }
 
 #[derive(Deserialize)]
@@ -106,16 +138,20 @@ impl Engine {
                 } = args(input)?;
                 self.apply(revision, edits, route.as_deref())
             }
-            "import" => {
-                let Import {
+            "import" => match args(input)? {
+                Import::Native(NativeImport {
                     revision,
                     footprint,
-                } = args(input)?;
-                if !matches!(footprint, Edit::Footprint { .. }) {
-                    return Err("import expects an Etchline footprint edit".into());
-                }
-                self.apply(revision, vec![footprint], None)
-            }
+                    preview,
+                }) => self.import(revision, preview, || crate::import::Plan::native(footprint)),
+                Import::Asset(AssetImport {
+                    revision,
+                    format,
+                    path,
+                    options,
+                    preview,
+                }) => self.import(revision, preview, || format.prepare(&path, options)),
+            },
             "inspect" => {
                 let Selected { revision } = args(input)?;
                 with_project(&self.project, false, |project| {
@@ -151,13 +187,50 @@ impl Engine {
                 )
             }
             "export" => {
-                let Export { revision, format } = args(input)?;
+                let Export {
+                    revision,
+                    format,
+                    board_only,
+                    experimental,
+                } = args(input)?;
+                if matches!(format, Some(ExportFormat::Step | ExportFormat::Blend)) != experimental
+                {
+                    return Err("STEP and BLEND require experimental opt-in".into());
+                }
+                let solid = match format {
+                    Some(ExportFormat::Stl) => Some(crate::visual::solid::Format::Stl),
+                    Some(ExportFormat::Obj) => Some(crate::visual::solid::Format::Obj),
+                    Some(ExportFormat::ThreeMf) => Some(crate::visual::solid::Format::ThreeMf),
+                    Some(ExportFormat::Step) => Some(crate::visual::solid::Format::Step),
+                    Some(ExportFormat::Blend) => Some(crate::visual::solid::Format::Blend),
+                    _ => None,
+                };
+                if board_only && solid.is_none() {
+                    return Err("board_only requires a mesh export format".into());
+                }
                 with_project(&self.project, false, |project| {
                     if matches!(format, Some(ExportFormat::Fab)) {
                         let bundle = Bundle::build(Snapshot::select(project, revision)?)?;
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if let Some(solid) = solid {
+                        let path = self.output_path(&solid.filename(revision, board_only))?;
+                        return solid.save(project.board(revision)?, revision, board_only, &path);
+                    }
+                    if matches!(format, Some(ExportFormat::Svg)) {
+                        let board = project.board(revision)?;
+                        let path = self.output_path(&format!("board-r{revision}.svg"))?;
+                        crate::visual::svg::save(board, &path)?;
+                        return Ok(json!({"revision":revision,"svg":path}));
+                    }
+                    if matches!(format, Some(ExportFormat::Glb)) {
+                        let board = project.board(revision)?;
+                        let path = self.output_path(&format!("board-r{revision}.glb"))?;
+                        let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
+                        crate::visual::glb::save(board, revision, &path, &report)?;
+                        return Ok(json!({"revision":revision,"glb":path,"report":report}));
+                    }
                     let png = self.output_path(&format!("board-r{revision}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
                     export::save(project, revision, &png, &native)
@@ -165,6 +238,57 @@ impl Engine {
             }
             _ => Err(format!("unknown tool {name}").into()),
         }
+    }
+
+    fn import(
+        &self,
+        revision: u64,
+        preview: bool,
+        prepare: impl FnOnce() -> Result<crate::import::Plan>,
+    ) -> Result<Value> {
+        if !preview {
+            return with_project(&self.project, true, |project| {
+                let omissions = project.apply(revision, |board| {
+                    let mut plan = prepare()?;
+                    plan.check_mappings(board);
+                    if !plan.preview.ready() {
+                        return Err(format!(
+                            "import blocked: {}",
+                            serde_json::to_string(&plan.preview)?
+                        )
+                        .into());
+                    }
+                    let omissions = std::mem::take(&mut plan.preview.omissions);
+                    plan.execute(board)?;
+                    Ok(omissions)
+                })?;
+                let mut result = json!({"revision":project.head()});
+                if !omissions.is_empty() {
+                    result["omissions"] = json!(omissions);
+                }
+                Ok(result)
+            });
+        }
+        let mut board = read_snapshot(&self.project)?.board(revision)?.clone();
+        let plan = prepare();
+        let (mut report, validation) = match plan {
+            Ok(mut plan) => {
+                plan.check_mappings(&board);
+                let report = std::mem::take(&mut plan.preview);
+                let validation = if report.ready() {
+                    plan.execute(&mut board)
+                } else {
+                    Ok(())
+                };
+                (report, validation)
+            }
+            Err(error) => (crate::import::Preview::default(), Err(error)),
+        };
+        if let Err(error) = validation {
+            report.errors.push(error.to_string());
+        }
+        let ready = report.ready();
+        Ok(json!({"revision":revision,"ready":ready,"preview":report}))
     }
 
     fn apply(&self, revision: u64, edits: Vec<Edit>, command: Option<&str>) -> Result<Value> {

@@ -1,0 +1,219 @@
+#[path = "../tests/support/mcp.rs"]
+mod mcp;
+
+use etchline::model::Result;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{Cursor, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{SystemTime, UNIX_EPOCH};
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+
+const QUICK_START: &[u8] = include_bytes!("../docs/release-quick-start.md");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const TARGETS: &[&str] = &[
+    "x86_64-pc-windows-msvc",
+    "x86_64-pc-windows-gnu",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+];
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    match args.as_slice() {
+        [action, target, executable, output]
+            if action == "pack" && TARGETS.contains(&target.as_str()) =>
+        {
+            pack(target, Path::new(executable), Path::new(output))
+        }
+        [action, archive] if action == "smoke" => smoke(Path::new(archive)),
+        _ => Err(
+            "usage: release pack TARGET EXECUTABLE OUTPUT_DIR | release smoke ARCHIVE.zip".into(),
+        ),
+    }
+}
+
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn executable_name(target: &str) -> &str {
+    if target.contains("-windows-") {
+        "etchline.exe"
+    } else {
+        "etchline"
+    }
+}
+
+fn pack(target: &str, binary: &Path, output: &Path) -> Result<()> {
+    let executable = fs::read(binary)?;
+    if executable.is_empty() {
+        return Err("release executable is empty".into());
+    }
+    let name = executable_name(target);
+    let sums = format!(
+        "{}  {name}\n{}  QUICKSTART.md\n",
+        hash(&executable),
+        hash(QUICK_START)
+    );
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    for (filename, bytes, mode) in [
+        (name, executable.as_slice(), 0o755),
+        ("QUICKSTART.md", QUICK_START, 0o644),
+        ("SHA256SUMS", sums.as_bytes(), 0o644),
+    ] {
+        zip.start_file(
+            filename,
+            SimpleFileOptions::default().unix_permissions(mode),
+        )?;
+        zip.write_all(bytes)?;
+    }
+    let bytes = zip.finish()?.into_inner();
+    fs::create_dir_all(output)?;
+    let filename = format!("etchline-{VERSION}-{target}.zip");
+    let archive = output.join(&filename);
+    fs::write(&archive, &bytes)?;
+    fs::write(
+        archive.with_extension("zip.sha256"),
+        format!("{}  {filename}\n", hash(&bytes)),
+    )?;
+    println!("{}", archive.display());
+    Ok(())
+}
+
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(error) = fs::remove_dir_all(&self.0) {
+            eprintln!(
+                "failed to remove smoke directory {}. {error}",
+                self.0.display()
+            );
+        }
+    }
+}
+
+fn smoke(path: &Path) -> Result<()> {
+    let filename = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("expected archive filename")?;
+    let target = TARGETS
+        .iter()
+        .copied()
+        .find(|target| filename == format!("etchline-{VERSION}-{target}.zip"))
+        .ok_or("unexpected release filename")?;
+    let bytes = fs::read(path)?;
+    let expected = fs::read_to_string(path.with_extension("zip.sha256"))?;
+    if expected != format!("{}  {filename}\n", hash(&bytes)) {
+        return Err("release archive checksum mismatch".into());
+    }
+    let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let work = std::env::temp_dir().join(format!("etchline-release-{}-{id}", std::process::id()));
+    fs::create_dir(&work)?;
+    let scratch = Scratch(work);
+    let mut zip = ZipArchive::new(Cursor::new(bytes))?;
+    let name = executable_name(target);
+    let expected_members = [name, "QUICKSTART.md", "SHA256SUMS"];
+    if zip.len() != expected_members.len()
+        || expected_members
+            .iter()
+            .any(|member| zip.index_for_name(member).is_none())
+    {
+        return Err("release archive contains unexpected members".into());
+    }
+    zip.extract(&scratch.0)?;
+    let binary = scratch.0.join(name);
+    let quick_start = fs::read(scratch.0.join("QUICKSTART.md"))?;
+    let manifest = fs::read_to_string(scratch.0.join("SHA256SUMS"))?;
+    if manifest
+        != format!(
+            "{}  {name}\n{}  QUICKSTART.md\n",
+            hash(&fs::read(&binary)?),
+            hash(&quick_start)
+        )
+    {
+        return Err("release member checksum mismatch".into());
+    }
+    let version = Command::new(&binary)
+        .current_dir(&scratch.0)
+        .arg("--version")
+        .output()?;
+    if !version.status.success()
+        || String::from_utf8(version.stdout)?.trim() != format!("etchline {VERSION}")
+    {
+        return Err("unpacked executable version disagrees with archive filename".into());
+    }
+    let project = scratch.0.join("led.etch");
+    let artifacts = scratch.0.join("artifacts");
+    let status = Command::new(&binary)
+        .current_dir(&scratch.0)
+        .arg("tx")
+        .arg(&project)
+        .arg("status")
+        .output()?;
+    if !status.status.success() || serde_json::from_slice::<Value>(&status.stdout)?["revision"] != 0
+    {
+        return Err("unpacked CLI status failed".into());
+    }
+    let mut server = mcp::Session::spawn(binary, &project, &artifacts, None);
+    let (tools, _) = server.request("tools/list", json!({}));
+    let export = tools["tools"]
+        .as_array()
+        .and_then(|tools| tools.iter().find(|tool| tool["name"] == "export"))
+        .ok_or("missing MCP export tool")?;
+    let formats = export["inputSchema"]["properties"]["format"]["enum"]
+        .as_array()
+        .ok_or("missing MCP formats")?;
+    assert!(
+        ["stl", "obj", "3mf"]
+            .iter()
+            .all(|format| formats.contains(&json!(format)))
+    );
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json"))?;
+    let (applied, _) = server.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1);
+    let (saved, _) = server.tool(
+        "export",
+        json!({"revision":1,"format":"stl","board_only":true}),
+    );
+    assert_eq!(saved["revision"], 1);
+    assert_eq!(
+        Path::new(saved["stl"].as_str().ok_or("missing STL path")?),
+        artifacts.join("board-r1-bare.stl")
+    );
+    let stl = fs::read(artifacts.join("board-r1-bare.stl"))?;
+    let count = stl
+        .get(80..84)
+        .map(|bytes| u32::from_le_bytes(bytes.try_into().unwrap()) as usize)
+        .unwrap_or(0);
+    assert!(count > 0);
+    assert_eq!(stl.len(), 84 + 50 * count);
+    server.close();
+    println!("verified {filename} checksum, archive contents, unpacked CLI and MCP STL export");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_matches_the_known_abc_vector() {
+        assert_eq!(
+            hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

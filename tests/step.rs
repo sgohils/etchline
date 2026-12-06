@@ -1,0 +1,105 @@
+#[path = "support/experimental.rs"]
+mod experimental;
+
+use serde_json::Value;
+use std::process::Command;
+
+const READER: &str = r#"
+import json, sys, OCP
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepBndLib import BRepBndLib
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepGProp import BRepGProp
+from OCP.Bnd import Bnd_Box
+from OCP.GeomAbs import GeomAbs_Cylinder
+from OCP.GProp import GProp_GProps
+from OCP.IFSelect import IFSelect_RetDone
+from OCP.STEPControl import STEPControl_Reader
+from OCP.TopAbs import TopAbs_FACE, TopAbs_SOLID
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+
+def entities(shape, kind):
+    explorer = TopExp_Explorer(shape, kind)
+    while explorer.More():
+        yield explorer.Current()
+        explorer.Next()
+
+reader = STEPControl_Reader()
+status = reader.ReadFile(sys.argv[1])
+if status != IFSelect_RetDone:
+    sys.exit(str(status))
+transferred = reader.TransferRoots()
+shape = reader.OneShape()
+bounds = Bnd_Box()
+BRepBndLib.AddOptimal_s(shape, bounds)
+properties = GProp_GProps()
+BRepGProp.VolumeProperties_s(shape, properties)
+cylinders = []
+for face in entities(shape, TopAbs_FACE):
+    surface = BRepAdaptor_Surface(TopoDS.Face(face))
+    if surface.GetType() == GeomAbs_Cylinder:
+        cylinder = surface.Cylinder()
+        cylinders.append([cylinder.Location().X(), cylinder.Location().Y(),
+                          cylinder.Radius(), surface.FirstVParameter(), surface.LastVParameter()])
+print(json.dumps(dict(version=OCP.__version__, roots=transferred,
+    valid=BRepCheck_Analyzer(shape).IsValid(), solids=len(list(entities(shape, TopAbs_SOLID))),
+    bounds=[bounds.CornerMin().Coord(), bounds.CornerMax().Coord()],
+    volume=properties.Mass(), cylinders=cylinders)))
+"#;
+
+#[test]
+#[ignore = "requires an independent Open CASCADE reader and the retained USB-to-UART project"]
+fn open_cascade_reads_analytic_usb_board() {
+    let (path, board) = experimental::reference_export("step", true);
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").expect("set ETCHLINE_OCCT_PYTHON");
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(path)
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    println!("{report}");
+    assert_eq!(report["version"], "8.0.1.1");
+    assert_eq!(report["roots"], 1);
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 1);
+    assert_eq!(
+        report["bounds"],
+        serde_json::json!([[0.0, 0.0, 0.0], [38.0, 27.0, 1.6]])
+    );
+    let holes: Vec<_> = etchline::geometry::items(&board)
+        .into_iter()
+        .filter_map(|item| item.drill.map(|diameter| (item.copper.a, diameter)))
+        .chain(board.holes.values().map(|hole| (hole.at, hole.diameter)))
+        .map(|([x, y], diameter)| {
+            [
+                f64::from(x) / 1000.0,
+                27.0 - f64::from(y) / 1000.0,
+                f64::from(diameter) / 2000.0,
+            ]
+        })
+        .collect();
+    let cylinders: Vec<[f64; 5]> = serde_json::from_value(report["cylinders"].clone()).unwrap();
+    assert_eq!(cylinders.len(), 2 * holes.len());
+    for hole in &holes {
+        let faces = cylinders.iter().filter(|face| {
+            face[..3]
+                .iter()
+                .zip(hole)
+                .all(|(a, b)| (a - b).abs() < 1e-8)
+        });
+        assert_eq!(
+            faces
+                .inspect(|face| assert!((face[4] - face[3] - 1.6).abs() < 1e-8))
+                .count(),
+            2
+        );
+    }
+    let expected = 1.6
+        * (38.0 * 27.0
+            - std::f64::consts::PI * holes.iter().map(|hole| hole[2] * hole[2]).sum::<f64>());
+    assert!((report["volume"].as_f64().unwrap() - expected).abs() < 1e-5);
+}
