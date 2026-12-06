@@ -116,14 +116,11 @@ fn reference_workflow(fab: bool, retain_env: &str) {
         serde_json::from_str::<Value>(result).unwrap()
     };
 
-    let found = tool(2, "find", json!({"query":"usb-uart"}));
-    assert!(
-        found["parts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|part| part["part"] == "FT232RL")
-    );
+    let queries = ["FT232RL", "USB-CABLE", "C-0805"];
+    let found = tool(2, "find", json!({"queries":queries,"limit":1}));
+    for (hit, id) in found["results"].as_array().unwrap().iter().zip(queries) {
+        assert_eq!(hit["parts"], json!([{"part":id,"library_revision":1}]));
+    }
     let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
     assert_eq!(
         tool(3, "apply", json!({"revision":0,"edits":edits}))["revision"],
@@ -212,6 +209,146 @@ fn reference_workflow(fab: bool, retain_env: &str) {
 }
 
 #[test]
+fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
+    let dir = temporary("agent");
+    let project = dir.join("usb-uart.etch");
+    let artifacts = dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut full =
+        mcp::Session::spawn_with_args(BIN, &project, &artifacts, None, &["--full-schema"]);
+    let (compact, compact_wire) = session.request("tools/list", json!({}));
+    let (full_tools, full_wire) = full.request("tools/list", json!({}));
+    full.close();
+    assert!(compact_wire * 2 < full_wire);
+    let names = |registry: &Value| {
+        registry["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&compact),
+        ["find", "apply", "import", "inspect", "tx", "export"]
+    );
+    assert_eq!(names(&compact), names(&full_tools));
+
+    let quickstart = session.tool("inspect", json!({"topic":"quickstart"})).0;
+    assert_eq!(
+        quickstart["help"]["example"]["arguments"]["edits"][0]["op"],
+        "outline"
+    );
+    let outline = session.tool("inspect", json!({"topic":"edit:outline"})).0;
+    let variants = &full_tools["tools"][1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"];
+    assert_eq!(outline["help"]["schema"], variants[0]);
+    let import = session.tool("inspect", json!({"topic":"import:kicad"})).0;
+    assert_eq!(
+        import["help"]["schema"],
+        full_tools["tools"][2]["inputSchema"]["oneOf"][2]
+    );
+
+    let mut rejected = |index, expected_code, edits: Value| {
+        let input = json!({"revision":0,"edits":edits});
+        let (error, _) = session.request("tools/call", json!({"name":"apply","arguments":input}));
+        assert_eq!(error["isError"], true);
+        let message = error["content"][0]["text"].as_str().unwrap();
+        let diagnostic: Value = serde_json::from_str(message).unwrap();
+        assert_eq!(diagnostic["code"], expected_code);
+        assert_eq!(diagnostic["edit_index"], index);
+        assert_eq!(diagnostic["current_revision"], 0);
+        let batch = dir.join("edits.json");
+        std::fs::write(&batch, edits.to_string()).unwrap();
+        let cli = Command::new(BIN)
+            .arg("apply")
+            .arg(&project)
+            .arg("0")
+            .arg(batch)
+            .output()
+            .unwrap();
+        assert!(!cli.status.success());
+        assert_eq!(String::from_utf8(cli.stderr).unwrap().trim(), message);
+        assert!(!project.exists());
+    };
+    let outline = json!({"op":"outline","min":[0,0],"max":[38,27]});
+    rejected(1, "invalid_edit", json!([outline, {"op":"place"}]));
+    rejected(
+        1,
+        "invalid_edit",
+        json!([outline, {"op":"clear_route","net":"absent"}]),
+    );
+    assert_eq!(
+        session.tool("tx", json!({"action":"status"})).0["revision"],
+        0
+    );
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    assert_eq!(
+        session.tool("apply", json!({"revision":0,"edits":edits})).0["revision"],
+        1
+    );
+    let committed = std::fs::read(&project).unwrap();
+    for (revision, code, field) in [
+        (0, "stale_revision", "revision"),
+        (1, "invalid_route", "route"),
+    ] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({"name":"apply",
+            "arguments":{"revision":revision,"route":"bad-command"}}),
+        );
+        assert_eq!(reply["isError"], true);
+        let diagnostic: Value =
+            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(diagnostic["code"], code);
+        assert_eq!(diagnostic["field"], field);
+        assert_eq!(diagnostic["current_revision"], 1);
+        if revision == 0 {
+            assert_eq!(diagnostic["expected_revision"], 0);
+        }
+        assert_eq!(std::fs::read(&project).unwrap(), committed);
+    }
+    assert_eq!(
+        session
+            .tool("apply", json!({"revision":1,"route":"route"}))
+            .0["unresolved"],
+        json!([])
+    );
+    assert_eq!(session.tool("inspect", json!({})).0["ok"], true);
+    let fab = session.tool("export", json!({"format":"fab"})).0;
+    assert_eq!(fab["check_status"], "pass");
+    assert!(Path::new(fab["zip"].as_str().unwrap()).is_file());
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn long_route_diagnostics_are_available_at_the_report_path() {
+    let dir = temporary("route-report");
+    let mut session =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let mut edits = vec![json!({"op":"outline","min":[0,0],"max":[38,27]})];
+    for i in 0..20 {
+        let id = format!("R{i}");
+        edits.push(json!({"op":"add_component","id":id,"part":"R-0805","library_revision":1}));
+        edits.push(json!({"op":"connect_pins","net":format!("N{i}"),"pins":[format!("{id}.1")]}));
+    }
+    session.tool("apply", json!({"revision":0,"edits":edits}));
+    let route = session
+        .tool("apply", json!({"revision":1,"route":"route"}))
+        .0;
+    assert_eq!(route["revision"], 2);
+    assert_eq!(route["unresolved_count"], 20);
+    let details = report::read(route);
+    assert_eq!(details["unresolved"].as_array().unwrap().len(), 20);
+    assert_eq!(
+        details["unresolved"][0],
+        json!({"net":"N0","reason":"missing_board_pad"})
+    );
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn separate_cli_processes_recover_and_reject_stale_or_malformed_updates() {
     let dir = temporary("restart");
     let project = dir.join("board.etch");
@@ -267,3 +404,7 @@ fn separate_cli_processes_recover_and_reject_stale_or_malformed_updates() {
     assert_eq!(ok("inspect", &[])["ok"], true);
     std::fs::remove_dir_all(dir).unwrap();
 }
+#[path = "support/mcp.rs"]
+mod mcp;
+#[path = "support/report.rs"]
+mod report;
