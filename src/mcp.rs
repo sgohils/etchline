@@ -21,12 +21,26 @@ fn edit(op: &str, properties: Value, required: &[&str]) -> Value {
 
 fn tools() -> Value {
     let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
+    let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
+        "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
     let name = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
     let text = json!({"type":"string"});
     let dimension = json!({"type":"number","exclusiveMinimum":0});
     let revision = json!({"type":"integer","minimum":0});
     let library_rev = json!({"type":"integer","minimum":1});
     let side = json!({"enum":["top","bottom"]});
+    let rotation = json!({"enum":[0,90,180,270]});
+    let boolean = json!({"type":"boolean"});
+    let endpoints =
+        |kind| json!({"type":"array","minItems":1,"items":{"type":"string","description":kind}});
+    let pads = endpoints("COMPONENT.PAD");
+    let pins = endpoints("COMPONENT.PIN");
+    let symbol_pin = object(
+        json!({"number":name,"label":text,"pad":name,"at":sheet_point,
+        "kind":{"enum":["unknown","passive","input","output","bidirectional","power_in","power_out","no_connect"]},
+        "required":boolean}),
+        &["number", "label", "at"],
+    );
     let pad = object(
         json!({"at":point,"end":point,"diameter":dimension,"drill":dimension}),
         &["at", "diameter"],
@@ -43,10 +57,20 @@ fn tools() -> Value {
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
         edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
-            "at":point,"rotation":{"enum":[0,90,180,270]},"side":side}),
+            "at":point,"rotation":rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
-        edit("connect", json!({"net":name,"pads":{"type":"array","items":{"type":"string","description":"COMPONENT.PIN"}}}),
-            &["net","pads"]),
+        edit("add_component",json!({"id":name,"part":name,"library_revision":library_rev}), &["id","part","library_revision"]),
+        edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
+        edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
+        edit("disconnect",json!({"net":name,"pads":pads}), &["net","pads"]),
+        edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
+        edit("disconnect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
+        edit("clear_route",json!({"net":name}), &["net"]),
+        edit("generate_schematic",json!({}), &[]),
+        edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
+        edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
+        edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),
+        edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
         edit("silk_line",json!({"id":name,"side":side,"from":point,"to":point,"width":dimension}),
@@ -55,11 +79,14 @@ fn tools() -> Value {
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
             &["id","net","at","diameter","drill"])
     ]}});
-    let selected = object(json!({"revision":revision}), &[]);
+    let selected = object(
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc"]}}),
+        &[],
+    );
     json!({"tools":[
         {"name":"find", "description":"Search offline parts by space-separated terms. Empty query lists the catalog.",
             "inputSchema":object(json!({"query":text}), &[])},
-        {"name":"apply", "description":"Atomically apply ordered edits and/or route. Use millimeters; rotation is clockwise.",
+        {"name":"apply", "description":"Atomically apply ordered board, schematic and connectivity edits and/or route. PCB edits use millimeters. Rotation is clockwise.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
         {"name":"import", "description":"Preview or atomically import a footprint or a local asset.",
@@ -74,13 +101,13 @@ fn tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Check a revision (default head). Return counts and the full DRC report path.",
+        {"name":"inspect", "description":"Return a report path and counts for board DRC, schematic layout and connections, or ERC.",
             "inputSchema":selected},
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status. SVG writes a dimensioned top view. GLB writes a binary scene and report. STL, OBJ and 3MF support board-only output.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
+        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes a fabrication ZIP. SVG writes the PCB top view. Schematic writes a schematic SVG. GLB writes a binary scene and report. STL, OBJ and 3MF support board-only output.",
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
     ]})
 }
 

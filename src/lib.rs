@@ -8,4 +8,5 @@ pub mod model;
 pub mod parts;
 pub mod project;
 pub mod router;
+pub mod schematic;
 mod visual;

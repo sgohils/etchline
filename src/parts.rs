@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 const FTDI: &str = "FTDI FT232R v2.12 §§3.1–3.3, 6.1, 8.1; https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7";
 const LED: &str = "Kingbright WP7113ID package and recommended PCB layout; https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf";
-const FTDI_PINS: [&str; 28] = [
+pub(crate) const FTDI_PINS: [&str; 28] = [
     "TXD", "DTR#", "RTS#", "VCCIO", "RXD", "RI#", "GND", "NC", "DSR#", "DCD#", "CTS#", "CBUS4",
     "CBUS2", "CBUS3", "USBDP", "USBDM", "3V3OUT", "GND", "RESET#", "VCC", "GND", "CBUS1", "CBUS0",
     "NC", "AGND", "TEST", "OSCI", "OSCO",

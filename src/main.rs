@@ -10,8 +10,8 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
@@ -44,14 +44,17 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (args, format, board_only, experimental) = match args.as_slice() {
+    let (args, option, board_only, experimental) = match args.as_slice() {
+        ["inspect", _, .., option @ ("--schematic" | "--erc")] => {
+            (&args[..args.len() - 1], Some(&option[2..]), false, false)
+        }
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
             let (mut format, mut board_only, mut experimental) = (None, false, false);
             for option in &tail[positional_count..] {
                 match *option {
                     "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
-                    | "--blend"
+                    | "--blend" | "--schematic"
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])
@@ -132,9 +135,9 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":format,"board_only":board_only,"experimental":experimental})
+                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental})
                 } else {
-                    json!({"revision":rev})
+                    json!({"revision":rev,"view":option})
                 },
             )
         }

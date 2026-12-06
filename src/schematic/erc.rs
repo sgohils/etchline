@@ -1,0 +1,114 @@
+use super::{Kind, Sheet};
+use crate::model::{Board, Result};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+pub(super) fn report(
+    board: &Board,
+    sheet: &Sheet<'_>,
+    revision: u64,
+    view: &str,
+    path: &Path,
+) -> Result<(usize, usize)> {
+    let mut issues = Vec::new();
+    let mut unknown = Vec::new();
+    let mut drivers = BTreeMap::<_, Vec<_>>::new();
+    let mut pins = BTreeMap::new();
+    for symbol in &sheet.symbols {
+        let mut mappings = BTreeMap::<_, usize>::new();
+        for pad in symbol
+            .definition
+            .pins
+            .iter()
+            .filter_map(|pin| pin.pad.as_deref())
+        {
+            *mappings.entry(pad).or_default() += 1;
+        }
+        for pad in &symbol.electrical_pads {
+            match mappings.get(pad.as_str()).copied().unwrap_or_default() {
+                0 => issues.push(issue(
+                    "unmapped_pad",
+                    &format!("{}.{pad}", symbol.reference),
+                )),
+                1 => {}
+                _ => issues.push(issue(
+                    "duplicate_pad_mapping",
+                    &format!("{}.{pad}", symbol.reference),
+                )),
+            }
+        }
+        for pin in &symbol.definition.pins {
+            let endpoint = format!("{}.{}", symbol.reference, pin.number);
+            let marked = sheet.data.no_connects.contains(&endpoint);
+            if pin.kind == Kind::Unknown {
+                unknown.push(endpoint.clone());
+            }
+            let Some(pad) = symbol.mapped_pad(pin) else {
+                issues.push(issue("invalid_pin_mapping", &endpoint));
+                pins.insert(
+                    endpoint,
+                    json!({"pad":pin.pad,"no_connect":marked,"nets":[]}),
+                );
+                continue;
+            };
+            let nets = sheet.nets_for(symbol.reference, pad);
+            if !nets.is_empty() {
+                if marked || pin.kind == Kind::NoConnect {
+                    issues.push(issue("connected_no_connect", &endpoint));
+                }
+                if matches!(pin.kind, Kind::Output | Kind::PowerOut) {
+                    for net in nets {
+                        drivers.entry(*net).or_default().push(endpoint.clone());
+                    }
+                }
+            }
+            // A one-pin net has a label but does not connect to another endpoint.
+            if pin.required && !marked && !nets.iter().any(|net| board.nets[*net].len() > 1) {
+                issues.push(issue("dangling_required_pin", &endpoint));
+            }
+            pins.insert(endpoint, json!({"pad":pad,"no_connect":marked,"nets":nets}));
+        }
+    }
+    for pin in &sheet.data.no_connects {
+        if !pins.contains_key(pin) {
+            issues.push(issue("unknown_no_connect_pin", pin));
+        }
+    }
+    for (pad, nets) in &sheet.nets {
+        if nets.len() > 1 {
+            issues.push(json!({"code":"conflicting_pin_assignments","endpoint":pad,"nets":nets}));
+        }
+        if board.require_endpoint(pad, crate::parts::get).is_err() {
+            issues.push(issue("unknown_net_pad", pad));
+        }
+    }
+    for (net, pins) in drivers {
+        if pins.len() > 1 {
+            issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
+        }
+    }
+    let mut result = json!({
+        "revision":revision,"issues":issues,"coverage":{
+            "missing_pin_types":unknown,"complete":unknown.is_empty()
+        }
+    });
+    if view == "schematic" {
+        result["symbols"] = json!(sheet.symbols);
+        result["layout"] = json!(sheet.layout);
+        result["label_positions"] = json!(sheet.data.labels);
+        result["pins"] = json!(pins);
+        result["nets"] = json!(board.nets);
+    }
+    crate::project::publish_atomic(path, |out| {
+        serde_json::to_writer_pretty(&mut *out, &result)?;
+        writeln!(out)?;
+        Ok(())
+    })?;
+    Ok((issues.len(), unknown.len()))
+}
+
+fn issue(code: &str, endpoint: &str) -> Value {
+    json!({"code":code,"endpoint":endpoint})
+}

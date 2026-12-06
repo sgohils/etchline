@@ -1,6 +1,6 @@
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Edit, Result, edit};
+use crate::model::{Board, Edit, Result, edit};
 use crate::project::{read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -59,6 +59,15 @@ struct NativeImport {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+    view: Option<InspectView>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum InspectView {
+    Board,
+    Schematic,
+    Erc,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +76,7 @@ enum ExportFormat {
     Preview,
     Fab,
     Svg,
+    Schematic,
     Glb,
     Stl,
     Obj,
@@ -153,10 +163,24 @@ impl Engine {
                 }) => self.import(revision, preview, || format.prepare(&path, options)),
             },
             "inspect" => {
-                let Selected { revision } = args(input)?;
+                let Selected { revision, view } = args(input)?;
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
                     let board = project.board(revision)?;
+                    let view = match view {
+                        Some(InspectView::Schematic) => Some("schematic"),
+                        Some(InspectView::Erc) => Some("erc"),
+                        None | Some(InspectView::Board) => None,
+                    };
+                    if let Some(view) = view {
+                        let path = self.output_path(&format!("{view}-r{revision}.json"))?;
+                        let (count, unknown) =
+                            crate::schematic::report(board, revision, view, &path)?;
+                        return Ok(
+                            json!({"revision":revision,"ok":count == 0,"issue_count":count,
+                            "missing_pin_types":unknown,"report":path}),
+                        );
+                    }
                     let path = self.output_path(&format!("drc-r{revision}.json"))?;
                     let count = export::report(board, revision, &path)?;
                     Ok(
@@ -214,6 +238,11 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(format, Some(ExportFormat::Schematic)) {
+                        let path = self.output_path(&format!("schematic-r{revision}.svg"))?;
+                        crate::schematic::save(project.board(revision)?, &path)?;
+                        return Ok(json!({"revision":revision,"svg":path}));
+                    }
                     if let Some(solid) = solid {
                         let path = self.output_path(&solid.filename(revision, board_only))?;
                         return solid.save(project.board(revision)?, revision, board_only, &path);
@@ -266,6 +295,7 @@ impl Engine {
                 if !omissions.is_empty() {
                     result["omissions"] = json!(omissions);
                 }
+                board_sync_summary(project.board(project.head())?, &mut result);
                 Ok(result)
             });
         }
@@ -306,9 +336,35 @@ impl Engine {
             if let Some(unresolved) = unresolved {
                 result["unresolved"] = json!(unresolved);
             }
+            board_sync_summary(p.board(p.head())?, &mut result);
             Ok(result)
         })
     }
+}
+
+fn board_sync_summary(board: &Board, result: &mut Value) {
+    if let Some(summary) = bounded_nets(board.stale_routes.iter()) {
+        result["stale_nets"] = summary;
+    }
+    let missing = board
+        .nets
+        .iter()
+        .filter_map(|(net, pads)| board.unavailable_pads(pads).next().map(|_| net));
+    if let Some(summary) = bounded_nets(missing) {
+        result["nets_missing_board_pads"] = summary;
+    }
+}
+
+fn bounded_nets<'a>(nets: impl Iterator<Item = &'a String>) -> Option<Value> {
+    let mut names = Vec::new();
+    let mut count = 0;
+    for net in nets {
+        if count < 8 {
+            names.push(net);
+        }
+        count += 1;
+    }
+    (count > 0).then(|| json!({"count":count,"nets":names}))
 }
 
 pub fn read_json(path: impl AsRef<Path>) -> Result<Value> {

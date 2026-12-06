@@ -225,6 +225,8 @@ pub struct Board {
     pub unplaced: BTreeMap<String, PartRef>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub stale_routes: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "crate::schematic::Schematic::is_empty")]
+    pub schematic: crate::schematic::Schematic,
 }
 
 impl Board {
@@ -304,6 +306,33 @@ pub enum Edit {
     ClearRoute {
         net: String,
     },
+    GenerateSchematic,
+    DefineSymbol {
+        id: String,
+        name: String,
+        pins: Vec<crate::schematic::Pin>,
+    },
+    MoveSymbol {
+        id: String,
+        at: Option<Point>,
+        rotation: Option<i16>,
+    },
+    MoveLabel {
+        pin: String,
+        at: Option<Point>,
+    },
+    NoConnect {
+        pin: String,
+        marked: bool,
+    },
+    ConnectPins {
+        net: String,
+        pins: Vec<String>,
+    },
+    DisconnectPins {
+        net: String,
+        pins: Vec<String>,
+    },
     Track {
         id: String,
         net: String,
@@ -361,11 +390,14 @@ impl Board {
             .ok_or_else(|| format!("unknown footprint {part}@{revision}").into())
     }
 
-    pub(crate) fn require_endpoint(&self, endpoint: &str) -> Result<()> {
+    pub(crate) fn require_endpoint(
+        &self,
+        endpoint: &str,
+        catalog: fn(&str, u32) -> Option<Footprint>,
+    ) -> Result<()> {
         if let Some((reference, pad)) = endpoint.split_once('.')
             && let Some(part) = self.unplaced.get(reference)
-            && let Ok(footprint) =
-                self.footprint(&part.part, part.library_revision, crate::parts::get)
+            && let Ok(footprint) = self.footprint(&part.part, part.library_revision, catalog)
             && footprint.pads.contains_key(pad)
             && !footprint.geometry.mechanical_pads.contains(pad)
         {
@@ -438,6 +470,21 @@ pub fn edit(
     catalog: fn(&str, u32) -> Option<Footprint>,
 ) -> Result<()> {
     match edit {
+        Edit::GenerateSchematic => crate::schematic::generate(board),
+        Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
+        Edit::MoveSymbol { id, at, rotation } => {
+            crate::schematic::move_symbol(board, &id, at, rotation)?
+        }
+        Edit::MoveLabel { pin, at } => crate::schematic::move_label(board, pin, at)?,
+        Edit::NoConnect { pin, marked } => crate::schematic::no_connect(board, pin, marked)?,
+        Edit::ConnectPins { net, pins } => {
+            let pads = crate::schematic::pad_endpoints(board, pins)?;
+            return self::edit(board, Edit::Connect { net, pads }, catalog);
+        }
+        Edit::DisconnectPins { net, pins } => {
+            let pads = crate::schematic::pad_endpoints(board, pins)?;
+            return self::edit(board, Edit::Disconnect { net, pads }, catalog);
+        }
         Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
         Edit::Hole { id, at, diameter } => unique(
             &mut board.holes,
@@ -634,7 +681,7 @@ pub fn edit(
                 return Err("connect requires pads".into());
             }
             for endpoint in &pads {
-                board.require_endpoint(endpoint)?;
+                board.require_endpoint(endpoint, catalog)?;
                 if board
                     .nets
                     .iter()

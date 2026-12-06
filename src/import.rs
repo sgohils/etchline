@@ -82,7 +82,7 @@ impl Plan {
             if let Edit::Connect { pads, .. } = edit {
                 self.preview.missing_mappings.extend(
                     pads.iter()
-                        .filter(|pad| board.require_endpoint(pad).is_err())
+                        .filter(|pad| board.require_endpoint(pad, crate::parts::get).is_err())
                         .cloned(),
                 );
             }
