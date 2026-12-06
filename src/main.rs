@@ -11,7 +11,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
@@ -61,9 +61,12 @@ fn run() -> Result<()> {
         );
     }
     let (args, option, board_only, experimental) = match args.as_slice() {
-        ["inspect", _, .., option @ ("--schematic" | "--erc")] => {
-            (&args[..args.len() - 1], Some(&option[2..]), false, false)
-        }
+        [
+            "inspect",
+            _,
+            ..,
+            option @ ("--schematic" | "--erc" | "--silkscreen"),
+        ] => (&args[..args.len() - 1], Some(&option[2..]), false, false),
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
             let (mut format, mut board_only, mut experimental) = (None, false, false);

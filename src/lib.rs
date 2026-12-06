@@ -10,4 +10,5 @@ pub mod parts;
 pub mod project;
 pub mod router;
 pub mod schematic;
+pub mod silk;
 mod visual;

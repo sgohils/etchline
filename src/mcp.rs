@@ -74,15 +74,22 @@ fn full_tools() -> Value {
         edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
-        edit("silk_line",json!({"id":name,"side":side,"from":point,"to":point,"width":dimension}),
+        edit("silk_line",json!({"id":text,"side":side,"from":point,"to":point,"width":dimension,
+            "replace":{"type":"boolean","default":false}}),
             &["id","side","from","to","width"]),
+        edit("silk_text",json!({"id":name,"text":{"type":"string","pattern":"^[ -~]+$","minLength":1,
+            "maxLength":crate::silk::MAX_TEXT_BYTES},"at":point,"side":side,"rotation":rotation,
+            "height":{"type":"number","exclusiveMinimum":0,"maximum":crate::silk::MAX_HEIGHT_MM},
+            "width":dimension,"align":{"enum":["left","center","right"],"default":"left"},"reference":name}),
+            &["id","text","at","side","rotation","height","width"]),
+        edit("delete_silk",json!({"id":text}), &["id"]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc"]},
-            "topic":{"type":"string","description":"quickstart, edits, edit:<op>, import, import:<format>, or route"}}),
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen"]},
+            "topic":{"type":"string","description":"quickstart, edits, edit:<op>, import, import:<format>, route, or silkscreen"}}),
         &[],
     );
     json!({"tools":[
@@ -163,7 +170,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -172,6 +179,17 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"}}),
+        "silkscreen" => json!({
+            "units":"Native top-view mm. Text anchors use the top of the capital strokes. Bottom text is mirrored before clockwise rotation.",
+            "review":{"view":"silkscreen"},
+            "edit":"Set or replace silk_text by ID. Use silk_line with replace:true to replace a stroke. Use delete_silk to remove either.",
+            "topics":["edit:silk_text","edit:silk_line","edit:delete_silk"],
+            "example":{"revision":2,"edits":[
+                {"op":"silk_text","id":"usb","text":"USB","at":[33,11],"side":"top","rotation":0,
+                    "height":1.05,"width":0.15,"align":"center"},
+                {"op":"silk_line","id":"pin-1-mark","side":"top","from":[31,12],"to":[31,12],"width":0.35}
+            ]}
+        }),
         "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
             "lookup":{"topic":"import:kicad"},
             "example":{"revision":0,"format":"svg","path":"outline.svg","preview":true}}),

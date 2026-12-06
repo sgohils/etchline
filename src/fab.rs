@@ -67,6 +67,7 @@ impl Bundle {
         let Snapshot { revision, board } = snapshot;
         let frame = Frame::new(board.outline);
         let mut issues = geometry::check(board);
+        let artwork = crate::silk::artwork(board);
         let mut files = BTreeMap::new();
         let mut omitted = BTreeMap::new();
         for (side, copper, mask, silk) in [
@@ -84,7 +85,7 @@ impl Bundle {
                 &mut files,
                 &mut omitted,
                 silk,
-                gerber::silk(board, frame, side),
+                gerber::silk_layer(&artwork, frame, side),
                 "no_silkscreen_geometry",
             );
         }

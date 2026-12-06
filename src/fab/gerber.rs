@@ -76,9 +76,17 @@ pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
 }
 
 pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
-    let strokes: Vec<_> = board
-        .silk
-        .values()
+    silk_layer(&crate::silk::artwork(board), frame, side)
+}
+
+pub(crate) fn silk_layer(
+    artwork: &[crate::silk::Marking<'_>],
+    frame: Frame,
+    side: Side,
+) -> Option<String> {
+    let strokes: Vec<_> = artwork
+        .iter()
+        .flat_map(|mark| &mark.lines)
         .filter(|line| line.side == side)
         .map(|line| Stroke {
             a: line.a,

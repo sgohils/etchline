@@ -220,6 +220,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk: BTreeMap<String, SilkLine>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub silk_text: BTreeMap<String, crate::silk::Text>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub holes: BTreeMap<String, MechanicalHole>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub unplaced: BTreeMap<String, PartRef>,
@@ -355,6 +357,12 @@ pub enum Edit {
         from: [f64; 2],
         to: [f64; 2],
         width: f64,
+        #[serde(default)]
+        replace: bool,
+    },
+    SilkText(crate::silk::TextEdit),
+    DeleteSilk {
+        id: String,
     },
     Hole {
         id: String,
@@ -502,8 +510,9 @@ pub fn edit(
             from,
             to,
             width,
-        } => unique(
-            &mut board.silk,
+            replace,
+        } => crate::silk::put_line(
+            board,
             id,
             SilkLine {
                 a: point(from)?,
@@ -511,7 +520,10 @@ pub fn edit(
                 width: size(width)?,
                 side,
             },
+            replace,
         )?,
+        Edit::SilkText(text) => text.put(board)?,
+        Edit::DeleteSilk { id } => crate::silk::delete(board, &id)?,
         Edit::Keepout { id, min, max } => {
             unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
         }

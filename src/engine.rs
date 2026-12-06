@@ -78,6 +78,7 @@ enum InspectView {
     Board,
     Schematic,
     Erc,
+    Silkscreen,
 }
 
 #[derive(Deserialize)]
@@ -269,6 +270,13 @@ impl Engine {
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
                         Some(InspectView::Erc) => Some("erc"),
+                        Some(InspectView::Silkscreen) => {
+                            let path = self.output_path(&format!("silkscreen-r{revision}.json"))?;
+                            let markings = crate::silk::report(board, revision, &path)?;
+                            return Ok(
+                                json!({"revision":revision,"markings":markings,"report":path}),
+                            );
+                        }
                         None | Some(InspectView::Board) => None,
                     };
                     if let Some(view) = view {
