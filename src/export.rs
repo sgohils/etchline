@@ -1,6 +1,6 @@
 use crate::geometry::{self, Copper, point_distance};
 use crate::model::{Board, Point, Result, Side};
-use crate::project::{Project, write_atomic};
+use crate::project::{Project, publish_atomic};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -106,7 +106,7 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
             HOLE,
         );
     }
-    write_atomic(path, |out| {
+    publish_atomic(path, |out| {
         let mut encoder = png::Encoder::new(out, canvas.width, canvas.height);
         encoder.set_color(png::ColorType::Rgb);
         encoder.set_depth(png::BitDepth::Eight);
@@ -119,7 +119,7 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
 
 pub fn report(board: &Board, revision: u64, path: &Path) -> Result<usize> {
     let issues = geometry::check(board);
-    write_atomic(path, |out| {
+    publish_atomic(path, |out| {
         serde_json::to_writer_pretty(out, &json!({"revision": revision, "issues": issues}))?;
         Ok(())
     })?;
@@ -129,7 +129,7 @@ pub fn report(board: &Board, revision: u64, path: &Path) -> Result<usize> {
 pub fn save(project: &Project, revision: u64, png: &Path, native: &Path) -> Result<Value> {
     let selected = project.selected(revision)?;
     render(selected.board(revision)?, png)?;
-    write_atomic(native, |out| {
+    publish_atomic(native, |out| {
         serde_json::to_writer(out, &selected)?;
         Ok(())
     })?;

@@ -7,8 +7,8 @@ use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{self, Write};
+use std::path::{Component, Path, PathBuf};
 
 pub struct Engine {
     project: PathBuf,
@@ -122,6 +122,51 @@ fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
 
 const INLINE_REPORT_BYTES: usize = 640;
 
+// Canonicalize the existing prefix so a missing project can still be compared
+// against an artifact directory reached through a different path.
+fn resolve_destination(absolute: &Path) -> io::Result<PathBuf> {
+    let mut missing = Vec::new();
+    for ancestor in absolute.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(mut resolved) => {
+                for component in missing.into_iter().rev() {
+                    match component {
+                        Component::ParentDir => {
+                            resolved.pop();
+                        }
+                        Component::Normal(name) => resolved.push(name),
+                        _ => {}
+                    }
+                }
+                return Ok(resolved);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                missing.extend(ancestor.components().next_back());
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "path root does not exist",
+    ))
+}
+
+fn is_at_or_under(path: &Path, parent: &Path) -> bool {
+    if cfg!(windows) {
+        let mut components = path.components();
+        parent.components().all(|expected| {
+            components.next().is_some_and(|actual| {
+                actual
+                    .as_os_str()
+                    .eq_ignore_ascii_case(expected.as_os_str())
+            })
+        })
+    } else {
+        path.starts_with(parent)
+    }
+}
+
 impl Engine {
     pub fn new(project: impl Into<PathBuf>, artifacts: Option<PathBuf>) -> Self {
         let project = project.into();
@@ -134,14 +179,23 @@ impl Engine {
     }
 
     fn output_path(&self, name: &str) -> Result<PathBuf> {
-        std::fs::create_dir_all(&self.artifacts)?;
-        let path = std::path::absolute(self.artifacts.join(name))?;
-        if let (Ok(project), Ok(output)) = (self.project.canonicalize(), path.canonicalize())
-            && project == output
+        let project = resolve_destination(&std::path::absolute(&self.project)?)?;
+        let directory = std::path::absolute(&self.artifacts)?;
+        let resolved_directory = resolve_destination(&directory)?;
+        let output = resolved_directory.join(name);
+        if is_at_or_under(&output, &project)
+            || output
+                .canonicalize()
+                .is_ok_and(|output| is_at_or_under(&output, &project))
         {
             return Err("artifact path overlaps the active project".into());
         }
-        Ok(path)
+        std::fs::create_dir_all(&resolved_directory)?;
+        Ok(if directory.is_dir() {
+            directory.join(name)
+        } else {
+            output
+        })
     }
 
     fn write_report(&self, kind: &str, revision: u64, bytes: &[u8]) -> Result<PathBuf> {

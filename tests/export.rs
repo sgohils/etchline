@@ -23,6 +23,42 @@ fn artifact_directory() -> std::path::PathBuf {
 }
 
 #[test]
+fn reports_cannot_occupy_a_blank_project_path() {
+    let dir = artifact_directory();
+    let project = dir.join("drc-r0.json");
+    let subdir = dir.join("subdir");
+    std::fs::create_dir(&subdir).unwrap();
+    for artifacts in [subdir.join(".."), project.join("reports")] {
+        let engine = Engine::new(&project, Some(artifacts));
+        let error = engine.call("inspect", json!({})).unwrap_err();
+        assert!(error.to_string().contains("overlaps the active project"));
+        assert!(!project.exists());
+        assert_eq!(
+            engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+            0
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn report_staging_preserves_an_existing_project_with_a_pending_suffix() {
+    let dir = artifact_directory();
+    let project = dir.join("drc-r1.json.pending");
+    let engine = Engine::new(&project, Some(dir.clone()));
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let report = engine.call("inspect", json!({})).unwrap();
+    assert_eq!(report["report"], json!(dir.join("drc-r1.json")));
+    assert!(dir.join("drc-r1.json").is_file());
+    assert_eq!(std::fs::read(project).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn selected_revision_exports_valid_png_and_reopens_as_project() {
     let dir = artifact_directory();
     let engine = Engine::new(dir.join("led.etch"), Some(dir.join("out")));
