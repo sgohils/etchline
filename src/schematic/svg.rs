@@ -1,3 +1,5 @@
+mod dense;
+
 use super::{Artwork, Kind, Pose, Sheet, Symbol};
 use crate::model::{Point, Result, Side, placed_point};
 use serde_json::{Value, json};
@@ -405,7 +407,6 @@ fn draw_symbol(
     draw
 }
 
-#[derive(Clone)]
 struct Endpoint {
     symbol: usize,
     id: String,
@@ -448,6 +449,14 @@ fn direction(pose: Pose, at: Point) -> Point {
     [step[0] - tip[0], step[1] - tip[1]]
 }
 
+fn supply(net: &str) -> bool {
+    [
+        "GND", "VBUS", "VCC", "VDD", "VSS", "VIN", "3V3", "V3V3", "5V",
+    ]
+    .iter()
+    .any(|name| net.eq_ignore_ascii_case(name))
+}
+
 pub(super) fn arrange(sheet: &mut Sheet<'_>) {
     if sheet
         .symbols
@@ -457,6 +466,13 @@ pub(super) fn arrange(sheet: &mut Sheet<'_>) {
         return;
     }
     let nets = connections(sheet);
+    if sheet.symbols.len() >= 12
+        && sheet.layout.is_empty()
+        && sheet.data.labels.is_empty()
+        && dense::arrange(sheet, &nets)
+    {
+        return;
+    }
     let mut occupied: BTreeMap<_, _> = sheet
         .symbols
         .iter()
@@ -479,11 +495,7 @@ pub(super) fn arrange(sheet: &mut Sheet<'_>) {
     let mut supply_only = vec![false; sheet.symbols.len()];
     let mut signal = vec![false; sheet.symbols.len()];
     for (net, endpoints) in &nets {
-        let supply = [
-            "GND", "VBUS", "VCC", "VDD", "VSS", "VIN", "3V3", "V3V3", "5V",
-        ]
-        .iter()
-        .any(|name| net.eq_ignore_ascii_case(name));
+        let supply = supply(net);
         for pin in endpoints {
             if supply {
                 supply_only[pin.symbol] = true;

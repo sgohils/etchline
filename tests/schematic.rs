@@ -543,6 +543,53 @@ fn auto_layout_wires_short_links_and_keeps_manual_overrides_until_relayout() {
 }
 
 #[test]
+fn dense_layout_packs_related_port_symbols_into_readable_rows() {
+    let run = Run::new("dense-visual-layout", false);
+    let engine = Engine::new(run.root.join("dense.etch"), None);
+    let mut edits =
+        vec![json!({"op":"add_component","id":"U1","part":"FT232RL","library_revision":1})];
+    for i in 1..=4 {
+        let port = format!("J{i}");
+        edits.push(json!({"op":"add_component","id":port,"part":"USB-CABLE","library_revision":1}));
+        for (pin, row) in [("DM", 0), ("DP", 1)] {
+            let index = 2 * i + row;
+            let resistor = format!("R{index}");
+            edits.push(
+                json!({"op":"add_component","id":resistor,"part":"R-0805","library_revision":1}),
+            );
+            edits.push(json!({"op":"connect","net":format!("SIG{index}"),
+                "pads":[format!("U1.{index}"),format!("{port}.{pin}"),format!("{resistor}.1")]}));
+        }
+    }
+    apply(&engine, 0, json!(edits));
+    let result = report(&engine.call("inspect", json!({"view":"schematic"})).unwrap());
+    assert_eq!(result["layout_diagnostics"]["overlap_count"], 0);
+    for i in 1..=4 {
+        let port = &result["layout"][format!("J{i}")]["at"];
+        for row in 0..=1 {
+            let resistor = &result["layout"][format!("R{}", 2 * i + row)]["at"];
+            let distance: i64 = (0..2)
+                .map(|axis| (port[axis].as_i64().unwrap() - resistor[axis].as_i64().unwrap()).abs())
+                .sum();
+            assert!(distance < 350, "R near its corresponding port");
+        }
+    }
+    let file = engine
+        .call("export", json!({"format":"schematic"}))
+        .unwrap();
+    let svg = std::fs::read_to_string(file["svg"].as_str().unwrap()).unwrap();
+    let doc = Document::parse(&svg).unwrap();
+    let bounds: Vec<i32> = doc
+        .root_element()
+        .attribute("viewBox")
+        .unwrap()
+        .split_whitespace()
+        .map(|item| item.parse().unwrap())
+        .collect();
+    assert!(bounds[2] >= bounds[3], "wide layout: {bounds:?}");
+}
+
+#[test]
 fn schematic_revisions_and_electrical_errors() {
     let run = Run::new("erc", false);
     let file = run.root.join("erc.etch");
