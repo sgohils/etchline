@@ -10,6 +10,7 @@ mod visual;
 use etchline::model::{Board, Edit, Rect, edit};
 use etchline::{geometry, parts, project::with_project};
 use serde_json::{Value, json};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,11 +28,35 @@ fn rebuild_usb_uart_from_imported_assets_over_mcp() {
     let dir = retained.clone().unwrap_or_else(|| {
         std::env::temp_dir().join(format!("etchline-m3-{}", std::process::id()))
     });
-    fs::create_dir(&dir).expect("use a fresh demonstration directory");
+    replay_imports(OsStr::new(BIN), &dir);
+    if retained.is_none() {
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires both stripped release executables"]
+fn compare_imported_release_archives() {
+    let baseline = std::env::var_os("ETCHLINE_M5_BIN").expect("set ETCHLINE_M5_BIN");
+    let current = std::env::var_os("ETCHLINE_M6_BIN").expect("set ETCHLINE_M6_BIN");
+    let root = std::env::temp_dir().join(format!("etchline-import-builds-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let baseline = replay_imports(&baseline, &root.join("m5"));
+    let current = replay_imports(&current, &root.join("m6"));
+    assert!(
+        baseline == current,
+        "imported revision 6 fabrication archive changed"
+    );
+    println!("Matched the full imported revision 6 fabrication ZIP");
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn replay_imports(bin: &OsStr, dir: &Path) -> Vec<u8> {
+    fs::create_dir(dir).expect("use a fresh demonstration directory");
     let project = dir.join("usb-uart.etch");
     let artifacts = dir.join("artifacts");
     let transcript = fs::File::create(dir.join("requests.jsonl")).unwrap();
-    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, Some(transcript));
+    let mut session = mcp::Session::spawn(bin, &project, &artifacts, Some(transcript));
     let (discovery, bytes) = session.request("tools/list", json!({}));
     println!("tools/list {bytes} bytes");
     assert_eq!(discovery["tools"].as_array().unwrap().len(), 6);
@@ -181,8 +206,11 @@ fn rebuild_usb_uart_from_imported_assets_over_mcp() {
         Ok(())
     })
     .unwrap();
+    let fab = call("export", json!({"format":"fab","revision":6}));
+    assert_eq!(fab["check_status"], "pass");
+    let zip = fs::read(fab["zip"].as_str().unwrap()).unwrap();
     session.close();
-    let restarted = Command::new(BIN)
+    let restarted = Command::new(bin)
         .arg("tx")
         .arg(project)
         .arg("status")
@@ -193,7 +221,5 @@ fn rebuild_usb_uart_from_imported_assets_over_mcp() {
         serde_json::from_slice::<Value>(&restarted.stdout).unwrap()["revision"],
         6
     );
-    if retained.is_none() {
-        fs::remove_dir_all(dir).unwrap();
-    }
+    zip
 }
