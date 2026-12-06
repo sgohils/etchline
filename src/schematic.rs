@@ -144,6 +144,12 @@ pub(crate) fn generate(board: &mut Board) {
     board.schematic.layout = Sheet::new(board).layout;
 }
 
+pub(crate) fn relayout(board: &mut Board) {
+    board.schematic.layout.clear();
+    board.schematic.labels.clear();
+    generate(board);
+}
+
 pub(crate) fn move_symbol(
     board: &mut Board,
     reference: &str,
