@@ -13,19 +13,46 @@ pub(super) struct Scene {
     meshes: Vec<Value>,
     nodes: Vec<Value>,
     materials: Vec<Value>,
+    cameras: Vec<Value>,
 }
 
 impl Scene {
-    pub fn material(&mut self, name: &str, color: [f32; 4], metallic: f32) -> usize {
+    pub fn material(
+        &mut self,
+        name: &str,
+        color: [f32; 4],
+        metallic: f32,
+        roughness: f32,
+    ) -> usize {
         let index = self.materials.len();
         self.materials
             .push(json!({"name":name,"pbrMetallicRoughness":{
-                "baseColorFactor":color,"metallicFactor":metallic,"roughnessFactor":0.65
+                "baseColorFactor":color,"metallicFactor":metallic,"roughnessFactor":roughness
             }}));
         index
     }
 
     pub fn mesh(&mut self, name: &str, material: usize, triangles: Vec<Triangle>) -> Result<()> {
+        self.mesh_parts(name, [(material, triangles)])
+    }
+
+    pub fn mesh_parts(
+        &mut self,
+        name: &str,
+        parts: impl IntoIterator<Item = (usize, Vec<Triangle>)>,
+    ) -> Result<()> {
+        let primitives = parts
+            .into_iter()
+            .filter(|(_, triangles)| !triangles.is_empty())
+            .map(|(material, triangles)| self.primitive(material, triangles))
+            .collect::<Result<Vec<_>>>()?;
+        let mesh = self.meshes.len();
+        self.meshes.push(json!({"primitives":primitives}));
+        self.nodes.push(json!({"name":name,"mesh":mesh}));
+        Ok(())
+    }
+
+    fn primitive(&mut self, material: usize, triangles: Vec<Triangle>) -> Result<Value> {
         let (mut min, mut max) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
         let start = self.bin.len();
         let mut count = 0;
@@ -60,20 +87,27 @@ impl Scene {
             json!({"bufferView":view,"byteOffset":12,"componentType":FLOAT,"count":count,
             "type":"VEC3"}),
         );
-        let mesh = self.meshes.len();
-        self.meshes.push(
-            json!({"primitives":[{"attributes":{"POSITION":accessor,"NORMAL":accessor+1},
-            "material":material,"mode":4}]}),
-        );
-        self.nodes.push(json!({"name":name,"mesh":mesh}));
-        Ok(())
+        Ok(
+            json!({"attributes":{"POSITION":accessor,"NORMAL":accessor+1},
+            "material":material,"mode":4}),
+        )
+    }
+
+    pub fn camera(&mut self, name: &str, matrix: [f32; 16], half_width: f32, far: f32) {
+        let index = self.cameras.len();
+        self.cameras
+            .push(json!({"name":name,"type":"orthographic","orthographic":{
+                "xmag":half_width,"ymag":half_width * 0.75,"znear":0.0,"zfar":far
+            }}));
+        self.nodes
+            .push(json!({"name":name,"camera":index,"matrix":matrix}));
     }
 
     pub fn encode(self) -> Result<Vec<u8>> {
         let mut json = serde_json::to_vec(&json!({
             "asset":{"version":"2.0","generator":"Etchline"},
             "scene":0,"scenes":[{"nodes":(0..self.nodes.len()).collect::<Vec<_>>()}],
-            "nodes":self.nodes,"meshes":self.meshes,"materials":self.materials,
+            "nodes":self.nodes,"meshes":self.meshes,"materials":self.materials,"cameras":self.cameras,
             "buffers":[{"byteLength":self.bin.len()}],"bufferViews":self.views,"accessors":self.accessors,
         }))?;
         json.resize(json.len().next_multiple_of(4), b' ');

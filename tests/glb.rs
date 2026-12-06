@@ -29,6 +29,42 @@ fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
         .call("export", json!({"format":"glb","revision":1}))
         .unwrap();
     let glb = Glb::open(Path::new(output["glb"].as_str().unwrap()));
+    let document = gltf::Gltf::open(output["glb"].as_str().unwrap()).unwrap();
+    let digest = |point: [f32; 3], axis: [f32; 4]| -> f32 {
+        point.into_iter().zip(axis).map(|(a, b)| a * b).sum()
+    };
+    let mut cameras = 0;
+    for node in document
+        .default_scene()
+        .unwrap()
+        .nodes()
+        .filter(|node| node.camera().is_some())
+    {
+        cameras += 1;
+        let camera = node.camera().unwrap();
+        let gltf::camera::Projection::Orthographic(projection) = camera.projection() else {
+            panic!("expected orthographic view")
+        };
+        let [right, up, back, eye] = node.transform().matrix();
+        assert!(right[0] > 0.0);
+        assert_eq!(
+            back[1].is_sign_positive(),
+            camera.name() == Some("Assembled top")
+        );
+        assert!((projection.xmag() / projection.ymag() - 4.0 / 3.0).abs() < 1e-5);
+        for x in [0.0, 0.02] {
+            for y in [-0.001645, 0.001645] {
+                for z in [0.0, 0.015] {
+                    let relative = [x - eye[0], y - eye[1], z - eye[2]];
+                    assert!(digest(relative, right).abs() < projection.xmag());
+                    assert!(digest(relative, up).abs() < projection.ymag());
+                    let depth = -digest(relative, back);
+                    assert!((projection.znear()..projection.zfar()).contains(&depth));
+                }
+            }
+        }
+    }
+    assert_eq!(cameras, 2);
     glb.bounds_mm("Board", [0.0, -0.8, 0.0], [20.0, 0.8, 15.0]);
     for y in [-0.8, 0.8] {
         assert!(!glb.solid_face_at_mm("Board", [3.0, y, 2.0]));

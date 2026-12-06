@@ -22,41 +22,46 @@ impl Glb {
         assert_eq!(gltf.document.scenes().len(), 1);
         let mut meshes = BTreeMap::new();
         for node in gltf.document.default_scene().unwrap().nodes() {
+            let Some(mesh) = node.mesh() else {
+                assert!(node.camera().is_some());
+                continue;
+            };
             let name = node.name().unwrap();
             assert_eq!(
                 node.transform().decomposed(),
                 ([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3])
             );
-            let mesh = node.mesh().unwrap();
-            assert_eq!(mesh.primitives().len(), 1);
-            let primitive = mesh.primitives().next().unwrap();
-            assert_eq!(primitive.mode(), gltf::mesh::Mode::Triangles);
-            assert!(primitive.material().name().is_some());
-            let reader = primitive.reader(|buffer| {
-                assert!(matches!(buffer.source(), gltf::buffer::Source::Bin));
-                assert_eq!(buffer.length(), blob.len());
-                Some(blob)
-            });
-            let positions: Vec<_> = reader.read_positions().unwrap().collect();
-            let normals: Vec<_> = reader.read_normals().unwrap().collect();
-            assert_eq!(positions.len() % 3, 0);
-            assert_eq!(positions.len(), normals.len());
-            for (triangle, normals) in positions
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(normals.as_chunks::<3>().0)
-            {
-                assert!(triangle.iter().flatten().all(|v| v.is_finite()));
-                let [x, y, z]: Point = std::array::from_fn(|i| triangle[1][i] - triangle[0][i]);
-                let [a, b, c]: Point = std::array::from_fn(|i| triangle[2][i] - triangle[0][i]);
-                let winding = [y * c - z * b, z * a - x * c, x * b - y * a];
-                for normal in normals {
-                    assert!((normal.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-5);
-                    assert!((0..3).map(|i| normal[i] * winding[i]).sum::<f32>() > 0.0);
+            let mut vertices = Vec::new();
+            for primitive in mesh.primitives() {
+                assert_eq!(primitive.mode(), gltf::mesh::Mode::Triangles);
+                assert!(primitive.material().name().is_some());
+                let reader = primitive.reader(|buffer| {
+                    assert!(matches!(buffer.source(), gltf::buffer::Source::Bin));
+                    assert_eq!(buffer.length(), blob.len());
+                    Some(blob)
+                });
+                let positions: Vec<_> = reader.read_positions().unwrap().collect();
+                let normals: Vec<_> = reader.read_normals().unwrap().collect();
+                assert_eq!(positions.len() % 3, 0);
+                assert_eq!(positions.len(), normals.len());
+                for (triangle, normals) in positions
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .zip(normals.as_chunks::<3>().0)
+                {
+                    assert!(triangle.iter().flatten().all(|v| v.is_finite()));
+                    let [x, y, z]: Point = std::array::from_fn(|i| triangle[1][i] - triangle[0][i]);
+                    let [a, b, c]: Point = std::array::from_fn(|i| triangle[2][i] - triangle[0][i]);
+                    let winding = [y * c - z * b, z * a - x * c, x * b - y * a];
+                    for normal in normals {
+                        assert!((normal.iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-5);
+                        assert!((0..3).map(|i| normal[i] * winding[i]).sum::<f32>() > 0.0);
+                    }
                 }
+                vertices.extend(positions);
             }
-            assert!(meshes.insert(name.to_owned(), positions).is_none());
+            assert!(meshes.insert(name.to_owned(), vertices).is_none());
         }
         Self { meshes }
     }
