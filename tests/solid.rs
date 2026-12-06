@@ -39,7 +39,9 @@ fn stl(path: &Path) -> Vec<Triangle> {
     let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
     assert_eq!(bytes.len(), 84 + count * 50);
     bytes[84..]
-        .chunks_exact(50)
+        .as_chunks::<50>()
+        .0
+        .iter()
         .map(|record| {
             let vector = |offset| {
                 std::array::from_fn(|i| {
@@ -160,4 +162,311 @@ fn binary_stl_preserves_usb_board_and_history() {
     let first = fs::read(&bare).unwrap();
     assert_eq!(bare, artifact(&export(2, true), "stl"));
     assert_eq!(first, fs::read(&bare).unwrap());
+}
+
+fn obj(path: &Path) -> Vec<(String, Vec<Triangle>)> {
+    let (objects, materials) = tobj::load_obj(
+        path,
+        &tobj::LoadOptions {
+            triangulate: true,
+            single_index: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let materials = materials.unwrap();
+    objects
+        .into_iter()
+        .map(|object| {
+            let mesh = object.mesh;
+            let material = &materials[mesh.material_id.unwrap()];
+            assert!(material.diffuse.is_some());
+            let points = mesh.positions.as_chunks::<3>().0;
+            let triangles = mesh
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|face| face.map(|i| points[i as usize]))
+                .collect();
+            (object.name, triangles)
+        })
+        .collect()
+}
+
+fn three_mf(path: &Path) -> Vec<(String, Vec<Triangle>)> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+    let part = |zip: &mut zip::ZipArchive<fs::File>, name| {
+        let mut text = String::new();
+        zip.by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    assert_eq!(zip.len(), 3);
+    let rels = part(&mut zip, "_rels/.rels");
+    let rels = roxmltree::Document::parse(&rels).unwrap();
+    let relationship = rels.root_element().first_element_child().unwrap();
+    assert_eq!(
+        relationship.attribute("Type"),
+        Some("http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel")
+    );
+    let target = relationship
+        .attribute("Target")
+        .unwrap()
+        .trim_start_matches('/');
+    let content = part(&mut zip, "[Content_Types].xml");
+    assert!(content.contains("application/vnd.ms-package.3dmanufacturing-3dmodel+xml"));
+    let model = part(&mut zip, target);
+    let doc = roxmltree::Document::parse(&model).unwrap();
+    let model = doc.root_element();
+    assert_eq!(
+        model.tag_name().namespace(),
+        Some("http://schemas.microsoft.com/3dmanufacturing/core/2015/02")
+    );
+    assert_eq!(model.attribute("unit"), Some("millimeter"));
+    let child = |tag: &'static str| move |node: &roxmltree::Node<'_, '_>| node.has_tag_name(tag);
+    let resources = model.children().find(child("resources")).unwrap();
+    let materials = resources.children().find(child("basematerials")).unwrap();
+    let colors: Vec<_> = materials
+        .children()
+        .filter(child("base"))
+        .map(|item| {
+            let color = item.attribute("displaycolor").unwrap();
+            assert_eq!(color.len(), 9);
+            u32::from_str_radix(&color[1..], 16).unwrap()
+        })
+        .collect();
+    assert_eq!(colors[0], 0x357965ff);
+    let build = model.children().find(child("build")).unwrap();
+    let items: BTreeMap<_, _> = build
+        .children()
+        .filter(child("item"))
+        .map(|item| {
+            (
+                item.attribute("objectid").unwrap(),
+                item.attribute("transform"),
+            )
+        })
+        .collect();
+    let objects: Vec<_> = resources
+        .children()
+        .filter(child("object"))
+        .map(|object| {
+            assert_eq!(object.attribute("pid"), materials.attribute("id"));
+            let color = object
+                .attribute("pindex")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            assert_ne!(colors[color] & 0xff, 0);
+            let mesh = object.children().find(child("mesh")).unwrap();
+            let points: Vec<Vertex> = mesh
+                .children()
+                .find(child("vertices"))
+                .unwrap()
+                .children()
+                .filter(child("vertex"))
+                .map(|point| {
+                    ["x", "y", "z"].map(|key| point.attribute(key).unwrap().parse().unwrap())
+                })
+                .collect();
+            let triangles = mesh
+                .children()
+                .find(child("triangles"))
+                .unwrap()
+                .children()
+                .filter(child("triangle"))
+                .map(|face| {
+                    ["v1", "v2", "v3"]
+                        .map(|key| points[face.attribute(key).unwrap().parse::<usize>().unwrap()])
+                })
+                .collect::<Vec<_>>();
+            let transform = items[object.attribute("id").unwrap()];
+            let lift = transform.map_or(0.0, |text| {
+                let values: Vec<f32> = text
+                    .split_whitespace()
+                    .map(|v| v.parse().unwrap())
+                    .collect();
+                assert_eq!(values[..11], [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0.]);
+                values[11]
+            });
+            assert!(bounds(&triangles)[0][2] + lift >= 0.0);
+            (object.attribute("name").unwrap().into(), triangles)
+        })
+        .collect();
+    assert_eq!(objects.len(), items.len());
+    objects
+}
+
+fn glb(path: &Path, depth: f32) -> Vec<(String, Vec<Triangle>)> {
+    let glb = gltf::Gltf::open(path).unwrap();
+    let blob = glb.blob.as_ref().unwrap();
+    glb.default_scene()
+        .unwrap()
+        .nodes()
+        .map(|node| {
+            let primitive = node.mesh().unwrap().primitives().next().unwrap();
+            let reader = primitive.reader(|_| Some(blob));
+            let positions: Vec<_> = reader
+                .read_positions()
+                .unwrap()
+                .map(|[x, y, z]| [x * 1000.0, depth - z * 1000.0, y * 1000.0 + 0.8])
+                .collect();
+            (
+                node.name().unwrap().into(),
+                positions.as_chunks::<3>().0.to_vec(),
+            )
+        })
+        .collect()
+}
+
+fn compare_triangles(actual: &[Triangle], expected: &[Triangle]) {
+    assert_eq!(actual.len(), expected.len());
+    for (&actual, &expected) in actual.iter().zip(expected) {
+        for (actual, expected) in actual
+            .into_iter()
+            .flatten()
+            .zip(expected.into_iter().flatten())
+        {
+            assert!(
+                (actual - expected).abs() < 0.000_01,
+                "{actual} != {expected}"
+            );
+        }
+    }
+}
+
+fn compare_named(actual: &[(String, Vec<Triangle>)], expected: &[(String, Vec<Triangle>)]) {
+    assert_eq!(actual.len(), expected.len());
+    for ((name, triangles), (expected_name, expected)) in actual.iter().zip(expected) {
+        assert_eq!(name, expected_name);
+        compare_triangles(triangles, expected);
+    }
+}
+
+fn verify_parity(artifacts: &[PathBuf], reference: &[(String, Vec<Triangle>)]) {
+    let flattened: Vec<_> = reference
+        .iter()
+        .flat_map(|(_, triangles)| triangles.iter().copied())
+        .collect();
+    compare_triangles(&stl(&artifacts[0]), &flattened);
+    compare_named(&obj(&artifacts[1]), reference);
+    compare_named(&three_mf(&artifacts[2]), reference);
+}
+
+#[path = "support/mcp.rs"]
+mod mcp;
+
+#[test]
+fn usb_uart_meshes_over_mcp_match_glb_and_cli() {
+    let retained = std::env::var_os("ETCHLINE_MESH_DEMO_DIR").map(PathBuf::from);
+    let temporary = retained.is_none().then(|| Run::new("mcp"));
+    let root = retained
+        .as_ref()
+        .unwrap_or_else(|| &temporary.as_ref().unwrap().0);
+    if retained.is_some() {
+        fs::create_dir(root).expect("use a fresh demonstration directory");
+    }
+    let project = root.join("usb-uart.etch");
+    let artifacts = root.join("artifacts");
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    let transcript = fs::File::create(root.join("requests.jsonl")).unwrap();
+    let mut server = mcp::Session::spawn(binary, &project, &artifacts, Some(transcript));
+    let (discovery, size) = server.request("tools/list", json!({}));
+    println!("tools/list {size} bytes");
+    let tools = discovery.to_string();
+    assert!(!tools.contains("\"step\"") && !tools.contains("\"blend\""));
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let (apply, _) = server.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(apply["revision"], 1);
+    let (routed, _) = server.tool("apply", json!({"revision":1,"route":"route"}));
+    assert_eq!(routed, json!({"revision":2,"unresolved":[]}));
+    let (check, _) = server.tool("inspect", json!({"revision":2}));
+    assert_eq!(check["ok"], true);
+    let (visual, _) = server.tool("export", json!({"format":"glb","revision":2}));
+    let reference = glb(&artifact(&visual, "glb"), 27.0);
+    let mut meshes = Vec::new();
+    for format in ["stl", "obj", "3mf"] {
+        let (value, size) = server.tool("export", json!({"format":format,"revision":2}));
+        println!("{format} {size} bytes {value}");
+        assert_eq!(
+            value["approximate_component_bodies"],
+            json!(["C1", "C2", "C3", "U1"])
+        );
+        assert_eq!(value["missing_component_models"], json!(["J1", "J2"]));
+        let path = artifact(&value, format);
+        meshes.push(path.clone());
+        let cli_dir = root.join("cli");
+        let output = std::process::Command::new(binary)
+            .arg("export")
+            .arg(&project)
+            .arg("2")
+            .arg(cli_dir)
+            .arg(format!("--{format}"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            fs::read(artifact(&result, format)).unwrap(),
+            fs::read(&path).unwrap()
+        );
+        if format == "obj" {
+            assert_eq!(
+                fs::read(artifact(&result, "mtl")).unwrap(),
+                fs::read(artifact(&value, "mtl")).unwrap()
+            );
+        }
+    }
+    let u1 = reference
+        .iter()
+        .find(|(name, _)| name == "top/body/U1")
+        .unwrap();
+    let [low, high] = bounds(&u1.1);
+    for (actual, expected) in low
+        .into_iter()
+        .chain(high)
+        .zip([14.35, 8.9, 1.635, 19.65, 19.1, 3.635])
+    {
+        assert!((actual - expected).abs() < 0.000_01);
+    }
+    verify_parity(&meshes, &reference);
+    for format in ["stl", "obj", "3mf"] {
+        server.tool(
+            "export",
+            json!({"format":format,"revision":2,"board_only":true}),
+        );
+    }
+    server.close();
+}
+
+#[test]
+fn offset_bottom_fixture_preserves_orientation_and_build_lift() {
+    let run = Run::new("bottom");
+    let engine = run.engine();
+    let edits: Value =
+        serde_json::from_str(include_str!("../fixtures/imports/visual-sides.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let export = |format| {
+        let reply = engine
+            .call("export", json!({"format":format,"revision":1}))
+            .unwrap();
+        artifact(&reply, format)
+    };
+    let reference = glb(&export("glb"), 15.0);
+    let bottom = |name| bounds(&reference.iter().find(|(mesh, _)| mesh == name).unwrap().1);
+    let body = bottom("bottom/body/B1");
+    let mark = bottom("bottom/orientation/B1");
+    assert!(mark[1][2] <= body[0][2] && mark[0][2] < body[0][2]);
+    assert!(mark[0][0] > (body[0][0] + body[1][0]) / 2.0);
+    verify_parity(&["stl", "obj", "3mf"].map(export), &reference);
 }
