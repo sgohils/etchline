@@ -14,12 +14,17 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `place_component` | `id`, `at`, `rotation`, `side`. Places the existing component and its footprint in millimeters. The existing `place` edit can also place it when the footprint matches. |
 | `connect_pins`, `disconnect_pins` | `net` and `pins` such as `["U1.1","J2.TX"]`. `connect` and `disconnect` take footprint `pads` instead. Both edit the same net. |
 | `generate_schematic` | Saves deterministic positions for symbols without saved poses. Existing poses, labels, and no-connect markers are preserved. |
+| `relayout_schematic` | Regenerates all symbol poses and clears saved net-label positions. Custom symbols, no-connect markers, and electrical and PCB data are preserved. |
 | `move_symbol` | `id` and at least one of `at` or `rotation`. Rotation is an absolute clockwise angle in 90° increments. |
 | `move_label` | `pin` and an absolute `at` position. Omit `at` or use `null` to return the label to the pin. |
 | `no_connect` | `pin` and `marked` (boolean). Marks an intentional open pin. Connecting it while marked produces an ERC issue. |
 | `clear_route` | `net`. Removes all existing tracks and vias for that net so it can be routed again. |
 
 Schematic positions use integer SVG units with positive X to the right and positive Y down. For an older project, inspect or export can preview automatic layout without writing the project file. Apply `[{"op":"generate_schematic"}]` to store the layout as a new revision.
+
+Automatic placement groups components using their nets and puts supply-only capacitors together on small sheets. On denser sheets with multiple blocks, short signal nets associate nearby parts with their blocks or ports, and groups wrap across rows. Short, clear pin-to-pin connections are drawn as wires. Longer, branching, crossing, and manually labeled connections use named nets so there are no ambiguous wire junctions. An × identifies an intentional no-connect. The SVG fits the symbol, pin, and label extents, including saved labels outside the rest of the sheet.
+
+The schematic JSON report includes `layout_diagnostics` with an overlap count and up to 64 examples. Layout warnings are independent of electrical issues. Existing overrides are used as saved; move the indicated symbol or label, or apply `[{"op":"relayout_schematic"}]` to clear the overrides and arrange the entire sheet.
 
 ## Symbols and electrical checks
 

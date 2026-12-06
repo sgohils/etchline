@@ -98,7 +98,7 @@ When an edit fails, `invalid_edit` includes the explanation, a zero-based `edit_
 
 ### Schematics
 
-Add and wire components before PCB placement, or generate an editable sheet from an existing board. Use `inspect PROJECT --schematic` to query symbols and connections and `inspect PROJECT --erc` for electrical checks. Use `export PROJECT --schematic` for the schematic SVG. The `--svg` option exports the PCB top view. [Schematic commands and USB-to-UART verification](docs/schematics.md)
+Add and wire components before PCB placement, or generate an editable sheet from an existing board. Use `inspect PROJECT --schematic` to query symbols, connections, and layout overlaps, and `inspect PROJECT --erc` for electrical checks. Use `export PROJECT --schematic` for the schematic SVG. Apply a `relayout_schematic` edit to regenerate a saved sheet. [Schematic commands and USB-to-UART verification](docs/schematics.md)
 
 ### LED board through the CLI
 
@@ -115,7 +115,7 @@ cargo run --locked -- export $led 2 --schematic
 
 ### Visual exports
 
-Append `--svg` for a dimensioned top view or `--glb` for a binary 3D scene and its geometry report. See [Visual exports](docs/visual-exports.md) for the coordinate and thickness conventions.
+The default inspection PNG includes a layer key and reference labels where space allows. Append `--svg` for a dimensioned top view or `--glb` for a binary 3D scene with fitted top and bottom cameras. [Visual export conventions](docs/visual-exports.md)
 
 ### Mesh exports
 
