@@ -72,11 +72,15 @@ fn checks_pin_assignments_and_revision_without_partial_writes() {
                 json!(["J1.BAD", "X.1"])
             );
         }
-        assert!(
-            engine
-                .call("import", asset(1, "netlist", &path, false))
-                .is_err()
-        );
+        let error = engine
+            .call("import", asset(1, "netlist", &path, false))
+            .unwrap_err();
+        if source.contains("BAD") {
+            let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+            assert_eq!(error["code"], "import_blocked");
+            assert_eq!(error["current_revision"], 1);
+            assert_eq!(report::read(error), preview);
+        }
         assert_eq!(fs::read(&project).unwrap(), original);
     }
     let valid = dir.asset(
@@ -168,6 +172,7 @@ fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
     let preview = engine
         .call("import", asset(0, "kicad", &kicad, true))
         .unwrap();
+    let preview = report::read(preview);
     assert_eq!(preview["preview"]["units"], "mm");
     assert_eq!(
         preview["preview"]["missing_mappings"]
@@ -318,3 +323,5 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
     })
     .unwrap();
 }
+#[path = "support/report.rs"]
+mod report;

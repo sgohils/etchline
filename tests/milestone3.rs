@@ -2,6 +2,8 @@
 mod glb;
 #[path = "support/mcp.rs"]
 mod mcp;
+#[path = "support/report.rs"]
+mod report;
 #[path = "support/visual.rs"]
 mod visual;
 
@@ -71,6 +73,7 @@ fn rebuild_usb_uart_from_imported_assets_over_mcp() {
         json!({"revision":2,"format":"kicad","path":path,"options":options,"preview":true}),
     );
     assert_eq!(preview["ready"], true);
+    let preview = report::read(preview);
     assert_eq!(preview["preview"]["objects"][1]["pin"], "TX");
     assert_eq!(
         preview["preview"]["objects"][3]["geometry_um"]["a"],
@@ -94,6 +97,7 @@ fn rebuild_usb_uart_from_imported_assets_over_mcp() {
         json!({"revision":4,"format":"netlist","path":path,"preview":true}),
     );
     assert_eq!(preview["ready"], true);
+    let preview = report::read(preview);
     assert_eq!(preview["preview"]["objects"].as_array().unwrap().len(), 7);
     assert_eq!(
         call(

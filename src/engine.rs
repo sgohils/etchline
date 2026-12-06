@@ -1,11 +1,13 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Edit, Result, edit};
-use crate::project::{read_snapshot, with_project};
+use crate::model::{Board, Result, edit};
+use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub struct Engine {
@@ -57,7 +59,7 @@ struct AssetImport {
 #[serde(deny_unknown_fields)]
 struct NativeImport {
     revision: u64,
-    footprint: Edit,
+    footprint: Value,
     #[serde(default)]
     preview: bool,
 }
@@ -118,6 +120,8 @@ fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }
 
+const INLINE_REPORT_BYTES: usize = 640;
+
 impl Engine {
     pub fn new(project: impl Into<PathBuf>, artifacts: Option<PathBuf>) -> Self {
         let project = project.into();
@@ -137,6 +141,17 @@ impl Engine {
         {
             return Err("artifact path overlaps the active project".into());
         }
+        Ok(path)
+    }
+
+    fn write_report(&self, kind: &str, revision: u64, bytes: &[u8]) -> Result<PathBuf> {
+        // Different imports of the same revision can run concurrently.
+        let digest = Sha256::digest(bytes);
+        let path = self.output_path(&format!("{kind}-r{revision}-{digest:x}.json"))?;
+        publish_atomic(&path, |output| {
+            output.write_all(bytes)?;
+            Ok(())
+        })?;
         Ok(path)
     }
 
@@ -171,14 +186,16 @@ impl Engine {
                     revision,
                     footprint,
                     preview,
-                }) => self.import(revision, preview, || crate::import::Plan::native(footprint)),
+                }) => self.import(revision, preview, "footprint", || {
+                    args(footprint).and_then(crate::import::Plan::native)
+                }),
                 Import::Asset(AssetImport {
                     revision,
                     format,
                     path,
                     options,
                     preview,
-                }) => self.import(revision, preview, || format.prepare(&path, options)),
+                }) => self.import(revision, preview, "path", || format.prepare(&path, options)),
             },
             "inspect" => {
                 let Selected {
@@ -301,27 +318,50 @@ impl Engine {
         &self,
         revision: u64,
         preview: bool,
+        field: &'static str,
         prepare: impl FnOnce() -> Result<crate::import::Plan>,
     ) -> Result<Value> {
         if !preview {
             return with_project(&self.project, true, |project| {
+                let invalid = |error| {
+                    CallError::new("invalid_import", error)
+                        .at(field)
+                        .at_revision(revision)
+                };
                 let omissions = project.apply(revision, |board| {
-                    let mut plan = prepare()?;
+                    let mut plan = prepare().map_err(invalid)?;
                     plan.check_mappings(board);
                     if !plan.preview.ready() {
-                        return Err(format!(
-                            "import blocked: {}",
-                            serde_json::to_string(&plan.preview)?
+                        let mut error = CallError::new(
+                            "import_blocked",
+                            "Review the report and correct the asset.",
                         )
-                        .into());
+                        .at(field)
+                        .at_revision(revision);
+                        let report =
+                            json!({"revision":revision,"ready":false,"preview":plan.preview});
+                        error.report = Some(self.write_report(
+                            "import",
+                            revision,
+                            &serde_json::to_vec(&report)?,
+                        )?);
+                        return Err(error.into());
                     }
                     let omissions = std::mem::take(&mut plan.preview.omissions);
-                    plan.execute(board)?;
+                    plan.execute(board).map_err(invalid)?;
                     Ok(omissions)
                 })?;
-                let mut result = json!({"revision":project.head()});
+                let revision = project.head();
+                let mut result = json!({"revision":revision});
                 if !omissions.is_empty() {
-                    result["omissions"] = json!(omissions);
+                    let report = json!({"revision":revision,"omissions":omissions});
+                    let bytes = serde_json::to_vec(&report)?;
+                    if bytes.len() > INLINE_REPORT_BYTES {
+                        result["omission_count"] = json!(omissions.len());
+                        result["report"] = json!(self.write_report("import", revision, &bytes)?);
+                    } else {
+                        result["omissions"] = report["omissions"].clone();
+                    }
                 }
                 board_sync_summary(project.board(project.head())?, &mut result);
                 Ok(result)
@@ -346,7 +386,15 @@ impl Engine {
             report.errors.push(error.to_string());
         }
         let ready = report.ready();
-        Ok(json!({"revision":revision,"ready":ready,"preview":report}))
+        let reply = json!({"revision":revision,"ready":ready,"preview":report});
+        let bytes = serde_json::to_vec(&reply)?;
+        if bytes.len() <= INLINE_REPORT_BYTES {
+            return Ok(reply);
+        }
+        let path = self.write_report("import", revision, &bytes)?;
+        Ok(json!({"revision":revision,"ready":ready,"report":path,
+            "objects":report.objects.len(),"missing_mappings":report.missing_mappings.len(),
+            "unsupported_geometry":report.unsupported_geometry.len(),"errors":report.errors.len()}))
     }
 
     fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
@@ -389,9 +437,17 @@ impl Engine {
                     .transpose()
                     .map_err(|error| route_error(&error))?)
             })?;
-            let mut result = json!({"revision":p.head()});
+            let revision = p.head();
+            let mut result = json!({"revision":revision});
             if let Some(unresolved) = unresolved {
-                result["unresolved"] = json!(unresolved);
+                let report = json!({"revision":revision,"unresolved":unresolved});
+                let bytes = serde_json::to_vec(&report)?;
+                if bytes.len() > INLINE_REPORT_BYTES {
+                    result["unresolved_count"] = json!(unresolved.len());
+                    result["report"] = json!(self.write_report("route", revision, &bytes)?);
+                } else {
+                    result = report;
+                }
             }
             board_sync_summary(p.board(p.head())?, &mut result);
             Ok(result)

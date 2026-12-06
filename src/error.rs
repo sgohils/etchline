@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::fmt::{self, Display};
+use std::path::PathBuf;
 
 #[derive(Debug, Serialize)]
 pub struct CallError {
@@ -13,6 +14,8 @@ pub struct CallError {
     pub(crate) current_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) expected_revision: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) report: Option<PathBuf>,
 }
 
 impl CallError {
@@ -29,6 +32,7 @@ impl CallError {
             edit_index: None,
             current_revision: None,
             expected_revision: None,
+            report: None,
         }
     }
 
