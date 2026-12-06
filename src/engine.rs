@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Result, edit_with_report};
+use crate::model::{Board, Result, Side, edit_with_report};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -102,6 +102,7 @@ enum ExportFormat {
 struct Export {
     revision: Option<u64>,
     format: Option<ExportFormat>,
+    side: Option<Side>,
     #[serde(default)]
     board_only: bool,
     #[serde(default)]
@@ -321,9 +322,23 @@ impl Engine {
                 let Export {
                     revision,
                     format,
+                    side,
                     board_only,
                     experimental,
                 } = args(input)?;
+                if side.is_some()
+                    && !matches!(
+                        format,
+                        None | Some(ExportFormat::Preview | ExportFormat::Svg)
+                    )
+                {
+                    return Err("side requires a PCB preview or SVG export".into());
+                }
+                let side_suffix = match side {
+                    Some(Side::Top) => "-top",
+                    Some(Side::Bottom) => "-bottom",
+                    None => "",
+                };
                 if matches!(format, Some(ExportFormat::Step | ExportFormat::Blend)) != experimental
                 {
                     return Err("STEP and BLEND require experimental opt-in".into());
@@ -356,8 +371,9 @@ impl Engine {
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
-                        let path = self.output_path(&format!("board-r{revision}.svg"))?;
-                        crate::visual::svg::save(board, &path)?;
+                        let path =
+                            self.output_path(&format!("board-r{revision}{side_suffix}.svg"))?;
+                        crate::visual::svg::save(board, &path, side)?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Glb)) {
@@ -367,9 +383,9 @@ impl Engine {
                         crate::visual::glb::save(board, revision, &path, &report)?;
                         return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
-                    let png = self.output_path(&format!("board-r{revision}.png"))?;
+                    let png = self.output_path(&format!("board-r{revision}{side_suffix}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
-                    export::save(project, revision, &png, &native)
+                    export::save_face(project, revision, &png, &native, side)
                 })
             }
             _ => Err(format!("unknown tool {name}").into()),

@@ -14,6 +14,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
@@ -60,18 +61,26 @@ fn run() -> Result<()> {
             full_schema,
         );
     }
-    let (args, option, board_only, experimental) = match args.as_slice() {
+    let (args, option, board_only, experimental, side) = match args.as_slice() {
         [
             "inspect",
             _,
             ..,
             option @ ("--schematic" | "--erc" | "--silkscreen"),
-        ] => (&args[..args.len() - 1], Some(&option[2..]), false, false),
+        ] => (
+            &args[..args.len() - 1],
+            Some(&option[2..]),
+            false,
+            false,
+            None,
+        ),
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
-            let (mut format, mut board_only, mut experimental) = (None, false, false);
-            for option in &tail[positional_count..] {
-                match *option {
+            let (mut format, mut board_only, mut experimental, mut side) =
+                (None, false, false, None);
+            let mut options = tail[positional_count..].iter().copied();
+            while let Some(option) = options.next() {
+                match option {
                     "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
                     | "--blend" | "--schematic"
                         if format.is_none() =>
@@ -80,6 +89,14 @@ fn run() -> Result<()> {
                     }
                     "--board-only" if !board_only => board_only = true,
                     "--experimental" if !experimental => experimental = true,
+                    "--side" if side.is_none() => {
+                        side = Some(
+                            options
+                                .next()
+                                .filter(|side| matches!(*side, "top" | "bottom"))
+                                .ok_or(USAGE)?,
+                        );
+                    }
                     _ => return Err(USAGE.into()),
                 }
             }
@@ -88,9 +105,10 @@ fn run() -> Result<()> {
                 format,
                 board_only,
                 experimental,
+                side,
             )
         }
-        _ => (args.as_slice(), None, false, false),
+        _ => (args.as_slice(), None, false, false, None),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -159,7 +177,7 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental})
+                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side})
                 } else {
                     json!({"revision":rev,"view":option})
                 },

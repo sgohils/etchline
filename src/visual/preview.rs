@@ -1,5 +1,6 @@
 use crate::geometry::{Copper, Item};
 use crate::model::{Board, Point, Rect, Side};
+use crate::silk::{self, Marking};
 
 pub(crate) type Color = [u8; 3];
 pub(crate) const SURROUND: Color = [18, 24, 31];
@@ -13,6 +14,34 @@ pub(crate) const DRILL: Color = [10, 15, 21];
 pub(crate) const NON_PLATED: Color = [139, 161, 157];
 pub(crate) const SILK: Color = [218, 231, 222];
 pub(crate) const BOTTOM_SILK: Color = [141, 184, 207];
+pub(crate) const REFERENCE: Color = [159, 185, 174];
+
+#[derive(Clone, Copy)]
+pub(crate) struct View {
+    pub outline: Rect,
+    pub side: Option<Side>,
+}
+
+impl View {
+    pub(crate) fn position(self, mut point: Point) -> Point {
+        if self.side == Some(Side::Bottom) {
+            point[0] = self.outline.min[0] + self.outline.max[0] - point[0];
+        }
+        point
+    }
+
+    pub(crate) fn includes(self, side: Side) -> bool {
+        self.side.is_none_or(|selected| selected == side)
+    }
+
+    pub(crate) fn silk_color(self, side: Side) -> Color {
+        if self.side.is_some() || side == Side::Top {
+            SILK
+        } else {
+            BOTTOM_SILK
+        }
+    }
+}
 
 pub(crate) fn hex([r, g, b]: Color) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
@@ -28,10 +57,10 @@ pub(crate) fn copper(item: &Item<'_>, side: Side) -> Color {
     }
 }
 
-pub(crate) fn legend_color(side: Side) -> Color {
+pub(crate) fn reference_color(side: Side) -> Color {
     match side {
-        Side::Top => SILK,
-        Side::Bottom => BOTTOM_SILK,
+        Side::Top => REFERENCE,
+        Side::Bottom => [123, 167, 193],
     }
 }
 
@@ -56,17 +85,24 @@ fn extent(copper: Copper, margin: i32) -> Rect {
 
 pub(crate) fn references<'a>(
     board: &'a Board,
-    outline: Rect,
+    view: View,
     items: &[Item<'_>],
+    artwork: &[Marking<'_>],
 ) -> Vec<Reference<'a>> {
+    let outline = view.outline;
     let span = (outline.max[0] - outline.min[0]).max(outline.max[1] - outline.min[1]);
     let height = (span / 72).max(350);
     let margin = height / 3;
     let mut obstacles: Vec<_> = items
         .iter()
+        .filter(|item| item.copper.side.is_none_or(|side| view.includes(side)))
         .map(|item| extent(item.copper, margin))
         .collect();
-    for line in board.silk.values() {
+    for line in artwork
+        .iter()
+        .flat_map(|mark| &mark.lines)
+        .filter(|line| view.includes(line.side))
+    {
         obstacles.push(extent(
             Copper {
                 a: line.a,
@@ -90,6 +126,9 @@ pub(crate) fn references<'a>(
     }
     let mut labels = Vec::new();
     for (id, component) in &board.components {
+        if !view.includes(component.side) || silk::has_reference(board, id, component.side) {
+            continue;
+        }
         let mut area = Rect {
             min: component.at,
             max: component.at,
@@ -135,7 +174,11 @@ pub(crate) fn references<'a>(
                 obstacles.push(bounds);
                 labels.push(Reference {
                     text: id,
-                    at: point,
+                    at: if view.side == Some(Side::Bottom) {
+                        [bounds.max[0], point[1]]
+                    } else {
+                        point
+                    },
                     side: component.side,
                     height,
                 });

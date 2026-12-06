@@ -120,7 +120,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. Preview writes PNG and native project.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side}), &[])}
     ]})
 }
 
@@ -183,6 +183,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "silkscreen" => json!({
             "units":"Native top-view mm. Text anchors use the top of the capital strokes. Bottom text is mirrored before clockwise rotation.",
             "review":{"view":"silkscreen"},
+            "preview":{"format":"svg","side":"bottom"},
             "edit":"Set or replace silk_text by ID. Use silk_line with replace:true to replace a stroke. Use delete_silk to remove either.",
             "topics":["edit:silk_text","edit:silk_line","edit:delete_silk","edit:generate_silk_refs"],
             "references":{"op":"generate_silk_refs"},

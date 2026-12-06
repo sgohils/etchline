@@ -14,21 +14,33 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
+pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
     let frame = Frame::new(board)?;
+    let view = preview::View {
+        outline: frame.outline,
+        side,
+    };
+    let face = match side {
+        Some(Side::Top) => "top",
+        Some(Side::Bottom) => "bottom",
+        None => "combined",
+    };
     let [width, height] = frame.size().map(|v| mm(f64::from(v)));
     let background = preview::hex(preview::BOARD);
     let edge = preview::hex(preview::EDGE);
     let mut svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}">
-<title>Etchline board top view</title>
-<desc>Top copper is amber and bottom copper is blue. Pale lands and dark drills are shown from above. Reference labels are for inspection.</desc>
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
+<title>Etchline board {face} view</title>
+<desc>Top copper is amber and bottom copper is blue. Silkscreen is stroke artwork. The separate references group contains screen-only labels.</desc>
 <rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>
 "##
     );
-    let at = |p| frame.position(p).map(mm);
+    let at = |p| frame.position(view.position(p)).map(mm);
     let items = geometry::items(board);
-    for (side, name) in [(Side::Bottom, "bottom"), (Side::Top, "top")] {
+    let faces = [(Side::Bottom, "bottom"), (Side::Top, "top")]
+        .into_iter()
+        .filter(|&(side, _)| view.includes(side));
+    for (side, name) in faces.clone() {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
         for item in items
             .iter()
@@ -55,24 +67,6 @@ pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
         }
         svg.push_str("</g>\n");
     }
-    for (side, name) in [(Side::Bottom, "bottom"), (Side::Top, "top")] {
-        let color = preview::hex(preview::legend_color(side));
-        writeln!(
-            svg,
-            r#"<g id="silk-{name}" stroke="{color}" stroke-linecap="round">"#
-        )?;
-        for (id, line) in board.silk.iter().filter(|(_, line)| line.side == side) {
-            let [x1, y1] = at(line.a);
-            let [x2, y2] = at(line.b);
-            let width = mm(f64::from(line.width));
-            writeln!(
-                svg,
-                r#"<line data-item="{}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-width="{width}"/>"#,
-                escape(id)
-            )?;
-        }
-        svg.push_str("</g>\n");
-    }
     writeln!(
         svg,
         r#"<g id="drills" fill="{}">"#,
@@ -96,14 +90,42 @@ pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
             r#"<circle data-item="{id}" data-plated="{plated}" cx="{x}" cy="{y}" r="{radius}"{rim}/>"#
         )?;
     }
-    svg.push_str(
-        "</g>\n<g id=\"references\" font-family=\"Consolas,monospace\" font-weight=\"600\">\n",
-    );
-    for reference in preview::references(board, frame.outline, &items) {
+    svg.push_str("</g>\n");
+    let artwork = crate::silk::artwork(board);
+    for (side, name) in faces {
+        let color = preview::hex(view.silk_color(side));
+        writeln!(
+            svg,
+            r#"<g id="silk-{name}" stroke="{color}" stroke-linecap="round">"#
+        )?;
+        for mark in &artwork {
+            let id = escape(mark.id);
+            for line in mark.lines.iter().filter(|line| line.side == side) {
+                let [x1, y1] = at(line.a);
+                let width = mm(f64::from(line.width));
+                if line.a == line.b {
+                    let radius = width / 2.0;
+                    writeln!(
+                        svg,
+                        r#"<circle data-item="{id}" cx="{x1}" cy="{y1}" r="{radius}" stroke="none" fill="{color}"/>"#
+                    )?;
+                } else {
+                    let [x2, y2] = at(line.b);
+                    writeln!(
+                        svg,
+                        r#"<line data-item="{id}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-width="{width}"/>"#
+                    )?;
+                }
+            }
+        }
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("<g id=\"references\" font-family=\"Consolas,monospace\" font-weight=\"600\">\n");
+    for reference in preview::references(board, view, &items, &artwork) {
         let [x, y] = at(reference.at);
         let size = mm(f64::from(reference.height));
         let y = y + 0.8 * size;
-        let color = preview::hex(preview::legend_color(reference.side));
+        let color = preview::hex(preview::reference_color(reference.side));
         let side = if reference.side == Side::Top {
             "top"
         } else {

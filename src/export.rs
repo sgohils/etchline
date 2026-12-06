@@ -7,29 +7,32 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const MARGIN: u32 = 24;
-const KEY: [(&str, Color); 6] = [
+const KEY: [(&str, Color); 7] = [
     ("Top", preview::TOP),
     ("Bottom", preview::BOTTOM),
     ("Pad", preview::PAD),
     ("Via", preview::VIA),
     ("Drill", preview::DRILL),
     ("Silk", preview::SILK),
+    ("Ref", preview::REFERENCE),
 ];
 
 struct Raster {
     width: u32,
     height: u32,
     scale: f64,
-    origin: Point,
+    view: preview::View,
     offset: Point,
     pixels: Vec<u8>,
 }
 
 impl Raster {
     fn position(&self, p: Point) -> Point {
+        let p = self.view.position(p);
+        let origin = self.view.outline.min;
         [
-            (f64::from(p[0] - self.origin[0]) * self.scale).round() as i32 + self.offset[0],
-            (f64::from(p[1] - self.origin[1]) * self.scale).round() as i32 + self.offset[1],
+            (f64::from(p[0] - origin[0]) * self.scale).round() as i32 + self.offset[0],
+            (f64::from(p[1] - origin[1]) * self.scale).round() as i32 + self.offset[1],
         ]
     }
 
@@ -41,8 +44,12 @@ impl Raster {
     }
 
     fn shape(&mut self, copper: Copper, color: [u8; 3]) {
+        self.paint(copper, color, 0.75);
+    }
+
+    fn paint(&mut self, copper: Copper, color: Color, min_radius: f64) {
         let (a, b) = (self.position(copper.a), self.position(copper.b));
-        let radius = (copper.radius * self.scale).max(0.75);
+        let radius = (copper.radius * self.scale).max(min_radius);
         let bound = (radius + 0.5).ceil() as i32;
         for y in
             (a[1].min(b[1]) - bound).max(0)..=(a[1].max(b[1]) + bound).min(self.height as i32 - 1)
@@ -90,12 +97,18 @@ impl Raster {
     }
 
     fn key(&mut self, y: i32) {
-        let width: i32 = KEY
-            .iter()
+        let view = self.view;
+        let entries = KEY.into_iter().filter(move |(label, _)| match *label {
+            "Top" => view.includes(Side::Top),
+            "Bottom" => view.includes(Side::Bottom),
+            _ => true,
+        });
+        let width: i32 = entries
+            .clone()
             .map(|(name, _)| 34 + name.len() as i32 * 16)
             .sum();
         let mut x = (self.width as i32 - width) / 2 + 7;
-        for (name, color) in KEY {
+        for (name, color) in entries {
             for dy in 2..13 {
                 for dx in 0..12 {
                     self.pixel(
@@ -116,25 +129,34 @@ impl Raster {
 }
 
 pub fn render(board: &Board, path: &Path) -> Result<()> {
+    render_face(board, path, None)
+}
+
+fn render_face(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
     let outline = board.outline.ok_or("PNG export requires an outline")?;
+    let view = preview::View { outline, side };
     let [dx, dy] = [
         outline.max[0] - outline.min[0],
         outline.max[1] - outline.min[1],
     ];
     let scale = (1040.0 / f64::from(dx.max(dy))).min(0.045);
     let board_width = (f64::from(dx) * scale).ceil() as u32;
-    let width = (board_width + 2 * MARGIN + 1).max(612);
+    let width = (board_width + 2 * MARGIN + 1).max(700);
     let mut canvas = Raster {
         width,
         height: (f64::from(dy) * scale).ceil() as u32 + 2 * MARGIN + 37,
         scale,
-        origin: outline.min,
+        view,
         offset: [((width - board_width) / 2) as i32, MARGIN as i32],
         pixels: Vec::new(),
     };
     canvas.pixels = preview::SURROUND.repeat((canvas.width * canvas.height) as usize);
-    let [x0, y0] = canvas.position(outline.min);
-    let [x1, y1] = canvas.position(outline.max);
+    let bounds = |canvas: &Raster, rect: crate::model::Rect| {
+        let [ax, y0] = canvas.position(rect.min);
+        let [bx, y1] = canvas.position(rect.max);
+        [ax.min(bx), y0, ax.max(bx), y1]
+    };
+    let [x0, y0, x1, y1] = bounds(&canvas, outline);
     for y in y0..=y1 {
         for x in x0..=x1 {
             let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
@@ -142,8 +164,7 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
         }
     }
     for rect in board.keepouts.values() {
-        let [left, top] = canvas.position(rect.min);
-        let [right, bottom] = canvas.position(rect.max);
+        let [left, top, right, bottom] = bounds(&canvas, *rect);
         for y in top.max(y0)..=bottom.min(y1) {
             for x in left.max(x0)..=right.min(x1) {
                 if (x + y).rem_euclid(10) < 2 {
@@ -153,22 +174,12 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
         }
     }
     let items = geometry::items(board);
-    for side in [Side::Bottom, Side::Top] {
+    for side in [Side::Bottom, Side::Top]
+        .into_iter()
+        .filter(|&side| view.includes(side))
+    {
         for item in items.iter().filter(|item| item.copper.side == Some(side)) {
             canvas.shape(item.copper, preview::copper(item, side));
-        }
-    }
-    for side in [Side::Bottom, Side::Top] {
-        for line in board.silk.values().filter(|line| line.side == side) {
-            canvas.shape(
-                Copper {
-                    a: line.a,
-                    b: line.b,
-                    radius: f64::from(line.width) / 2.0,
-                    side: Some(side),
-                },
-                preview::legend_color(side),
-            );
         }
     }
     for item in items.iter().filter(|item| item.drill.is_some()) {
@@ -197,13 +208,32 @@ pub fn render(board: &Board, path: &Path) -> Result<()> {
         );
         canvas.shape(bore, preview::DRILL);
     }
-    for reference in preview::references(board, outline, &items) {
+    let artwork = crate::silk::artwork(board);
+    let silk = || artwork.iter().flat_map(|mark| &mark.lines);
+    for side in [Side::Bottom, Side::Top]
+        .into_iter()
+        .filter(|&side| view.includes(side))
+    {
+        for line in silk().filter(|line| line.side == side) {
+            canvas.paint(
+                Copper {
+                    a: line.a,
+                    b: line.b,
+                    radius: f64::from(line.width) / 2.0,
+                    side: Some(side),
+                },
+                view.silk_color(side),
+                0.0,
+            );
+        }
+    }
+    for reference in preview::references(board, view, &items, &artwork) {
         let size = (f64::from(reference.height) * scale / 8.0).round() as i32;
         if size >= 1 {
             canvas.text(
                 canvas.position(reference.at),
                 reference.text,
-                preview::legend_color(reference.side),
+                preview::reference_color(reference.side),
                 size,
             );
         }
@@ -230,8 +260,18 @@ pub fn report(board: &Board, revision: u64, path: &Path) -> Result<usize> {
 }
 
 pub fn save(project: &Project, revision: u64, png: &Path, native: &Path) -> Result<Value> {
+    save_face(project, revision, png, native, None)
+}
+
+pub(crate) fn save_face(
+    project: &Project,
+    revision: u64,
+    png: &Path,
+    native: &Path,
+    side: Option<Side>,
+) -> Result<Value> {
     let selected = project.selected(revision)?;
-    render(selected.board(revision)?, png)?;
+    render_face(selected.board(revision)?, png, side)?;
     publish_atomic(native, |out| {
         serde_json::to_writer(out, &selected)?;
         Ok(())
