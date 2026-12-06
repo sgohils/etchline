@@ -41,7 +41,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify native toolchain
-        run: rustc -vV | grep -Fx "host: $RELEASE_TARGET"
+        run: |
+          rustc -vV | grep -Fx "host: $RELEASE_TARGET"
       - name: Build stripped executable
         run: cargo rustc --locked --release --target "$RELEASE_TARGET" --bin etchline -- -C strip=symbols
       - name: Package executable and SHA-256 checksums
