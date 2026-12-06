@@ -85,8 +85,11 @@ fn full_tools() -> Value {
         &[],
     );
     json!({"tools":[
-        {"name":"find", "description":"Search offline parts by space-separated terms. Empty query lists the catalog.",
-            "inputSchema":object(json!({"query":text}), &[])},
+        {"name":"find", "description":"Search parts. Use queries for compact ranked matches, or query for legacy details.",
+            "inputSchema":object(json!({"query":text,
+                "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
+                "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
+                "pins":boolean,"source":boolean}), &[])},
         {"name":"apply", "description":"Apply ordered edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route | route NET | route NET through X,Y"}}), &["revision"])},

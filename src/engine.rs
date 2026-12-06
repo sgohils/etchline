@@ -136,10 +136,15 @@ impl Engine {
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
             "find" => {
-                let Find { query } = args(input)?;
-                with_project(&self.project, false, |p| {
-                    Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
-                })
+                if input.get("queries").is_some() {
+                    let batch: parts::Batch = args(input)?;
+                    with_project(&self.project, false, |p| batch.search(p.board(p.head())?))
+                } else {
+                    let Find { query } = args(input)?;
+                    with_project(&self.project, false, |p| {
+                        Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
+                    })
+                }
             }
             "apply" => {
                 let Apply {

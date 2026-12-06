@@ -4,7 +4,7 @@ use serde_json::json;
 use std::path::PathBuf;
 
 const USAGE: &str = "etchline <command> PROJECT\n\
-    find PROJECT [QUERY]\n\
+    find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
@@ -87,6 +87,7 @@ fn run() -> Result<()> {
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
+        ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
         ["apply", path, rev, batch] => (
             "apply",
             *path,

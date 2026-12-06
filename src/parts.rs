@@ -1,5 +1,7 @@
-use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect};
+use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect, Result};
+use serde::Deserialize;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 
 const FTDI: &str = "FTDI FT232R v2.12 §§3.1–3.3, 6.1, 8.1; https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7";
 const LED: &str = "Kingbright WP7113ID package and recommended PCB layout; https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf";
@@ -146,46 +148,127 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
     })
 }
 
-pub fn find(board: &Board, query: &str) -> Vec<Value> {
-    let terms: Vec<_> = query
-        .split_whitespace()
-        .map(str::to_ascii_lowercase)
-        .collect();
+fn catalog(board: &Board) -> impl Iterator<Item = Cow<'_, Footprint>> {
     BUILTINS
         .into_iter()
         .filter_map(|id| get(id, 1))
+        .map(Cow::Owned)
         .chain(
             board
                 .custom
                 .values()
-                .flat_map(|revisions| revisions.values().cloned()),
+                .flat_map(|revisions| revisions.values().map(Cow::Borrowed)),
         )
-        .filter_map(|part| {
-            let tags = match part.id.as_str() {
-                "LED-5MM" | "R-0805" | "POWER-2" => "led",
-                "FT232RL" | "USB-CABLE" | "C-0805" => "usb-uart",
-                _ => "",
-            };
-            let searchable =
-                format!("{} {} {tags}", part.id, part.description).to_ascii_lowercase();
-            if !terms.iter().all(|term| searchable.contains(term)) {
-                return None;
-            }
-            let pins: Vec<_> = if part.id == "FT232RL" && part.revision == 1 {
-                FTDI_PINS
-                    .iter()
-                    .enumerate()
-                    .map(|(i, signal)| format!("{}:{signal}", i + 1))
-                    .collect()
-            } else {
-                part.pads
-                    .keys()
-                    .filter(|pin| !part.geometry.mechanical_pads.contains(*pin))
-                    .cloned()
-                    .collect()
-            };
-            Some(json!({"part":part.id,"library_revision":part.revision,
-                "description":part.description,"pins":pins,"source":part.source}))
+}
+
+fn matches(part: &Footprint, terms: &[&str]) -> bool {
+    let tags = match part.id.as_str() {
+        "LED-5MM" | "R-0805" | "POWER-2" => "led",
+        "FT232RL" | "USB-CABLE" | "C-0805" => "usb-uart",
+        _ => "",
+    };
+    let searchable = format!("{} {} {tags}", part.id, part.description).to_ascii_lowercase();
+    terms.iter().all(|term| searchable.contains(term))
+}
+
+fn pins(part: &Footprint) -> Vec<String> {
+    if part.id == "FT232RL" && part.revision == 1 {
+        FTDI_PINS
+            .iter()
+            .enumerate()
+            .map(|(i, signal)| format!("{}:{signal}", i + 1))
+            .collect()
+    } else {
+        part.pads
+            .keys()
+            .filter(|pin| !part.geometry.mechanical_pads.contains(*pin))
+            .cloned()
+            .collect()
+    }
+}
+
+pub fn find(board: &Board, query: &str) -> Vec<Value> {
+    let query = query.to_ascii_lowercase();
+    let terms: Vec<_> = query.split_whitespace().collect();
+    catalog(board)
+        .filter(|part| matches(part, &terms))
+        .map(|part| {
+            json!({"part":part.id,"library_revision":part.revision,
+            "description":part.description,"pins":pins(&part),"source":part.source})
         })
         .collect()
+}
+
+pub(crate) const MAX_QUERIES: usize = 8;
+pub(crate) const MAX_RESULTS: usize = 5;
+pub(crate) const DEFAULT_RESULTS: usize = 3;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Batch {
+    queries: Vec<String>,
+    limit: Option<usize>,
+    #[serde(default)]
+    pins: bool,
+    #[serde(default)]
+    source: bool,
+}
+
+impl Batch {
+    pub(crate) fn search(&self, board: &Board) -> Result<Value> {
+        let limit = self.limit.unwrap_or(DEFAULT_RESULTS);
+        if !(1..=MAX_QUERIES).contains(&self.queries.len()) {
+            return Err(format!("queries must contain 1 to {MAX_QUERIES} entries").into());
+        }
+        if !(1..=MAX_RESULTS).contains(&limit) {
+            return Err(format!("limit must be 1 to {MAX_RESULTS}").into());
+        }
+        let catalog: Vec<_> = catalog(board).collect();
+        let results: Vec<_> = self
+            .queries
+            .iter()
+            .map(|query| {
+                let text = query.trim().to_ascii_lowercase();
+                let terms: Vec<_> = text.split_whitespace().collect();
+                let mut ranked: Vec<_> = catalog
+                    .iter()
+                    .filter(|part| matches(part, &terms))
+                    .map(|part| (rank(part, &text, &terms), part))
+                    .collect();
+                ranked.sort_unstable_by(|(rank_a, a), (rank_b, b)| {
+                    rank_a
+                        .cmp(rank_b)
+                        .then_with(|| a.id.cmp(&b.id))
+                        .then_with(|| b.revision.cmp(&a.revision))
+                });
+                let parts: Vec<_> = ranked
+                    .into_iter()
+                    .take(limit)
+                    .map(|(_, part)| {
+                        let mut result = json!({"part":part.id,"library_revision":part.revision});
+                        if self.pins {
+                            result["pins"] = json!(pins(part));
+                        }
+                        if self.source {
+                            result["source"] = json!(part.source);
+                        }
+                        result
+                    })
+                    .collect();
+                json!({"query":query,"parts":parts})
+            })
+            .collect();
+        Ok(json!({"results":results}))
+    }
+}
+
+fn rank(part: &Footprint, query: &str, terms: &[&str]) -> u8 {
+    let id = part.id.to_ascii_lowercase();
+    if query == id || (part.id == "LED-5MM" && part.revision == 1 && query == "wp7113id") {
+        0
+    } else if id.starts_with(query) || terms.iter().all(|term| id.contains(term)) {
+        1
+    } else {
+        2
+    }
 }
