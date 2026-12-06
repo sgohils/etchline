@@ -172,6 +172,12 @@ pub struct Component {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PartRef {
+    pub part: String,
+    pub library_revision: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Track {
     pub a: Point,
     pub b: Point,
@@ -215,6 +221,10 @@ pub struct Board {
     pub silk: BTreeMap<String, SilkLine>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub holes: BTreeMap<String, MechanicalHole>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unplaced: BTreeMap<String, PartRef>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub stale_routes: BTreeSet<String>,
 }
 
 impl Board {
@@ -272,9 +282,27 @@ pub enum Edit {
         rotation: i16,
         side: Side,
     },
+    AddComponent {
+        id: String,
+        part: String,
+        library_revision: u32,
+    },
+    PlaceComponent {
+        id: String,
+        at: [f64; 2],
+        rotation: i16,
+        side: Side,
+    },
     Connect {
         net: String,
         pads: Vec<String>,
+    },
+    Disconnect {
+        net: String,
+        pads: Vec<String>,
+    },
+    ClearRoute {
+        net: String,
     },
     Track {
         id: String,
@@ -319,6 +347,48 @@ fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<(
 }
 
 impl Board {
+    pub(crate) fn footprint(
+        &self,
+        part: &str,
+        revision: u32,
+        catalog: fn(&str, u32) -> Option<Footprint>,
+    ) -> Result<Footprint> {
+        self.custom
+            .get(part)
+            .and_then(|revs| revs.get(&revision))
+            .cloned()
+            .or_else(|| catalog(part, revision))
+            .ok_or_else(|| format!("unknown footprint {part}@{revision}").into())
+    }
+
+    pub(crate) fn require_endpoint(&self, endpoint: &str) -> Result<()> {
+        if let Some((reference, pad)) = endpoint.split_once('.')
+            && let Some(part) = self.unplaced.get(reference)
+            && let Ok(footprint) =
+                self.footprint(&part.part, part.library_revision, crate::parts::get)
+            && footprint.pads.contains_key(pad)
+            && !footprint.geometry.mechanical_pads.contains(pad)
+        {
+            return Ok(());
+        }
+        self.pad(endpoint).map(|_| ())
+    }
+
+    fn mark_route_stale(&mut self, net: &str) {
+        if self.tracks.values().any(|track| track.net == net)
+            || self.vias.values().any(|via| via.net == net)
+        {
+            self.stale_routes.insert(net.into());
+        }
+    }
+
+    pub(crate) fn unavailable_pads<'a>(
+        &self,
+        pads: &'a BTreeSet<String>,
+    ) -> impl Iterator<Item = &'a String> {
+        pads.iter().filter(|endpoint| self.pad(endpoint).is_err())
+    }
+
     pub(crate) fn add_footprint(
         &mut self,
         footprint: Footprint,
@@ -437,6 +507,48 @@ pub fn edit(
             };
             board.add_footprint(footprint, catalog)?;
         }
+        Edit::AddComponent {
+            id,
+            part,
+            library_revision,
+        } => {
+            if board.components.contains_key(&id) {
+                return Err(format!("duplicate identifier {id}").into());
+            }
+            board.footprint(&part, library_revision, catalog)?;
+            unique(
+                &mut board.unplaced,
+                id,
+                PartRef {
+                    part,
+                    library_revision,
+                },
+            )?;
+        }
+        Edit::PlaceComponent {
+            id,
+            at,
+            rotation,
+            side,
+        } => {
+            let part = board
+                .unplaced
+                .get(&id)
+                .ok_or_else(|| format!("unknown unplaced component {id}"))?
+                .clone();
+            return self::edit(
+                board,
+                Edit::Place {
+                    id,
+                    part: part.part,
+                    library_revision: part.library_revision,
+                    at,
+                    rotation,
+                    side,
+                },
+                catalog,
+            );
+        }
         Edit::Place {
             id,
             part,
@@ -449,13 +561,12 @@ pub fn edit(
             if ![0, 90, 180, 270].contains(&rotation) {
                 return Err("rotation must be 0, 90, 180 or 270 degrees".into());
             }
-            let footprint = board
-                .custom
-                .get(&part)
-                .and_then(|revs| revs.get(&library_revision))
-                .cloned()
-                .or_else(|| catalog(&part, library_revision))
-                .ok_or_else(|| format!("unknown footprint {part}@{library_revision}"))?;
+            if board.unplaced.get(&id).is_some_and(|saved| {
+                saved.part != part || saved.library_revision != library_revision
+            }) {
+                return Err(format!("placement footprint differs from component {id}").into());
+            }
+            let footprint = board.footprint(&part, library_revision, catalog)?;
             let transform = |local| placed_point(local, at, rotation, side);
             let pads = footprint
                 .pads
@@ -491,6 +602,7 @@ pub fn edit(
                     pads,
                 },
             )?;
+            board.unplaced.remove(&id);
             for (index, hole) in footprint.geometry.holes.into_iter().enumerate() {
                 board.holes.insert(
                     format!("{id}.hole.{}", index + 1),
@@ -522,7 +634,7 @@ pub fn edit(
                 return Err("connect requires pads".into());
             }
             for endpoint in &pads {
-                board.pad(endpoint)?;
+                board.require_endpoint(endpoint)?;
                 if board
                     .nets
                     .iter()
@@ -531,7 +643,36 @@ pub fn edit(
                     return Err(format!("pad {endpoint} already assigned to another net").into());
                 }
             }
-            board.nets.entry(net).or_default().extend(pads);
+            let existing = board.nets.entry(net.clone()).or_default();
+            let before = existing.len();
+            existing.extend(pads);
+            if existing.len() != before {
+                board.mark_route_stale(&net);
+            }
+        }
+        Edit::Disconnect { net, pads } => {
+            let existing = board
+                .nets
+                .get_mut(&net)
+                .ok_or_else(|| format!("unknown net {net}"))?;
+            if pads.is_empty() || pads.iter().any(|pad| !existing.contains(pad)) {
+                return Err(format!("disconnect requires pads assigned to {net}").into());
+            }
+            for pad in pads {
+                existing.remove(&pad);
+            }
+            if existing.is_empty() {
+                board.nets.remove(&net);
+            }
+            board.mark_route_stale(&net);
+        }
+        Edit::ClearRoute { net } => {
+            if !board.stale_routes.contains(&net) {
+                board.require_net(&net)?;
+            }
+            board.tracks.retain(|_, track| track.net != net);
+            board.vias.retain(|_, via| via.net != net);
+            board.stale_routes.remove(&net);
         }
         Edit::Track {
             id,

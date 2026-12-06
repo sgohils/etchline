@@ -293,6 +293,10 @@ pub fn check(board: &Board) -> Vec<Issue> {
         }
     }
     for (net, pads) in &board.nets {
+        let unavailable: Vec<_> = board.unavailable_pads(pads).cloned().collect();
+        if !unavailable.is_empty() {
+            add("missing_board_pad", Some(net), unavailable);
+        }
         let mut groups = BTreeMap::new();
         for (index, item) in items
             .iter()
@@ -306,6 +310,12 @@ pub fn check(board: &Board) -> Vec<Issue> {
         if groups.len() > 1 {
             add("unconnected", Some(net), groups.into_values().collect());
         }
+    }
+    for net in &board.stale_routes {
+        add("stale_route", Some(net), vec![]);
+    }
+    for reference in board.unplaced.keys() {
+        add("unplaced_component", None, vec![reference.clone()]);
     }
     issues
 }

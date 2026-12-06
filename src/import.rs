@@ -80,9 +80,11 @@ impl Plan {
     pub fn check_mappings(&mut self, board: &Board) {
         for edit in &self.edits {
             if let Edit::Connect { pads, .. } = edit {
-                self.preview
-                    .missing_mappings
-                    .extend(pads.iter().filter(|pad| board.pad(pad).is_err()).cloned());
+                self.preview.missing_mappings.extend(
+                    pads.iter()
+                        .filter(|pad| board.require_endpoint(pad).is_err())
+                        .cloned(),
+                );
             }
         }
     }

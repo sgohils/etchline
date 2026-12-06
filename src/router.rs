@@ -428,15 +428,29 @@ fn valid_drill_spacing(path: &[Node]) -> bool {
 pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
     let (net, waypoint) = parse(command)?;
     let outline = board.outline.ok_or("routing requires an outline")?;
-    let nets = if let Some(net) = net {
-        board.require_net(net)?;
-        vec![net.to_owned()]
+    let nets: std::collections::BTreeSet<_> = if let Some(net) = net {
+        if !board.stale_routes.contains(net) {
+            board.require_net(net)?;
+        }
+        [net.to_owned()].into()
     } else {
-        board.nets.keys().cloned().collect()
+        board
+            .nets
+            .keys()
+            .chain(&board.stale_routes)
+            .cloned()
+            .collect()
     };
     let mut unresolved = Vec::new();
     for net in nets {
-        if let Some(reason) = route_net(board, outline, &net, waypoint) {
+        let reason = if board.stale_routes.contains(&net) {
+            Some("stale_route")
+        } else if board.unavailable_pads(&board.nets[&net]).next().is_some() {
+            Some("missing_board_pad")
+        } else {
+            route_net(board, outline, &net, waypoint)
+        };
+        if let Some(reason) = reason {
             unresolved.push(Unresolved { net, reason });
         }
     }
