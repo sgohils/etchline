@@ -1,0 +1,704 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+
+use etchline::engine::Engine;
+use etchline::project::with_project;
+use roxmltree::{Document, Node};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+
+struct Run {
+    root: PathBuf,
+    retained: bool,
+}
+
+impl Run {
+    fn new(name: &str, retain: bool) -> Self {
+        let retained = retain
+            .then(|| std::env::var_os("ETCHLINE_SCHEMATIC_DEMO_DIR"))
+            .flatten();
+        let root = retained.as_ref().map_or_else(
+            || {
+                std::env::temp_dir()
+                    .join(format!("etchline-schematic-{}-{name}", std::process::id()))
+            },
+            PathBuf::from,
+        );
+        fs::create_dir(&root).expect("the verification needs a new directory");
+        Self {
+            root,
+            retained: retained.is_some(),
+        }
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.retained && !std::thread::panicking() {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+}
+
+fn fixture() -> Vec<Value> {
+    serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap()
+}
+
+fn read(path: &Value) -> Vec<u8> {
+    fs::read(path.as_str().unwrap()).unwrap()
+}
+
+fn report(reply: &Value) -> Value {
+    serde_json::from_slice(&read(&reply["report"])).unwrap()
+}
+
+fn cli(args: &[&str]) -> Value {
+    let output = Command::new(BIN).args(args).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn expected_usb_nets() -> Value {
+    // The routing fixture lists the intended physical pads for all seven nets.
+    let nets: BTreeMap<_, _> = fixture()
+        .into_iter()
+        .filter(|edit| edit["op"] == "connect")
+        .map(|edit| {
+            let mut pads = edit["pads"].as_array().unwrap().clone();
+            pads.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+            (edit["net"].as_str().unwrap().to_owned(), pads)
+        })
+        .collect();
+    json!(nets)
+}
+
+fn check_usb_report(report: &Value, uart_pins: [&str; 3]) {
+    assert_eq!(report["issues"], json!([]));
+    assert_eq!(report["nets"], expected_usb_nets());
+    let symbols = report["symbols"].as_array().unwrap();
+    assert_eq!(symbols.len(), 6);
+    let counts = [
+        ("C1", "C-0805", 2),
+        ("C2", "C-0805", 2),
+        ("C3", "C-0805", 2),
+        ("J1", "USB-CABLE", 5),
+        ("J2", "UART-TEST-3", 3),
+        ("U1", "FT232RL", 28),
+    ];
+    for (reference, part, count) in counts {
+        let symbol = symbols
+            .iter()
+            .find(|symbol| symbol["reference"] == reference)
+            .unwrap();
+        assert_eq!(symbol["part"], part);
+        assert_eq!(symbol["library_revision"], 1);
+        assert_eq!(symbol["electrical_pads"].as_array().unwrap().len(), count);
+        let pin_defs = symbol["definition"]["pins"].as_array().unwrap();
+        assert_eq!(pin_defs.len(), count);
+        let nets = report["nets"].as_object().unwrap();
+        for pin in pin_defs {
+            let number = pin["number"].as_str().unwrap();
+            let pad = if reference == "J2" {
+                let i = uart_pins.iter().position(|p| *p == number).unwrap();
+                ["TX", "RX", "GND"][i]
+            } else {
+                number
+            };
+            let endpoint = format!("{reference}.{pad}");
+            let pin_report = &report["pins"][format!("{reference}.{number}")];
+            assert_eq!(pin_report["pad"], pad);
+            assert_eq!(
+                pin_report["nets"],
+                json!(
+                    nets.iter()
+                        .filter_map(|(net, pads)| pads
+                            .as_array()
+                            .unwrap()
+                            .contains(&json!(endpoint))
+                            .then_some(net))
+                        .collect::<Vec<_>>()
+                )
+            );
+        }
+    }
+}
+
+fn svg_layout_and_connections(bytes: &[u8], report: &Value) {
+    let text = std::str::from_utf8(bytes).unwrap();
+    let doc = Document::parse(text).unwrap();
+    let root = doc.root_element();
+    assert_eq!(root.tag_name().name(), "svg");
+    let number = |node: Node<'_, '_>, key| node.attribute(key).unwrap().parse::<f64>().unwrap();
+    let bounds: Vec<f64> = root
+        .attribute("viewBox")
+        .unwrap()
+        .split_whitespace()
+        .map(|v| v.parse().unwrap())
+        .collect();
+    let mut text_boxes = Vec::<(&str, [f64; 4])>::new();
+    for node in doc
+        .descendants()
+        .filter(|node| node.has_tag_name(("http://www.w3.org/2000/svg", "text")))
+    {
+        assert!(
+            node.attribute("transform").is_none(),
+            "default layout is horizontal"
+        );
+        let value = node.text().unwrap();
+        let size = number(node, "font-size");
+        let [x, y] = [number(node, "x"), number(node, "y")];
+        let width = value.chars().count() as f64 * size * 0.61;
+        let offset = match node.attribute("text-anchor").unwrap() {
+            "start" => 0.0,
+            "end" => width,
+            "middle" => width / 2.0,
+            _ => unreachable!(),
+        };
+        let bbox = [
+            x - offset,
+            y - size * 0.8,
+            x - offset + width,
+            y + size * 0.22,
+        ];
+        assert!(
+            bbox[0] >= bounds[0]
+                && bbox[1] >= bounds[1]
+                && bbox[2] <= bounds[0] + bounds[2]
+                && bbox[3] <= bounds[1] + bounds[3],
+            "clipped: {value}"
+        );
+        for (other, b) in &text_boxes {
+            assert!(
+                bbox[2] <= b[0] || bbox[0] >= b[2] || bbox[3] <= b[1] || bbox[1] >= b[3],
+                "overlap: {value} and {other}"
+            );
+        }
+        text_boxes.push((value, bbox));
+    }
+    let mut groups = 0;
+    for node in doc
+        .descendants()
+        .filter(|node| node.has_attribute("data-pin"))
+    {
+        let pin = node.attribute("data-pin").unwrap();
+        let entry = &report["pins"][pin];
+        assert_eq!(
+            node.attribute("data-pad").unwrap(),
+            entry["pad"].as_str().unwrap()
+        );
+        let nets = entry["nets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|net| net.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(node.attribute("data-nets").unwrap(), nets.join(" "));
+        let label = node
+            .children()
+            .find(|node| node.attribute("class") == Some("net-label"));
+        if nets.is_empty() {
+            assert!(label.is_none(), "{pin}");
+        } else {
+            assert_eq!(label.unwrap().text().unwrap(), nets[0], "{pin}");
+            assert_eq!(
+                node.children()
+                    .filter(|node| node.attribute("stroke") == Some("#006652"))
+                    .count(),
+                2
+            );
+        }
+        groups += 1;
+    }
+    assert_eq!(groups, 42);
+}
+
+fn zip_without_manifest(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    use std::io::{Cursor, Read};
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    (0..zip.len())
+        .filter_map(|i| {
+            let mut file = zip.by_index(i).unwrap();
+            if file.name() == "manifest.json" {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            Some((file.name().to_owned(), bytes))
+        })
+        .collect()
+}
+
+#[test]
+fn usb_uart_schematic_workflows() {
+    let run = Run::new("usb", true);
+    let board = run.root.join("board-to-schematic.etch");
+    let authored = run.root.join("schematic-to-board.etch");
+    let board_artifacts = run.root.join("from-board");
+    let authored_artifacts = run.root.join("from-schematic");
+    let board_path = board.to_str().unwrap();
+    let board_output = board_artifacts.to_str().unwrap();
+
+    // CI creates the legacy on-disk shape with the original PCB-only API. A retained
+    // Milestone 4 native project can be supplied to exercise a file from that release.
+    let old_head = if let Some(path) = std::env::var_os("ETCHLINE_LEGACY_USB_PROJECT") {
+        fs::copy(path, &board).unwrap();
+        cli(&["tx", board_path, "status"])["revision"]
+            .as_u64()
+            .unwrap()
+    } else {
+        cli(&["apply", board_path, "0", "fixtures/usb-uart.json"]);
+        assert_eq!(cli(&["route", board_path, "1"])["unresolved"], json!([]));
+        2
+    };
+    let old = old_head.to_string();
+    let original = fs::read(&board).unwrap();
+    let native: Value = serde_json::from_slice(&original).unwrap();
+    let old_board = &native["revisions"][old_head as usize]["board"];
+    assert!(old_board.get("schematic").is_none());
+    let artifact = |revision, format| cli(&["export", board_path, revision, board_output, format]);
+    let old_fab = artifact(&old, "--fab");
+    assert_eq!(old_fab["check_status"], "pass");
+    let old_zip = read(&old_fab["zip"]);
+    let old_svg = read(&artifact(&old, "--svg")["svg"]);
+    let automatic = read(&artifact(&old, "--schematic")["svg"]);
+    assert_eq!(
+        fs::read(&board).unwrap(),
+        original,
+        "read-only commands altered legacy project"
+    );
+    let generate = run.root.join("generate.json");
+    fs::write(&generate, r#"[{"op":"generate_schematic"}]"#).unwrap();
+    cli(&["apply", board_path, &old, generate.to_str().unwrap()]);
+    let generated_head = old_head + 1;
+    let generated = generated_head.to_string();
+    let reopened: Value = serde_json::from_slice(&fs::read(&board).unwrap()).unwrap();
+    let mut generated_board = reopened["revisions"][generated_head as usize]["board"].clone();
+    assert_eq!(
+        generated_board
+            .as_object_mut()
+            .unwrap()
+            .remove("schematic")
+            .unwrap()["layout"]
+            .as_object()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(
+        &generated_board, old_board,
+        "schematic generation changed PCB data"
+    );
+    assert_eq!(old_svg, read(&artifact(&generated, "--svg")["svg"]));
+    assert_eq!(old_zip, read(&artifact(&old, "--fab")["zip"]));
+    let generated_fab = artifact(&generated, "--fab");
+    assert_eq!(generated_fab["check_status"], "pass");
+    assert_eq!(
+        zip_without_manifest(&old_zip),
+        zip_without_manifest(&read(&generated_fab["zip"]))
+    );
+    let schematic = report(&cli(&[
+        "inspect",
+        board_path,
+        &generated,
+        board_output,
+        "--schematic",
+    ]));
+    check_usb_report(&schematic, ["TX", "RX", "GND"]);
+    let generated_svg = read(&artifact(&generated, "--schematic")["svg"]);
+    assert_eq!(automatic, generated_svg);
+    assert_eq!(
+        generated_svg,
+        read(&artifact(&generated, "--schematic")["svg"])
+    );
+    svg_layout_and_connections(&generated_svg, &schematic);
+
+    let trace = fs::File::create(run.root.join("schematic-to-board-requests.jsonl")).unwrap();
+    let mut mcp = mcp::Session::spawn(BIN, &authored, &authored_artifacts, Some(trace));
+    assert_eq!(
+        mcp.request("tools/list", json!({})).0["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    let mut schematic_edits = Vec::new();
+    let mut placement_edits = Vec::new();
+    for mut edit in fixture() {
+        match edit["op"].as_str().unwrap() {
+            "outline" => placement_edits.push(edit),
+            "footprint" => schematic_edits.push(edit),
+            "place" => {
+                schematic_edits.push(json!({"op":"add_component","id":edit["id"],
+                    "part":edit["part"],"library_revision":edit["library_revision"]}));
+                if edit["id"] == "J2" {
+                    schematic_edits.push(json!({"op":"define_symbol","id":"J2","name":"UART test & debug",
+                        "pins":[
+                            {"number":"1","pad":"TX","label":"TX","at":[-76,0],"kind":"passive","required":true},
+                            {"number":"2","pad":"RX","label":"RX","at":[-76,24],"kind":"passive","required":true},
+                            {"number":"3","pad":"GND","label":"GND","at":[-76,48],"kind":"passive","required":true}
+                        ]}));
+                }
+                let fields = edit.as_object_mut().unwrap();
+                fields.remove("part");
+                fields.remove("library_revision");
+                edit["op"] = json!("place_component");
+                placement_edits.push(edit);
+            }
+            "connect" => {
+                let pins: Vec<_> = edit["pads"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|pad| match pad.as_str().unwrap() {
+                        "J2.TX" => "J2.1",
+                        "J2.RX" => "J2.2",
+                        "J2.GND" => "J2.3",
+                        other => other,
+                    })
+                    .collect();
+                schematic_edits.push(json!({"op":"connect_pins","net":edit["net"],"pins":pins}));
+            }
+            op => panic!("unexpected fixture edit {op}"),
+        }
+    }
+    schematic_edits.extend([
+        json!({"op":"no_connect","pin":"U1.2","marked":true}),
+        json!({"op":"generate_schematic"}),
+    ]);
+    let (created, _) = mcp.tool("apply", json!({"revision":0,"edits":schematic_edits}));
+    assert_eq!(created["nets_missing_board_pads"]["count"], 7);
+    let (unplaced, _) = mcp.tool("inspect", json!({"view":"schematic","revision":1}));
+    let unplaced = report(&unplaced);
+    check_usb_report(&unplaced, ["1", "2", "3"]);
+    assert!(
+        unplaced["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|symbol| symbol["placed"] == false)
+    );
+    assert_eq!(unplaced["pins"]["U1.2"]["no_connect"], true);
+    let (svg, _) = mcp.tool("export", json!({"format":"schematic","revision":1}));
+    let svg = read(&svg["svg"]);
+    assert!(
+        std::str::from_utf8(&svg)
+            .unwrap()
+            .contains("UART test &amp; debug")
+    );
+    svg_layout_and_connections(&svg, &unplaced);
+
+    let (placed, _) = mcp.tool("apply", json!({"revision":1,"edits":placement_edits}));
+    assert_eq!(placed, json!({"revision":2}));
+    let (routed, _) = mcp.tool("apply", json!({"revision":2,"route":"route"}));
+    assert_eq!(routed["unresolved"], json!([]));
+    let (drc, _) = mcp.tool("inspect", json!({"revision":3}));
+    assert_eq!(drc["issue_count"], 0);
+    let (erc, _) = mcp.tool("inspect", json!({"revision":3,"view":"erc"}));
+    assert_eq!(erc["issue_count"], 0);
+    let (fab, _) = mcp.tool("export", json!({"revision":3,"format":"fab"}));
+    assert_eq!(fab["check_status"], "pass");
+    assert_eq!(
+        zip_without_manifest(&old_zip),
+        zip_without_manifest(&read(&fab["zip"]))
+    );
+    let (placed_svg, _) = mcp.tool("export", json!({"format":"schematic","revision":3}));
+    assert_eq!(svg, read(&placed_svg["svg"]));
+    mcp.close();
+    assert_eq!(
+        cli(&["tx", authored.to_str().unwrap(), "status"])["revision"],
+        3
+    );
+}
+
+fn apply(engine: &Engine, revision: u64, edits: Value) -> Value {
+    engine
+        .call("apply", json!({"revision":revision,"edits":edits}))
+        .unwrap()
+}
+
+#[test]
+fn schematic_revisions_and_electrical_errors() {
+    let run = Run::new("erc", false);
+    let file = run.root.join("erc.etch");
+    let engine = Engine::new(&file, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"define_symbol","id":"C1","name":"Custom cap","pins":[
+                {"number":"A","pad":"1","label":"A","at":[-100,0],"kind":"output","required":true},
+                {"number":"B","pad":"2","label":"B","at":[100,0],"kind":"output"},
+                {"number":"C","pad":"2","label":"C","at":[100,25]},
+                {"number":"D","label":"D","at":[100,50]},
+                {"number":"E","pad":"absent","label":"E","at":[100,75]}
+            ]},
+            {"op":"no_connect","pin":"C1.A","marked":true},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let inspect = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"schematic"}))
+                .unwrap(),
+        )
+    };
+    let issues = inspect(1)["issues"].as_array().unwrap().clone();
+    let count = |code: &str| issues.iter().filter(|issue| issue["code"] == code).count();
+    assert_eq!(count("invalid_pin_mapping"), 4);
+    assert_eq!(count("duplicate_pad_mapping"), 1);
+    assert_eq!(count("dangling_required_pin"), 0);
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"connect_pins","net":"NET","pins":["C1.B"]}
+                ]})
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("no unique")
+    );
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":1,"name":"drawing"}),
+        )
+        .unwrap();
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"define_symbol","id":"C1","name":"Two outputs","pins":[
+                {"number":"A","pad":"1","label":"A","at":[-100,0],"kind":"output","required":true},
+                {"number":"B","pad":"2","label":"B","at":[100,0],"kind":"output"}
+            ]},
+            {"op":"footprint","id":"EXTRA","revision":1,"description":"Test footprint","source":"Test",
+              "pads":{"P":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"J1","part":"EXTRA","library_revision":1},
+            {"op":"connect_pins","net":"OUT","pins":["C1.A","C1.B","J1.P"]},
+            {"op":"move_symbol","id":"C1","at":[-300,480],"rotation":90},
+            {"op":"move_label","pin":"C1.A","at":[-450,325]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let second = inspect(2);
+    assert_eq!(
+        second["layout"]["C1"],
+        json!({"at":[-300,480],"rotation":90})
+    );
+    assert_eq!(second["label_positions"]["C1.A"], json!([-450, 325]));
+    assert_eq!(second["pins"]["C1.A"]["no_connect"], true);
+    assert_eq!(second["coverage"]["missing_pin_types"], json!(["J1.P"]));
+    for code in ["connected_no_connect", "multiple_outputs"] {
+        assert!(
+            second["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["code"] == code)
+        );
+    }
+    let svg = read(
+        &engine
+            .call("export", json!({"format":"schematic"}))
+            .unwrap()["svg"],
+    );
+    let doc = Document::parse(std::str::from_utf8(&svg).unwrap()).unwrap();
+    assert!(
+        doc.descendants()
+            .any(|node| node.text() == Some("EXTRA (generic)"))
+    );
+    let moved = doc
+        .descendants()
+        .find(|node| {
+            node.attribute("class") == Some("net-label")
+                && node.parent().unwrap().attribute("data-pin") == Some("C1.A")
+        })
+        .unwrap();
+    assert_eq!(
+        (moved.attribute("x"), moved.attribute("y")),
+        (Some("-450"), Some("325"))
+    );
+    assert!(
+        doc.descendants()
+            .any(|node| node.attribute("transform").is_some())
+    );
+
+    let saved = fs::read(&file).unwrap();
+    let stale = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"move_symbol","id":"C1","at":[0,0]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(stale.to_string().contains("stale_revision"));
+    assert_eq!(saved, fs::read(&file).unwrap());
+    let conflict = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"connect_pins","net":"OTHER","pins":["C1.A"]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(conflict.to_string().contains("already assigned"));
+    assert_eq!(saved, fs::read(&file).unwrap());
+    engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    let undone = inspect(3);
+    assert_eq!(undone["layout"], inspect(1)["layout"]);
+    assert_eq!(undone["issues"], inspect(1)["issues"]);
+    engine
+        .call(
+            "tx",
+            json!({"action":"restore","revision":3,"name":"drawing"}),
+        )
+        .unwrap();
+    apply(
+        &engine,
+        4,
+        json!([{"op":"no_connect","pin":"C1.A","marked":false}]),
+    );
+    assert!(
+        inspect(5)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "dangling_required_pin")
+    );
+
+    // Simulate an inconsistent native file to verify the diagnostic even though
+    // the regular edit path rejects assigning a pad to two nets atomically.
+    with_project(&file, true, |p| {
+        p.apply(5, |board| {
+            board.nets.insert("A".into(), ["C1.1".into()].into());
+            board.nets.insert("B".into(), ["C1.1".into()].into());
+            Ok(())
+        })
+    })
+    .unwrap();
+    assert!(
+        inspect(6)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "conflicting_pin_assignments")
+    );
+    apply(
+        &engine,
+        6,
+        json!([{"op":"define_symbol","id":"C1","name":"Partial symbol","pins":[
+            {"number":"A","pad":"1","label":"A","at":[-100,0],"kind":"output","required":true}
+        ]}]),
+    );
+    assert!(
+        inspect(7)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "unmapped_pad" && issue["endpoint"] == "C1.2")
+    );
+}
+
+#[test]
+fn changed_assignments_require_route_resolution() {
+    let run = Run::new("stale", false);
+    let file = run.root.join("stale.etch");
+    let engine = Engine::new(&file, None);
+    apply(&engine, 0, json!(fixture()));
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":1,"route":"route"}))
+            .unwrap()["unresolved"],
+        json!([])
+    );
+    let removed = apply(
+        &engine,
+        2,
+        json!([
+            {"op":"disconnect_pins","net":"TXD","pins":["J2.TX","U1.1"]},
+            {"op":"connect_pins","net":"TX_RENAMED","pins":["J2.TX","U1.1"]}
+        ]),
+    );
+    assert_eq!(removed["stale_nets"]["nets"], json!(["TXD"]));
+    with_project(&file, false, |project| {
+        assert_eq!(project.board(2)?.tracks, project.board(3)?.tracks);
+        assert_eq!(project.board(2)?.vias, project.board(3)?.vias);
+        assert!(!project.board(3)?.nets.contains_key("TXD"));
+        Ok(())
+    })
+    .unwrap();
+    let schematic = report(
+        &engine
+            .call("inspect", json!({"revision":3,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(schematic["pins"]["U1.1"]["nets"], json!(["TX_RENAMED"]));
+    let draft = engine
+        .call("export", json!({"revision":3,"format":"fab"}))
+        .unwrap();
+    assert_eq!(draft["check_status"], "fail");
+    let drc = report(&engine.call("inspect", json!({"revision":3})).unwrap());
+    assert!(
+        drc["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "stale_route" && issue["net"] == "TXD")
+    );
+    assert_eq!(
+        engine
+            .call("apply", json!({"revision":3,"route":"route TXD"}))
+            .unwrap()["unresolved"],
+        json!([{"net":"TXD","reason":"stale_route"}])
+    );
+    let cleared = engine
+        .call(
+            "apply",
+            json!({"revision":4,"edits":[{"op":"clear_route","net":"TXD"}],
+        "route":"route TX_RENAMED"}),
+        )
+        .unwrap();
+    assert_eq!(cleared["unresolved"], json!([]));
+    assert!(cleared.get("stale_nets").is_none());
+    assert_eq!(
+        engine
+            .call("export", json!({"revision":5,"format":"fab"}))
+            .unwrap()["check_status"],
+        "pass"
+    );
+
+    apply(
+        &engine,
+        5,
+        json!([
+            {"op":"add_component","id":"R4","part":"R-0805","library_revision":1},
+            {"op":"connect_pins","net":"TX_RENAMED","pins":["R4.1"]}
+        ]),
+    );
+    let drc = report(&engine.call("inspect", json!({"revision":6})).unwrap());
+    for code in ["missing_board_pad", "unplaced_component", "stale_route"] {
+        assert!(
+            drc["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["code"] == code)
+        );
+    }
+}

@@ -1,6 +1,6 @@
 # Etchline
 
-Etchline is an offline-first Rust PCB tool for AI agents. It supports explicit placement and wiring, two-layer autorouting, design-rule checks, asset imports, PNG, SVG, GLB, STL, OBJ, 3MF, native project exports, and fabrication bundles through a CLI and local MCP.
+Etchline is an offline-first Rust PCB tool for AI agents. It supports editable schematics, explicit PCB placement and wiring, two-layer autorouting, design-rule checks, asset imports, visual exports, native project exports, and fabrication bundles through a CLI and local MCP.
 
 ## Reproduce the workflow
 
@@ -28,6 +28,10 @@ Remove-Item Env:ETCHLINE_DEMO_DIR
 To connect an MCP client directly, build with `cargo build --locked --bin etchline` and launch the resulting executable with arguments `mcp PROJECT [ARTIFACT_DIR]`. Use a writable project path whose parent exists. A missing project has revision 0. The default artifact directory is `PROJECT.artifacts`. The server uses newline-delimited JSON-RPC over stdio. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
 
 See [Asset imports](docs/asset-imports.md) for preview and apply syntax and the supported file subsets. [Milestone 3 verification](docs/import-verification.md) rebuilds USB-to-UART from imported assets and records the visual and fabrication checks.
+
+### Schematics
+
+Add and wire components before PCB placement, or generate an editable sheet from an existing board. Use `inspect PROJECT --schematic` to query symbols and connections and `inspect PROJECT --erc` for electrical checks. Use `export PROJECT --schematic` for the schematic SVG. The `--svg` option exports the PCB top view. [Schematic commands and USB-to-UART verification](docs/schematics.md)
 
 ### LED board through the CLI
 
@@ -74,7 +78,7 @@ The exporter runs offline. KiCad is optional. See the retained run results and c
 
 The router tries direct orthogonal and 45? segments before running bounded A* on a 0.25 mm grid. The fixture rules use a 0.20 mm minimum trace width, 0.15 mm copper and drill clearance, a 0.25 mm board-edge setback, a 0.25 mm minimum drill, and a 0.125 mm minimum annular ring. A routed via uses a 0.60 mm land and a 0.30 mm drill. Keepouts apply on both layers. Routing is bounded per connection and uses rectangular outlines and keepouts, capsule-shaped copper lands, and through vias.
 
-The USB fixture is a digital reference layout with soldered USB cable lands and a custom three-wire UART termination. The FT232RL library entry records the pin mapping, application diagram, and SSOP mechanical source. The fixture uses simplified rounded lands based on the package dimensions. The LED entry records its lead polarity, pitch, and recommended drilling source. Schematics, physical fabrication and testing, electrical sign-off, IPC-2581, and ODB++ remain deferred. [FTDI FT232R datasheet](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7), [Kingbright WP7113ID datasheet](https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf)
+The USB fixture is a digital reference layout with soldered USB cable lands and a custom three-wire UART termination. The FT232RL library entry records the pin mapping, application diagram, and SSOP mechanical source. The fixture uses simplified rounded lands based on the package dimensions. The LED entry records its lead polarity, pitch, and recommended drilling source. Physical fabrication and testing, electrical sign-off, IPC-2581, and ODB++ remain deferred. [FTDI FT232R datasheet](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7), [Kingbright WP7113ID datasheet](https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf)
 
 ## Development
 

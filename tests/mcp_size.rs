@@ -8,16 +8,18 @@ use std::path::Path;
 #[test]
 #[ignore = "requires paths to the stripped release executables"]
 fn measure_release_and_mcp_wire_bytes() {
-    let m3 = std::env::var_os("ETCHLINE_M3_BIN").expect("set ETCHLINE_M3_BIN");
+    let m5 = std::env::var_os("ETCHLINE_M5_BIN");
     let m4 = std::env::var_os("ETCHLINE_M4_BIN");
-    let compare_m4 = m4.is_some();
-    let (baseline, current) = if let Some(m4) = m4 {
-        (m3, m4)
-    } else {
-        (
+    let compare_m5 = m5.is_some();
+    let compare_mesh = compare_m5 || m4.is_some();
+    let m3 = || std::env::var_os("ETCHLINE_M3_BIN").expect("set ETCHLINE_M3_BIN");
+    let (baseline, current) = match (m5, m4) {
+        (Some(m5), m4) => (m4.expect("set ETCHLINE_M4_BIN"), m5),
+        (None, Some(m4)) => (m3(), m4),
+        (None, None) => (
             std::env::var_os("ETCHLINE_M2_BIN").expect("set ETCHLINE_M2_BIN"),
-            m3,
-        )
+            m3(),
+        ),
     };
     let root = std::env::temp_dir().join(format!("etchline-wire-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
@@ -31,6 +33,7 @@ fn measure_release_and_mcp_wire_bytes() {
     let mut old_replies = None;
     let mut old_archives = None;
     let mut old_visuals = None;
+    let mut schematic_replies = None;
     for (build, bin) in [("before", baseline), ("after_", current)] {
         let dir = root.join(build);
         fs::create_dir(&dir).unwrap();
@@ -70,7 +73,7 @@ fn measure_release_and_mcp_wire_bytes() {
         print!(
             "{build} {size} {discovery} {status} {find} {apply} {route} {inspect} {preview} {fabrication}"
         );
-        if compare_m4 || build == "after_" {
+        if compare_mesh || build == "after_" {
             let (_, import) = server.tool(
                 "import",
                 json!({"format":"svg","revision":2,"path":outline,"preview":true}),
@@ -93,7 +96,7 @@ fn measure_release_and_mcp_wire_bytes() {
             }
             old_visuals = Some(visuals);
         }
-        if compare_m4 && build == "after_" {
+        if compare_m5 || (compare_mesh && build == "after_") {
             assert!(size < 15_000_000, "stripped release exceeds 15 MB");
             for format in ["stl", "obj", "3mf"] {
                 let (_, bytes) = server.tool("export", json!({"format":format,"revision":2}));
@@ -101,7 +104,22 @@ fn measure_release_and_mcp_wire_bytes() {
             }
         }
         println!();
+        if compare_m5 && build == "after_" {
+            let (_, generate) = server.tool(
+                "apply",
+                json!({"revision":2,"edits":[{"op":"generate_schematic"}]}),
+            );
+            let (_, schematic) = server.tool("inspect", json!({"view":"schematic"}));
+            let (_, erc) = server.tool("inspect", json!({"view":"erc"}));
+            let (_, svg) = server.tool("export", json!({"format":"schematic"}));
+            schematic_replies = Some([generate, schematic, erc, svg]);
+        }
         server.close();
+    }
+    if let Some([generate, schematic, erc, svg]) = schematic_replies {
+        println!(
+            "schematic replies | generate {generate}, inspect {schematic}, ERC {erc}, SVG {svg}"
+        );
     }
     println!("USB and synthetic fabrication archives are byte-identical across builds");
     fs::remove_dir_all(root).unwrap();

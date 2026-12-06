@@ -1,0 +1,91 @@
+# Schematic design
+
+Etchline stores net assignments once, by component reference and footprint pad. A schematic pin maps to a pad on the component's saved footprint revision. Schematic coordinates, rotation, label positions, and explicit no-connect markers are saved independently of PCB coordinates. All edits use the same expected revision, checkpoints, and undo as PCB edits.
+
+## Create or open a schematic
+
+Run `apply PROJECT REVISION BATCH.json` in the CLI or send the same edit array as `edits` in MCP `apply`. Each row shows the fields of an edit in addition to its `op`.
+
+| Operation | Fields and behavior |
+| --- | --- |
+| `add_component` | `id`, `part`, `library_revision`. Creates a component without PCB coordinates. Use the existing `footprint` edit to define a custom footprint first. |
+| `place_component` | `id`, `at`, `rotation`, `side`. Places the existing component and its footprint in millimeters. The existing `place` edit can also place it when the footprint matches. |
+| `connect_pins`, `disconnect_pins` | `net` and `pins` such as `["U1.1","J2.TX"]`. `connect` and `disconnect` take footprint `pads` instead. Both edit the same net. |
+| `generate_schematic` | Saves deterministic positions for symbols without saved poses. Existing poses, labels, and no-connect markers are preserved. |
+| `move_symbol` | `id` and at least one of `at` or `rotation`. Rotation is an absolute clockwise angle in 90° increments. |
+| `move_label` | `pin` and an absolute `at` position. Omit `at` or use `null` to return the label to the pin. |
+| `no_connect` | `pin` and `marked` (boolean). Marks an intentional open pin. Connecting it while marked produces an ERC issue. |
+| `clear_route` | `net`. Removes all existing tracks and vias for that net so it can be routed again. |
+
+Schematic positions use integer SVG units with positive X to the right and positive Y down. For an older project, inspect or export can preview automatic layout without writing the project file. Apply `[{"op":"generate_schematic"}]` to store the layout as a new revision.
+
+## Symbols and electrical checks
+
+Etchline includes FT232RL, USB cable, UART test wire, power terminal, LED, resistor, and capacitor symbols. Other footprints get a labeled generic symbol with one pin per electrical pad. Use `define_symbol` to customize a component's symbol. For example, this edit uses a schematic pin numbered `1` on footprint pad `TX`.
+
+```json
+{
+  "op": "define_symbol",
+  "id": "J2",
+  "name": "UART test wires",
+  "pins": [
+    {"number":"1","pad":"TX","label":"TX","at":[-80,0],"kind":"passive","required":true},
+    {"number":"2","pad":"RX","label":"RX","at":[-80,24],"kind":"passive","required":true},
+    {"number":"3","pad":"GND","label":"GND","at":[-80,48],"kind":"passive","required":true}
+  ]
+}
+```
+
+Pin positions are relative to the symbol. Use negative X for a left-hand tip and positive X for a right-hand tip. Pin numbers and rows on a given side must be unique. `kind` accepts `unknown`, `passive`, `input`, `output`, `bidirectional`, `power_in`, `power_out`, and `no_connect`. It defaults to `unknown`, and `required` defaults to false. Updating a symbol definition changes how schematic pins resolve to the existing pad assignments.
+
+| CLI option | MCP argument | Result |
+| --- | --- | --- |
+| `inspect PROJECT --schematic` | `view: "schematic"` | JSON report with symbol definitions, footprint links, layout, pin mappings, nets, and electrical issues. |
+| `inspect PROJECT --erc` | `view: "erc"` | JSON report with electrical issues and a list of pins with unknown types. |
+| `export PROJECT --schematic` | `format: "schematic"` | Self-contained SVG with symbol art, pin labels, net label stubs, and no-connect crosses. Matching net labels are joined electrically. |
+
+ERC detects required pins without another endpoint on the net, missing or duplicate mappings, multiple assignments to the same pad, connected no-connects, and nets with multiple declared outputs. An explicit no-connect records an intentional open pin. Generic pin types contribute to limited coverage. The FT232RL rules use the documented package and pin types. [FTDI FT232R datasheet, §3](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7)
+
+Adding or removing pads on a routed net marks the previous copper stale. `apply` reports affected net counts and up to eight names per category. Board `inspect` gives the complete DRC report including stale nets and nets with missing board pads. Place pending components, clear affected routes, and reroute before fabrication can pass. ERC and fabrication DRC report different checks. The latter also checks board geometry and actual copper connectivity.
+
+## Reproduce USB-to-UART verification
+
+Run from the repository root in PowerShell. The source board path is optional. When omitted, the test recreates the PCB-only native project from `fixtures/usb-uart.json` using the original board commands.
+
+```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
+$env:ETCHLINE_SCHEMATIC_DEMO_DIR = Join-Path .dev ("m5-usb-uart-" + [guid]::NewGuid())
+# Optional. Use a board saved by Milestone 4.
+# $env:ETCHLINE_LEGACY_USB_PROJECT = (Resolve-Path .dev/m4-usb-uart/usb-uart.etch).Path
+cargo test --locked --test schematic -- --nocapture
+```
+
+| Workflow | Project | SVG |
+| --- | --- | --- |
+| Existing board to schematic | `board-to-schematic.etch` | `from-board/schematic-r3.svg` for a source board at revision 2 |
+| Schematic to PCB through MCP | `schematic-to-board.etch` | `from-schematic/schematic-r1.svg` before placement and `from-schematic/schematic-r3.svg` after routing |
+
+The run saves the MCP request transcript and full reports alongside the projects. Tests compare all 42 pin mappings and seven nets, check SVG text placement and net labels, and compare fabrication member bytes. Fabrication manifests record the selected revision, so comparisons across different revisions exclude the manifest. The test also compares the full ZIP at the existing revision before and after schematic generation.
+
+### Release and MCP measurements
+
+Run these commands once from the Milestone 5 branch in a fresh workspace. The two builds use Rust 1.100.1 on Windows x86-64 GNU.
+
+```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
+git worktree add --detach .dev/m5-baseline 9814d46
+cargo rustc --locked --release --manifest-path .dev/m5-baseline/Cargo.toml --target-dir target/m5-baseline --bin etchline -- -C strip=symbols
+cargo rustc --locked --release --target-dir target/m5-release --bin etchline -- -C strip=symbols
+$env:ETCHLINE_M4_BIN = (Resolve-Path target/m5-baseline/release/etchline.exe).Path
+$env:ETCHLINE_M5_BIN = (Resolve-Path target/m5-release/release/etchline.exe).Path
+cargo test --locked --test mcp_size measure_release_and_mcp_wire_bytes -- --ignored --nocapture
+```
+
+| Measurement in bytes | Milestone 4 | Milestone 5 | Change |
+| --- | ---: | ---: | ---: |
+| Stripped executable | 3,042,816 | 3,463,168 | +420,352 |
+| MCP `tools/list` response | 7,808 | 11,315 | +3,507 |
+
+The existing status, lookup, edit, route, board inspect, import preview, and export replies kept their measured sizes. New schematic replies took 91 bytes for generation, 275 for schematic inspection, 269 for ERC, and 217 for SVG export. Wire measurements include the JSON-RPC envelope and newline. Paths are absolute, so results depend on the run directory. USB and synthetic fixture fabrication ZIPs were byte-identical across the two executables for the same PCB-only revisions.
+
+The current scope is one label-based sheet. It has basic ERC and no physical electrical sign-off. A graphical editor, hierarchical sheets, simulation, and KiCad schematic interchange are deferred. KiCad is optional.
