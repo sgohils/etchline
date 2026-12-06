@@ -99,6 +99,13 @@ fn selected_revision_exports_valid_png_and_reopens_as_project() {
     ] {
         assert!(pixels.as_chunks::<3>().0.contains(&color), "{color:?}");
     }
+    let svg = engine.call("export", json!({"format":"svg"})).unwrap();
+    let source = std::fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(&source).unwrap();
+    assert!(
+        doc.descendants()
+            .any(|node| node.attribute("data-side") == Some("bottom") && node.text() == Some("R1"))
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

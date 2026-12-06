@@ -111,13 +111,18 @@ pub(crate) fn references<'a>(
         }
         let [cx, cy] = std::array::from_fn(|i| (area.min[i] + area.max[i]) / 2);
         let width = (id.len() as i32 + 1) * height;
-        let at = [
-            [cx - width / 2, area.min[1] - height - 2 * margin],
-            [cx - width / 2, area.max[1] + 2 * margin],
-            [area.max[0] + 2 * margin, cy - height / 2],
-            [area.min[0] - width - 2 * margin, cy - height / 2],
-            [cx - width / 2, cy - height / 2],
-        ];
+        let at = [0, height, 2 * height]
+            .into_iter()
+            .flat_map(|offset| {
+                let gap = 2 * margin + offset;
+                [
+                    [cx - width / 2, area.min[1] - height - gap],
+                    [cx - width / 2, area.max[1] + gap],
+                    [area.max[0] + gap, cy - height / 2],
+                    [area.min[0] - width - gap, cy - height / 2],
+                ]
+            })
+            .chain([[cx - width / 2, cy - height / 2]]);
         for point in at {
             let bounds = Rect {
                 min: point,
