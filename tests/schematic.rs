@@ -6,6 +6,7 @@ use etchline::project::with_project;
 use roxmltree::{Document, Node};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -55,16 +56,6 @@ fn read(path: &Value) -> Vec<u8> {
 
 fn report(reply: &Value) -> Value {
     serde_json::from_slice(&read(&reply["report"])).unwrap()
-}
-
-fn cli(args: &[&str]) -> Value {
-    let output = Command::new(BIN).args(args).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 fn expected_usb_nets() -> Value {
@@ -240,6 +231,33 @@ fn zip_without_manifest(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
 #[test]
 fn usb_uart_schematic_workflows() {
     let run = Run::new("usb", true);
+    replay_usb_uart_schematic(OsStr::new(BIN), &run);
+}
+
+#[test]
+#[ignore = "requires both stripped release executables"]
+fn compare_schematic_release_archives() {
+    let baseline = std::env::var_os("ETCHLINE_M5_BIN").expect("set ETCHLINE_M5_BIN");
+    let current = std::env::var_os("ETCHLINE_M6_BIN").expect("set ETCHLINE_M6_BIN");
+    let baseline = replay_usb_uart_schematic(&baseline, &Run::new("m5", false));
+    let current = replay_usb_uart_schematic(&current, &Run::new("m6", false));
+    assert!(
+        baseline == current,
+        "same-revision schematic fabrication archives changed"
+    );
+    println!("Matched the full PCB revision 2 and schematic revision 3 fabrication ZIPs");
+}
+
+fn replay_usb_uart_schematic(bin: &OsStr, run: &Run) -> [Vec<u8>; 3] {
+    let cli = |args: &[&str]| {
+        let output = Command::new(bin).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
     let board = run.root.join("board-to-schematic.etch");
     let authored = run.root.join("schematic-to-board.etch");
     let board_artifacts = run.root.join("from-board");
@@ -301,9 +319,10 @@ fn usb_uart_schematic_workflows() {
     assert_eq!(old_zip, read(&artifact(&old, "--fab")["zip"]));
     let generated_fab = artifact(&generated, "--fab");
     assert_eq!(generated_fab["check_status"], "pass");
+    let generated_zip = read(&generated_fab["zip"]);
     assert_eq!(
         zip_without_manifest(&old_zip),
-        zip_without_manifest(&read(&generated_fab["zip"]))
+        zip_without_manifest(&generated_zip)
     );
     let schematic = report(&cli(&[
         "inspect",
@@ -322,7 +341,7 @@ fn usb_uart_schematic_workflows() {
     svg_layout_and_connections(&generated_svg, &schematic);
 
     let trace = fs::File::create(run.root.join("schematic-to-board-requests.jsonl")).unwrap();
-    let mut mcp = mcp::Session::spawn(BIN, &authored, &authored_artifacts, Some(trace));
+    let mut mcp = mcp::Session::spawn(bin, &authored, &authored_artifacts, Some(trace));
     assert_eq!(
         mcp.request("tools/list", json!({})).0["tools"]
             .as_array()
@@ -406,9 +425,10 @@ fn usb_uart_schematic_workflows() {
     assert_eq!(erc["issue_count"], 0);
     let (fab, _) = mcp.tool("export", json!({"revision":3,"format":"fab"}));
     assert_eq!(fab["check_status"], "pass");
+    let authored_zip = read(&fab["zip"]);
     assert_eq!(
         zip_without_manifest(&old_zip),
-        zip_without_manifest(&read(&fab["zip"]))
+        zip_without_manifest(&authored_zip)
     );
     let (placed_svg, _) = mcp.tool("export", json!({"format":"schematic","revision":3}));
     assert_eq!(svg, read(&placed_svg["svg"]));
@@ -417,6 +437,7 @@ fn usb_uart_schematic_workflows() {
         cli(&["tx", authored.to_str().unwrap(), "status"])["revision"],
         3
     );
+    [old_zip, generated_zip, authored_zip]
 }
 
 fn apply(engine: &Engine, revision: u64, edits: Value) -> Value {
