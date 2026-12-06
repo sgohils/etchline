@@ -1,3 +1,4 @@
+use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Edit, Result, edit};
@@ -22,10 +23,16 @@ struct Find {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Apply {
-    revision: u64,
     #[serde(default)]
-    edits: Vec<Edit>,
-    route: Option<String>,
+    revision: Value,
+    #[serde(default = "empty_edits")]
+    edits: Value,
+    #[serde(default)]
+    route: Value,
+}
+
+fn empty_edits() -> Value {
+    json!([])
 }
 
 #[derive(Deserialize)]
@@ -151,8 +158,13 @@ impl Engine {
                     revision,
                     edits,
                     route,
-                } = args(input)?;
-                self.apply(revision, edits, route.as_deref())
+                } = args(input)
+                    .map_err(|error| CallError::new("invalid_arguments", error).at("arguments"))?;
+                let revision = revision.as_u64().ok_or_else(|| {
+                    CallError::new("invalid_arguments", "Expected a nonnegative integer.")
+                        .at("revision")
+                })?;
+                self.apply(revision, edits, route)
             }
             "import" => match args(input)? {
                 Import::Native(NativeImport {
@@ -337,16 +349,45 @@ impl Engine {
         Ok(json!({"revision":revision,"ready":ready,"preview":report}))
     }
 
-    fn apply(&self, revision: u64, edits: Vec<Edit>, command: Option<&str>) -> Result<Value> {
-        if edits.is_empty() && command.is_none() {
-            return Err("apply requires edits or a route command".into());
-        }
+    fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
         with_project(&self.project, true, |p| {
             let unresolved = p.apply(revision, |board| {
-                for change in edits {
-                    edit(board, change, parts::get)?;
+                let edits: Vec<Value> = args(edits).map_err(|error| {
+                    CallError::new("invalid_batch", error)
+                        .at("edits")
+                        .at_revision(revision)
+                })?;
+                let route_error = |error: &dyn std::fmt::Display| {
+                    CallError::new("invalid_route", error)
+                        .at("route")
+                        .at_revision(revision)
+                };
+                let command: Option<String> = args(command).map_err(|error| route_error(&error))?;
+                if edits.is_empty() && command.is_none() {
+                    return Err(CallError::new(
+                        "invalid_batch",
+                        "Provide edits or a route command.",
+                    )
+                    .at("edits")
+                    .at_revision(revision)
+                    .into());
                 }
-                command.map(|cmd| router::route(board, cmd)).transpose()
+                for (index, change) in edits.into_iter().enumerate() {
+                    args(change)
+                        .and_then(|change| edit(board, change, parts::get))
+                        .map_err(|error| {
+                            let mut error = CallError::new("invalid_edit", error)
+                                .at("edits")
+                                .at_revision(revision);
+                            error.edit_index = Some(index);
+                            error
+                        })?;
+                }
+                Ok(command
+                    .as_deref()
+                    .map(|cmd| router::route(board, cmd))
+                    .transpose()
+                    .map_err(|error| route_error(&error))?)
             })?;
             let mut result = json!({"revision":p.head()});
             if let Some(unresolved) = unresolved {

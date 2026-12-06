@@ -1,4 +1,5 @@
 use etchline::engine::{Engine, read_json};
+use etchline::error::CallError;
 use etchline::{mcp, model::Result};
 use serde_json::json;
 use std::path::PathBuf;
@@ -25,7 +26,11 @@ fn main() {
 }
 
 fn revision(value: &str) -> Result<u64> {
-    Ok(value.parse()?)
+    value.parse().map_err(|_| {
+        CallError::new("invalid_arguments", "Expected a nonnegative integer.")
+            .at("revision")
+            .into()
+    })
 }
 
 fn run() -> Result<()> {
@@ -92,7 +97,8 @@ fn run() -> Result<()> {
             "apply",
             *path,
             None,
-            json!({"revision":revision(rev)?,"edits":read_json(batch)?}),
+            json!({"revision":revision(rev)?,"edits":read_json(batch)
+                .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
         ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
             "import",

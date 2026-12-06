@@ -1,4 +1,5 @@
 pub mod engine;
+pub mod error;
 pub mod export;
 pub mod fab;
 pub mod geometry;
