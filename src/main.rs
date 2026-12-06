@@ -11,7 +11,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--svg|--glb|--stl] [--board-only]\n\
     mcp PROJECT [ARTIFACT_DIR]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -39,11 +39,22 @@ fn run() -> Result<()> {
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
         return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
     }
-    let (args, format) = match args.as_slice() {
-        ["export", _, .., flag @ ("--fab" | "--svg" | "--glb")] => {
-            (&args[..args.len() - 1], Some(&flag[2..]))
+    let (args, format, board_only) = match args.as_slice() {
+        ["export", _, tail @ ..] => {
+            let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
+            let (mut format, mut board_only) = (None, false);
+            for option in &tail[positional_count..] {
+                match *option {
+                    "--fab" | "--svg" | "--glb" | "--stl" if format.is_none() => {
+                        format = Some(&option[2..])
+                    }
+                    "--board-only" if !board_only => board_only = true,
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            (&args[..2 + positional_count], format, board_only)
         }
-        _ => (args.as_slice(), None),
+        _ => (args.as_slice(), None, false),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -106,8 +117,8 @@ fn run() -> Result<()> {
                 *tool,
                 *path,
                 selection.get(1).map(PathBuf::from),
-                if let Some(format) = format {
-                    json!({"revision":rev,"format":format})
+                if *tool == "export" {
+                    json!({"revision":rev,"format":format,"board_only":board_only})
                 } else {
                     json!({"revision":rev})
                 },

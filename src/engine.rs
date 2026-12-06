@@ -68,6 +68,7 @@ enum ExportFormat {
     Fab,
     Svg,
     Glb,
+    Stl,
 }
 
 #[derive(Deserialize)]
@@ -75,6 +76,8 @@ enum ExportFormat {
 struct Export {
     revision: Option<u64>,
     format: Option<ExportFormat>,
+    #[serde(default)]
+    board_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -177,13 +180,32 @@ impl Engine {
                 )
             }
             "export" => {
-                let Export { revision, format } = args(input)?;
+                let Export {
+                    revision,
+                    format,
+                    board_only,
+                } = args(input)?;
+                let solid = match format {
+                    Some(ExportFormat::Stl) => Some(crate::visual::solid::Format::Stl),
+                    _ => None,
+                };
+                if board_only && solid.is_none() {
+                    return Err("board_only requires a mesh export format".into());
+                }
                 with_project(&self.project, false, |project| {
                     if matches!(format, Some(ExportFormat::Fab)) {
                         let bundle = Bundle::build(Snapshot::select(project, revision)?)?;
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if let Some(solid) = solid {
+                        let mode = if board_only { "-bare" } else { "" };
+                        let path = self.output_path(&format!(
+                            "board-r{revision}{mode}.{}",
+                            solid.extension()
+                        ))?;
+                        return solid.save(project.board(revision)?, revision, board_only, &path);
+                    }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}.svg"))?;
