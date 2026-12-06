@@ -2,11 +2,13 @@
 
 Use `export PROJECT [REVISION [ARTIFACT_DIR]] --svg` or `--glb`. These flags select one format per call. MCP uses `{"format":"svg","revision":6}` or `{"format":"glb","revision":6}`. Omitting the revision selects head. The replies contain the selected revision and absolute artifact paths. Both formats require a board outline.
 
-The default export writes the inspection PNG and native project. The PNG includes a layer key below the board. Copper layers, lands, vias, drills, and existing silkscreen have distinct treatments. A reference designator appears when the renderer finds clear space near its pads. Bottom-side references use the blue legend color. Use `--fab` for production files.
+The default export writes the inspection PNG and native project. The PNG includes a layer key below the board. Copper layers, lands, vias, drills, and board silkscreen have distinct treatments. Where space allows, the renderer adds a muted inspection reference for components without a silkscreen reference.
+
+Add `--side top` or `--side bottom` to a PNG or SVG export. MCP accepts a `side` field. The explicit views show one face's artwork and copper, along with the lands and drills visible from that face. The bottom view reflects the board horizontally so bottom text reads from underneath. The default combined view shows both sides in the top-view frame. Use `--fab` for production files. [Silkscreen editing and checks](silkscreen.md)
 
 ## SVG top view
 
-`board-rN.svg` uses physical width and height in mm and a matching `viewBox`. The origin is the selected outline's upper-left corner, with native positive X and Y pointing right and down. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups. The drill overlay includes plated and non-plated hits. The `silk-top` and `silk-bottom` groups show existing legend strokes. The `references` group contains positions chosen for display.
+`board-rN.svg` uses physical width and height in mm and a matching `viewBox`. The origin is the displayed outline's upper-left corner. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups in the combined view. The drill overlay includes plated and non-plated hits. The `silk-top` and `silk-bottom` groups hold the legend geometry and marking IDs. The `references` group contains the inspection-only text.
 
 ## GLB scene
 

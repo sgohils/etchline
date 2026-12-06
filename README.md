@@ -127,7 +127,13 @@ cargo run --locked -- export $led 2 --glb
 | `--svg` | A dimensioned PCB top view with the same layer colors and inspectable vector geometry. |
 | `--glb` | Fitted `Assembled top` and `Assembled bottom` cameras in a viewer that supports glTF cameras. Materials distinguish laminate, solder mask, exposed lands, and package envelopes. |
 
+Add `--side top` or `--side bottom` to the PNG or SVG export to review a single face. The bottom preview reads as it would with the board turned over. MCP accepts the same `side` values.
+
 The LED example's resistor is visible in the bottom assembly view. Parts without saved body dimensions appear as lands and are listed in the GLB report. [Visual export conventions](docs/visual-exports.md)
+
+### Board silkscreen
+
+Use revisioned `silk_text` and `silk_line` edits for connector labels, board and revision names, and explicit orientation marks. Use `generate_silk_refs` to place component references with clearance checks while preserving manual labels. The PNG and SVG previews and Gerber legend layers share the same stroke artwork. Run `inspect PROJECT --silkscreen` to find saved markings, coordinates, and clearance issues. In MCP, use `inspect` with `{"topic":"silkscreen"}` for edit examples. [Silkscreen editing and verification](docs/silkscreen.md)
 
 ### Mesh exports
 
@@ -139,7 +145,7 @@ GitHub Actions builds and smoke-tests archives for Windows x86-64, macOS ARM64 a
 
 Append `--fab` to `export PROJECT [REVISION [ARTIFACT_DIR]]`, or call the MCP `export` tool with `{"format":"fab","revision":2}`. Omit the revision to export head. The result includes the absolute ZIP path, revision, check status, and issue count. Failed checks add an issue summary by code and produce a `board-rN-fab-draft.zip`. The default export writes the PNG and native project.
 
-- Gerber X2 includes top and bottom copper, pad and mechanical-hole mask openings, explicit `silk_line` strokes, and the rectangular profile. The profile centerline defines the board dimensions. Mask openings use nominal pad or hole diameter with zero expansion. Routing vias are tented on both sides.
+- Gerber X2 includes top and bottom copper, pad and mechanical-hole mask openings, and the rectangular profile. Each side with silkscreen artwork gets a legend layer. The manifest records unused legend layers as omissions. The profile centerline defines the board dimensions. Mask openings use nominal pad or hole diameter with zero expansion. Routing vias are tented on both sides.
 - Plated pad drills and via drills go in `plated.drl`. Standalone `hole` edits define non-plated mechanical holes and go in `non-plated.drl`. Tools are sorted by diameter. A plating group with over 99 diameters continues in numbered files, with a fresh tool table in each file.
 - Gerber, drill, and placement coordinates are in millimeters from the lower-left outline corner, X right and Y up as viewed from the top. Bottom layers use the same frame. Gerber uses metric 4.6 coordinates and drill uses absolute, explicit decimals with three fractional digits. An outline-free draft uses native zero as the origin.
 - The BOM groups by part ID, library revision, package, and mounting type. It includes hand-mounted through-hole components. The placement CSV includes SMD components at their native footprint anchor, with separate side and rotation columns. Rotation is counterclockwise in the top-view coordinate frame after the native bottom-side local-X mirror. If native rotation is 90°, placement rotation is 270° on either side.
