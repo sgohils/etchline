@@ -20,10 +20,21 @@ impl Session {
         artifacts: &Path,
         transcript: Option<File>,
     ) -> Self {
+        Self::spawn_with_args(bin, project, artifacts, transcript, &[])
+    }
+
+    pub fn spawn_with_args(
+        bin: impl AsRef<OsStr>,
+        project: &Path,
+        artifacts: &Path,
+        transcript: Option<File>,
+        args: &[&str],
+    ) -> Self {
         let mut process = Command::new(bin)
             .arg("mcp")
             .arg(project)
             .arg(artifacts)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -48,24 +59,35 @@ impl Session {
     }
 
     fn send(&mut self, value: &Value) {
-        writeln!(self.input, "{value}").unwrap();
+        self.send_line(&format!("{value}\n"));
+    }
+
+    fn send_line(&mut self, line: &str) {
+        self.input.write_all(line.as_bytes()).unwrap();
         self.input.flush().unwrap();
         if let Some(transcript) = &mut self.transcript {
-            writeln!(transcript, "{value}").unwrap();
+            transcript.write_all(line.as_bytes()).unwrap();
         }
     }
 
     pub fn request(&mut self, method: &str, params: Value) -> (Value, usize) {
+        let (result, _, response) = self.exchange(method, params);
+        (result, response.len())
+    }
+
+    pub fn exchange(&mut self, method: &str, params: Value) -> (Value, String, String) {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(&json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}));
+        let request = json!({"jsonrpc":"2.0","id":id,"method":method,"params":params});
+        let request = format!("{request}\n");
+        self.send_line(&request);
         let mut line = String::new();
-        let size = self.output.read_line(&mut line).unwrap();
+        self.output.read_line(&mut line).unwrap();
         let response: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(response["id"], id);
         assert_eq!(response["jsonrpc"], "2.0");
         assert!(response.get("error").is_none(), "{response}");
-        (response["result"].clone(), size)
+        (response["result"].clone(), request, line)
     }
 
     pub fn tool(&mut self, name: &str, arguments: Value) -> (Value, usize) {
