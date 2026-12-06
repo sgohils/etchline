@@ -66,7 +66,7 @@ pub(super) fn add(
                 low,
                 high,
             )?,
-        )?;
+        );
         let mark = ((right - x).min(far - z) / 5.0).floor();
         if mark > 0.0 {
             scene.mesh(
@@ -81,7 +81,7 @@ pub(super) fn add(
                     marker_low,
                     marker_high,
                 )?,
-            )?;
+            );
         }
         approximate.push(reference.clone());
     }

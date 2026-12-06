@@ -1,4 +1,4 @@
-use super::mesh::{Triangle, normal};
+use super::super::mesh::{Triangle, normal};
 use crate::model::Result;
 use serde_json::{Value, json};
 

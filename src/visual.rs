@@ -5,6 +5,8 @@ use std::io::Write;
 use std::path::Path;
 
 pub(crate) mod glb;
+mod mesh;
+mod scene;
 pub(crate) mod svg;
 
 pub(super) struct Frame {
