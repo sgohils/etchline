@@ -1,3 +1,4 @@
+use crate::error::CallError;
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -52,7 +53,11 @@ impl Project {
 
     pub fn check_head(&self, expected: u64) -> Result<()> {
         if expected != self.head {
-            return Err(format!("stale_revision: expected {expected}, head {}", self.head).into());
+            let mut error = CallError::new("stale_revision", "Retry with the current revision.")
+                .at("revision")
+                .at_revision(self.head);
+            error.expected_revision = Some(expected);
+            return Err(error.into());
         }
         Ok(())
     }

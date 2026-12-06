@@ -1,19 +1,21 @@
 use etchline::engine::{Engine, read_json};
+use etchline::error::CallError;
 use etchline::{mcp, model::Result};
 use serde_json::json;
 use std::path::PathBuf;
 
 const USAGE: &str = "etchline <command> PROJECT\n\
-    find PROJECT [QUERY]\n\
+    find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc]\n\
+    inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
-    mcp PROJECT [ARTIFACT_DIR]\n\
+    mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
 fn main() {
@@ -24,7 +26,11 @@ fn main() {
 }
 
 fn revision(value: &str) -> Result<u64> {
-    Ok(value.parse()?)
+    value.parse().map_err(|_| {
+        CallError::new("invalid_arguments", "Expected a nonnegative integer.")
+            .at("revision")
+            .into()
+    })
 }
 
 fn run() -> Result<()> {
@@ -38,11 +44,21 @@ fn run() -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    if let ["mcp", path, artifacts @ ..] = args.as_slice()
-        && artifacts.len() <= 1
-    {
+    if let ["mcp", path, tail @ ..] = args.as_slice() {
+        let (full_schema, artifacts) = match tail.strip_suffix(&["--full-schema"]) {
+            Some(artifacts) => (true, artifacts),
+            None => (false, tail),
+        };
+        if artifacts.len() > 1 {
+            return Err(USAGE.into());
+        }
         let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
-        return mcp::serve(&engine, std::io::stdin().lock(), std::io::stdout().lock());
+        return mcp::serve_with_schema(
+            &engine,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+            full_schema,
+        );
     }
     let (args, option, board_only, experimental) = match args.as_slice() {
         ["inspect", _, .., option @ ("--schematic" | "--erc")] => {
@@ -76,11 +92,13 @@ fn run() -> Result<()> {
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
+        ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
         ["apply", path, rev, batch] => (
             "apply",
             *path,
             None,
-            json!({"revision":revision(rev)?,"edits":read_json(batch)?}),
+            json!({"revision":revision(rev)?,"edits":read_json(batch)
+                .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
         ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
             "import",
@@ -127,6 +145,9 @@ fn run() -> Result<()> {
                 None,
                 json!({"revision":revision(rev)?,"route":command}),
             )
+        }
+        ["inspect", path, "--help-topic", topic] => {
+            ("inspect", *path, None, json!({"topic":topic}))
         }
         [tool @ ("inspect" | "export"), path, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;

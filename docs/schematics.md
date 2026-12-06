@@ -6,6 +6,8 @@ Etchline stores net assignments once, by component reference and footprint pad. 
 
 Run `apply PROJECT REVISION BATCH.json` in the CLI or send the same edit array as `edits` in MCP `apply`. Each row shows the fields of an edit in addition to its `op`.
 
+MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbol` when you need an edit's full schema. Use `inspect PROJECT --help-topic edit:define_symbol` to read the same schema in the CLI.
+
 | Operation | Fields and behavior |
 | --- | --- |
 | `add_component` | `id`, `part`, `library_revision`. Creates a component without PCB coordinates. Use the existing `footprint` edit to define a custom footprint first. |

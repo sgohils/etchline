@@ -1,10 +1,13 @@
+use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Edit, Result, edit};
-use crate::project::{read_snapshot, with_project};
+use crate::model::{Board, Result, edit};
+use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub struct Engine {
@@ -22,10 +25,16 @@ struct Find {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Apply {
-    revision: u64,
     #[serde(default)]
-    edits: Vec<Edit>,
-    route: Option<String>,
+    revision: Value,
+    #[serde(default = "empty_edits")]
+    edits: Value,
+    #[serde(default)]
+    route: Value,
+}
+
+fn empty_edits() -> Value {
+    json!([])
 }
 
 #[derive(Deserialize)]
@@ -50,7 +59,7 @@ struct AssetImport {
 #[serde(deny_unknown_fields)]
 struct NativeImport {
     revision: u64,
-    footprint: Edit,
+    footprint: Value,
     #[serde(default)]
     preview: bool,
 }
@@ -60,6 +69,7 @@ struct NativeImport {
 struct Selected {
     revision: Option<u64>,
     view: Option<InspectView>,
+    topic: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -110,6 +120,8 @@ fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }
 
+const INLINE_REPORT_BYTES: usize = 640;
+
 impl Engine {
     pub fn new(project: impl Into<PathBuf>, artifacts: Option<PathBuf>) -> Self {
         let project = project.into();
@@ -132,38 +144,71 @@ impl Engine {
         Ok(path)
     }
 
+    fn write_report(&self, kind: &str, revision: u64, bytes: &[u8]) -> Result<PathBuf> {
+        // Different imports of the same revision can run concurrently.
+        let digest = Sha256::digest(bytes);
+        let path = self.output_path(&format!("{kind}-r{revision}-{digest:x}.json"))?;
+        publish_atomic(&path, |output| {
+            output.write_all(bytes)?;
+            Ok(())
+        })?;
+        Ok(path)
+    }
+
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
             "find" => {
-                let Find { query } = args(input)?;
-                with_project(&self.project, false, |p| {
-                    Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
-                })
+                if input.get("queries").is_some() {
+                    let batch: parts::Batch = args(input)?;
+                    with_project(&self.project, false, |p| batch.search(p.board(p.head())?))
+                } else {
+                    let Find { query } = args(input)?;
+                    with_project(&self.project, false, |p| {
+                        Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
+                    })
+                }
             }
             "apply" => {
                 let Apply {
                     revision,
                     edits,
                     route,
-                } = args(input)?;
-                self.apply(revision, edits, route.as_deref())
+                } = args(input)
+                    .map_err(|error| CallError::new("invalid_arguments", error).at("arguments"))?;
+                let revision = revision.as_u64().ok_or_else(|| {
+                    CallError::new("invalid_arguments", "Expected a nonnegative integer.")
+                        .at("revision")
+                })?;
+                self.apply(revision, edits, route)
             }
             "import" => match args(input)? {
                 Import::Native(NativeImport {
                     revision,
                     footprint,
                     preview,
-                }) => self.import(revision, preview, || crate::import::Plan::native(footprint)),
+                }) => self.import(revision, preview, "footprint", || {
+                    args(footprint).and_then(crate::import::Plan::native)
+                }),
                 Import::Asset(AssetImport {
                     revision,
                     format,
                     path,
                     options,
                     preview,
-                }) => self.import(revision, preview, || format.prepare(&path, options)),
+                }) => self.import(revision, preview, "path", || format.prepare(&path, options)),
             },
             "inspect" => {
-                let Selected { revision, view } = args(input)?;
+                let Selected {
+                    revision,
+                    view,
+                    topic,
+                } = args(input)?;
+                if let Some(topic) = topic {
+                    if revision.is_some() || view.is_some() {
+                        return Err("topic cannot be combined with revision or view".into());
+                    }
+                    return crate::mcp::help(&topic);
+                }
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
                     let board = project.board(revision)?;
@@ -273,27 +318,50 @@ impl Engine {
         &self,
         revision: u64,
         preview: bool,
+        field: &'static str,
         prepare: impl FnOnce() -> Result<crate::import::Plan>,
     ) -> Result<Value> {
         if !preview {
             return with_project(&self.project, true, |project| {
+                let invalid = |error| {
+                    CallError::new("invalid_import", error)
+                        .at(field)
+                        .at_revision(revision)
+                };
                 let omissions = project.apply(revision, |board| {
-                    let mut plan = prepare()?;
+                    let mut plan = prepare().map_err(invalid)?;
                     plan.check_mappings(board);
                     if !plan.preview.ready() {
-                        return Err(format!(
-                            "import blocked: {}",
-                            serde_json::to_string(&plan.preview)?
+                        let mut error = CallError::new(
+                            "import_blocked",
+                            "Review the report and correct the asset.",
                         )
-                        .into());
+                        .at(field)
+                        .at_revision(revision);
+                        let report =
+                            json!({"revision":revision,"ready":false,"preview":plan.preview});
+                        error.report = Some(self.write_report(
+                            "import",
+                            revision,
+                            &serde_json::to_vec(&report)?,
+                        )?);
+                        return Err(error.into());
                     }
                     let omissions = std::mem::take(&mut plan.preview.omissions);
-                    plan.execute(board)?;
+                    plan.execute(board).map_err(invalid)?;
                     Ok(omissions)
                 })?;
-                let mut result = json!({"revision":project.head()});
+                let revision = project.head();
+                let mut result = json!({"revision":revision});
                 if !omissions.is_empty() {
-                    result["omissions"] = json!(omissions);
+                    let report = json!({"revision":revision,"omissions":omissions});
+                    let bytes = serde_json::to_vec(&report)?;
+                    if bytes.len() > INLINE_REPORT_BYTES {
+                        result["omission_count"] = json!(omissions.len());
+                        result["report"] = json!(self.write_report("import", revision, &bytes)?);
+                    } else {
+                        result["omissions"] = report["omissions"].clone();
+                    }
                 }
                 board_sync_summary(project.board(project.head())?, &mut result);
                 Ok(result)
@@ -318,23 +386,68 @@ impl Engine {
             report.errors.push(error.to_string());
         }
         let ready = report.ready();
-        Ok(json!({"revision":revision,"ready":ready,"preview":report}))
+        let reply = json!({"revision":revision,"ready":ready,"preview":report});
+        let bytes = serde_json::to_vec(&reply)?;
+        if bytes.len() <= INLINE_REPORT_BYTES {
+            return Ok(reply);
+        }
+        let path = self.write_report("import", revision, &bytes)?;
+        Ok(json!({"revision":revision,"ready":ready,"report":path,
+            "objects":report.objects.len(),"missing_mappings":report.missing_mappings.len(),
+            "unsupported_geometry":report.unsupported_geometry.len(),"errors":report.errors.len()}))
     }
 
-    fn apply(&self, revision: u64, edits: Vec<Edit>, command: Option<&str>) -> Result<Value> {
-        if edits.is_empty() && command.is_none() {
-            return Err("apply requires edits or a route command".into());
-        }
+    fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
         with_project(&self.project, true, |p| {
             let unresolved = p.apply(revision, |board| {
-                for change in edits {
-                    edit(board, change, parts::get)?;
+                let edits: Vec<Value> = args(edits).map_err(|error| {
+                    CallError::new("invalid_batch", error)
+                        .at("edits")
+                        .at_revision(revision)
+                })?;
+                let route_error = |error: &dyn std::fmt::Display| {
+                    CallError::new("invalid_route", error)
+                        .at("route")
+                        .at_revision(revision)
+                };
+                let command: Option<String> = args(command).map_err(|error| route_error(&error))?;
+                if edits.is_empty() && command.is_none() {
+                    return Err(CallError::new(
+                        "invalid_batch",
+                        "Provide edits or a route command.",
+                    )
+                    .at("edits")
+                    .at_revision(revision)
+                    .into());
                 }
-                command.map(|cmd| router::route(board, cmd)).transpose()
+                for (index, change) in edits.into_iter().enumerate() {
+                    args(change)
+                        .and_then(|change| edit(board, change, parts::get))
+                        .map_err(|error| {
+                            let mut error = CallError::new("invalid_edit", error)
+                                .at("edits")
+                                .at_revision(revision);
+                            error.edit_index = Some(index);
+                            error
+                        })?;
+                }
+                Ok(command
+                    .as_deref()
+                    .map(|cmd| router::route(board, cmd))
+                    .transpose()
+                    .map_err(|error| route_error(&error))?)
             })?;
-            let mut result = json!({"revision":p.head()});
+            let revision = p.head();
+            let mut result = json!({"revision":revision});
             if let Some(unresolved) = unresolved {
-                result["unresolved"] = json!(unresolved);
+                let report = json!({"revision":revision,"unresolved":unresolved});
+                let bytes = serde_json::to_vec(&report)?;
+                if bytes.len() > INLINE_REPORT_BYTES {
+                    result["unresolved_count"] = json!(unresolved.len());
+                    result["report"] = json!(self.write_report("route", revision, &bytes)?);
+                } else {
+                    result = report;
+                }
             }
             board_sync_summary(p.board(p.head())?, &mut result);
             Ok(result)

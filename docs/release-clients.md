@@ -2,6 +2,8 @@
 
 Extract the archive, then substitute the absolute executable, project, and artifact paths below. Use the `etchline.exe` pathname on Windows. Escape backslashes in JSON or use forward slashes. The project parent directory must already exist and be writable. Use the quick-start example to create revision 1, then call `export` with `{"format":"3mf","revision":1,"board_only":true}`.
 
+The server advertises six compact tool schemas by default. Call `inspect` with `{"topic":"quickstart"}` to get started or look up a schema such as `{"topic":"edit:place"}`. Append `--full-schema` to the server arguments if your client needs the nested apply and import schemas in `tools/list`.
+
 ## Codex CLI
 
 ```sh
@@ -71,6 +73,10 @@ gemini mcp list
 The local project config is `.gemini/settings.json`. Use `/mcp` to confirm discovery in an interactive session. [Gemini CLI MCP documentation](https://geminicli.com/docs/tools/mcp-server/)
 
 ## Installation verification
+
+Milestone 6 verified Codex discovery separately from execution. Codex app-server returned all six tools, called `inspect` for `edit:place`, and called `export` to write and verify a revision 2 USB-to-UART STL. Claude Code and Gemini CLI reported `Connected`. Copilot CLI reported its local workspace server `Enabled`. Their headless attempts stopped at authentication before calling the tool. [Milestone 6 reproduction and client results](agent-efficiency.md)
+
+### Milestone 4 archive checks
 
 The local tests pointed each client at an executable unpacked from a Windows archive. Project files and approvals for the smoke checks were kept under `.dev/m4-clients`.
 

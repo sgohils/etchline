@@ -19,7 +19,7 @@ fn edit(op: &str, properties: Value, required: &[&str]) -> Value {
     schema
 }
 
-fn tools() -> Value {
+fn full_tools() -> Value {
     let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
@@ -80,16 +80,20 @@ fn tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc"]}}),
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc"]},
+            "topic":{"type":"string","description":"quickstart, edits, edit:<op>, import, import:<format>, or route"}}),
         &[],
     );
     json!({"tools":[
-        {"name":"find", "description":"Search offline parts by space-separated terms. Empty query lists the catalog.",
-            "inputSchema":object(json!({"query":text}), &[])},
-        {"name":"apply", "description":"Atomically apply ordered board, schematic and connectivity edits and/or route. PCB edits use millimeters. Rotation is clockwise.",
+        {"name":"find", "description":"Search parts. Use queries for compact ranked matches, or query for legacy details.",
+            "inputSchema":object(json!({"query":text,
+                "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
+                "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
+                "pins":boolean,"source":boolean}), &[])},
+        {"name":"apply", "description":"Apply ordered edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
-        {"name":"import", "description":"Preview or atomically import a footprint or a local asset.",
+        {"name":"import", "description":"Preview or import local assets. See inspect topic import.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
@@ -101,21 +105,109 @@ fn tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Return a report path and counts for board DRC, schematic layout and connections, or ERC.",
+        {"name":"inspect", "description":"Get report paths or interface help. Start with topic quickstart.",
             "inputSchema":selected},
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes a fabrication ZIP. SVG writes the PCB top view. Schematic writes a schematic SVG. GLB writes a binary scene and report. STL, OBJ and 3MF support board-only output.",
+        {"name":"export", "description":"Write artifacts and return paths. Preview writes PNG and native project.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
     ]})
+}
+
+fn tools(full_schema: bool) -> Value {
+    let mut discovery = full_tools();
+    if !full_schema {
+        let tools = discovery["tools"].as_array_mut().expect("tools array");
+        for tool in tools {
+            match tool["name"].as_str() {
+                Some("apply") => {
+                    tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
+                }
+                Some("import") => {
+                    let schema = &mut tool["inputSchema"];
+                    *schema = object(
+                        json!({"revision":schema["oneOf"][0]["properties"]["revision"],
+                            "preview":{"type":"boolean"}, "footprint":{"type":"object"},
+                            "format":{"enum":["kicad","netlist","dxf","svg"]},
+                            "path":{"type":"string"},"options":{"type":"object"}}),
+                        &["revision"],
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+    discovery
+}
+
+pub(crate) fn help(topic: &str) -> Result<Value> {
+    let discovery = full_tools();
+    let schema = |name| {
+        &discovery["tools"]
+            .as_array()
+            .expect("tools array")
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .expect("known tool")["inputSchema"]
+    };
+    let operations = schema("apply")["properties"]["edits"]["items"]["oneOf"]
+        .as_array()
+        .expect("edit variants");
+    let imports = schema("import")["oneOf"]
+        .as_array()
+        .expect("import variants");
+    let details = match topic {
+        "quickstart" => json!({
+            "start":"A missing project is revision 0. Use tx status for an existing project.",
+            "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
+            "next":"Add parts and connect nets with apply, then route, inspect and export.",
+            "topics":["edits","edit:<op>","import","import:<format>","route"]
+        }),
+        "edits" => json!({
+            "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
+            "operations":operations.iter().map(|edit| &edit["properties"]["op"]["const"]).collect::<Vec<_>>(),
+            "lookup":{"topic":"edit:place"}
+        }),
+        "route" => json!({"schema":schema("apply")["properties"]["route"],
+            "example":{"revision":1,"route":"route"}}),
+        "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
+            "lookup":{"topic":"import:kicad"},
+            "example":{"revision":0,"format":"svg","path":"outline.svg","preview":true}}),
+        _ => {
+            let selected = if let Some(op) = topic.strip_prefix("edit:") {
+                operations
+                    .iter()
+                    .find(|edit| edit["properties"]["op"]["const"] == op)
+                    .cloned()
+            } else if let Some(format) = topic.strip_prefix("import:") {
+                imports
+                    .iter()
+                    .find(|schema| {
+                        let kind = &schema["properties"]["format"];
+                        kind["const"] == format
+                            || kind["enum"]
+                                .as_array()
+                                .is_some_and(|values| values.iter().any(|v| v == format))
+                            || (format == "native"
+                                && schema["properties"].get("footprint").is_some())
+                    })
+                    .cloned()
+            } else {
+                None
+            };
+            let schema = selected.ok_or("unknown help topic; use quickstart")?;
+            json!({"schema":schema})
+        }
+    };
+    Ok(json!({"topic":topic,"help":details}))
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-fn dispatch(engine: &Engine, request: Value) -> Option<Value> {
+fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value> {
     let id = &request["id"];
     let method = request["method"].as_str();
     if request["jsonrpc"] != "2.0"
@@ -141,12 +233,17 @@ fn dispatch(engine: &Engine, request: Value) -> Option<Value> {
                 "serverInfo":{"name":"etchline","version":env!("CARGO_PKG_VERSION")}})
         }
         "ping" => json!({}),
-        "tools/list" => tools(),
+        "tools/list" => discovery.clone(),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "Expected tool name"));
             };
-            if !["find", "apply", "import", "inspect", "tx", "export"].contains(&name) {
+            if !discovery["tools"]
+                .as_array()
+                .expect("tools array")
+                .iter()
+                .any(|tool| tool["name"] == name)
+            {
                 return Some(error(id, -32602, "Unknown tool"));
             }
             let args = params
@@ -165,11 +262,21 @@ fn dispatch(engine: &Engine, request: Value) -> Option<Value> {
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
-pub fn serve(engine: &Engine, input: impl BufRead, mut output: impl Write) -> Result<()> {
+pub fn serve(engine: &Engine, input: impl BufRead, output: impl Write) -> Result<()> {
+    serve_with_schema(engine, input, output, false)
+}
+
+pub fn serve_with_schema(
+    engine: &Engine,
+    input: impl BufRead,
+    mut output: impl Write,
+    full_schema: bool,
+) -> Result<()> {
+    let discovery = tools(full_schema);
     for line in input.lines() {
         let line = line?;
         let response = match serde_json::from_str(&line) {
-            Ok(request) => dispatch(engine, request),
+            Ok(request) => dispatch(engine, &discovery, request),
             Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
         };
         if let Some(response) = response {

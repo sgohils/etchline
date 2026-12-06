@@ -87,8 +87,32 @@ fn codex_discovers_etchline_and_calls_a_local_export() {
         ["apply", "export", "find", "import", "inspect", "tx"]
     );
     let thread = server.request(2, "thread/start", json!({"cwd":root,"ephemeral":true}));
+    let mut export_id = 3;
+    if tools["inspect"]["inputSchema"]["properties"]
+        .get("topic")
+        .is_some()
+    {
+        assert_eq!(
+            tools["apply"]["inputSchema"]["properties"]["edits"]["items"],
+            json!({"type":"object"})
+        );
+        let help = server.request(
+            3,
+            "mcpServer/tool/call",
+            json!({"threadId":thread["thread"]["id"],"server":"etchline_m4","tool":"inspect",
+                "arguments":{"topic":"edit:place"}}),
+        );
+        let reply: Value =
+            serde_json::from_str(help["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            reply["help"]["schema"]["properties"]["op"]["const"],
+            "place"
+        );
+        println!("Codex called inspect and retrieved the place edit schema");
+        export_id += 1;
+    }
     let export = server.request(
-        3,
+        export_id,
         "mcpServer/tool/call",
         json!({
             "threadId":thread["thread"]["id"],"server":"etchline_m4","tool":"export",
