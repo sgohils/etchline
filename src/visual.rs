@@ -6,6 +6,7 @@ use std::path::Path;
 
 pub(crate) mod glb;
 mod mesh;
+pub(crate) mod preview;
 mod scene;
 pub(crate) mod solid;
 pub(crate) mod svg;

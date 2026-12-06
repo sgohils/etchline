@@ -14,8 +14,11 @@ fn svg_reader_checks_physical_frame_drills_and_historical_copper() {
     std::fs::create_dir(&directory).unwrap();
     let project = directory.join("board.etch");
     let engine = Engine::new(&project, None);
-    let edits: Value =
+    let mut edits: Vec<Value> =
         serde_json::from_str(include_str!("../fixtures/imports/visual-sides.json")).unwrap();
+    edits.push(
+        json!({"op":"silk_line","id":"legend","side":"top","from":[4,12],"to":[9,12],"width":0.2}),
+    );
     engine
         .call("apply", json!({"revision":0,"edits":edits}))
         .unwrap();
@@ -32,6 +35,17 @@ fn svg_reader_checks_physical_frame_drills_and_historical_copper() {
     assert_eq!(selected["revision"], 1);
     let svg = Svg::open(Path::new(selected["svg"].as_str().unwrap()));
     svg.frame(20, 15);
+    let silk = svg.item("silk-top", "legend");
+    assert_eq!(
+        (&*silk["x1"], &*silk["y1"], &*silk["stroke-width"]),
+        ("2", "9", "0.2")
+    );
+    let raw = std::fs::read_to_string(selected["svg"].as_str().unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(&raw).unwrap();
+    assert!(
+        doc.descendants()
+            .any(|node| node.attribute("data-side") == Some("bottom") && node.text() == Some("B1"))
+    );
     let top = svg.item("copper-top", "track/one");
     let bottom = svg.item("copper-bottom", "track/two");
     assert_ne!(top["stroke"], bottom["stroke"]);
