@@ -143,19 +143,39 @@ fn binary_stl_preserves_usb_board_and_history() {
     for (actual, expected) in max.into_iter().zip([38.0, 27.0, 1.6]) {
         assert!((actual - expected).abs() < 1e-5);
     }
-    let holes = |revision| {
+    for (revision, triangles) in [
+        (2, mesh.clone()),
+        (1, stl(&artifact(&export(1, true), "stl"))),
+    ] {
         etchline::project::with_project(&run.0.join("board.etch"), false, |project| {
             let board = project.board(revision)?;
-            Ok((etchline::geometry::items(board)
+            let drills: Vec<_> = etchline::geometry::items(board)
                 .iter()
-                .filter(|item| item.drill.is_some())
-                .count()
-                + board.holes.len()) as i32)
+                .filter_map(|item| item.drill.map(|d| (item.copper.a, d)))
+                .chain(board.holes.values().map(|hole| (hole.at, hole.diameter)))
+                .collect();
+            closed(&triangles, drills.len() as i32);
+            for ([x, y], diameter) in drills {
+                let center = [x as f32 / 1000.0, 27.0 - y as f32 / 1000.0];
+                let radius = diameter as f32 / 2000.0;
+                let walls = triangles
+                    .iter()
+                    .filter(|face| {
+                        let levels = bounds(&[**face]);
+                        levels[0][2] < 0.000_01
+                            && (levels[1][2] - 1.6).abs() < 0.000_01
+                            && face.iter().all(|v| {
+                                ((v[0] - center[0]).hypot(v[1] - center[1]) - radius).abs()
+                                    < 0.000_01
+                            })
+                    })
+                    .count();
+                assert_eq!(walls, 64, "drill at {center:?} with radius {radius}");
+            }
+            Ok(())
         })
-        .unwrap()
-    };
-    closed(&mesh, holes(2));
-    closed(&stl(&artifact(&export(1, true), "stl")), holes(1));
+        .unwrap();
+    }
     let assembled = export(2, false);
     assert_eq!(assembled["missing_component_models"], json!(["J1", "J2"]));
     assert!(stl(&artifact(&assembled, "stl")).len() > mesh.len());
@@ -438,12 +458,15 @@ fn usb_uart_meshes_over_mcp_match_glb_and_cli() {
         assert!((actual - expected).abs() < 0.000_01);
     }
     verify_parity(&meshes, &reference);
-    for format in ["stl", "obj", "3mf"] {
-        server.tool(
+    let bare = ["stl", "obj", "3mf"].map(|format| {
+        let (reply, _) = server.tool(
             "export",
             json!({"format":format,"revision":2,"board_only":true}),
         );
-    }
+        assert!(reply.get("approximate_component_bodies").is_none());
+        artifact(&reply, format)
+    });
+    verify_parity(&bare, &reference[..1]);
     server.close();
 }
 
