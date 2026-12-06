@@ -1,6 +1,54 @@
 # Etchline
 
-Etchline is an offline-first Rust PCB tool for AI agents. It supports editable schematics, explicit PCB placement and wiring, two-layer autorouting, design-rule checks, asset imports, visual exports, native project exports, and fabrication bundles through a CLI and local MCP.
+Etchline is an offline-first PCB design tool written in Rust. A person can use its command-line interface, and an agent can use the same operations through a local MCP server. Start with a circuit schematic or an existing board, route the PCB, check it against design rules, and export files for review or fabrication. Projects are stored locally as editable `.etch` files.
+
+![3D render of the USB-to-UART PCB showing the FT232RL package, three capacitors, and solder-wire pads](docs/images/usb-uart-assembled.png)
+
+*3D render of the 38 × 27 mm USB-to-UART reference design, made from Etchline’s GLB export. The component bodies are simplified package envelopes.*
+
+## What Etchline does
+
+- **Design a circuit before placing its parts.** Add library or custom components, name the nets, and mark pins that should stay open. Schematic symbols and PCB footprints share one set of net assignments. Moving a schematic symbol leaves its PCB placement intact.
+- **Review an existing board as a schematic.** Generate readable net labels, move or rotate symbols, and reposition labels. Inspect pin-to-pad mappings and run basic electrical rule checks. Existing routing and board geometry are preserved when generating the sheet.
+- **Lay out and route a two-layer PCB.** Place parts on either side, set keepouts, and add tracks and vias manually or run the autorouter. When a connectivity edit makes copper stale, the board checks identify the affected nets before fabrication can pass.
+- **Reuse designs and export their results.** Import supported KiCad footprints, rectangular DXF or SVG outlines, and Etchline JSON netlists. Export schematics and PCB top views, 3D models, or a fabrication ZIP with a check report. [Asset imports](docs/asset-imports.md)
+
+Each successful edit batch creates a revision. The caller supplies the revision it expects to update, so parallel edits based on an older snapshot are rejected. Checkpoint a design before trying a routing change, undo an edit, or export a specific revision for review.
+
+## Gallery
+
+### Four-port I²C sensor hub
+
+A 65 × 45 mm, two-layer board built from the schematic through MCP. One 3.3 V host port connects through a TCA9548A multiplexer to four independent sensor ports. The board includes optional downstream pull-ups, host test pads, a power LED, and four mounting holes. All 14 nets route across 22 components. Etchline reports zero ERC and PCB DRC issues and a passing fabrication export. [TCA9548A datasheet](https://www.ti.com/lit/ds/symlink/tca9548a.pdf)
+
+| Routed PCB | 3D layout |
+| --- | --- |
+| ![Routed four-port I²C hub with a host header along the top, four channel headers along the bottom, and copper on both layers](docs/images/i2c-hub-copper.png) | ![3D render of the four-port I²C hub showing the multiplexer, power LED, passives, and four mounting holes](docs/images/i2c-hub-assembled.png) |
+
+![I²C hub schematic showing the TCA9548A, host and test connections, and four sensor ports with separate pull-up pairs](docs/images/i2c-hub-schematic.svg)
+
+*The schematic groups each sensor port with its two pull-up footprints. Populate each downstream pair according to the attached module’s pull-ups and bus loading. These are digital design checks. The board has yet to be built and tested.*
+
+### USB-to-UART reference
+
+This fixture routes seven nets across six components. The FT232RL connects the USB cable lands to a three-wire UART termination. The routed fixture passes Etchline’s board checks, and the schematic-first build reproduces the same fabrication file contents. [Reference fixture](fixtures/usb-uart.json) · [Verification](docs/schematics.md)
+
+![USB-to-UART schematic showing the FT232RL, USB cable, UART termination, three capacitors, and named nets](docs/images/usb-uart-schematic.png)
+
+*Schematic generated from the routed board. Matching green labels join a net across the sheet, and red crosses mark no-connect pins.*
+
+| Routed PCB | Drilled substrate |
+| --- | --- |
+| ![Top view of the routed USB-to-UART PCB with amber top copper and blue bottom copper](docs/images/usb-uart-copper.png) | ![3D render of the bare USB-to-UART board showing the connector drills and routing via bores](docs/images/usb-uart-substrate.png) |
+| The default PNG shows both copper layers, lands, and vias in one view. | A render of the board-only STL shows the board outline and through holes. |
+
+### Two-layer LED example
+
+The smaller LED fixture has three parts and three nets. A through-hole LED and power terminals sit on top, and the resistor sits on the bottom. [LED fixture](fixtures/led.json)
+
+| LED schematic | Routed LED PCB |
+| --- | --- |
+| ![LED circuit schematic with a power connector, an LED, and a series resistor](docs/images/led-schematic.svg) | ![Routed LED PCB showing three nets across top and bottom copper](docs/images/led-copper.png) |
 
 ## Reproduce the workflow
 
@@ -27,6 +75,15 @@ Remove-Item Env:ETCHLINE_DEMO_DIR
 
 To connect an MCP client directly, build with `cargo build --locked --bin etchline` and launch the resulting executable with arguments `mcp PROJECT [ARTIFACT_DIR]`. Use a writable project path whose parent exists. A missing project has revision 0. The default artifact directory is `PROJECT.artifacts`. The server uses newline-delimited JSON-RPC over stdio. [MCP stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#stdio)
 
+| MCP tool | What an agent can do |
+| --- | --- |
+| `find` | Look up a part, its available library revision, and its pin identifiers. |
+| `apply` | Submit an atomic batch of schematic, connectivity, or PCB edits, or run the router. |
+| `import` | Preview a local asset to identify mapping issues before applying it. |
+| `inspect` | Get a schematic, electrical check, or PCB design-rule report. |
+| `tx` | Read the project revision, checkpoint, restore, or undo. |
+| `export` | Get paths to drawings, models, the native project, or the fabrication ZIP. |
+
 See [Asset imports](docs/asset-imports.md) for preview and apply syntax and the supported file subsets. [Milestone 3 verification](docs/import-verification.md) rebuilds USB-to-UART from imported assets and records the visual and fabrication checks.
 
 ### Schematics
@@ -43,6 +100,7 @@ cargo run --locked -- apply $led 0 fixtures/led.json
 cargo run --locked -- route $led 1
 cargo run --locked -- inspect $led 2
 cargo run --locked -- export $led 2
+cargo run --locked -- export $led 2 --schematic
 ```
 
 ### Visual exports
@@ -70,13 +128,13 @@ The exporter runs offline. KiCad is optional. See the retained run results and c
 
 ## Commands and project behavior
 
-- Use millimeters with up to three decimal places. The project stores integer micrometers. The origin is the top-left in the preview. Placement takes a stable component ID, part ID, library revision, position, clockwise rotation in 90? steps, and board side. Bottom placement mirrors local X before rotation.
+- Use millimeters with up to three decimal places. The project stores integer micrometers. The origin is the top-left in the preview. Placement takes a stable component ID, part ID, library revision, position, clockwise rotation in 90° steps, and board side. Bottom placement mirrors local X before rotation.
 - Apply ordered JSON edits with `apply PROJECT REVISION BATCH.json`. The two fixture files show the outline, custom footprint, placement, and net assignment formats. `import PROJECT REVISION FOOTPRINT.json` accepts one native `footprint` edit object. Placed pads retain their geometry and source when a new library revision is added.
 - Run `route PROJECT REVISION`, append a net ID such as `SDA`, or append `SDA through 18,9` to require a waypoint on a new connection. Explicit `track` and `via` edits use the same board model. A routing run keeps existing copper fixed and saves any connections it completed. Unresolved entries carry a net ID and a reason such as `pad_access_blocked`, `waypoint_blocked`, `search_limit`, or `no_path`.
 - `tx PROJECT status` reads the current revision. Use `tx PROJECT checkpoint REVISION NAME`, `tx PROJECT restore REVISION NAME`, and `tx PROJECT undo REVISION` to checkpoint, restore, and undo. A restore or undo creates a new revision. A failed batch leaves the project unchanged. Concurrent edits with the same expected revision can succeed only once.
 - `inspect` and `export` accept an optional revision, defaulting to head. The PNG draws top copper in amber, bottom traces in blue, and plated holes in dark fill. The exported native project opens directly with the selected revision as its head.
 
-The router tries direct orthogonal and 45? segments before running bounded A* on a 0.25 mm grid. The fixture rules use a 0.20 mm minimum trace width, 0.15 mm copper and drill clearance, a 0.25 mm board-edge setback, a 0.25 mm minimum drill, and a 0.125 mm minimum annular ring. A routed via uses a 0.60 mm land and a 0.30 mm drill. Keepouts apply on both layers. Routing is bounded per connection and uses rectangular outlines and keepouts, capsule-shaped copper lands, and through vias.
+The router tries direct orthogonal and 45° segments before running bounded A* on a 0.25 mm grid. The fixture rules use a 0.20 mm minimum trace width, 0.15 mm copper and drill clearance, a 0.25 mm board-edge setback, a 0.25 mm minimum drill, and a 0.125 mm minimum annular ring. A routed via uses a 0.60 mm land and a 0.30 mm drill. Keepouts apply on both layers. Routing is bounded per connection and uses rectangular outlines and keepouts, capsule-shaped copper lands, and through vias.
 
 The USB fixture is a digital reference layout with soldered USB cable lands and a custom three-wire UART termination. The FT232RL library entry records the pin mapping, application diagram, and SSOP mechanical source. The fixture uses simplified rounded lands based on the package dimensions. The LED entry records its lead polarity, pitch, and recommended drilling source. Physical fabrication and testing, electrical sign-off, IPC-2581, and ODB++ remain deferred. [FTDI FT232R datasheet](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7), [Kingbright WP7113ID datasheet](https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf)
 

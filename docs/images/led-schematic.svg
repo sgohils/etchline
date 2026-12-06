@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="8 8 700 196" width="700" height="196" role="img" aria-label="Etchline schematic">
+<rect x="8" y="8" width="700" height="196" fill="#fff"/>
+<g font-family="monospace" stroke-width="1.7" stroke-linecap="round">
+<text class="sheet-title" x="44" y="41" font-size="19" text-anchor="start" fill="#172637">Etchline schematic</text>
+<text class="legend" x="44" y="64" font-size="13" text-anchor="start" fill="#172637">Matching net labels are electrically joined. An X marks no-connect.</text>
+<g data-reference="D1">
+<line x1="360" y1="134" x2="360" y2="156" stroke="#172637"/>
+<line x1="360" y1="156" x2="383" y2="145" stroke="#172637"/>
+<line x1="383" y1="145" x2="360" y2="134" stroke="#172637"/>
+<line x1="383" y1="134" x2="383" y2="156" stroke="#172637"/>
+<line x1="364" y1="129" x2="372" y2="122" stroke="#172637"/>
+<line x1="375" y1="129" x2="383" y2="122" stroke="#172637"/>
+<line x1="367" y1="122" x2="372" y2="122" stroke="#172637"/>
+<line x1="372" y1="122" x2="372" y2="127" stroke="#172637"/>
+<line x1="378" y1="122" x2="383" y2="122" stroke="#172637"/>
+<line x1="383" y1="122" x2="383" y2="127" stroke="#172637"/>
+<g data-pin="D1.A" data-pad="A" data-nets="LED">
+<line x1="360" y1="145" x2="324" y2="145" stroke="#006652"/>
+<text class="pin-number" x="342" y="140" font-size="11" text-anchor="middle" fill="#172637">A</text>
+<line x1="324" y1="145" x2="315" y2="145" stroke="#006652"/>
+<text class="net-label" x="311" y="149" font-size="13" text-anchor="end" fill="#006652">LED</text>
+</g>
+<g data-pin="D1.K" data-pad="K" data-nets="GND">
+<line x1="383" y1="145" x2="420" y2="145" stroke="#006652"/>
+<text class="pin-number" x="401" y="140" font-size="11" text-anchor="middle" fill="#172637">K</text>
+<line x1="420" y1="145" x2="429" y2="145" stroke="#006652"/>
+<text class="net-label" x="433" y="149" font-size="13" text-anchor="start" fill="#006652">GND</text>
+</g>
+<text class="reference" x="371" y="92" font-size="16" text-anchor="middle" fill="#172637">D1</text>
+<text class="part" x="371" y="111" font-size="13" text-anchor="middle" fill="#172637">5 mm LED</text>
+</g>
+<g data-reference="J1">
+<rect x="104" y="122" width="128" height="56" rx="2" fill="#f2f6fa" stroke="#172637"/>
+<g data-pin="J1.POS" data-pad="POS" data-nets="VIN">
+<line x1="104" y1="138" x2="72" y2="138" stroke="#006652"/>
+<circle cx="104" cy="138" r="2.5" fill="#172637"/>
+<text class="pin-number" x="88" y="133" font-size="11" text-anchor="middle" fill="#172637">POS</text>
+<text class="pin-label" x="113" y="143" font-size="13" text-anchor="start" fill="#172637">POS</text>
+<line x1="72" y1="138" x2="63" y2="138" stroke="#006652"/>
+<text class="net-label" x="59" y="142" font-size="13" text-anchor="end" fill="#006652">VIN</text>
+</g>
+<g data-pin="J1.GND" data-pad="GND" data-nets="GND">
+<line x1="104" y1="162" x2="72" y2="162" stroke="#006652"/>
+<circle cx="104" cy="162" r="2.5" fill="#172637"/>
+<text class="pin-number" x="88" y="157" font-size="11" text-anchor="middle" fill="#172637">GND</text>
+<text class="pin-label" x="113" y="167" font-size="13" text-anchor="start" fill="#172637">GND</text>
+<line x1="72" y1="162" x2="63" y2="162" stroke="#006652"/>
+<text class="net-label" x="59" y="166" font-size="13" text-anchor="end" fill="#006652">GND</text>
+</g>
+<text class="reference" x="168" y="92" font-size="16" text-anchor="middle" fill="#172637">J1</text>
+<text class="part" x="168" y="111" font-size="13" text-anchor="middle" fill="#172637">Power terminals</text>
+</g>
+<g data-reference="R1">
+<rect x="578" y="129" width="36" height="18" rx="2" fill="#fff" stroke="#172637"/>
+<g data-pin="R1.1" data-pad="1" data-nets="VIN">
+<line x1="578" y1="138" x2="548" y2="138" stroke="#006652"/>
+<text class="pin-number" x="563" y="133" font-size="11" text-anchor="middle" fill="#172637">1</text>
+<line x1="548" y1="138" x2="539" y2="138" stroke="#006652"/>
+<text class="net-label" x="535" y="142" font-size="13" text-anchor="end" fill="#006652">VIN</text>
+</g>
+<g data-pin="R1.2" data-pad="2" data-nets="LED">
+<line x1="614" y1="138" x2="644" y2="138" stroke="#006652"/>
+<text class="pin-number" x="629" y="133" font-size="11" text-anchor="middle" fill="#172637">2</text>
+<line x1="644" y1="138" x2="653" y2="138" stroke="#006652"/>
+<text class="net-label" x="657" y="142" font-size="13" text-anchor="start" fill="#006652">LED</text>
+</g>
+<text class="reference" x="596" y="92" font-size="16" text-anchor="middle" fill="#172637">R1</text>
+<text class="part" x="596" y="111" font-size="13" text-anchor="middle" fill="#172637">0805 resistor</text>
+</g>
+</g>
+</svg>
