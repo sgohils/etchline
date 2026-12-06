@@ -4,6 +4,7 @@ mod mcp;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
+use std::time::Instant;
 
 #[test]
 #[ignore = "requires paths to the stripped release executables"]
@@ -123,4 +124,146 @@ fn measure_release_and_mcp_wire_bytes() {
     }
     println!("USB and synthetic fabrication archives are byte-identical across builds");
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires stripped Milestone 5 and 6 Windows release executables"]
+fn compare_reference_workflow_overhead() {
+    let required = |name| std::env::var_os(name).unwrap_or_else(|| panic!("set {name}"));
+    let baseline = required("ETCHLINE_M5_BIN");
+    let current = required("ETCHLINE_M6_BIN");
+    let kept = std::env::var_os("ETCHLINE_BENCH_DIR");
+    let root = kept.as_ref().map_or_else(
+        || std::env::temp_dir().join(format!("etchline-m6-{}", std::process::id())),
+        std::path::PathBuf::from,
+    );
+    let root = std::path::absolute(root).unwrap();
+    fs::create_dir(&root).expect("use a new benchmark directory");
+    let project = root.join("usb-uart.etch");
+    let artifacts = root.join("artifacts");
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let tokenizer = tiktoken_rs::o200k_base_singleton();
+    let mut route_ms = [Vec::new(), Vec::new()];
+    let mut reference_zip = None;
+    let mut reference_legacy = None;
+    let mut discovery_bytes = [0; 2];
+    println!("build exchange request_B reply_B request_o200k reply_o200k");
+    for trial in 0..5 {
+        for index in [trial % 2, 1 - trial % 2] {
+            if project.exists() {
+                fs::remove_file(&project).unwrap();
+            }
+            let (label, bin) = [("m5", &baseline), ("m6", &current)][index];
+            let size = fs::metadata(bin).unwrap().len();
+            let mut session = mcp::Session::spawn(bin, &project, &artifacts, None);
+            let mut exchange = |label_detail, method, params| {
+                let start = Instant::now();
+                let (result, request, reply) = session.exchange(method, params);
+                let elapsed = start.elapsed();
+                let reply_tokens = tokenizer.encode_ordinary(&reply).len();
+                let request_tokens = tokenizer.encode_ordinary(&request).len();
+                if trial == 0 {
+                    println!(
+                        "{label} {label_detail} {} {} {request_tokens} {reply_tokens}",
+                        request.len(),
+                        reply.len()
+                    );
+                }
+                (result, reply.len(), reply_tokens, elapsed)
+            };
+            let (discovery, bytes, tokens, _) = exchange("tools/list", "tools/list", json!({}));
+            assert_eq!(discovery["tools"].as_array().unwrap().len(), 6);
+            discovery_bytes[index] = bytes;
+            if index == 1 {
+                assert!(tokens < 1000, "{tokens} discovery tokens");
+                assert!(size < 15_000_000, "{size} executable bytes");
+            }
+            let batch = json!({"queries":["FT232RL","USB-CABLE","C-0805"],"limit":1});
+            let legacy = json!({"query":"usb-uart"});
+            let find = if index == 0 { legacy.clone() } else { batch };
+            let mut call = |label_detail, name, arguments, routine| {
+                let (result, _, tokens, elapsed) = exchange(
+                    label_detail,
+                    "tools/call",
+                    json!({"name":name,"arguments":arguments}),
+                );
+                assert_ne!(result["isError"], true, "{result}");
+                if index == 1 && routine {
+                    assert!(tokens < 300, "{label_detail} reply has {tokens} tokens");
+                }
+                (
+                    serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap())
+                        .unwrap(),
+                    elapsed,
+                )
+            };
+            let (found, _) = call("find", "find", find, true);
+            if index == 0 {
+                assert_eq!(found["parts"].as_array().unwrap().len(), 3);
+                reference_legacy = Some(found);
+            } else {
+                assert_eq!(found["results"].as_array().unwrap().len(), 3);
+            }
+            assert_eq!(
+                call("apply", "apply", json!({"revision":0,"edits":edits}), true).0["revision"],
+                1
+            );
+            let (route, elapsed) = call(
+                "route",
+                "apply",
+                json!({"revision":1,"route":"route"}),
+                true,
+            );
+            assert_eq!(route, json!({"revision":2,"unresolved":[]}));
+            route_ms[index].push(elapsed.as_secs_f64() * 1000.0);
+            assert_eq!(
+                call("DRC", "inspect", json!({"revision":2}), true).0["ok"],
+                true
+            );
+            let (export, _) = call("PNG/native", "export", json!({"revision":2}), true);
+            assert!(Path::new(export["png"].as_str().unwrap()).is_file());
+            assert!(Path::new(export["native"].as_str().unwrap()).is_file());
+            if trial == 0 {
+                println!("{label} PCB tool calls 5, stripped executable {size} bytes");
+                let (fab, _) = call(
+                    "fabrication",
+                    "export",
+                    json!({"revision":2,"format":"fab"}),
+                    true,
+                );
+                assert_eq!(fab["check_status"], "pass");
+                let zip = fs::read(fab["zip"].as_str().unwrap()).unwrap();
+                if index == 0 {
+                    reference_zip = Some(zip);
+                } else {
+                    assert!(
+                        reference_zip.take().unwrap() == zip,
+                        "fabrication ZIP bytes changed"
+                    );
+                    let (found, _) = call("legacy find", "find", legacy, false);
+                    assert_eq!(reference_legacy.as_ref(), Some(&found));
+                    for topic in ["quickstart", "edit:place", "route"] {
+                        let (help, _) = call(topic, "inspect", json!({"topic":topic}), false);
+                        assert_eq!(help["topic"], topic);
+                    }
+                }
+            }
+            session.close();
+        }
+    }
+    assert!(
+        discovery_bytes[1] * 2 <= discovery_bytes[0],
+        "{discovery_bytes:?}"
+    );
+    for (label, mut times) in ["m5", "m6"].into_iter().zip(route_ms) {
+        times.sort_by(f64::total_cmp);
+        println!(
+            "{label} route median {:.2} ms, samples {times:.2?}",
+            times[2]
+        );
+    }
+    println!("First-time help adds 0 M5 / 3 M6 tool calls. USB fabrication ZIPs match.");
+    if kept.is_none() {
+        fs::remove_dir_all(root).unwrap();
+    }
 }
