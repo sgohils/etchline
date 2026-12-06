@@ -9,13 +9,15 @@ Etchline is an offline-first PCB design tool written in Rust. A person can use i
 ## What Etchline does
 
 - **Design a circuit before placing its parts.** Add library or custom components, name the nets, and mark pins that should stay open. Schematic symbols and PCB footprints share one set of net assignments. Moving a schematic symbol leaves its PCB placement intact.
-- **Review an existing board as a schematic.** Generate readable net labels, move or rotate symbols, and reposition labels. Inspect pin-to-pad mappings and run basic electrical rule checks. Existing routing and board geometry are preserved when generating the sheet.
+- **Review an existing board as a schematic.** Follow short connections directly and longer nets by name. Automatic layout groups related components, while saved symbol and label positions carry across exports. Inspect pin-to-pad mappings, layout overlaps, and electrical checks.
 - **Lay out and route a two-layer PCB.** Place parts on either side, set keepouts, and add tracks and vias manually or run the autorouter. When a connectivity edit makes copper stale, the board checks identify the affected nets before fabrication can pass.
 - **Reuse designs and export their results.** Import supported KiCad footprints, rectangular DXF or SVG outlines, and Etchline JSON netlists. Export schematics and PCB top views, 3D models, or a fabrication ZIP with a check report. [Asset imports](docs/asset-imports.md)
 
 Each successful edit batch creates a revision. The caller supplies the revision it expects to update, so parallel edits based on an older snapshot are rejected. Checkpoint a design before trying a routing change, undo an edit, or export a specific revision for review.
 
 ## Gallery
+
+The gallery shows three reference designs. The renderer comparison replays them at the same source revisions and includes normal-size and thumbnail captures, export timings, and byte-identical fabrication ZIP checks. [Reproduce the renderer comparison](docs/design-visual-verification.md)
 
 ### Four-port I²C sensor hub
 
@@ -98,7 +100,9 @@ When an edit fails, `invalid_edit` includes the explanation, a zero-based `edit_
 
 ### Schematics
 
-Add and wire components before PCB placement, or generate an editable sheet from an existing board. Use `inspect PROJECT --schematic` to query symbols, connections, and layout overlaps, and `inspect PROJECT --erc` for electrical checks. Use `export PROJECT --schematic` for the schematic SVG. Apply a `relayout_schematic` edit to regenerate a saved sheet. [Schematic commands and USB-to-UART verification](docs/schematics.md)
+Add and wire components before PCB placement, or export a fitted schematic from an existing board. Run `inspect PROJECT --schematic` to check symbols, connections, and layout overlaps. Run `inspect PROJECT --erc` for electrical checks and `export PROJECT --schematic` for the SVG.
+
+Use `{"op":"generate_schematic"}` to save positions for symbols that have none. To rearrange a saved sheet, submit `[{"op":"relayout_schematic"}]` as an edit batch at the expected revision. This clears saved symbol and net-label positions and preserves the circuit and PCB. [Schematic commands and USB-to-UART verification](docs/schematics.md)
 
 ### LED board through the CLI
 
@@ -111,11 +115,19 @@ cargo run --locked -- route $led 1
 cargo run --locked -- inspect $led 2
 cargo run --locked -- export $led 2
 cargo run --locked -- export $led 2 --schematic
+cargo run --locked -- export $led 2 --svg
+cargo run --locked -- export $led 2 --glb
 ```
 
 ### Visual exports
 
-The default inspection PNG includes a layer key and reference labels where space allows. Append `--svg` for a dimensioned top view or `--glb` for a binary 3D scene with fitted top and bottom cameras. [Visual export conventions](docs/visual-exports.md)
+| Export | What you can inspect |
+| --- | --- |
+| Default PNG | Amber top copper, blue bottom copper, lands, vias, drills, and existing silkscreen. A layer key sits below the board, and reference labels appear where space allows. |
+| `--svg` | A dimensioned PCB top view with the same layer colors and inspectable vector geometry. |
+| `--glb` | Fitted `Assembled top` and `Assembled bottom` cameras in a viewer that supports glTF cameras. Materials distinguish laminate, solder mask, exposed lands, and package envelopes. |
+
+The LED example's resistor is visible in the bottom assembly view. Parts without saved body dimensions appear as lands and are listed in the GLB report. [Visual export conventions](docs/visual-exports.md)
 
 ### Mesh exports
 
