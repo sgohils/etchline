@@ -114,7 +114,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
             .unwrap();
         assert_eq!(
             export_tool["inputSchema"]["properties"]["format"]["enum"],
-            json!(["preview", "fab", "svg", "glb", "stl"])
+            json!(["preview", "fab", "svg", "glb", "stl", "obj"])
         );
         let exported = tool(6, "export", json!({"revision":2,"format":"fab"}));
         let zip = exported["zip"].as_str().unwrap();

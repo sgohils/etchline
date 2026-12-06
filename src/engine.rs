@@ -69,6 +69,7 @@ enum ExportFormat {
     Svg,
     Glb,
     Stl,
+    Obj,
 }
 
 #[derive(Deserialize)]
@@ -187,6 +188,7 @@ impl Engine {
                 } = args(input)?;
                 let solid = match format {
                     Some(ExportFormat::Stl) => Some(crate::visual::solid::Format::Stl),
+                    Some(ExportFormat::Obj) => Some(crate::visual::solid::Format::Obj),
                     _ => None,
                 };
                 if board_only && solid.is_none() {
@@ -199,11 +201,7 @@ impl Engine {
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
                     if let Some(solid) = solid {
-                        let mode = if board_only { "-bare" } else { "" };
-                        let path = self.output_path(&format!(
-                            "board-r{revision}{mode}.{}",
-                            solid.extension()
-                        ))?;
+                        let path = self.output_path(&solid.filename(revision, board_only))?;
                         return solid.save(project.board(revision)?, revision, board_only, &path);
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {

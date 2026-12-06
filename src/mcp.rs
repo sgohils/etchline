@@ -79,8 +79,8 @@ fn tools() -> Value {
         {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status. SVG writes a dimensioned top view. GLB writes a binary scene and report. STL supports board-only output.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","svg","glb","stl"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
+        {"name":"export", "description":"Export a revision (default head). Preview writes PNG and native project. Fab writes one fabrication ZIP with check status. SVG writes a dimensioned top view. GLB writes a binary scene and report. STL and OBJ support board-only output.",
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","svg","glb","stl","obj"],"default":"preview"},"board_only":{"type":"boolean"}}), &[])}
     ]})
 }
 
