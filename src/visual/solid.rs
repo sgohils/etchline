@@ -28,7 +28,7 @@ impl Format {
         for mesh in &mut scene.meshes {
             for vertex in mesh.triangles.iter_mut().flatten() {
                 let [x, y, z] = vertex.map(|value| value * 1000.0);
-                *vertex = [x, depth - z, y + 0.8];
+                *vertex = [x, depth - z, y + scene::BOARD_HALF as f32 * 1000.0];
             }
         }
         let mut reply = json!({"revision":revision, self.extension():path});
