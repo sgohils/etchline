@@ -118,7 +118,7 @@ fn full_tools() -> Value {
                 "pins":boolean,"source":boolean}), &[])},
         {"name":"apply", "description":"Apply ordered edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
-                "description":"route | route NET | route NET through X,Y"}}), &["revision"])},
+                "description":"route [NET [through X,Y]] | reroute NET [NET ...]"}}), &["revision"])},
         {"name":"import", "description":"Preview or import local assets. See inspect topic import.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
@@ -196,7 +196,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "lookup":{"topic":"edit:place"}
         }),
         "route" => json!({"schema":schema("apply")["properties"]["route"],
-            "example":{"revision":1,"route":"route"}}),
+            "example":{"revision":1,"route":"route"},
+            "reroute":{"revision":4,"route":"reroute SDA SCL"}}),
         "ratsnest" => json!({
             "inspect":{"view":"ratsnest","net":"SDA"},
             "overlay":{"format":"svg","ratsnest":true},
@@ -219,6 +220,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"copper","net":"3V3"},
             "lock":{"revision":4,"edits":[{"op":"lock_copper","objects":["track/power","via/power"]}]},
             "clear":{"revision":5,"edits":[{"op":"clear_route","net":"3V3"}]},
+            "reroute":{"revision":5,"route":"reroute SDA SCL"},
             "unlock":{"revision":5,"edits":[{"op":"unlock_copper","objects":["track/power"]},{"op":"delete_copper","id":"track/power"}]},
             "details":"Use track/ID and via/ID from the copper report. Clears and selected reroutes report retained objects. To replace copper, unlock, delete, and add it in the same edit batch."
         }),

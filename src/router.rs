@@ -9,7 +9,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 const STEP: i32 = 250;
-const SEARCH_LIMIT: usize = 12_000;
+pub(crate) const SEARCH_LIMIT: usize = 12_000;
+pub(crate) const SEARCH_PAIRS: usize = 12;
 const DIRECTIONS: [Point; 8] = [
     [1, 0],
     [0, 1],
@@ -348,11 +349,17 @@ fn route_net(
     outline: Rect,
     net: &str,
     mut waypoint: Option<Point>,
+    rerouting: bool,
 ) -> Option<&'static str> {
     loop {
         let copper = items(board);
-        let connectivity = Connectivity::new(&copper);
-        let endpoints: Vec<_> = copper
+        let fill = if rerouting {
+            crate::pour::fill_items(board, &copper)
+        } else {
+            None
+        };
+        let connectivity = Connectivity::with_fill(&copper, fill.as_ref());
+        let mut endpoints: Vec<_> = copper
             .iter()
             .enumerate()
             .filter_map(|(i, item)| {
@@ -366,6 +373,28 @@ fn route_net(
                 }
             })
             .collect();
+        if rerouting && !board.locked_copper.is_empty() {
+            let pad_roots: std::collections::BTreeSet<_> =
+                endpoints.iter().map(|(root, _)| *root).collect();
+            for (i, item) in copper.iter().enumerate() {
+                let root = connectivity.root(i);
+                if item.net == Some(net)
+                    && pad_roots.contains(&root)
+                    && board.locked_copper.contains(&item.id)
+                {
+                    endpoints.push((
+                        root,
+                        access(&Pad {
+                            a: item.copper.a,
+                            b: item.copper.b,
+                            diameter: (item.copper.radius * 2.0) as i32,
+                            drill: item.drill,
+                            side: item.copper.side.unwrap_or(Side::Top),
+                        }),
+                    ));
+                }
+            }
+        }
         let mut pairs = Vec::new();
         for (i, (root, a)) in endpoints.iter().enumerate() {
             for (j, (other, b)) in endpoints[..i].iter().enumerate() {
@@ -396,7 +425,10 @@ fn route_net(
         let mut path = None;
         let mut reason = "no_path";
         'attempt: for search in [false, true] {
-            for &(_, i, j) in pairs.iter().take(if search { 12 } else { usize::MAX }) {
+            for &(_, i, j) in pairs
+                .iter()
+                .take(if search { SEARCH_PAIRS } else { usize::MAX })
+            {
                 let (starts, ends) = (&endpoints[i].1, &endpoints[j].1);
                 let attempt = if let Some(p) = waypoint {
                     follow_waypoint(&space, starts, ends, p, search)
@@ -456,18 +488,66 @@ pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
             .cloned()
             .collect()
     };
+    Ok(route_selected(board, outline, &nets, waypoint, false))
+}
+
+pub(crate) fn reroute(
+    board: &mut Board,
+    nets: std::collections::BTreeSet<String>,
+) -> Result<(Vec<Unresolved>, Vec<crate::copper_lock::ClearReport>)> {
+    let outline = board.outline.ok_or("routing requires an outline")?;
+    for net in &nets {
+        board.require_net(net)?;
+    }
+    let cleared = nets
+        .iter()
+        .map(|net| crate::copper_lock::clear(board, net.clone()))
+        .collect::<Result<_>>()?;
+    let mut unresolved = route_selected(board, outline, &nets, None, true);
+    if board.pour.is_some() {
+        let final_nest = crate::ratsnest::Ratsnest::new(board);
+        let reasons: BTreeMap<_, _> = unresolved
+            .into_iter()
+            .map(|failure| (failure.net, failure.reason))
+            .collect();
+        unresolved = nets
+            .into_iter()
+            .filter_map(|net| {
+                let current = final_nest.net(&net);
+                (!current.links.is_empty() || !current.missing_pads.is_empty()).then(|| {
+                    Unresolved {
+                        reason: reasons.get(&net).copied().unwrap_or("pour_changed"),
+                        net,
+                    }
+                })
+            })
+            .collect();
+    }
+    Ok((unresolved, cleared))
+}
+
+fn route_selected(
+    board: &mut Board,
+    outline: Rect,
+    nets: &std::collections::BTreeSet<String>,
+    waypoint: Option<Point>,
+    rerouting: bool,
+) -> Vec<Unresolved> {
     let mut unresolved = Vec::new();
     for net in nets {
-        let reason = if board.stale_routes.contains(&net) {
+        let reason = if board.stale_routes.contains(net) {
             Some("stale_route")
-        } else if board.unavailable_pads(&board.nets[&net]).next().is_some() {
+        } else if board.unavailable_pads(&board.nets[net]).next().is_some() {
             Some("missing_board_pad")
         } else {
-            route_net(board, outline, &net, waypoint)
+            route_net(board, outline, net, waypoint, rerouting)
         };
         if let Some(reason) = reason {
-            unresolved.push(Unresolved { net, reason });
+            unresolved.push(Unresolved {
+                net: net.clone(),
+                reason,
+            });
         }
     }
-    Ok(unresolved)
+    unresolved
 }

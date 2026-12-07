@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Result, Side, edit_with_report};
+use crate::model::{Board, Result, Side, edit_with_report, id};
 use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
@@ -703,9 +703,28 @@ impl Engine {
                         clears.push(clear);
                     }
                 }
+                let mut run = |cmd: &str| -> Result<_> {
+                    let mut words = cmd.split_whitespace();
+                    if words.next() == Some("reroute") {
+                        let nets = words
+                            .map(|net| {
+                                id(net)?;
+                                Ok(net.to_owned())
+                            })
+                            .collect::<Result<std::collections::BTreeSet<_>>>()?;
+                        if nets.is_empty() {
+                            return Err("expected reroute NET [NET ...]".into());
+                        }
+                        let (unresolved, cleared) = router::reroute(board, nets)?;
+                        clears.extend(cleared);
+                        Ok(unresolved)
+                    } else {
+                        router::route(board, cmd)
+                    }
+                };
                 let unresolved = command
                     .as_deref()
-                    .map(|cmd| router::route(board, cmd))
+                    .map(&mut run)
                     .transpose()
                     .map_err(|error| route_error(&error))?;
                 Ok((unresolved, references, clears))
