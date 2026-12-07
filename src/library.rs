@@ -8,6 +8,7 @@ mod catalog;
 pub use catalog::Catalog;
 mod model;
 pub use model::{Model, ModelFormat};
+mod pack;
 pub(crate) mod validate;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
