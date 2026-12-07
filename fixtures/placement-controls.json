@@ -1,0 +1,22 @@
+[
+  {"op":"outline","min":[0,0],"max":[30,20]},
+  {"op":"footprint","id":"land","revision":1,"description":"Asymmetric courtyard land","source":"Etchline control verification","courtyard":{"min":[-1,-1],"max":[3,1]},"pads":{"P":{"at":[0,0],"diameter":0.8}}},
+  {"op":"footprint","id":"ground","revision":1,"description":"Plated test land","source":"Etchline control verification","pads":{"P":{"at":[0,0],"diameter":0.9,"drill":0.4}}},
+  {"op":"place","id":"P1","part":"land","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"P2","part":"land","library_revision":1,"at":[24,4],"rotation":0,"side":"bottom"},
+  {"op":"place","id":"U","part":"land","library_revision":1,"at":[6,9],"rotation":0,"side":"top"},
+  {"op":"place","id":"S","part":"land","library_revision":1,"at":[13,9],"rotation":0,"side":"top"},
+  {"op":"place","id":"B","part":"land","library_revision":1,"at":[24,9],"rotation":90,"side":"bottom"},
+  {"op":"place","id":"G1","part":"ground","library_revision":1,"at":[3,16],"rotation":0,"side":"top"},
+  {"op":"place","id":"G2","part":"ground","library_revision":1,"at":[26,16],"rotation":0,"side":"bottom"},
+  {"op":"place","id":"X","part":"ground","library_revision":1,"at":[15,17],"rotation":0,"side":"top"},
+  {"op":"connect","net":"POWER","pads":["P1.P","P2.P"]},
+  {"op":"connect","net":"SIGNAL","pads":["U.P","S.P","B.P"]},
+  {"op":"connect","net":"GND","pads":["G1.P","G2.P"]},
+  {"op":"net_class","name":"signal","revision":1,"trace_width":0.32,"clearance":0.22,"via_land":0.8,"via_drill":0.4},
+  {"op":"assign_net_class","net":"SIGNAL","class":"signal"},
+  {"op":"track","id":"feed","net":"POWER","side":"top","from":[4,4],"to":[15,4],"width":0.5},
+  {"op":"via","id":"feed","net":"POWER","at":[15,4],"diameter":0.8,"drill":0.4},
+  {"op":"track","id":"return","net":"POWER","side":"bottom","from":[15,4],"to":[24,4],"width":0.5},
+  {"op":"copper_pour","net":"GND","layer":"bottom","min":[0,0],"max":[30,20],"connection":"solid"}
+]
