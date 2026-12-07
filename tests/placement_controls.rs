@@ -1,18 +1,19 @@
-#[path = "support/mcp.rs"]
-mod mcp;
-#[path = "support/report.rs"]
-mod report;
-
 #[path = "controls/comparison.rs"]
 mod comparison;
 #[path = "controls/fabrication.rs"]
 mod fabrication;
 #[path = "controls/locks.rs"]
 mod locks;
+#[path = "support/mcp.rs"]
+mod mcp;
 #[path = "controls/placement.rs"]
 mod placement;
 #[path = "controls/ratsnest.rs"]
 mod ratsnest;
+#[path = "support/report.rs"]
+mod report;
+#[path = "controls/sensor.rs"]
+mod sensor;
 
 use etchline::project::Project;
 use serde_json::{Value, json};
