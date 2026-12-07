@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod model;
+pub use model::{Model, ModelFormat};
 pub(crate) mod validate;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -78,4 +80,6 @@ pub struct Part {
     pub footprint: Footprint,
     pub(crate) symbol: Definition,
     pub metadata: Metadata,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Model>,
 }

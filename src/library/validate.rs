@@ -11,6 +11,9 @@ impl Part {
         geometry(&self.footprint)?;
         self.symbol.validate_mapping(&self.footprint)?;
         self.metadata.validate()?;
+        if let Some(model) = &self.model {
+            model.validate()?;
+        }
         Ok(())
     }
 }
