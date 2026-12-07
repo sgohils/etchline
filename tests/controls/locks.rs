@@ -166,3 +166,40 @@ fn clear_discards_only_unlocked_copper_on_the_selected_net() {
     assert_eq!(next.tracks["signal-seed"], board.tracks["signal-seed"]);
     session.close();
 }
+
+#[test]
+fn invalid_copper_selection_and_locked_replacement_are_atomic() {
+    let demo = Demo::new("lock-failure", None);
+    let mut session = demo.fixture();
+    let original = demo.bytes();
+    let error = fail(
+        &mut session,
+        1,
+        json!([
+            {"op":"lock_copper","objects":["track/feed","via/unknown"]}
+        ]),
+    );
+    assert_eq!(error["edit_index"], 0);
+    assert_eq!(demo.bytes(), original);
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"lock_copper","objects":["track/feed"]}]),
+    );
+    let locked = demo.bytes();
+    let error = fail(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"feed","net":"POWER","side":"top","from":[4,4],"to":[14,4],"width":0.5}
+        ]),
+    );
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("unlock track/feed")
+    );
+    assert_eq!(demo.bytes(), locked);
+    session.close();
+}
