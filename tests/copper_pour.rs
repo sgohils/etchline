@@ -1,0 +1,915 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+
+use etchline::geometry::{self, Copper};
+use etchline::model::{Board, Point, Rect, Side};
+use etchline::project::Project;
+use gerber_parser::gerber_types::{
+    Aperture, Command, Coordinates, DCode, ExtendedCode, ExtendedPosition, FileAttribute,
+    FileFunction, FunctionCode, GCode, Operation, Unit,
+};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::{BufReader, Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+use std::time::Instant;
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+type Paths = Vec<Vec<Point>>;
+
+struct Run {
+    dir: PathBuf,
+    keep: bool,
+}
+
+impl Run {
+    fn new(name: &str) -> Self {
+        let output = std::env::var_os("ETCHLINE_COPPER_DEMO_DIR");
+        let dir = match &output {
+            Some(path) => std::path::absolute(path).unwrap().join(name),
+            None => {
+                std::env::temp_dir().join(format!("etchline-copper-{}-{name}", std::process::id()))
+            }
+        };
+        assert!(!dir.exists(), "use a fresh verification directory");
+        fs::create_dir_all(&dir).unwrap();
+        Self {
+            dir,
+            keep: output.is_some(),
+        }
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        if !self.keep && !std::thread::panicking() {
+            fs::remove_dir_all(&self.dir).unwrap();
+        }
+    }
+}
+
+fn bytes(reply: &Value, key: &str) -> Vec<u8> {
+    fs::read(reply[key].as_str().unwrap()).unwrap()
+}
+
+fn report(reply: &Value) -> Value {
+    serde_json::from_slice(&bytes(reply, "report")).unwrap()
+}
+
+fn cli(binary: impl AsRef<Path>, command: &str, project: &Path, args: &[&str]) -> Value {
+    let output = Process::new(binary.as_ref())
+        .arg(command)
+        .arg(project)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn zip(reply: &Value) -> BTreeMap<String, Vec<u8>> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes(reply, "zip"))).unwrap();
+    (0..zip.len())
+        .map(|index| {
+            let mut file = zip.by_index(index).unwrap();
+            let mut content = Vec::new();
+            file.read_to_end(&mut content).unwrap();
+            (file.name().to_owned(), content)
+        })
+        .collect()
+}
+
+fn um(mm: f64) -> i32 {
+    let scaled = mm * 1000.0;
+    assert!((scaled - scaled.round()).abs() < 1e-6);
+    scaled.round() as i32
+}
+
+struct Gerber {
+    regions: Paths,
+    strokes: Vec<(Point, Point, i32)>,
+}
+
+fn read_gerber(data: &[u8], outline: Rect, side: Side) -> Gerber {
+    let parsed = gerber_parser::parse(BufReader::new(data)).unwrap();
+    assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+    assert_eq!(parsed.units, Some(Unit::Millimeters));
+    let format = parsed.format_specification.as_ref().unwrap();
+    assert_eq!((format.integer, format.decimal), (4, 6));
+    let coord = |point: &Coordinates| {
+        [
+            outline.min[0] + um(f64::from(point.x.unwrap())),
+            outline.max[1] - um(f64::from(point.y.unwrap())),
+        ]
+    };
+    let mut output = Gerber {
+        regions: Vec::new(),
+        strokes: Vec::new(),
+    };
+    let mut path = None;
+    let mut current = None;
+    let mut width = None;
+    let mut found_layer = false;
+    for command in parsed.commands() {
+        match command {
+            Command::ExtendedCode(ExtendedCode::FileAttribute(FileAttribute::FileFunction(
+                FileFunction::Copper { layer, pos, .. },
+            ))) => {
+                let expected = match side {
+                    Side::Top => (1, ExtendedPosition::Top),
+                    Side::Bottom => (2, ExtendedPosition::Bottom),
+                };
+                assert_eq!((*layer, *pos), expected);
+                found_layer = true;
+            }
+            Command::FunctionCode(FunctionCode::GCode(GCode::RegionMode(true))) => {
+                assert!(path.replace(Vec::new()).is_none());
+            }
+            Command::FunctionCode(FunctionCode::GCode(GCode::RegionMode(false))) => {
+                let mut closed = path.take().unwrap();
+                assert_eq!(closed.pop(), closed.first().copied());
+                assert!(closed.len() >= 3);
+                output.regions.push(closed);
+            }
+            Command::FunctionCode(FunctionCode::DCode(DCode::SelectAperture(code))) => {
+                let Aperture::Circle(circle) = &parsed.apertures[code] else {
+                    panic!("expected a circular aperture");
+                };
+                width = Some(um(circle.diameter));
+            }
+            Command::FunctionCode(FunctionCode::DCode(DCode::Operation(operation))) => {
+                match operation {
+                    Operation::Move(Some(point)) => {
+                        let point = coord(point);
+                        if let Some(path) = &mut path {
+                            assert!(path.is_empty());
+                            path.push(point);
+                        }
+                        current = Some(point);
+                    }
+                    Operation::Interpolate(Some(point), None) => {
+                        let end = coord(point);
+                        if let Some(path) = &mut path {
+                            path.push(end);
+                        } else {
+                            output.strokes.push((current.unwrap(), end, width.unwrap()));
+                        }
+                        current = Some(end);
+                    }
+                    Operation::Flash(Some(point)) => {
+                        assert!(path.is_none());
+                        let point = coord(point);
+                        output.strokes.push((point, point, width.unwrap()));
+                    }
+                    other => panic!("unexpected copper operation {other:?}"),
+                }
+            }
+            Command::ExtendedCode(
+                ExtendedCode::LoadMirroring(_) | ExtendedCode::LoadRotation(_),
+            ) => {
+                panic!("copper must use the unmirrored fabrication frame");
+            }
+            _ => {}
+        }
+    }
+    assert!(found_layer && path.is_none());
+    output
+}
+
+fn svg_paths(svg: &[u8], outline: Rect, side: Side) -> Vec<Paths> {
+    let doc = roxmltree::Document::parse(std::str::from_utf8(svg).unwrap()).unwrap();
+    let face = if side == Side::Top { "top" } else { "bottom" };
+    assert_eq!(doc.root_element().attribute("data-view"), Some(face));
+    doc.descendants()
+        .filter(|node| node.attribute("data-item") == Some("pour"))
+        .map(|node| {
+            assert_eq!(node.attribute("fill-rule"), Some("evenodd"));
+            let layer = format!("copper-{face}");
+            assert_eq!(node.parent().unwrap().attribute("id"), Some(layer.as_str()));
+            let mut fields = node.attribute("d").unwrap().split_whitespace();
+            let mut contours = Vec::<Vec<Point>>::new();
+            while let Some(command) = fields.next() {
+                if command == "Z" {
+                    continue;
+                }
+                if command == "M" {
+                    contours.push(Vec::new());
+                } else {
+                    assert_eq!(command, "L");
+                }
+                let x = um(fields.next().unwrap().parse::<f64>().unwrap());
+                let y = um(fields.next().unwrap().parse::<f64>().unwrap());
+                let x = if side == Side::Bottom {
+                    outline.max[0] - x
+                } else {
+                    outline.min[0] + x
+                };
+                contours.last_mut().unwrap().push([x, outline.min[1] + y]);
+            }
+            contours
+        })
+        .collect()
+}
+
+fn segments(path: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
+    path.iter()
+        .copied()
+        .zip(path.iter().copied().cycle().skip(1))
+}
+
+fn area2(path: &[Point]) -> i64 {
+    segments(path)
+        .map(|([ax, ay], [bx, by])| i64::from(ax) * i64::from(by) - i64::from(bx) * i64::from(ay))
+        .sum::<i64>()
+        .abs()
+}
+
+fn intervals(paths: &[Vec<Point>], y: f64) -> Vec<[f64; 2]> {
+    let mut xs: Vec<_> = paths
+        .iter()
+        .flat_map(|path| segments(path))
+        .filter_map(|(a, b)| {
+            let [ax, ay] = a.map(f64::from);
+            let [bx, by] = b.map(f64::from);
+            ((ay > y) != (by > y)).then(|| ax + (y - ay) * (bx - ax) / (by - ay))
+        })
+        .collect();
+    xs.sort_unstable_by(f64::total_cmp);
+    xs.as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .filter(|[lo, hi]| hi - lo > 1e-7)
+        .collect()
+}
+
+fn gerber_intervals(regions: &Paths, y: f64) -> Vec<[f64; 2]> {
+    let mut intervals: Vec<_> = regions
+        .iter()
+        .flat_map(|path| intervals(std::slice::from_ref(path), y))
+        .collect();
+    intervals.sort_unstable_by(|a, b| a[0].total_cmp(&b[0]));
+    let mut union: Vec<[f64; 2]> = Vec::new();
+    for [lo, hi] in intervals {
+        if let Some(last) = union.last_mut().filter(|last| lo <= last[1] + 1e-7) {
+            last[1] = last[1].max(hi);
+        } else {
+            union.push([lo, hi]);
+        }
+    }
+    union
+}
+
+fn region_contains(intervals: &[[f64; 2]], x: f64) -> bool {
+    intervals.iter().any(|[lo, hi]| *lo <= x && x <= *hi)
+}
+
+fn gerber_at(regions: &Paths, x: f64, y: f64) -> bool {
+    region_contains(&gerber_intervals(regions, y), x)
+}
+
+fn matches_filled_geometry(native: &[Paths], gerber: &Paths, exhaustive: bool) {
+    let native: Paths = native.iter().flatten().cloned().collect();
+    let native_area = native
+        .iter()
+        .map(|path| {
+            segments(path)
+                .map(|([ax, ay], [bx, by])| {
+                    i64::from(ax) * i64::from(by) - i64::from(bx) * i64::from(ay)
+                })
+                .sum::<i64>()
+        })
+        .sum::<i64>();
+    assert_eq!(
+        gerber.iter().map(|path| area2(path)).sum::<i64>(),
+        native_area
+    );
+    let ys: BTreeSet<_> = native
+        .iter()
+        .chain(gerber)
+        .flatten()
+        .map(|p| p[1])
+        .collect();
+    let rows: Vec<_> = ys
+        .iter()
+        .zip(ys.iter().skip(1))
+        .map(|(&lo, &hi)| f64::from(lo + hi) / 2.0)
+        .collect();
+    let stride = if exhaustive {
+        1
+    } else {
+        (rows.len() / 160).max(1)
+    };
+    for y in rows.into_iter().step_by(stride) {
+        let expected = intervals(&native, y);
+        let parsed = gerber_intervals(gerber, y);
+        assert_eq!(parsed.len(), expected.len(), "copper intervals at y={y}");
+        for (parsed, expected) in parsed
+            .into_iter()
+            .flatten()
+            .zip(expected.into_iter().flatten())
+        {
+            assert!(
+                (parsed - expected).abs() < 1e-6,
+                "y={y}: {parsed} {expected}"
+            );
+        }
+    }
+}
+
+fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
+    let config = board.pour.as_ref().unwrap();
+    let items = geometry::items(board);
+    let mut explicit = Vec::new();
+    let boundaries: Vec<_> = gerber
+        .regions
+        .iter()
+        .flat_map(|path| segments(path))
+        .map(|(a, b)| Copper {
+            a,
+            b,
+            side: Some(side),
+            radius: 0.0,
+        })
+        .collect();
+    let check = |label: &str, copper: Copper, clearance: f64| {
+        let minimum = boundaries
+            .iter()
+            .filter(|&&edge| copper.near(edge, clearance))
+            .map(|&edge| copper.gap(edge))
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            minimum >= clearance - 1e-7,
+            "{label} clearance {minimum} < {clearance}"
+        );
+        for [x, y] in [copper.a, copper.b] {
+            assert!(
+                !gerber_at(&gerber.regions, f64::from(x), f64::from(y) + 0.125),
+                "filled copper covers {label}"
+            );
+        }
+    };
+    for item in items
+        .iter()
+        .filter(|item| item.copper.side.is_none_or(|layer| layer == side))
+    {
+        let copper = item.copper;
+        explicit.push((copper.a, copper.b, (2.0 * copper.radius) as i32));
+        if item.net != Some(config.net.as_str()) {
+            check(
+                &item.id,
+                copper,
+                board.copper_clearance(Some(&config.net), item.net),
+            );
+        }
+        if let Some(drill) = item.drill {
+            check(
+                &item.id,
+                Copper {
+                    b: copper.a,
+                    radius: f64::from(drill) / 2.0,
+                    ..copper
+                },
+                0.0,
+            );
+        }
+    }
+    for (id, hole) in &board.holes {
+        check(id, geometry::hole_extent(hole), etchline::model::CLEARANCE);
+    }
+    let mut parsed_strokes = gerber.strokes.clone();
+    parsed_strokes.sort_unstable();
+    explicit.sort_unstable();
+    assert_eq!(parsed_strokes, explicit);
+}
+
+fn preview_and_fab(
+    mcp: &mut mcp::Session,
+    revision: u64,
+    side: Side,
+    exhaustive: bool,
+) -> (Vec<u8>, Gerber, Vec<u8>, Board) {
+    let (selection, _) = mcp.tool("inspect", json!({"revision":revision,"view":"pour"}));
+    let (fab, _) = mcp.tool("export", json!({"revision":revision,"format":"fab"}));
+    let (preview, _) = mcp.tool("export", json!({"revision":revision,"side":side}));
+    let (svg, _) = mcp.tool(
+        "export",
+        json!({"revision":revision,"side":side,"format":"svg"}),
+    );
+    let project: Project = serde_json::from_slice(&bytes(&preview, "native")).unwrap();
+    let board = project.board(revision).unwrap();
+    let expected: Vec<Paths> = serde_json::from_value(Value::Array(
+        report(&selection)["fill"]["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|region| region["contours_um"].clone())
+            .collect(),
+    ))
+    .unwrap();
+    let resolved = etchline::pour::fill(board).unwrap();
+    assert!(resolved.failure.is_none());
+    assert_eq!(
+        resolved
+            .regions
+            .into_iter()
+            .map(|region| region.contours_um)
+            .collect::<Vec<_>>(),
+        expected
+    );
+    let files = zip(&fab);
+    let outline = board.outline.unwrap();
+    let top = read_gerber(&files["copper-top.gbr"], outline, Side::Top);
+    let bottom = read_gerber(&files["copper-bottom.gbr"], outline, Side::Bottom);
+    let (parsed, other) = if side == Side::Top {
+        (top, bottom)
+    } else {
+        (bottom, top)
+    };
+    assert!(other.regions.is_empty());
+    assert_eq!(svg_paths(&bytes(&svg, "svg"), outline, side), expected);
+    matches_filled_geometry(&expected, &parsed.regions, exhaustive);
+    compare_clearances(board, side, &parsed);
+    println!(
+        "revision {revision} has {} fill island(s), {} Gerber region(s)",
+        expected.len(),
+        parsed.regions.len()
+    );
+    (
+        bytes(&fab, "zip"),
+        parsed,
+        bytes(&preview, "png"),
+        board.clone(),
+    )
+}
+
+fn thermal_edit(side: Side, max: [f64; 2]) -> Value {
+    json!({"op":"copper_pour","net":"GND","layer":side,"min":[0,0],"max":max,
+        "connection":"thermal","thermal_gap":0.3,"spoke_width":0.25})
+}
+
+fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
+    let mut reader = png::Decoder::new(Cursor::new(data)).read_info().unwrap();
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut pixels).unwrap();
+    let outline = board.outline.unwrap();
+    let [dx, dy] = std::array::from_fn::<_, 2, _>(|i| outline.max[i] - outline.min[i]);
+    let scale = (1040.0 / f64::from(dx.max(dy))).min(0.045);
+    let board_width = (f64::from(dx) * scale).ceil() as usize;
+    let x = if side == Side::Bottom {
+        outline.max[0] - x
+    } else {
+        x - outline.min[0]
+    };
+    let x = (f64::from(x) * scale).round() as usize + (info.width as usize - board_width) / 2;
+    let y = (f64::from(y - outline.min[1]) * scale).round() as usize + 24;
+    pixels[(y * info.width as usize + x) * 3..][..3]
+        .try_into()
+        .unwrap()
+}
+
+#[test]
+fn mcp_fill_matches_copper_regions_previews_and_historical_cli_exports() {
+    let run = Run::new("fixture");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("artifacts");
+    let transcript = File::create(run.dir.join("mcp-requests.jsonl")).unwrap();
+    let mut mcp = mcp::Session::spawn(BIN, &project, &artifacts, Some(transcript));
+    let (help, _) = mcp.tool("inspect", json!({"topic":"net_classes"}));
+    assert_eq!(help["help"]["review"]["view"], "rules");
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.push(thermal_edit(Side::Bottom, [24.0, 16.0]));
+    let (initial, _) = mcp.tool(
+        "apply",
+        json!({"revision":0,"edits":edits,"route":"route POWER through 8,11"}),
+    );
+    assert_eq!(initial["unresolved"], json!([]));
+    assert_eq!(
+        initial["pour"],
+        json!({"connected_pads":2,"failure":null,"regions":1,"removed_islands":1})
+    );
+    let (rules, _) = mcp.tool("inspect", json!({"view":"rules"}));
+    let rules = report(&rules);
+    assert_eq!(rules["nets"]["POWER"]["minimums_um"]["trace_width"], 500);
+    assert_eq!(rules["nets"]["FAST"]["minimums_um"]["clearance"], 400);
+    assert_eq!(rules["nets"]["CONTROL"]["class"], "control");
+    assert_eq!(rules["nets"]["GND"]["class"], "default");
+    assert_eq!(rules["issues"], json!([]));
+    let (drc, _) = mcp.tool("inspect", json!({}));
+    assert_eq!(drc["issue_count"], 0, "{}", report(&drc));
+    let (thermal_zip, gerber, png, board) = preview_and_fab(&mut mcp, 1, Side::Bottom, true);
+    let routed: Vec<_> = board
+        .tracks
+        .values()
+        .filter(|track| track.net == "POWER")
+        .collect();
+    assert!(routed.iter().all(|track| track.width == 500));
+    assert!(
+        routed
+            .iter()
+            .any(|track| geometry::point_distance([8000, 11000], track.a, track.b) == 0.0)
+    );
+    assert!(
+        board
+            .vias
+            .values()
+            .any(|via| via.net == "POWER" && via.diameter == 900 && via.drill == 450)
+    );
+    for (x, y, present) in [
+        (3980.0, 4000.5, true),
+        (11980.0, 4000.5, true),
+        (3650.0, 4650.5, false),
+        (3000.0, 4000.5, false),
+        (100.0, 4000.5, false),
+        (7000.0, 6440.5, false),
+        (7000.0, 6650.5, true),
+        (7000.0, 9100.5, false),
+        (7000.0, 9240.5, true),
+        (17000.0, 5000.5, false),
+        (22000.0, 10000.5, false),
+    ] {
+        assert_eq!(gerber_at(&gerber.regions, x, y), present, "{x},{y}");
+    }
+    assert_eq!(
+        pixel(&png, &board, Side::Bottom, [3980, 4000]),
+        [107, 175, 224]
+    );
+    assert_eq!(
+        pixel(&png, &board, Side::Bottom, [3650, 4650]),
+        [26, 52, 51]
+    );
+    assert_eq!(
+        pixel(&png, &board, Side::Bottom, [3000, 4000]),
+        [10, 15, 21]
+    );
+    assert_eq!(
+        pixel(&png, &board, Side::Bottom, [22000, 10000]),
+        [26, 52, 51]
+    );
+
+    let mut ring = Vec::new();
+    for (index, (from, to)) in [
+        ([9.7, 2.7], [12.3, 2.7]),
+        ([12.3, 2.7], [12.3, 5.3]),
+        ([12.3, 5.3], [9.7, 5.3]),
+        ([9.7, 5.3], [9.7, 2.7]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        ring.push(
+            json!({"op":"track","id":format!("block-{index}"),"net":"CONTROL","side":"bottom",
+            "from":from,"to":to,"width":0.2}),
+        );
+    }
+    let (blocked, _) = mcp.tool("apply", json!({"revision":1,"edits":ring}));
+    assert_eq!(blocked["pour"]["connected_pads"], 1);
+    assert!(blocked["pour"]["removed_islands"].as_u64().unwrap() >= 1);
+    let (details, _) = mcp.tool("inspect", json!({"view":"pour","revision":2}));
+    let details = report(&details);
+    assert_eq!(details["fill"]["thermal_spokes"]["G2.1"], 0);
+    assert_eq!(details["fill"]["connected_pads"], json!(["G1.1"]));
+    let (drc, _) = mcp.tool("inspect", json!({"revision":2}));
+    assert!(
+        report(&drc)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "unconnected" && issue["net"] == "GND")
+    );
+    let (_, blocked_gerber, _, _) = preview_and_fab(&mut mcp, 2, Side::Bottom, true);
+    assert!(!gerber_at(&blocked_gerber.regions, 11980.0, 4000.5));
+
+    let (solid, _) = mcp.tool("apply", json!({"revision":2,"edits":[
+        {"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[16,16],"connection":"solid"}
+    ]}));
+    assert_eq!(solid["pour"]["connected_pads"], 2);
+    let (_, solid_gerber, solid_png, solid_board) = preview_and_fab(&mut mcp, 3, Side::Top, true);
+    assert!(gerber_at(&solid_gerber.regions, 3650.0, 4650.5));
+    assert!(!gerber_at(&solid_gerber.regions, 16500.0, 4650.5));
+    assert_eq!(
+        pixel(&solid_png, &solid_board, Side::Top, [3650, 4650]),
+        [225, 161, 83]
+    );
+
+    let (raised, _) = mcp.tool("apply", json!({"revision":3,"edits":[
+        {"op":"net_class","name":"power","revision":2,"trace_width":0.6,"clearance":0.45,"via_land":1.0,"via_drill":0.5}
+    ]}));
+    assert_eq!(raised["revision"], 4);
+    let (rules, _) = mcp.tool("inspect", json!({"view":"rules"}));
+    let rules = report(&rules);
+    let violations = rules["issues"].as_array().unwrap();
+    for (code, kind) in [("trace_width", "track/"), ("via_size", "via/")] {
+        assert!(
+            violations.iter().any(|issue| issue["code"] == code
+                && issue["net"] == "POWER"
+                && issue["items"][0].as_str().unwrap().starts_with(kind)),
+            "{rules}"
+        );
+    }
+    let now = cli(
+        BIN,
+        "inspect",
+        &project,
+        &["4", artifacts.to_str().unwrap(), "--rules"],
+    );
+    assert_eq!(report(&now), rules);
+
+    let (failed, _) = mcp.tool("apply", json!({"revision":4,"edits":[
+        {"op":"copper_pour","net":"GND","layer":"top","min":[30,0],"max":[34,16],"connection":"solid"}
+    ]}));
+    assert!(
+        failed["pour"]["failure"]
+            .as_str()
+            .unwrap()
+            .contains("edge setback")
+    );
+    let (draft, _) = mcp.tool("export", json!({"revision":5,"format":"fab"}));
+    assert_eq!(draft["check_status"], "fail");
+    let files = zip(&draft);
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    assert_eq!(manifest["source_revision"], 5);
+    assert_eq!(
+        manifest["copper_pour"]["failure"],
+        failed["pour"]["failure"]
+    );
+    assert!(
+        manifest["checks"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "pour_fill_failed"
+                && issue["reason"] == failed["pour"]["failure"])
+    );
+    assert!(
+        read_gerber(&files["copper-top.gbr"], board.outline.unwrap(), Side::Top)
+            .regions
+            .is_empty()
+    );
+
+    let (undone, _) = mcp.tool("tx", json!({"action":"undo","revision":5}));
+    assert_eq!(undone["revision"], 6);
+    let (head, _) = mcp.tool("inspect", json!({"view":"pour"}));
+    assert_eq!(head["pour"]["failure"], Value::Null);
+    let historical = cli(
+        BIN,
+        "export",
+        &project,
+        &["1", artifacts.to_str().unwrap(), "--fab"],
+    );
+    assert_eq!(bytes(&historical, "zip"), thermal_zip);
+    let historical_cli = cli(
+        BIN,
+        "inspect",
+        &project,
+        &["1", artifacts.to_str().unwrap(), "--pour"],
+    );
+    let (historical_mcp, _) = mcp.tool("inspect", json!({"revision":1,"view":"pour"}));
+    assert_eq!(report(&historical_cli), report(&historical_mcp));
+    mcp.close();
+}
+
+#[test]
+fn manual_copper_uses_the_stricter_clearance_and_preserves_board_minima() {
+    use etchline::{model::edit, parts};
+    let mut board = Board::default();
+    for change in
+        serde_json::from_str::<Vec<_>>(include_str!("../fixtures/copper-pour.json")).unwrap()
+    {
+        edit(&mut board, change, parts::get).unwrap();
+    }
+    let apply = |board: &mut Board, change: Value| {
+        edit(board, serde_json::from_value(change).unwrap(), parts::get)
+    };
+    apply(
+        &mut board,
+        json!({"op":"track","id":"near","net":"CONTROL","side":"bottom",
+        "from":[6,6.48],"to":[9,6.48],"width":0.2}),
+    )
+    .unwrap();
+    apply(
+        &mut board,
+        json!({"op":"via","id":"small","net":"POWER","at":[14,9],
+        "diameter":0.6,"drill":0.3}),
+    )
+    .unwrap();
+    apply(
+        &mut board,
+        json!({"op":"via","id":"legacy-minimum","net":"GND","at":[1,9],
+        "diameter":0.5,"drill":0.25}),
+    )
+    .unwrap();
+    let issues = geometry::check(&board);
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == "clearance" && issue.items == ["track/near", "track/fast"])
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == "via_size" && issue.items == ["via/small"])
+    );
+    assert!(
+        !issues
+            .iter()
+            .any(|issue| issue.items.iter().any(|item| item == "via/legacy-minimum"))
+    );
+    let before = board.clone();
+    assert!(
+        apply(
+            &mut board,
+            json!({"op":"net_class","name":"power","revision":1,
+        "trace_width":0.5,"clearance":0.35,"via_land":0.9,"via_drill":0.45})
+        )
+        .is_err()
+    );
+    assert!(
+        apply(
+            &mut board,
+            json!({"op":"net_class","name":"power","revision":2,
+        "trace_width":0.5,"clearance":0.35,"via_land":0.65,"via_drill":0.45})
+        )
+        .is_err()
+    );
+    assert_eq!(board, before);
+    apply(
+        &mut board,
+        json!({"op":"assign_net_class","net":"POWER","class":"control"}),
+    )
+    .unwrap();
+    assert_eq!(board.net_rules("POWER").trace_width, 200);
+    assert_eq!(board.net_assignments.len(), 3);
+    apply(
+        &mut board,
+        json!({"op":"assign_net_class","net":"POWER","class":"default"}),
+    )
+    .unwrap();
+    assert_eq!(board.routing_via("POWER"), [600, 300]);
+    assert_eq!(board.net_assignments.len(), 2);
+}
+
+#[test]
+fn point_contact_between_islands_does_not_connect_ground_pads() {
+    use etchline::{model::edit, parts};
+    let mut board = Board::default();
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[10,10]},
+        {"op":"keepout","id":"top-left","min":[0,0],"max":[4.85,4.85]},
+        {"op":"keepout","id":"bottom-right","min":[5.15,5.15],"max":[10,10]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Test land","source":"Etchline fixture",
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[8,2],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+        {"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[10,10],"connection":"solid"}
+    ]);
+    for change in serde_json::from_value::<Vec<_>>(edits).unwrap() {
+        edit(&mut board, change, parts::get).unwrap();
+    }
+    let fill = etchline::pour::fill(&board).unwrap();
+    assert!(fill.failure.is_none());
+    assert_eq!(fill.regions.len(), 2);
+    assert_eq!(
+        fill.connected_pads,
+        BTreeSet::from(["A.1".into(), "B.1".into()])
+    );
+    assert!(
+        geometry::check(&board)
+            .iter()
+            .any(|issue| issue.code == "unconnected" && issue.net.as_deref() == Some("GND"))
+    );
+}
+
+#[test]
+#[ignore = "requires the editable eight-port sensor logger project"]
+fn sensor_logger_checkpoint() {
+    let run = Run::new("sensor");
+    let source = std::env::var_os("ETCHLINE_SENSOR_PROJECT").expect("set ETCHLINE_SENSOR_PROJECT");
+    let project = run.dir.join("sensor-logger.etch");
+    fs::copy(source, &project).unwrap();
+    let artifacts = run.dir.join("artifacts");
+    let transcript = File::create(run.dir.join("mcp-requests.jsonl")).unwrap();
+    let mut mcp = mcp::Session::spawn(BIN, &project, &artifacts, Some(transcript));
+    let (original, _) = mcp.tool("tx", json!({"action":"status"}));
+    assert_eq!(original["revision"], 32);
+    let (power, _) = mcp.tool(
+        "apply",
+        json!({"revision":32,
+        "route":"route 3V3 through 10,20",
+        "edits":[
+            {"op":"net_class","name":"power","revision":1,"trace_width":0.38,
+                "clearance":0.18,"via_land":0.78,"via_drill":0.45},
+            {"op":"net_class","name":"i2c","revision":1,"trace_width":0.22,
+                "clearance":0.15,"via_land":0.6,"via_drill":0.3},
+            {"op":"net_class","name":"rs485","revision":1,"trace_width":0.24,
+                "clearance":0.2,"via_land":0.68,"via_drill":0.35},
+            {"op":"assign_net_class","net":"3V3","class":"power"},
+            {"op":"assign_net_class","net":"SDA_UP","class":"i2c"},
+            {"op":"assign_net_class","net":"SCL_UP","class":"i2c"},
+            {"op":"assign_net_class","net":"RS_A","class":"rs485"},
+            {"op":"assign_net_class","net":"RS_B","class":"rs485"},
+            {"op":"via","id":"power-waypoint","net":"3V3","at":[10,20],"diameter":0.78,"drill":0.45}
+        ]}),
+    );
+    println!("sensor power route: {power}");
+    let (routes, _) = mcp.tool("apply", json!({"revision":33,"route":"route"}));
+    println!("sensor explicit router: {routes}");
+    let (filled, _) = mcp.tool(
+        "apply",
+        json!({"revision":34,"edits":[thermal_edit(Side::Bottom, [95.0,75.0])]}),
+    );
+    assert_eq!(filled["pour"]["failure"], Value::Null, "{filled}");
+    let (drc, _) = mcp.tool("inspect", json!({"revision":35}));
+    println!("sensor final DRC: {drc}; fill: {}", filled["pour"]);
+    let (rules, _) = mcp.tool("inspect", json!({"revision":35,"view":"rules"}));
+    assert_eq!(
+        report(&rules)["nets"]["3V3"]["minimums_um"]["via_land"],
+        780
+    );
+    let (fab, _, _, board) = preview_and_fab(&mut mcp, 35, Side::Bottom, false);
+    assert!(board.tracks.values().any(|track| track.net == "3V3"
+        && track.width == 380
+        && geometry::point_distance([10000, 20000], track.a, track.b) == 0.0));
+    let via = &board.vias["power-waypoint"];
+    assert_eq!(
+        (via.net.as_str(), via.diameter, via.drill),
+        ("3V3", 780, 450)
+    );
+    assert!(
+        geometry::check(&board)
+            .iter()
+            .all(|issue| issue.code == "unconnected"),
+        "sensor draft should contain only unresolved connectivity"
+    );
+    let cli_fab = cli(
+        BIN,
+        "export",
+        &project,
+        &["35", artifacts.to_str().unwrap(), "--fab"],
+    );
+    assert_eq!(bytes(&cli_fab, "zip"), fab);
+    let mut times = Vec::new();
+    for _ in 0..11 {
+        let started = Instant::now();
+        let fill = etchline::pour::fill(&board).unwrap();
+        times.push(started.elapsed());
+        assert!(fill.failure.is_none());
+    }
+    times.sort_unstable();
+    println!(
+        "sensor fill min {:?}, median {:?}, max {:?}",
+        times[0], times[5], times[10]
+    );
+    let (undone, _) = mcp.tool("tx", json!({"action":"undo","revision":35}));
+    assert_eq!(undone["revision"], 36);
+    let (head, _) = mcp.tool("inspect", json!({"view":"pour"}));
+    assert_eq!(head["pour"], Value::Null);
+    let (old, _) = mcp.tool("export", json!({"revision":35,"format":"fab"}));
+    assert_eq!(bytes(&old, "zip"), fab);
+    mcp.close();
+}
+
+#[test]
+#[ignore = "requires the existing USB-to-UART project and stripped silkscreen baseline"]
+fn existing_usb_revisions_export_byte_identical_fabrication() {
+    let run = Run::new("usb");
+    let usb = std::env::var_os("ETCHLINE_USB_PROJECT").expect("set ETCHLINE_USB_PROJECT");
+    let baseline =
+        std::env::var_os("ETCHLINE_SILKSCREEN_BASELINE").expect("set ETCHLINE_SILKSCREEN_BASELINE");
+    let project = run.dir.join("usb-uart.etch");
+    fs::copy(usb, &project).unwrap();
+    let artifacts = run.dir.join("current");
+    let baseline_dir = run.dir.join("baseline");
+    let mut mcp = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    for revision in [2, 3] {
+        let old = cli(
+            &baseline,
+            "export",
+            &project,
+            &[
+                &revision.to_string(),
+                baseline_dir.to_str().unwrap(),
+                "--fab",
+            ],
+        );
+        let (after, _) = mcp.tool("export", json!({"revision":revision,"format":"fab"}));
+        let old = bytes(&old, "zip");
+        let after = bytes(&after, "zip");
+        assert_eq!(old, after);
+        use sha2::{Digest, Sha256};
+        println!(
+            "USB-to-UART r{revision}: {:x} ({} bytes)",
+            Sha256::digest(&after),
+            after.len()
+        );
+    }
+    mcp.close();
+}
