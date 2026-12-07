@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 
+mod catalog;
+pub use catalog::Catalog;
 mod model;
 pub use model::{Model, ModelFormat};
 pub(crate) mod validate;
