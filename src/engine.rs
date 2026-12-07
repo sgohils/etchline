@@ -11,9 +11,12 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod library;
+
 pub struct Engine {
     project: PathBuf,
     artifacts: PathBuf,
+    catalogs: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -198,7 +201,41 @@ impl Engine {
             path.push(".artifacts");
             PathBuf::from(path)
         });
-        Self { project, artifacts }
+        Self {
+            project,
+            artifacts,
+            catalogs: Vec::new(),
+        }
+    }
+
+    pub fn with_catalogs(mut self, catalogs: Vec<PathBuf>) -> Result<Self> {
+        if catalogs.is_empty() {
+            return Ok(self);
+        }
+        if catalogs.len() > 16 {
+            return Err("configure at most 16 catalogs".into());
+        }
+        let mut reserved = file_and_lock(&self.project)?.to_vec();
+        for catalog in catalogs {
+            let path = resolve_destination(&std::path::absolute(&catalog)?)?;
+            let [_, lock] = file_and_lock(&path)?;
+            if path.is_dir() {
+                return Err(format!("catalog path {} must be a file", catalog.display()).into());
+            }
+            if reserved
+                .iter()
+                .any(|other| overlaps(other, &path) || overlaps(other, &lock))
+            {
+                return Err(format!(
+                    "catalog path {} overlaps the project or another catalog",
+                    catalog.display()
+                )
+                .into());
+            }
+            self.catalogs.push(path.clone());
+            reserved.extend([path, lock]);
+        }
+        Ok(self)
     }
 
     fn output_path(&self, name: &str) -> Result<PathBuf> {
@@ -861,6 +898,19 @@ impl Engine {
             Ok(result)
         })
     }
+}
+
+fn file_and_lock(path: &Path) -> Result<[PathBuf; 2]> {
+    let mut lock = path.as_os_str().to_owned();
+    lock.push(".lock");
+    Ok([
+        resolve_destination(&std::path::absolute(path)?)?,
+        resolve_destination(&std::path::absolute(PathBuf::from(lock))?)?,
+    ])
+}
+
+fn overlaps(a: &Path, b: &Path) -> bool {
+    is_at_or_under(a, b) || is_at_or_under(b, a)
 }
 
 fn placement_summary(
