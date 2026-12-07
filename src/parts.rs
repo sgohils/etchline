@@ -1,5 +1,4 @@
 use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect, Result};
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
@@ -205,72 +204,5 @@ pub(crate) const MAX_QUERIES: usize = 8;
 pub(crate) const MAX_RESULTS: usize = 5;
 pub(crate) const DEFAULT_RESULTS: usize = 3;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Batch {
-    queries: Vec<String>,
-    limit: Option<usize>,
-    #[serde(default)]
-    pins: bool,
-    #[serde(default)]
-    source: bool,
-}
-
-impl Batch {
-    pub(crate) fn search(&self, board: &Board) -> Result<Value> {
-        let limit = self.limit.unwrap_or(DEFAULT_RESULTS);
-        if !(1..=MAX_QUERIES).contains(&self.queries.len()) {
-            return Err(format!("queries must contain 1 to {MAX_QUERIES} entries").into());
-        }
-        if !(1..=MAX_RESULTS).contains(&limit) {
-            return Err(format!("limit must be 1 to {MAX_RESULTS}").into());
-        }
-        let catalog: Vec<_> = catalog(board).collect();
-        let results: Vec<_> = self
-            .queries
-            .iter()
-            .map(|query| {
-                let text = query.trim().to_ascii_lowercase();
-                let terms: Vec<_> = text.split_whitespace().collect();
-                let mut ranked: Vec<_> = catalog
-                    .iter()
-                    .filter(|part| matches(part, &terms))
-                    .map(|part| (rank(part, &text, &terms), part))
-                    .collect();
-                ranked.sort_unstable_by(|(rank_a, a), (rank_b, b)| {
-                    rank_a
-                        .cmp(rank_b)
-                        .then_with(|| a.id.cmp(&b.id))
-                        .then_with(|| b.revision.cmp(&a.revision))
-                });
-                let parts: Vec<_> = ranked
-                    .into_iter()
-                    .take(limit)
-                    .map(|(_, part)| {
-                        let mut result = json!({"part":part.id,"library_revision":part.revision});
-                        if self.pins {
-                            result["pins"] = json!(pins(part));
-                        }
-                        if self.source {
-                            result["source"] = json!(part.source);
-                        }
-                        result
-                    })
-                    .collect();
-                json!({"query":query,"parts":parts})
-            })
-            .collect();
-        Ok(json!({"results":results}))
-    }
-}
-
-fn rank(part: &Footprint, query: &str, terms: &[&str]) -> u8 {
-    let id = part.id.to_ascii_lowercase();
-    if query == id || (part.id == "LED-5MM" && part.revision == 1 && query == "wp7113id") {
-        0
-    } else if id.starts_with(query) || terms.iter().all(|term| id.contains(term)) {
-        1
-    } else {
-        2
-    }
-}
+mod search;
+pub(crate) use search::Batch;

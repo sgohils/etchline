@@ -273,13 +273,21 @@ impl Engine {
         match name {
             "library" => self.library(args(input)?),
             "find" => {
+                let catalogs = self.open_catalogs()?;
                 if input.get("queries").is_some() {
                     let batch: parts::Batch = args(input)?;
-                    with_project(&self.project, false, |p| batch.search(p.board(p.head())?))
+                    with_project(&self.project, false, |p| {
+                        batch.search(p.board(p.head())?, &catalogs)
+                    })
                 } else {
                     let Find { query } = args(input)?;
                     with_project(&self.project, false, |p| {
-                        Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
+                        let board = p.board(p.head())?;
+                        if catalogs.is_empty() && board.library.is_empty() {
+                            Ok(json!({"parts": parts::find(board, &query)}))
+                        } else {
+                            parts::Batch::legacy(board, &catalogs, query)
+                        }
                     })
                 }
             }

@@ -201,6 +201,10 @@ pub(crate) fn define(
 }
 
 impl Definition {
+    pub(crate) fn pins_json(&self) -> serde_json::Value {
+        serde_json::json!(self.pins)
+    }
+
     pub(crate) fn validate_mapping(&self, footprint: &crate::model::Footprint) -> Result<()> {
         self.validate()?;
         if self.pins.len() > 512 {
