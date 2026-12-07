@@ -3,6 +3,8 @@ mod mcp;
 #[path = "support/report.rs"]
 mod report;
 
+#[path = "controls/placement.rs"]
+mod placement;
 #[path = "controls/ratsnest.rs"]
 mod ratsnest;
 
@@ -78,4 +80,13 @@ fn apply(session: &mut mcp::Session, revision: u64, edits: Value) -> Value {
 
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
+}
+
+fn movement(id: &str, at: [f64; 2], rotation: u16, side: &str) -> Value {
+    json!({"id":id,"at":at,"rotation":rotation,"side":side})
+}
+
+fn move_edit(mut movement: Value) -> Value {
+    movement["op"] = json!("move_component");
+    movement
 }
