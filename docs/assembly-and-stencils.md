@@ -1,0 +1,53 @@
+# Assembly variants and stencils
+
+To define two variants at the current revision, submit these edits in one `apply` batch. A variant edit replaces that variant’s full map. An empty map populates all eligible components. References must exist at the selected revision.
+
+```json
+[
+  {"op":"assembly_variant","name":"full","populate":{}},
+  {"op":"assembly_variant","name":"partial","populate":{"C2":false}}
+]
+```
+
+Set a footprint pad's defaults in its `apertures` object. Each placed pad inherits those settings. A `pad_apertures` edit replaces the pad’s saved override. Omitted fields inherit the footprint default. To reset the whole override, pass `"settings":{}`.
+
+```json
+{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}}
+```
+
+Expansions are signed distances per edge in millimeters with micrometer precision. Etchline adjusts the diameter of a circle or the width of a capsule by twice the expansion and keeps its center or centerline fixed. Use `paste_enabled:false` to omit an eligible aperture deliberately. Use `mask_enabled:false` to omit a pad’s mask opening. A mask edit that collapses an enabled opening fails during apply. An invalid or unsupported enabled paste aperture fails opt-in stencil export and paste preview with the component and pad ID.
+
+Run `inspect PROJECT --pads` for the effective pad settings and `inspect PROJECT --assembly` for the saved population maps. MCP accepts the views `pads` and `assembly`. The `assembly` help topic also shows the edit and export arguments.
+
+```powershell
+etchline export board.etch 3 artifacts --fab --variant full --stencil
+etchline export board.etch 3 artifacts --fab --variant partial --stencil
+etchline export board.etch 3 artifacts --paste --side top --variant partial
+etchline export board.etch 3 artifacts --paste --side bottom --variant partial
+etchline export board.etch 3 artifacts --mask --side top
+```
+
+The matching MCP fabrication request is `{"format":"fab","revision":3,"variant":"partial","stencil":true}`. Use `{"format":"paste","side":"bottom","variant":"partial"}` or `{"format":"mask","side":"top"}` for SVG previews. Bottom SVGs show the board turned over. Gerber X2 paste layers use the same unmirrored top-view coordinate system as copper and drills. The mask SVGs and silkscreen clearance checks use the effective mask openings from the same geometry as the Gerbers.
+
+Stencil generation covers populated SMD pads on their component’s mounted side. Through-hole parts stay in the BOM for hand placement when populated. Bare lands and wire terminations stay in the board files and are excluded from assembly tables and paste. Vias and mechanical features have no automatic paste. A board with apertures on only one side has one paste Gerber. The manifest lists the source revision, selected variant, DNP references, emitted stencil layers, and pad IDs whose eligible apertures were explicitly disabled.
+
+Without `--variant`, all eligible parts are populated. Without `--stencil`, the ZIP contains the usual board and assembly files. Existing project files open directly. Stencil geometry uses Etchline’s circles and capsules. KiCad paste-layer assignments and margins are outside the import subset, and stencil export does not check stencil thickness or aperture spacing. Mask and paste review uses the dedicated SVGs. The board PNG and standard SVG show copper, and GLB uses a simplified mask material.
+
+## Rust verification
+
+Run from the repository root with the pinned Rust toolchain. The test uses a fresh output directory and retains both USB-to-UART variants, the bottom-side fixture, the previews, and the MCP request transcript.
+
+```powershell
+$env:ETCHLINE_ASSEMBLY_DEMO_DIR = ".dev/assembly-and-stencils-$([guid]::NewGuid())"
+cargo test --locked --test assembly_stencils -- --nocapture
+Remove-Item Env:ETCHLINE_ASSEMBLY_DEMO_DIR
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The revision 3 USB-to-UART exports passed fabrication checks. The full variant had four placement rows and 34 top paste apertures. Marking `C2` DNP removed its placement row and two apertures, and reduced the capacitor quantity from three to two. Copper, mask, drill, and profile members matched byte for byte. The Rust test compares the CLI and MCP archives and previews, and repeats exports of both variants.
+
+The independent Rust `gerber_parser` reader checks X2 side and polarity attributes, metric 4.6 coordinates, aperture sizes, and flash or stroke positions. It compares the USB-to-UART paste with every expected project pad and the top SVG. In the rotated bottom-side fixture it reads a 0.800 mm capsule and a 0.400 mm circle at the expected unmirrored coordinates. The bottom preview mirrors those positions. The fixture confirms that the disabled aperture, through-hole pads, and mechanical hole are absent from paste, and that expanding the bottom mask opening triggers the intended silkscreen clearance finding. The test also covers invalid and unsupported apertures, unknown references, history, and undo.
+
+The default USB-to-UART revision 2 archive from the preceding checkpoint and the archive re-exported from a copy of that checkpoint’s project both had SHA-256 `bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245`.

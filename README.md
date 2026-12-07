@@ -147,7 +147,7 @@ GitHub Actions builds and smoke-tests archives for Windows x86-64, macOS ARM64 a
 
 Append `--fab` to `export PROJECT [REVISION [ARTIFACT_DIR]]`, or call the MCP `export` tool with `{"format":"fab","revision":2}`. Omit the revision to export head. The result includes the absolute ZIP path, revision, check status, and issue count. Failed checks add an issue summary by code and produce a `board-rN-fab-draft.zip`. The default export writes the PNG and native project.
 
-- Gerber X2 includes top and bottom copper, pad and mechanical-hole mask openings, and the rectangular profile. Each side with silkscreen artwork gets a legend layer. The manifest records unused legend layers as omissions. The profile centerline defines the board dimensions. Mask openings use nominal pad or hole diameter with zero expansion. Routing vias are tented on both sides.
+- Gerber X2 includes top and bottom copper, pad and mechanical-hole mask openings, and the rectangular profile. Each side with silkscreen artwork gets a legend layer. The manifest records unused legend layers as omissions. The profile centerline defines the board dimensions. Pad mask openings default to nominal size and support per-pad adjustments. Mechanical holes use nominal openings and routing vias are tented on both sides.
 - Plated pad drills and via drills go in `plated.drl`. Standalone `hole` edits define non-plated mechanical holes and go in `non-plated.drl`. Tools are sorted by diameter. A plating group with over 99 diameters continues in numbered files, with a fresh tool table in each file.
 - Gerber, drill, and placement coordinates are in millimeters from the lower-left outline corner, X right and Y up as viewed from the top. Bottom layers use the same frame. Gerber uses metric 4.6 coordinates and drill uses absolute, explicit decimals with three fractional digits. An outline-free draft uses native zero as the origin.
 - The BOM groups by part ID, library revision, package, and mounting type. It includes hand-mounted through-hole components. The placement CSV includes SMD components at their native footprint anchor, with separate side and rotation columns. Rotation is counterclockwise in the top-view coordinate frame after the native bottom-side local-X mirror. If native rotation is 90°, placement rotation is 270° on either side.
@@ -155,6 +155,10 @@ Append `--fab` to `export PROJECT [REVISION [ARTIFACT_DIR]]`, or call the MCP `e
 - `manifest.json` records the source revision, origin, files and omissions, unsupported geometry, and full rule-check issues. Exporting the same revision produces the same ZIP bytes. The exporter stages the archive beside its destination and publishes it after writing all members.
 
 The exporter runs offline. KiCad is optional. See the retained run results and commands in [Fabrication verification](docs/fabrication-verification.md).
+
+### Assembly variants and stencils
+
+Define named variants with an `assembly_variant` edit. Its `populate` map defaults to true for eligible components. Export with `--fab --variant NAME --stencil` to get matching assembly tables and paste Gerbers in one ZIP. Use `--paste --side top|bottom` for a paste SVG and `--mask --side top|bottom` for a mask SVG. [Assembly and stencil commands and verification](docs/assembly-and-stencils.md)
 
 ## Commands and project behavior
 

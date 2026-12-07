@@ -1,0 +1,12 @@
+[
+  {"op":"outline","min":[-3,2],"max":[17,16]},
+  {"op":"footprint","id":"STENCIL","revision":1,"description":"Bottom-side stencil fixture","source":"Etchline verification","assembly":"smd","pads":{
+    "1":{"at":[-1,-0.5],"end":[0,-0.5],"diameter":0.6,"apertures":{"mask_expansion":0.05,"paste_expansion":0.1}},
+    "2":{"at":[1,-0.5],"diameter":0.6,"apertures":{"paste_expansion":-0.1}},
+    "3":{"at":[1,1.5],"diameter":0.6,"apertures":{"paste_expansion":-1,"paste_enabled":false}}
+  }},
+  {"op":"place","id":"M1","part":"STENCIL","library_revision":1,"at":[4,8],"rotation":90,"side":"bottom"},
+  {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+  {"op":"hole","id":"H1","at":[12,5],"diameter":1},
+  {"op":"silk_line","id":"mask-probe","side":"bottom","from":[5.05,9],"to":[5.05,9],"width":0.15}
+]
