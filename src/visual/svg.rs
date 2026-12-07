@@ -37,11 +37,35 @@ pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>) -> Result<()>
     );
     let at = |p| frame.position(view.position(p)).map(mm);
     let items = geometry::items(board);
+    let fill = board
+        .pour
+        .as_ref()
+        .filter(|pour| view.includes(pour.layer))
+        .and_then(|pour| crate::pour::fill_items(board, &items).map(|fill| (pour.layer, fill)));
     let faces = [(Side::Bottom, "bottom"), (Side::Top, "top")]
         .into_iter()
         .filter(|&(side, _)| view.includes(side));
     for (side, name) in faces.clone() {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
+        if let Some((_, fill)) = fill.as_ref().filter(|(layer, _)| *layer == side) {
+            let color = preview::hex(preview::pour_color(side));
+            for region in &fill.regions {
+                write!(
+                    svg,
+                    r#"<path data-item="pour" fill="{color}" fill-rule="evenodd" d=""#
+                )?;
+                for contour in &region.contours_um {
+                    let [x, y] = at(contour[0]);
+                    write!(svg, " M {x} {y}")?;
+                    for &point in &contour[1..] {
+                        let [x, y] = at(point);
+                        write!(svg, " L {x} {y}")?;
+                    }
+                    svg.push_str(" Z");
+                }
+                svg.push_str("\"/>\n");
+            }
+        }
         for item in items
             .iter()
             .filter(|item| item.copper.side.is_none_or(|value| value == side))

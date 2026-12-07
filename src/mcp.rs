@@ -70,6 +70,10 @@ fn full_tools() -> Value {
             "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
         edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
+        edit("copper_pour",json!({"net":name,"layer":side,"min":point,"max":point,
+            "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
+            &["net","layer","min","max","connection"]),
+        edit("delete_copper_pour",json!({}), &[]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
@@ -93,7 +97,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour"]},
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -175,7 +179,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -193,6 +197,14 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 {"op":"assign_net_class","net":"3V3","class":"power"}]},
             "revision":"Define a higher class revision to update assigned nets. Inspect rules for affected existing copper. Assign default to reset a net.",
             "route":{"revision":3,"edits":[{"op":"clear_route","net":"3V3"}],"route":"route 3V3"}
+        }),
+        "copper_pour" => json!({
+            "review":{"view":"pour"},
+            "example":{"revision":3,"edits":[{"op":"copper_pour","net":"GND","layer":"bottom",
+                "min":[0,0],"max":[38,27],"connection":"thermal","thermal_gap":0.25,"spoke_width":0.25}]},
+            "edit":"Set the full definition to replace the single pour. For solid connections omit the thermal dimensions. Use delete_copper_pour to remove it.",
+            "routing":"Routing works on explicit copper first. The pour is recalculated from the resulting revision. Review final connectivity using inspect.",
+            "units":"Native top-view mm. The fill report contains contours in micrometers."
         }),
         "silkscreen" => json!({
             "units":"Native top-view mm. Text anchors use the top of the capital strokes. Bottom text is mirrored before clockwise rotation.",

@@ -57,6 +57,13 @@ pub(crate) fn copper(item: &Item<'_>, side: Side) -> Color {
     }
 }
 
+pub(crate) fn pour_color(side: Side) -> Color {
+    match side {
+        Side::Top => TOP,
+        Side::Bottom => BOTTOM,
+    }
+}
+
 pub(crate) fn reference_color(side: Side) -> Color {
     match side {
         Side::Top => REFERENCE,

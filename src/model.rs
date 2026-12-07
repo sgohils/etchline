@@ -221,6 +221,8 @@ pub struct Board {
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_assignments: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pour: Option<crate::pour::Pour>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk: BTreeMap<String, SilkLine>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -317,6 +319,8 @@ pub enum Edit {
         net: String,
         class: String,
     },
+    CopperPour(crate::pour::PourEdit),
+    DeleteCopperPour,
     GenerateSchematic,
     RelayoutSchematic,
     DefineSymbol {
@@ -500,6 +504,8 @@ pub(crate) fn edit_with_report(
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
+        Edit::CopperPour(pour) => pour.put(board)?,
+        Edit::DeleteCopperPour => board.pour = None,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {

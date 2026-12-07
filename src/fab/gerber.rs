@@ -1,6 +1,7 @@
 use super::{Frame, mm};
-use crate::geometry;
+use crate::geometry::{self, Item};
 use crate::model::{Board, Point, Rect, Side};
+use crate::pour::Fill;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -12,8 +13,23 @@ struct Stroke {
 }
 
 pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
-    let strokes: Vec<_> = geometry::items(board)
-        .into_iter()
+    let items = geometry::items(board);
+    let fill = board
+        .pour
+        .as_ref()
+        .filter(|pour| pour.layer == side)
+        .and_then(|_| crate::pour::fill_items(board, &items));
+    copper_layer(&items, frame, side, fill.as_ref())
+}
+
+pub(crate) fn copper_layer(
+    items: &[Item<'_>],
+    frame: Frame,
+    side: Side,
+    fill: Option<&Fill>,
+) -> String {
+    let strokes: Vec<_> = items
+        .iter()
         .map(|item| item.copper)
         .filter(|copper| copper.side.is_none() || copper.side == Some(side))
         .map(|copper| Stroke {
@@ -26,7 +42,23 @@ pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
         Side::Top => "Copper,L1,Top",
         Side::Bottom => "Copper,L2,Bot",
     };
-    write(frame, function, "Positive", &strokes)
+    let mut output = write(frame, function, "Positive", &strokes);
+    if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
+        output.truncate(output.len() - "M02*\n".len());
+        for region in &fill.regions {
+            for contour in &region.gerber_regions {
+                let [x, y] = frame.point(contour[0]).map(|um| um * 1000);
+                writeln!(output, "G36*\nX{x}Y{y}D02*").unwrap();
+                for &point in contour.iter().skip(1).chain(&contour[..1]) {
+                    let [x, y] = frame.point(point).map(|um| um * 1000);
+                    writeln!(output, "X{x}Y{y}D01*").unwrap();
+                }
+                output.push_str("G37*\n");
+            }
+        }
+        output.push_str("M02*\n");
+    }
+    output
 }
 
 pub fn profile(outline: Rect, frame: Frame) -> String {

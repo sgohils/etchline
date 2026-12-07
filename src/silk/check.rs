@@ -123,6 +123,7 @@ pub(crate) fn issues(board: &Board, artwork: &[Marking<'_>]) -> Vec<Issue> {
                 .map(str::to_owned)
                 .collect();
             issues.push(Issue {
+                reason: None,
                 code,
                 net: None,
                 items,

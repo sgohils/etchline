@@ -178,8 +178,7 @@ impl Connectivity {
                     && first.copper.near(second.copper, 0.0)
                     && first.copper.gap(second.copper) <= 1e-7
                 {
-                    let root = connectivity.root(i);
-                    connectivity.parents[root] = connectivity.root(j);
+                    connectivity.join(i, j);
                 }
             }
         }
@@ -191,6 +190,19 @@ impl Connectivity {
             index = self.parents[index];
         }
         index
+    }
+
+    fn join(&mut self, first: usize, second: usize) {
+        let root = self.root(first);
+        self.parents[root] = self.root(second);
+    }
+
+    pub(crate) fn join_contacts(&mut self, contacts: &[usize]) {
+        if let Some((&first, rest)) = contacts.split_first() {
+            for &other in rest {
+                self.join(other, first);
+            }
+        }
     }
 }
 
@@ -204,16 +216,39 @@ pub struct Issue {
     pub at_um: Option<Point>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<Side>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<&'static str>,
 }
 
 pub fn check(board: &Board) -> Vec<Issue> {
-    check_with_silk(board, &crate::silk::artwork(board))
+    let items = items(board);
+    let fill = crate::pour::fill_items(board, &items);
+    check_snapshot(board, &crate::silk::artwork(board), &items, fill.as_ref())
 }
 
-pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>]) -> Vec<Issue> {
-    let items = items(board);
-    let connectivity = Connectivity::new(&items);
+pub(crate) fn check_snapshot(
+    board: &Board,
+    artwork: &[crate::silk::Marking<'_>],
+    items: &[Item<'_>],
+    fill: Option<&crate::pour::Fill>,
+) -> Vec<Issue> {
+    let mut connectivity = Connectivity::new(items);
     let mut issues = Vec::new();
+    if let Some(fill) = fill {
+        for region in &fill.regions {
+            connectivity.join_contacts(&region.contacts);
+        }
+        if let (Some(reason), Some(pour)) = (fill.failure, &board.pour) {
+            issues.push(Issue {
+                code: "pour_fill_failed",
+                net: Some(pour.net.clone()),
+                items: vec!["pour".into()],
+                at_um: None,
+                side: Some(pour.layer),
+                reason: Some(reason),
+            });
+        }
+    }
     let mut add = |code, net: Option<&str>, items| {
         issues.push(Issue {
             code,
@@ -221,6 +256,7 @@ pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>
             items,
             at_um: None,
             side: None,
+            reason: None,
         })
     };
     if board.outline.is_none() {
@@ -244,7 +280,7 @@ pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>
                 );
             }
         }
-        for item in &items {
+        for item in items {
             if extent.near(item.copper, CLEARANCE) && extent.gap(item.copper) < CLEARANCE - 1e-7 {
                 add(
                     "hole_copper_clearance",

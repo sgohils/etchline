@@ -7,6 +7,7 @@ mod import;
 pub mod mcp;
 pub mod model;
 pub mod parts;
+pub mod pour;
 pub mod project;
 pub mod router;
 pub mod rules;

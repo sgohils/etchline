@@ -72,6 +72,47 @@ impl Raster {
         }
     }
 
+    fn region(&mut self, contours: &[Vec<Point>], color: Color) {
+        let paths: Vec<Vec<_>> = contours
+            .iter()
+            .map(|path| {
+                path.iter()
+                    .map(|&p| {
+                        let native = self.view.position(p);
+                        std::array::from_fn::<_, 2, _>(|i| {
+                            f64::from(native[i] - self.view.outline.min[i]) * self.scale
+                                + f64::from(self.offset[i])
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        let (low, high) = paths[0]
+            .iter()
+            .map(|p| p[1])
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), y| {
+                (low.min(y), high.max(y))
+            });
+        let mut crossings = Vec::new();
+        for y in low.ceil() as i32..high.ceil() as i32 {
+            let row = f64::from(y);
+            crossings.clear();
+            for path in &paths {
+                for (&[ax, ay], &[bx, by]) in path.iter().zip(path.iter().cycle().skip(1)) {
+                    if (ay > row) != (by > row) {
+                        crossings.push(ax + (row - ay) * (bx - ax) / (by - ay));
+                    }
+                }
+            }
+            crossings.sort_unstable_by(f64::total_cmp);
+            for ends in crossings.as_chunks::<2>().0 {
+                for x in ends[0].ceil() as i32..ends[1].ceil() as i32 {
+                    self.pixel(x, y, color);
+                }
+            }
+        }
+    }
+
     fn text(&mut self, [x, y]: Point, text: &str, color: Color, zoom: i32) {
         for (i, character) in text.chars().enumerate() {
             let Some(glyph) = BASIC_FONTS.get(character) else {
@@ -174,10 +215,20 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
         }
     }
     let items = geometry::items(board);
+    let fill = board
+        .pour
+        .as_ref()
+        .filter(|pour| view.includes(pour.layer))
+        .and_then(|pour| crate::pour::fill_items(board, &items).map(|fill| (pour.layer, fill)));
     for side in [Side::Bottom, Side::Top]
         .into_iter()
         .filter(|&side| view.includes(side))
     {
+        if let Some((_, fill)) = fill.as_ref().filter(|(layer, _)| *layer == side) {
+            for region in &fill.regions {
+                canvas.region(&region.contours_um, preview::pour_color(side));
+            }
+        }
         for item in items.iter().filter(|item| item.copper.side == Some(side)) {
             canvas.shape(item.copper, preview::copper(item, side));
         }

@@ -80,6 +80,7 @@ enum InspectView {
     Erc,
     Silkscreen,
     Rules,
+    Pour,
 }
 
 #[derive(Deserialize)]
@@ -282,6 +283,10 @@ impl Engine {
                         Some(InspectView::Rules) => {
                             let path = self.output_path(&format!("rules-r{revision}.json"))?;
                             return crate::rules::report(board, revision, &path);
+                        }
+                        Some(InspectView::Pour) => {
+                            let path = self.output_path(&format!("pour-r{revision}.json"))?;
+                            return crate::pour::report(board, revision, &path);
                         }
                         None | Some(InspectView::Board) => None,
                     };
@@ -548,7 +553,11 @@ impl Engine {
                 }
                 result["silk_references"] = summary;
             }
-            board_sync_summary(p.board(p.head())?, &mut result);
+            let board = p.board(revision)?;
+            if let Some(fill) = crate::pour::fill(board) {
+                result["pour"] = crate::pour::summary(Some(&fill));
+            }
+            board_sync_summary(board, &mut result);
             Ok(result)
         })
     }

@@ -67,7 +67,9 @@ impl Bundle {
         let Snapshot { revision, board } = snapshot;
         let frame = Frame::new(board.outline);
         let artwork = crate::silk::artwork(board);
-        let mut issues = geometry::check_with_silk(board, &artwork);
+        let items = geometry::items(board);
+        let fill = crate::pour::fill_items(board, &items);
+        let mut issues = geometry::check_snapshot(board, &artwork, &items, fill.as_ref());
         let mut files = BTreeMap::new();
         let mut omitted = BTreeMap::new();
         for (side, copper, mask, silk) in [
@@ -79,7 +81,13 @@ impl Bundle {
                 "silk-bottom.gbr",
             ),
         ] {
-            files.insert(copper.into(), gerber::copper(board, frame, side));
+            let regions = fill
+                .as_ref()
+                .filter(|_| board.pour.as_ref().is_some_and(|pour| pour.layer == side));
+            files.insert(
+                copper.into(),
+                gerber::copper_layer(&items, frame, side, regions),
+            );
             files.insert(mask.into(), gerber::mask(board, frame, side));
             record(
                 &mut files,
@@ -115,6 +123,7 @@ impl Bundle {
             items: vec![id.clone()],
             at_um: None,
             side: None,
+            reason: None,
         }));
         let tables = assembly::tables(board, frame);
         files.insert("bom.csv".into(), tables.bom);
@@ -127,7 +136,7 @@ impl Bundle {
             .map(String::as_str)
             .chain([manifest_name])
             .collect();
-        let manifest = json!({
+        let mut manifest = json!({
             "format": 1,
             "source_revision": revision,
             "status": if issues.is_empty() { "ready" } else { "draft" },
@@ -157,6 +166,9 @@ impl Bundle {
                 "issues": issues,
             },
         });
+        if fill.is_some() {
+            manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
+        }
         files.insert(
             manifest_name.into(),
             serde_json::to_string_pretty(&manifest)? + "\n",

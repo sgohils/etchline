@@ -1,0 +1,425 @@
+mod polygon;
+
+use crate::geometry::{self, Connectivity, Copper, Item, hole_extent};
+use crate::model::{Board, CLEARANCE, EDGE, Rect, Result, Side, size};
+use i_overlay::core::overlay_rule::OverlayRule;
+use polygon::{Path as Contour, Shape, boolean, bounds, corners, edges, obstacle, overlaps};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Connection {
+    Solid,
+    Thermal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pour {
+    pub net: String,
+    pub layer: Side,
+    pub bounds: Rect,
+    pub connection: Connection,
+    pub thermal_gap: Option<i32>,
+    pub spoke_width: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PourEdit {
+    net: String,
+    layer: Side,
+    min: [f64; 2],
+    max: [f64; 2],
+    connection: Connection,
+    thermal_gap: Option<f64>,
+    spoke_width: Option<f64>,
+}
+
+impl PourEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        board.require_net(&self.net)?;
+        let config = Pour {
+            net: self.net,
+            layer: self.layer,
+            bounds: Rect::from_mm(self.min, self.max)?,
+            connection: self.connection,
+            thermal_gap: self.thermal_gap.map(size).transpose()?,
+            spoke_width: self.spoke_width.map(size).transpose()?,
+        };
+        config.dimensions(board)?;
+        board.pour = Some(config);
+        Ok(())
+    }
+}
+
+impl Pour {
+    fn dimensions(&self, board: &Board) -> std::result::Result<Option<[i32; 2]>, &'static str> {
+        match (self.connection, self.thermal_gap, self.spoke_width) {
+            (Connection::Solid, None, None) => Ok(None),
+            (Connection::Thermal, Some(gap), Some(width)) => {
+                let rules = board.net_rules(&self.net);
+                if gap < rules.clearance || width < rules.trace_width {
+                    return Err(
+                        "thermal gap and spoke width must meet the net clearance and trace width",
+                    );
+                }
+                Ok(Some([gap, width]))
+            }
+            _ => {
+                Err("thermal connections require thermal_gap and spoke_width; omit them for solid")
+            }
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Region {
+    pub contours_um: Shape,
+    #[serde(skip)]
+    pub(crate) gerber_regions: Vec<Contour>,
+    #[serde(skip)]
+    pub(crate) contacts: Vec<usize>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Island {
+    pub bounds_um: Rect,
+    pub area_um2: f64,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct Fill {
+    pub regions: Vec<Region>,
+    pub removed_islands: Vec<Island>,
+    pub connected_pads: BTreeSet<String>,
+    pub thermal_spokes: BTreeMap<String, usize>,
+    pub failure: Option<&'static str>,
+}
+
+struct Obstacle {
+    path: Contour,
+    bounds: Rect,
+}
+
+impl Obstacle {
+    fn new(path: Contour) -> Self {
+        Self {
+            bounds: bounds(&path),
+            path,
+        }
+    }
+}
+
+fn clipped_bounds(config: &Pour, board: &Board) -> std::result::Result<Rect, &'static str> {
+    let outline = board.outline.ok_or("pour requires a board outline")?;
+    let area = Rect {
+        min: std::array::from_fn(|i| config.bounds.min[i].max(outline.min[i] + EDGE as i32)),
+        max: std::array::from_fn(|i| config.bounds.max[i].min(outline.max[i] - EDGE as i32)),
+    };
+    if (0..2).any(|i| area.min[i] >= area.max[i]) {
+        return Err("pour bounds have no area inside the board edge setback");
+    }
+    Ok(area)
+}
+
+fn contains_rect(outer: Rect, inner: Rect) -> bool {
+    (0..2).all(|i| outer.min[i] <= inner.min[i] && outer.max[i] >= inner.max[i])
+}
+
+fn layer(config: &Pour, item: &Item<'_>) -> bool {
+    item.copper.side.is_none_or(|side| config.layer == side)
+}
+
+fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
+    item.net == Some(&config.net) && !item.id.contains('/')
+}
+
+fn bore(item: &Item<'_>) -> Option<Copper> {
+    item.drill.map(|drill| Copper {
+        b: item.copper.a,
+        radius: f64::from(drill) / 2.0,
+        side: None,
+        ..item.copper
+    })
+}
+
+fn rules<'a>(
+    board: &'a Board,
+    config: &'a Pour,
+    items: &'a [Item<'a>],
+) -> impl Iterator<Item = (Copper, f64)> + 'a {
+    board
+        .holes
+        .values()
+        .map(|hole| (hole_extent(hole), CLEARANCE))
+        .chain(
+            items
+                .iter()
+                .filter(|item| layer(config, item) && item.net != Some(&config.net))
+                .map(|item| {
+                    (
+                        item.copper,
+                        board.copper_clearance(Some(&config.net), item.net),
+                    )
+                }),
+        )
+        .chain(items.iter().filter_map(bore).map(|hole| (hole, 0.0)))
+}
+
+fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
+    let box_extent = |rect: Rect| Copper {
+        a: rect.min,
+        b: rect.max,
+        radius: 0.0,
+        side: None,
+    };
+    if !copper.near(box_extent(extent), limit) {
+        return f64::INFINITY;
+    }
+    if [copper.a, copper.b].into_iter().any(|point| {
+        polygon::contains(&shape[0], point)
+            && !shape[1..].iter().any(|hole| polygon::contains(hole, point))
+    }) {
+        return -copper.radius;
+    }
+    shape
+        .iter()
+        .flat_map(|path| edges(path))
+        .map(|(a, b)| Copper {
+            a,
+            b,
+            radius: 0.0,
+            side: None,
+        })
+        .filter(|edge| copper.near(*edge, limit))
+        .map(|edge| copper.gap(edge))
+        .fold(f64::INFINITY, f64::min)
+}
+
+fn spoke_rects(copper: Copper, relief: Rect, width: i32) -> impl Iterator<Item = Rect> {
+    let center = std::array::from_fn(|i| (copper.a[i] + copper.b[i]) / 2);
+    (0..2).flat_map(move |axis| {
+        let across = 1 - axis;
+        [relief.min[axis] - width, relief.max[axis] + width].map(move |end| {
+            let mut rect = Rect {
+                min: center,
+                max: center,
+            };
+            rect.min[axis] = end.min(center[axis]);
+            rect.max[axis] = end.max(center[axis]);
+            rect.min[across] -= width / 2;
+            rect.max[across] = rect.min[across] + width;
+            rect
+        })
+    })
+}
+
+fn thermals(
+    items: &[Item<'_>],
+    area: Rect,
+    hard: &[(Option<usize>, Obstacle)],
+    reliefs: &[(usize, Obstacle)],
+    width: i32,
+    report: &mut Fill,
+) -> Vec<Contour> {
+    let mut spokes = Vec::new();
+    for (index, relief) in reliefs {
+        let item = &items[*index];
+        let mut count = 0;
+        for rect in spoke_rects(item.copper, relief.bounds, width) {
+            if !contains_rect(area, rect) {
+                continue;
+            }
+            let candidate = corners(rect).to_vec();
+            let clips = hard
+                .iter()
+                .filter(|(owner, _)| *owner != Some(*index))
+                .map(|(_, obstacle)| obstacle)
+                .chain(
+                    reliefs
+                        .iter()
+                        .filter(|(owner, _)| owner != index)
+                        .map(|(_, relief)| relief),
+                )
+                .filter(|obstacle| overlaps(obstacle.bounds, rect))
+                .map(|obstacle| &obstacle.path);
+            if boolean([&candidate], clips, OverlayRule::Intersect).is_empty() {
+                spokes.push(candidate);
+                count += 1;
+            }
+        }
+        report.thermal_spokes.insert(item.id.clone(), count);
+    }
+    spokes
+}
+
+pub(crate) fn fill_items(board: &Board, items: &[Item<'_>]) -> Option<Fill> {
+    let config = board.pour.as_ref()?;
+    let mut report = Fill::default();
+    if let Err(reason) = compute(board, config, items, &mut report) {
+        report.failure = Some(reason);
+        report.regions.clear();
+        report.connected_pads.clear();
+    }
+    Some(report)
+}
+
+pub fn fill(board: &Board) -> Option<Fill> {
+    fill_items(board, &geometry::items(board))
+}
+
+fn compute(
+    board: &Board,
+    config: &Pour,
+    items: &[Item<'_>],
+    report: &mut Fill,
+) -> std::result::Result<(), &'static str> {
+    if !board.nets.contains_key(&config.net) {
+        return Err("pour net is absent from this board revision");
+    }
+    let area = clipped_bounds(config, board)?;
+    let thermal = config.dimensions(board)?;
+    let domain = corners(area).to_vec();
+    let keepouts = board.keepouts.values().map(|rect| {
+        corners(Rect {
+            min: rect.min.map(|v| v - CLEARANCE as i32),
+            max: rect.max.map(|v| v + CLEARANCE as i32),
+        })
+        .to_vec()
+    });
+    let mut hard: Vec<_> = keepouts
+        .chain(
+            board
+                .holes
+                .values()
+                .map(|hole| obstacle(hole_extent(hole), CLEARANCE)),
+        )
+        .chain(
+            items
+                .iter()
+                .filter(|item| layer(config, item) && item.net != Some(&config.net))
+                .map(|item| {
+                    obstacle(
+                        item.copper,
+                        board.copper_clearance(Some(&config.net), item.net),
+                    )
+                }),
+        )
+        .map(|path| (None, Obstacle::new(path)))
+        .collect();
+    hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
+        bore(item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
+    }));
+    let reliefs: Vec<_> = if let Some([gap, _]) = thermal {
+        items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| layer(config, item) && pad_on_net(config, item))
+            .map(|(i, item)| (i, Obstacle::new(obstacle(item.copper, f64::from(gap)))))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let hard_paths = || hard.iter().map(|(_, obstacle)| &obstacle.path);
+    let base = boolean(
+        [&domain],
+        hard_paths().chain(reliefs.iter().map(|(_, relief)| &relief.path)),
+        OverlayRule::Difference,
+    );
+    let shapes = if let Some([_, width]) = thermal {
+        let spokes = thermals(items, area, &hard, &reliefs, width, report);
+        boolean(
+            base.iter().flatten().chain(&spokes),
+            hard_paths(),
+            OverlayRule::Difference,
+        )
+    } else {
+        base
+    };
+    let mut connectivity = Connectivity::new(items);
+    let mut candidates = Vec::new();
+    for shape in shapes {
+        let extent = bounds(&shape[0]);
+        let contacts: Vec<_> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                item.net == Some(&config.net)
+                    && layer(config, item)
+                    && gap(&shape, extent, item.copper, 0.0) < -1e-7
+            })
+            .map(|(index, _)| index)
+            .collect();
+        connectivity.join_contacts(&contacts);
+        candidates.push((shape, extent, contacts));
+    }
+    let anchors: BTreeSet<_> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| pad_on_net(config, item))
+        .map(|(i, _)| connectivity.root(i))
+        .collect();
+    let mut connected_roots = BTreeSet::new();
+    for (shape, extent, contacts) in candidates {
+        if contacts
+            .first()
+            .is_none_or(|&i| !anchors.contains(&connectivity.root(i)))
+        {
+            report.removed_islands.push(Island {
+                bounds_um: extent,
+                area_um2: polygon::shape_area2(&shape) as f64 / 2.0,
+            });
+            continue;
+        }
+        if !contains_rect(area, extent)
+            || rules(board, config, items).any(|(copper, clearance)| {
+                gap(&shape, extent, copper, clearance) < clearance - 1e-7
+            })
+        {
+            return Err("computed copper violates an edge, drill, or copper clearance");
+        }
+        connected_roots.insert(connectivity.root(contacts[0]));
+        let gerber_regions = polygon::gerber_regions(&shape)?;
+        report.regions.push(Region {
+            contours_um: shape,
+            gerber_regions,
+            contacts,
+        });
+    }
+    if report.regions.is_empty() {
+        return Err("no filled copper connects to a pad on the selected net");
+    }
+    report.connected_pads = items
+        .iter()
+        .enumerate()
+        .filter(|(i, item)| {
+            pad_on_net(config, item) && connected_roots.contains(&connectivity.root(*i))
+        })
+        .map(|(_, item)| item.id.clone())
+        .collect();
+    Ok(())
+}
+
+pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    let fill = fill(board);
+    crate::project::publish_atomic(path, |out| {
+        serde_json::to_writer_pretty(
+            out,
+            &json!({"revision":revision,"pour_um":board.pour,"fill":fill}),
+        )?;
+        Ok(())
+    })?;
+    Ok(json!({"revision":revision,"report":path,"pour":summary(fill.as_ref())}))
+}
+
+pub(crate) fn summary(fill: Option<&Fill>) -> Value {
+    fill.map_or(Value::Null, |f| {
+        json!({
+            "regions":f.regions.len(),"removed_islands":f.removed_islands.len(),
+            "connected_pads":f.connected_pads.len(),"failure":f.failure
+        })
+    })
+}
