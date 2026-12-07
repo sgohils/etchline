@@ -16,6 +16,8 @@ pub struct CallError {
     pub(crate) expected_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) report: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) details: Option<serde_json::Value>,
 }
 
 impl CallError {
@@ -33,6 +35,7 @@ impl CallError {
             current_revision: None,
             expected_revision: None,
             report: None,
+            details: None,
         }
     }
 

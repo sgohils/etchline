@@ -1,4 +1,4 @@
-use crate::geometry::items;
+use crate::geometry::{Connectivity, items};
 use crate::model::{Board, Result};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -7,6 +7,14 @@ use std::collections::BTreeSet;
 pub(crate) struct ClearReport {
     pub net: String,
     pub retained: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct DetachedPad {
+    pub component: String,
+    pub pad: String,
+    pub net: String,
+    pub locked_objects: Vec<String>,
 }
 
 fn object(board: &Board, object: &str) -> Result<()> {
@@ -74,6 +82,45 @@ pub(crate) fn clear(board: &mut Board, net: String) -> Result<ClearReport> {
     board.vias.retain(|id, via| keep("via", id, &via.net));
     board.stale_routes.remove(&net);
     Ok(ClearReport { net, retained })
+}
+
+pub(crate) fn detached(before: &Board, after: &Board) -> Vec<DetachedPad> {
+    if before.locked_copper.is_empty() {
+        return Vec::new();
+    }
+    let old = items(before);
+    let new = items(after);
+    let old_fill = crate::pour::fill_items(before, &old);
+    let new_fill = crate::pour::fill_items(after, &new);
+    let old_connectivity = Connectivity::with_fill(&old, old_fill.as_ref());
+    let new_connectivity = Connectivity::with_fill(&new, new_fill.as_ref());
+    // A move preserves the item inventory and ordering (pad names and copper IDs).
+    let locked: Vec<_> = old
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| before.locked_copper.contains(&item.id))
+        .collect();
+    old.iter()
+        .enumerate()
+        .filter_map(|(index, pad)| {
+            let net = pad.net?;
+            let (component, _) = pad.id.split_once('.')?;
+            let locked_objects: Vec<_> = locked
+                .iter()
+                .filter(|(i, _)| {
+                    old_connectivity.root(*i) == old_connectivity.root(index)
+                        && new_connectivity.root(*i) != new_connectivity.root(index)
+                })
+                .map(|(_, item)| item.id.clone())
+                .collect();
+            (!locked_objects.is_empty()).then(|| DetachedPad {
+                component: component.into(),
+                pad: pad.id.clone(),
+                net: net.into(),
+                locked_objects,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn on_net(board: &Board, net: &str) -> BTreeSet<String> {

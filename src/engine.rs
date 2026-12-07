@@ -2,7 +2,7 @@ use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
-use crate::placement::Move;
+use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -473,7 +473,7 @@ impl Engine {
                 "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some(),"report":report}),
             );
         };
-        let (after, mut affected) = placement::candidate(board, movement)?;
+        let (after, mut affected, detached) = placement::candidate(board, movement)?;
         let courtyards = placement::courtyards(&after);
         let before_ratsnest = crate::ratsnest::Ratsnest::new(board);
         let after_ratsnest = crate::ratsnest::Ratsnest::new(&after);
@@ -510,14 +510,14 @@ impl Engine {
             &serde_json::to_vec(&json!({
                 "revision":revision,"component":movement.id,"moves":moves,"courtyards":courtyards,
                 "net_changes":placement::estimate_delta(&before,&next),
-                "copper_edge":copper_edge
+                "copper_edge":copper_edge,"locked_pad_conflicts":detached
             }))?,
         )?;
         let mut summary = json!({"revision":revision,"component":movement.id,
             "affected_nets":affected,"issue_count":courtyards.issues.len(),
             "copper_edge_issues":copper_edge.len(),"missing_courtyards":courtyards.missing,
             "outline_present":board.outline.is_some(),
-            "report":report});
+            "lock_conflicts":detached.len(),"report":report});
         if after.outline.is_some() {
             let name = report
                 .file_stem()
@@ -691,6 +691,9 @@ impl Engine {
                                 .at("edits")
                                 .at_revision(revision);
                             error.edit_index = Some(index);
+                            if let Some(locked) = cause.downcast_ref::<LockedMove>() {
+                                error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                            }
                             error
                         })?;
                     if report.references.is_some() {

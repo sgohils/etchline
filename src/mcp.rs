@@ -208,7 +208,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "movement":{"id":"U1","at":[16,9],"rotation":90,"side":"bottom"}},
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions and connectivity changes."
+            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions, connectivity changes, and conflicts with locked copper."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4},

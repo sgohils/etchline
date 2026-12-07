@@ -1,3 +1,4 @@
+use crate::copper_lock::DetachedPad;
 use crate::geometry::Issue;
 use crate::model::{Board, Component, Point, Rect, Result, Side, placed_point, point};
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,23 @@ pub struct Move {
     side: Side,
 }
 
-pub(crate) fn candidate(board: &Board, movement: &Move) -> Result<(Board, BTreeSet<String>)> {
+#[derive(Debug, Serialize)]
+pub(crate) struct LockedMove(pub Vec<DetachedPad>);
+
+impl std::fmt::Display for LockedMove {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(
+            "move would detach pads from locked copper; unlock the affected objects before moving",
+        )
+    }
+}
+
+impl std::error::Error for LockedMove {}
+
+pub(crate) fn candidate(
+    board: &Board,
+    movement: &Move,
+) -> Result<(Board, BTreeSet<String>, Vec<DetachedPad>)> {
     let old = board
         .components
         .get(&movement.id)
@@ -75,11 +92,15 @@ pub(crate) fn candidate(board: &Board, movement: &Move) -> Result<(Board, BTreeS
     for net in &affected {
         after.mark_route_stale(net);
     }
-    Ok((after, affected))
+    let detached = crate::copper_lock::detached(board, &after);
+    Ok((after, affected, detached))
 }
 
 pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<()> {
-    let (after, _) = candidate(board, movement)?;
+    let (after, _, detached) = candidate(board, movement)?;
+    if !detached.is_empty() {
+        return Err(LockedMove(detached).into());
+    }
     *board = after;
     Ok(())
 }
