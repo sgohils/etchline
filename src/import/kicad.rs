@@ -3,8 +3,8 @@ use super::{
     sexpr::{self, Expr},
 };
 use crate::model::{
-    Assembly, Body, Footprint, FootprintGeometry, MechanicalHole, PadSpec, Rect, Result, Side,
-    SilkLine, id, point, size,
+    Assembly, Body, Footprint, FootprintGeometry, MechanicalHole, PadSpec, Rect, RectInput, Result,
+    Side, SilkLine, id, point, size,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -19,6 +19,7 @@ struct Options {
     pin_map: BTreeMap<String, Option<String>>,
     assembly: Option<Assembly>,
     body: Option<BodyInput>,
+    courtyard: Option<RectInput>,
 }
 
 #[derive(Deserialize)]
@@ -254,6 +255,7 @@ pub(super) fn parse(
                     })
                 })
                 .transpose()?,
+            courtyard: options.courtyard.map(RectInput::resolve).transpose()?,
             ..FootprintGeometry::default()
         },
     };
@@ -374,8 +376,12 @@ pub(super) fn parse(
             ));
         }
     }
-    preview.objects.insert(0, json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,
-        "source":footprint.source,"legend_segments":footprint.geometry.silk.len(),"body":footprint.geometry.body}));
+    let mut review = json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,
+        "source":footprint.source,"legend_segments":footprint.geometry.silk.len(),"body":footprint.geometry.body});
+    if let Some(courtyard) = footprint.geometry.courtyard {
+        review["courtyard_um"] = json!(courtyard);
+    }
+    preview.objects.insert(0, review);
     Ok(Plan {
         preview,
         footprint: Some(footprint),

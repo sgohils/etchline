@@ -59,17 +59,24 @@ impl Preview {
 impl Plan {
     pub fn native(footprint: Edit) -> Result<Self> {
         let Edit::Footprint {
-            id, revision, pads, ..
+            id,
+            revision,
+            pads,
+            courtyard,
+            ..
         } = &footprint
         else {
             return Err("import expects an Etchline footprint edit".into());
         };
+        let mut review = json!({"kind":"footprint","id":id,"library_revision":revision,"pads":pads.keys().collect::<Vec<_>>()});
+        if let Some(courtyard) = courtyard {
+            review["courtyard_um"] =
+                json!(crate::model::Rect::from_mm(courtyard.min, courtyard.max)?);
+        }
         Ok(Self {
             preview: Preview {
                 units: Some("mm"),
-                objects: vec![
-                    json!({"kind":"footprint","id":id,"library_revision":revision,"pads":pads.keys().collect::<Vec<_>>()}),
-                ],
+                objects: vec![review],
                 ..Preview::default()
             },
             edits: vec![footprint],

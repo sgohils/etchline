@@ -127,7 +127,8 @@ fn full_tools() -> Value {
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
                         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
-                        "body":object(json!({"min":point,"max":point,"height":dimension}), &["min","max","height"])
+                        "body":object(json!({"min":point,"max":point,"height":dimension}), &["min","max","height"]),
+                        "courtyard":rectangle
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
