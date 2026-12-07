@@ -170,10 +170,10 @@ impl Raster {
 }
 
 pub fn render(board: &Board, path: &Path) -> Result<()> {
-    render_face(board, path, None)
+    render_face(board, path, None, false)
 }
 
-fn render_face(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
+fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -> Result<()> {
     let outline = board.outline.ok_or("PNG export requires an outline")?;
     let view = preview::View { outline, side };
     let [dx, dy] = [
@@ -289,6 +289,32 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
             );
         }
     }
+    if ratsnest {
+        for net in crate::ratsnest::Ratsnest::new(board).nets().into_values() {
+            for link in net.links {
+                let span = link.estimated_length_um.div_ceil(750).max(1);
+                let interpolate = |step| {
+                    std::array::from_fn(|axis| {
+                        let start = link.from_um[axis];
+                        start
+                            + (i64::from(link.to_um[axis] - start) * i64::from(step)
+                                / i64::from(span * 3)) as i32
+                    })
+                };
+                for dash in 0..span {
+                    canvas.shape(
+                        Copper {
+                            a: interpolate(dash * 3),
+                            b: interpolate(dash * 3 + 2),
+                            radius: 60.0,
+                            side: None,
+                        },
+                        [240, 169, 255],
+                    );
+                }
+            }
+        }
+    }
     canvas.key(y1 + 23);
     publish_atomic(path, |out| {
         let mut encoder = png::Encoder::new(out, canvas.width, canvas.height);
@@ -311,7 +337,7 @@ pub fn report(board: &Board, revision: u64, path: &Path) -> Result<usize> {
 }
 
 pub fn save(project: &Project, revision: u64, png: &Path, native: &Path) -> Result<Value> {
-    save_face(project, revision, png, native, None)
+    save_face(project, revision, png, native, None, false)
 }
 
 pub(crate) fn save_face(
@@ -320,9 +346,10 @@ pub(crate) fn save_face(
     png: &Path,
     native: &Path,
     side: Option<Side>,
+    ratsnest: bool,
 ) -> Result<Value> {
     let selected = project.selected(revision)?;
-    render_face(selected.board(revision)?, png, side)?;
+    render_face(selected.board(revision)?, png, side, ratsnest)?;
     publish_atomic(native, |out| {
         serde_json::to_writer(out, &selected)?;
         Ok(())

@@ -14,7 +14,7 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>) -> Result<()> {
+pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -> Result<()> {
     let frame = Frame::new(board)?;
     let view = preview::View {
         outline: frame.outline,
@@ -161,6 +161,22 @@ pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>) -> Result<()>
             escape(reference.text)
         )?;
     }
-    svg.push_str("</g>\n</svg>\n");
+    svg.push_str("</g>\n");
+    if ratsnest {
+        svg.push_str("<g id=\"ratsnest\" stroke=\"#f0a9ff\" stroke-width=\"0.12\" stroke-dasharray=\"0.5 0.3\" pointer-events=\"none\">\n");
+        for (net, detail) in crate::ratsnest::Ratsnest::new(board).nets() {
+            for link in detail.links {
+                let (from, to) = (at(link.from_um), at(link.to_um));
+                let net = escape(net);
+                writeln!(
+                    svg,
+                    r#"<line data-net="{net}" x1="{}" y1="{}" x2="{}" y2="{}"/>"#,
+                    from[0], from[1], to[0], to[1]
+                )?;
+            }
+        }
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("</svg>\n");
     publish(path, svg.as_bytes())
 }

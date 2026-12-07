@@ -129,7 +129,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. Preview writes PNG and native project.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side}), &[])}
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean}), &[])}
     ]})
 }
 
@@ -191,6 +191,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":1,"route":"route"}}),
         "ratsnest" => json!({
             "inspect":{"view":"ratsnest","net":"SDA"},
+            "overlay":{"format":"svg","ratsnest":true},
             "details":"The report contains pad groups, missing pads and links in micrometers. Counts use placed groups and the same electrically valid connections as DRC."
         }),
         "net_classes" => json!({

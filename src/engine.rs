@@ -111,6 +111,8 @@ struct Export {
     board_only: bool,
     #[serde(default)]
     experimental: bool,
+    #[serde(default)]
+    ratsnest: bool,
 }
 
 #[derive(Deserialize)]
@@ -344,20 +346,22 @@ impl Engine {
                     side,
                     board_only,
                     experimental,
+                    ratsnest,
                 } = args(input)?;
-                if side.is_some()
+                if (side.is_some() || ratsnest)
                     && !matches!(
                         format,
                         None | Some(ExportFormat::Preview | ExportFormat::Svg)
                     )
                 {
-                    return Err("side requires a PCB preview or SVG export".into());
+                    return Err("side and ratsnest require a PCB preview or SVG export".into());
                 }
                 let side_suffix = match side {
                     Some(Side::Top) => "-top",
                     Some(Side::Bottom) => "-bottom",
                     None => "",
                 };
+                let suffix = format!("{side_suffix}{}", if ratsnest { "-ratsnest" } else { "" });
                 if matches!(format, Some(ExportFormat::Step | ExportFormat::Blend)) != experimental
                 {
                     return Err("STEP and BLEND require experimental opt-in".into());
@@ -390,9 +394,8 @@ impl Engine {
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
-                        let path =
-                            self.output_path(&format!("board-r{revision}{side_suffix}.svg"))?;
-                        crate::visual::svg::save(board, &path, side)?;
+                        let path = self.output_path(&format!("board-r{revision}{suffix}.svg"))?;
+                        crate::visual::svg::save(board, &path, side, ratsnest)?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Glb)) {
@@ -402,9 +405,9 @@ impl Engine {
                         crate::visual::glb::save(board, revision, &path, &report)?;
                         return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
-                    let png = self.output_path(&format!("board-r{revision}{side_suffix}.png"))?;
+                    let png = self.output_path(&format!("board-r{revision}{suffix}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
-                    export::save_face(project, revision, &png, &native, side)
+                    export::save_face(project, revision, &png, &native, side, ratsnest)
                 })
             }
             _ => Err(format!("unknown tool {name}").into()),
