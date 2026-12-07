@@ -6,6 +6,7 @@ pub mod export;
 pub mod fab;
 pub mod geometry;
 mod import;
+pub mod library;
 pub mod mcp;
 pub mod model;
 pub mod parts;
