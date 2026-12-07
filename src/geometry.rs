@@ -166,6 +166,16 @@ pub struct Connectivity {
 }
 
 impl Connectivity {
+    pub(crate) fn with_fill(items: &[Item<'_>], fill: Option<&crate::pour::Fill>) -> Self {
+        let mut connectivity = Self::new(items);
+        if let Some(fill) = fill.filter(|fill| fill.failure.is_none()) {
+            for region in &fill.regions {
+                connectivity.join_contacts(&region.contacts);
+            }
+        }
+        connectivity
+    }
+
     pub fn new(items: &[Item<'_>]) -> Self {
         let mut connectivity = Self {
             parents: (0..items.len()).collect(),
@@ -190,6 +200,20 @@ impl Connectivity {
             index = self.parents[index];
         }
         index
+    }
+
+    pub(crate) fn pad_groups(
+        &self,
+        items: &[Item<'_>],
+        pads: &std::collections::BTreeSet<String>,
+    ) -> BTreeMap<usize, Vec<usize>> {
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for (index, item) in items.iter().enumerate() {
+            if pads.contains(&item.id) {
+                groups.entry(self.root(index)).or_default().push(index);
+            }
+        }
+        groups
     }
 
     fn join(&mut self, first: usize, second: usize) {
@@ -232,22 +256,19 @@ pub(crate) fn check_snapshot(
     items: &[Item<'_>],
     fill: Option<&crate::pour::Fill>,
 ) -> Vec<Issue> {
-    let mut connectivity = Connectivity::new(items);
+    let connectivity = Connectivity::with_fill(items, fill);
     let mut issues = Vec::new();
-    if let Some(fill) = fill {
-        for region in &fill.regions {
-            connectivity.join_contacts(&region.contacts);
-        }
-        if let (Some(reason), Some(pour)) = (fill.failure, &board.pour) {
-            issues.push(Issue {
-                code: "pour_fill_failed",
-                net: Some(pour.net.clone()),
-                items: vec!["pour".into()],
-                at_um: None,
-                side: Some(pour.layer),
-                reason: Some(reason),
-            });
-        }
+    if let Some(reason) = fill.and_then(|fill| fill.failure)
+        && let Some(pour) = &board.pour
+    {
+        issues.push(Issue {
+            code: "pour_fill_failed",
+            net: Some(pour.net.clone()),
+            items: vec!["pour".into()],
+            at_um: None,
+            side: Some(pour.layer),
+            reason: Some(reason),
+        });
     }
     let mut add = |code, net: Option<&str>, items| {
         issues.push(Issue {
@@ -350,18 +371,16 @@ pub(crate) fn check_snapshot(
         if !unavailable.is_empty() {
             add("missing_board_pad", Some(net), unavailable);
         }
-        let mut groups = BTreeMap::new();
-        for (index, item) in items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| pads.contains(&item.id))
-        {
-            groups
-                .entry(connectivity.root(index))
-                .or_insert_with(|| item.id.clone());
-        }
+        let groups = connectivity.pad_groups(items, pads);
         if groups.len() > 1 {
-            add("unconnected", Some(net), groups.into_values().collect());
+            add(
+                "unconnected",
+                Some(net),
+                groups
+                    .into_values()
+                    .map(|group| items[group[0]].id.clone())
+                    .collect(),
+            );
         }
     }
     for net in &board.stale_routes {
