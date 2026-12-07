@@ -9,6 +9,7 @@ pub mod model;
 pub mod parts;
 pub mod pour;
 pub mod project;
+mod ratsnest;
 pub mod router;
 pub mod rules;
 pub mod schematic;

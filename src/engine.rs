@@ -70,6 +70,7 @@ struct Selected {
     revision: Option<u64>,
     view: Option<InspectView>,
     topic: Option<String>,
+    net: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -81,6 +82,7 @@ enum InspectView {
     Silkscreen,
     Rules,
     Pour,
+    Ratsnest,
 }
 
 #[derive(Deserialize)]
@@ -260,12 +262,16 @@ impl Engine {
                     revision,
                     view,
                     topic,
+                    net,
                 } = args(input)?;
                 if let Some(topic) = topic {
-                    if revision.is_some() || view.is_some() {
-                        return Err("topic cannot be combined with revision or view".into());
+                    if revision.is_some() || view.is_some() || net.is_some() {
+                        return Err("topic must be used on its own".into());
                     }
                     return crate::mcp::help(&topic);
+                }
+                if net.is_some() && !matches!(view, Some(InspectView::Ratsnest)) {
+                    return Err("option is incompatible with the selected inspect view".into());
                 }
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
@@ -287,6 +293,9 @@ impl Engine {
                         Some(InspectView::Pour) => {
                             let path = self.output_path(&format!("pour-r{revision}.json"))?;
                             return crate::pour::report(board, revision, &path);
+                        }
+                        Some(InspectView::Ratsnest) => {
+                            return self.ratsnest(board, revision, net.as_deref());
                         }
                         None | Some(InspectView::Board) => None,
                     };
@@ -400,6 +409,25 @@ impl Engine {
             }
             _ => Err(format!("unknown tool {name}").into()),
         }
+    }
+
+    fn ratsnest(&self, board: &Board, revision: u64, net: Option<&str>) -> Result<Value> {
+        let nest = crate::ratsnest::Ratsnest::new(board);
+        let nets = if let Some(net) = net {
+            board.require_net(net)?;
+            [(net, nest.net(net))].into()
+        } else {
+            nest.nets()
+        };
+        let report = self.write_report(
+            "ratsnest",
+            revision,
+            &serde_json::to_vec(&json!({"revision":revision,"nets":nets}))?,
+        )?;
+        let mut summary = serde_json::to_value(crate::ratsnest::metrics(&nets))?;
+        summary["revision"] = json!(revision);
+        summary["report"] = json!(report);
+        Ok(summary)
     }
 
     fn import(

@@ -97,7 +97,8 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest"]},
+            "net":name,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -179,7 +180,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -188,6 +189,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"}}),
+        "ratsnest" => json!({
+            "inspect":{"view":"ratsnest","net":"SDA"},
+            "details":"The report contains pad groups, missing pads and links in micrometers. Counts use placed groups and the same electrically valid connections as DRC."
+        }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",
             "review":{"view":"rules"},
