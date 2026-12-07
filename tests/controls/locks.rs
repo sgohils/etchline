@@ -130,3 +130,39 @@ fn a_move_that_detaches_locked_copper_rejects_the_entire_batch() {
     assert!(demo.read().board(3).unwrap().stale_routes.contains("POWER"));
     session.close();
 }
+
+#[test]
+fn clear_discards_only_unlocked_copper_on_the_selected_net() {
+    let demo = Demo::new("partial-clear", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"lock_copper","objects":["track/feed","via/feed"]},
+            {"op":"track","id":"signal-seed","net":"SIGNAL","side":"top","from":[6,9],"to":[9,9],"width":0.32}
+        ]),
+    );
+    let clear = apply(&mut session, 2, json!([{"op":"clear_route","net":"POWER"}]));
+    assert_eq!(
+        clear["cleared_routes"][0]["retained"],
+        json!(["track/feed", "via/feed"])
+    );
+    let project = demo.read();
+    let board = project.board(3).unwrap();
+    assert!(!board.tracks.contains_key("return"));
+    assert_eq!(
+        board.tracks["signal-seed"],
+        project.board(2).unwrap().tracks["signal-seed"]
+    );
+    let reply = session
+        .tool("apply", json!({"revision":3,"route":"reroute POWER"}))
+        .0;
+    assert_eq!(reply["unresolved"], json!([]));
+    let routed = demo.read();
+    let next = routed.board(4).unwrap();
+    assert_eq!(next.tracks["feed"], board.tracks["feed"]);
+    assert_eq!(next.vias, board.vias);
+    assert_eq!(next.tracks["signal-seed"], board.tracks["signal-seed"]);
+    session.close();
+}
