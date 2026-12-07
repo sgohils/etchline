@@ -81,6 +81,19 @@ impl Rect {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RectInput {
+    pub min: [f64; 2],
+    pub max: [f64; 2],
+}
+
+impl RectInput {
+    pub(crate) fn resolve(self) -> Result<Rect> {
+        Rect::from_mm(self.min, self.max)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Pad {
     pub a: Point,
@@ -131,6 +144,8 @@ pub struct FootprintGeometry {
     pub silk: Vec<SilkLine>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Body>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub courtyard: Option<Rect>,
 }
 
 impl FootprintGeometry {
@@ -142,6 +157,7 @@ impl FootprintGeometry {
             && self.holes.is_empty()
             && self.silk.is_empty()
             && self.body.is_none()
+            && self.courtyard.is_none()
     }
 }
 
@@ -283,6 +299,7 @@ pub enum Edit {
         source: String,
         pads: BTreeMap<String, PadInput>,
         assembly: Option<Assembly>,
+        courtyard: Option<RectInput>,
     },
     Place {
         id: String,
@@ -561,6 +578,7 @@ pub(crate) fn edit_with_report(
             source,
             pads,
             assembly,
+            courtyard,
         } => {
             let pads = pads
                 .into_iter()
@@ -591,7 +609,10 @@ pub(crate) fn edit_with_report(
                 source,
                 pads,
                 assembly,
-                geometry: FootprintGeometry::default(),
+                geometry: FootprintGeometry {
+                    courtyard: courtyard.map(RectInput::resolve).transpose()?,
+                    ..FootprintGeometry::default()
+                },
             };
             board.add_footprint(footprint, catalog)?;
         }

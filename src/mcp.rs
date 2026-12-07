@@ -45,11 +45,12 @@ fn full_tools() -> Value {
         json!({"at":point,"end":point,"diameter":dimension,"drill":dimension}),
         &["at", "diameter"],
     );
+    let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
         "source":text,"pads":{"type":"object","additionalProperties":pad},
-        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]}}),
+        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],
     );
     let edits = json!({"type":"array","items":{"oneOf":[
@@ -97,7 +98,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement"]},
             "net":name,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
@@ -180,7 +181,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -193,6 +194,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"ratsnest","net":"SDA"},
             "overlay":{"format":"svg","ratsnest":true},
             "details":"The report contains pad groups, missing pads and links in micrometers. Counts use placed groups and the same electrically valid connections as DRC."
+        }),
+        "placement" => json!({
+            "inspect":{"view":"placement"},
+            "courtyard":{"min":[-2,-1],"max":[3,1]},
+            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face."
         }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",

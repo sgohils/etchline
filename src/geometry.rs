@@ -390,5 +390,6 @@ pub(crate) fn check_snapshot(
         add("unplaced_component", None, vec![reference.clone()]);
     }
     issues.extend(crate::silk::issues(board, artwork));
+    issues.extend(crate::placement::courtyards(board).issues);
     issues
 }

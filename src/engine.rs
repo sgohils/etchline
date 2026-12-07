@@ -3,7 +3,7 @@ use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
 use crate::project::{publish_atomic, read_snapshot, with_project};
-use crate::{parts, router};
+use crate::{parts, placement, router};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -83,6 +83,7 @@ enum InspectView {
     Rules,
     Pour,
     Ratsnest,
+    Placement,
 }
 
 #[derive(Deserialize)]
@@ -299,6 +300,9 @@ impl Engine {
                         Some(InspectView::Ratsnest) => {
                             return self.ratsnest(board, revision, net.as_deref());
                         }
+                        Some(InspectView::Placement) => {
+                            return self.placement(board, revision);
+                        }
                         None | Some(InspectView::Board) => None,
                     };
                     if let Some(view) = view {
@@ -431,6 +435,19 @@ impl Engine {
         summary["revision"] = json!(revision);
         summary["report"] = json!(report);
         Ok(summary)
+    }
+
+    fn placement(&self, board: &Board, revision: u64) -> Result<Value> {
+        let courtyards = placement::courtyards(board);
+        let report = self.write_report(
+            "placement",
+            revision,
+            &serde_json::to_vec(&json!({"revision":revision,"courtyards":courtyards}))?,
+        )?;
+        Ok(
+            json!({"revision":revision,"issue_count":courtyards.issues.len(),
+            "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some(),"report":report}),
+        )
     }
 
     fn import(
