@@ -145,6 +145,10 @@ pub(crate) fn generate(board: &mut Board) {
     board.schematic.layout = Sheet::new(board).layout;
 }
 
+pub(crate) fn part_symbol(board: &Board, reference: &str) -> Result<Definition> {
+    Ok(symbols::get(board, reference)?.definition)
+}
+
 pub(crate) fn relayout(board: &mut Board) {
     board.schematic.layout.clear();
     board.schematic.labels.clear();

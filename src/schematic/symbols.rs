@@ -47,6 +47,11 @@ pub(super) fn get<'a>(board: &'a Board, reference: &str) -> Result<Symbol<'a>> {
         .custom
         .get(reference)
         .cloned()
+        .or_else(|| {
+            board
+                .library_part(part, library_revision)
+                .map(|part| part.symbol.clone())
+        })
         .unwrap_or_else(|| builtin(part, library_revision, &electrical_pads));
     Ok(Symbol {
         reference,
