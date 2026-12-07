@@ -3,6 +3,8 @@ mod mcp;
 #[path = "support/report.rs"]
 mod report;
 
+#[path = "controls/comparison.rs"]
+mod comparison;
 #[path = "controls/locks.rs"]
 mod locks;
 #[path = "controls/placement.rs"]

@@ -1,0 +1,55 @@
+use super::*;
+
+#[test]
+fn comparison_with_equal_trial_budgets_is_deterministic_and_read_only() {
+    let demo = Demo::new("comparison", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([move_edit(movement("U", [10., 9.], 0, "top"))]),
+    );
+    let before = demo.bytes();
+    let selection = json!({"view":"compare","against":1,"revision":2,"trial_route":true});
+    let first = session.tool("inspect", selection.clone()).0;
+    let stored = fs::read(path(&first, "report")).unwrap();
+    let second = session.tool("inspect", selection.clone()).0;
+    assert_eq!(first, second);
+    assert_eq!(stored, fs::read(path(&second, "report")).unwrap());
+    assert_eq!(first["before"]["courtyard_issues"], 0);
+    assert_eq!(first["after"]["courtyard_issues"], 1);
+    assert_eq!(first["changed_footprints"], 1);
+    assert_eq!(first["before"]["ratsnest"]["connections"], 2);
+    assert_eq!(first["after"]["ratsnest"]["estimated_remaining_um"], 14000);
+    assert!(
+        first["trial"]["after"]["routed_nets"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("SIGNAL"))
+    );
+    assert!(first["trial"]["after"]["added_vias"].as_u64().unwrap() >= 1);
+    let detail = report::read(first.clone());
+    assert_eq!(detail["moves"]["U"]["before"]["at_um"], json!([6000, 9000]));
+    assert_eq!(detail["nets"]["SIGNAL"]["placement_delta_um"], -4000);
+    assert_eq!(detail["trial"]["search_budget"]["nodes_per_search"], 12000);
+
+    let request = demo.root.join("request.json");
+    fs::write(&request, serde_json::to_vec(&selection).unwrap()).unwrap();
+    let cli = std::process::Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("--request")
+        .arg(request)
+        .arg(demo.root.join("artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert_eq!(serde_json::from_slice::<Value>(&cli.stdout).unwrap(), first);
+    assert_eq!(demo.bytes(), before);
+    assert_eq!(demo.read().head(), 2);
+    session.close();
+}
