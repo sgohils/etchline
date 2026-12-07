@@ -203,3 +203,28 @@ fn invalid_copper_selection_and_locked_replacement_are_atomic() {
     assert_eq!(demo.bytes(), locked);
     session.close();
 }
+
+#[test]
+fn a_pad_sliding_along_locked_copper_stays_attached() {
+    let demo = Demo::new("slide", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"lock_copper","objects":POWER}]),
+    );
+    let slide = movement("P1", [5., 4.], 180, "top");
+    let preview = session
+        .tool("inspect", json!({"view":"placement","movement":slide}))
+        .0;
+    assert_eq!(preview["lock_conflicts"], 0);
+    assert_eq!(
+        apply(&mut session, 2, json!([move_edit(slide)]))["revision"],
+        3
+    );
+    let power = session
+        .tool("inspect", json!({"view":"ratsnest","net":"POWER"}))
+        .0;
+    assert_eq!(power["connections"], 0);
+    session.close();
+}
