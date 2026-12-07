@@ -65,6 +65,7 @@ fn full_tools() -> Value {
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
+        edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
             "at":point,"rotation":rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
@@ -110,22 +111,22 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","assembly"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"trial_route":boolean,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
     json!({"tools":[
-        {"name":"find", "description":"Search parts. Use queries for compact ranked matches, or query for legacy details.",
+        {"name":"find", "description":"Search parts by query or batch.",
             "inputSchema":object(json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean}), &[])},
-        {"name":"apply", "description":"Apply ordered edits or route atomically. See inspect topics edits and route.",
+        {"name":"apply", "description":"Apply edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...]"}}), &["revision"])},
-        {"name":"import", "description":"Preview or import local assets. See inspect topic import.",
+        {"name":"import", "description":"Preview or import local assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
@@ -138,13 +139,14 @@ fn full_tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Get report paths or interface help. Start with topic quickstart.",
+        {"name":"inspect", "description":"Get reports or help. Start with topic quickstart.",
             "inputSchema":selected},
-        {"name":"tx", "description":"Read status, set a checkpoint, restore it, or undo. Mutations require the head revision.",
+        {"name":"tx", "description":"Read status, checkpoint, restore, or undo.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Write artifacts and return paths. Preview writes PNG and native project.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean}), &[])}
+        {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
+                "variant":name,"stencil":boolean}), &[])}
     ]})
 }
 
@@ -195,7 +197,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -205,6 +207,14 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"}}),
+        "assembly" => json!({
+            "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
+            "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},
+            "inspect":[{"view":"assembly"},{"view":"pads"}],
+            "fabrication":{"format":"fab","variant":"partial","stencil":true},
+            "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
+            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture."
+        }),
         "ratsnest" => json!({
             "inspect":{"view":"ratsnest","net":"SDA"},
             "overlay":{"format":"svg","ratsnest":true},

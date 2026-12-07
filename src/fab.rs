@@ -13,6 +13,12 @@ pub mod assembly;
 pub mod drill;
 pub mod gerber;
 
+#[derive(Default)]
+pub struct Options<'a> {
+    pub variant: Option<&'a str>,
+    pub stencil: bool,
+}
+
 pub struct Snapshot<'a> {
     pub revision: u64,
     pub board: &'a Board,
@@ -58,13 +64,23 @@ pub fn mm(um: i64) -> String {
 
 pub struct Bundle {
     revision: u64,
+    suffix: String,
     issues: Vec<Issue>,
     files: BTreeMap<String, String>,
 }
 
 impl Bundle {
     pub fn build(snapshot: Snapshot<'_>) -> Result<Self> {
+        Self::build_with_options(snapshot, Options::default())
+    }
+
+    pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
+        let variant = assembly::Variant::select(board, options.variant)?;
+        let stencil = options
+            .stencil
+            .then(|| crate::apertures::Stencil::build(board, variant))
+            .transpose()?;
         let frame = Frame::new(board.outline);
         let artwork = crate::silk::artwork(board);
         let items = geometry::items(board);
@@ -125,11 +141,34 @@ impl Bundle {
             side: None,
             reason: None,
         }));
-        let tables = assembly::tables(board, frame);
+        let tables = assembly::variant_tables(board, frame, variant);
         files.insert("bom.csv".into(), tables.bom);
         files.insert("placement.csv".into(), tables.placement);
-        omitted.insert("paste-top.gbr", "paste_geometry_unavailable");
-        omitted.insert("paste-bottom.gbr", "paste_geometry_unavailable");
+        let mut stencil_layers = Vec::new();
+        for (side, name) in [
+            (Side::Top, "paste-top.gbr"),
+            (Side::Bottom, "paste-bottom.gbr"),
+        ] {
+            if let Some(stencil) = &stencil {
+                let layer = stencil
+                    .layers
+                    .get(&side)
+                    .map(|openings| gerber::paste(openings, frame, side));
+                if layer.is_some() {
+                    stencil_layers.push(name);
+                }
+                record(&mut files, &mut omitted, name, layer, "no_paste_apertures");
+            } else {
+                omitted.insert(
+                    name,
+                    if variant.is_some() {
+                        "stencil_not_requested"
+                    } else {
+                        "paste_geometry_unavailable"
+                    },
+                );
+            }
+        }
         let manifest_name = "manifest.json";
         let names: Vec<_> = files
             .keys()
@@ -170,7 +209,23 @@ impl Bundle {
             manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
         }
         if crate::apertures::has_mask_settings(board) {
-            manifest["solder_mask"]["per_pad_settings"] = json!(true);
+            manifest["solder_mask"] = json!({
+                "default_pad_expansion_mm": 0, "per_pad_settings": true, "vias": "tented_both_sides"
+            });
+        }
+        if variant.is_some() || stencil.is_some() {
+            manifest["assembly"]["variant"] = json!(options.variant);
+            manifest["assembly"]["dnp_references"] = json!(
+                variant
+                    .into_iter()
+                    .flat_map(assembly::Variant::dnp)
+                    .collect::<Vec<_>>()
+            );
+            manifest["stencil"] = json!({
+                "requested": options.stencil,
+                "layers": stencil_layers,
+                "disabled_apertures": stencil.map_or_else(Vec::new, |stencil| stencil.omitted),
+            });
         }
         files.insert(
             manifest_name.into(),
@@ -178,6 +233,11 @@ impl Bundle {
         );
         Ok(Self {
             revision,
+            suffix: format!(
+                "{}{}",
+                if options.stencil { "-stencil" } else { "" },
+                variant_suffix(options.variant)
+            ),
             issues,
             files,
         })
@@ -185,7 +245,7 @@ impl Bundle {
 
     pub fn filename(&self) -> String {
         let draft = if self.issues.is_empty() { "" } else { "-draft" };
-        format!("board-r{}-fab{draft}.zip", self.revision)
+        format!("board-r{}-fab{}{draft}.zip", self.revision, self.suffix)
     }
 
     pub fn files(&self) -> &BTreeMap<String, String> {
@@ -221,6 +281,10 @@ impl Bundle {
         }
         Ok(reply)
     }
+}
+
+pub(crate) fn variant_suffix(variant: Option<&str>) -> String {
+    variant.map_or_else(String::new, |name| format!("-variant-{name}"))
 }
 
 fn record(

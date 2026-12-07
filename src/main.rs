@@ -12,12 +12,14 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     reroute PROJECT REVISION NET [NET ...]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
@@ -64,60 +66,80 @@ fn run() -> Result<()> {
             full_schema,
         );
     }
-    let (args, option, board_only, experimental, side, ratsnest) = match args.as_slice() {
-        [
-            "inspect",
-            _,
-            ..,
-            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
-            | "--ratsnest" | "--placement" | "--copper" | "--pads"),
-        ] => (
-            &args[..args.len() - 1],
-            Some(&option[2..]),
-            false,
-            false,
-            None,
-            false,
-        ),
-        ["export", _, tail @ ..] => {
-            let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
-            let (mut format, mut board_only, mut experimental, mut side) =
-                (None, false, false, None);
-            let mut ratsnest = false;
-            let mut options = tail[positional_count..].iter().copied();
-            while let Some(option) = options.next() {
-                match option {
-                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
-                    | "--blend" | "--schematic" | "--mask"
-                        if format.is_none() =>
-                    {
-                        format = Some(&option[2..])
+    let (args, option, board_only, experimental, side, ratsnest, variant, stencil) =
+        match args.as_slice() {
+            [
+                "inspect",
+                _,
+                ..,
+                option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
+                | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"),
+            ] => (
+                &args[..args.len() - 1],
+                Some(&option[2..]),
+                false,
+                false,
+                None,
+                false,
+                None,
+                false,
+            ),
+            ["export", _, tail @ ..] => {
+                let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
+                let (mut format, mut board_only, mut experimental, mut side) =
+                    (None, false, false, None);
+                let mut ratsnest = false;
+                let mut variant = None;
+                let mut stencil = false;
+                let mut options = tail[positional_count..].iter().copied();
+                while let Some(option) = options.next() {
+                    match option {
+                        "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
+                        | "--blend" | "--schematic" | "--mask" | "--paste"
+                            if format.is_none() =>
+                        {
+                            format = Some(&option[2..])
+                        }
+                        "--board-only" if !board_only => board_only = true,
+                        "--experimental" if !experimental => experimental = true,
+                        "--ratsnest" if !ratsnest => ratsnest = true,
+                        "--stencil" if !stencil => stencil = true,
+                        "--variant" if variant.is_none() => {
+                            variant = Some(options.next().ok_or(USAGE)?);
+                        }
+                        "--side" if side.is_none() => {
+                            side = Some(
+                                options
+                                    .next()
+                                    .filter(|side| matches!(*side, "top" | "bottom"))
+                                    .ok_or(USAGE)?,
+                            );
+                        }
+                        _ => return Err(USAGE.into()),
                     }
-                    "--board-only" if !board_only => board_only = true,
-                    "--experimental" if !experimental => experimental = true,
-                    "--ratsnest" if !ratsnest => ratsnest = true,
-                    "--side" if side.is_none() => {
-                        side = Some(
-                            options
-                                .next()
-                                .filter(|side| matches!(*side, "top" | "bottom"))
-                                .ok_or(USAGE)?,
-                        );
-                    }
-                    _ => return Err(USAGE.into()),
                 }
+                (
+                    &args[..2 + positional_count],
+                    format,
+                    board_only,
+                    experimental,
+                    side,
+                    ratsnest,
+                    variant,
+                    stencil,
+                )
             }
-            (
-                &args[..2 + positional_count],
-                format,
-                board_only,
-                experimental,
-                side,
-                ratsnest,
-            )
-        }
-        _ => (args.as_slice(), None, false, false, None, false),
-    };
+            _ => (
+                args.as_slice(),
+                None,
+                false,
+                false,
+                None,
+                false,
+                None,
+                false,
+            ),
+        };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
@@ -191,7 +213,8 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"ratsnest":ratsnest})
+                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"ratsnest":ratsnest,
+                        "variant":variant,"stencil":stencil})
                 } else {
                     json!({"revision":rev,"view":option})
                 },

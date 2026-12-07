@@ -92,6 +92,7 @@ enum InspectView {
     Compare,
     Copper,
     Pads,
+    Assembly,
 }
 
 #[derive(Deserialize)]
@@ -101,6 +102,7 @@ enum ExportFormat {
     Fab,
     Svg,
     Mask,
+    Paste,
     Schematic,
     Glb,
     Stl,
@@ -123,6 +125,9 @@ struct Export {
     experimental: bool,
     #[serde(default)]
     ratsnest: bool,
+    variant: Option<String>,
+    #[serde(default)]
+    stencil: bool,
 }
 
 #[derive(Deserialize)]
@@ -350,6 +355,11 @@ impl Engine {
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
                         }
+                        Some(InspectView::Assembly) => {
+                            return Ok(
+                                json!({"revision":revision,"variants":board.assembly_variants}),
+                            );
+                        }
                         None | Some(InspectView::Board) => None,
                     };
                     if let Some(view) = view {
@@ -398,21 +408,31 @@ impl Engine {
                     board_only,
                     experimental,
                     ratsnest,
+                    variant,
+                    stencil,
                 } = args(input)?;
                 let board_preview = matches!(
                     format,
                     None | Some(ExportFormat::Preview | ExportFormat::Svg)
                 );
-                let mask_preview = matches!(format, Some(ExportFormat::Mask));
+                let aperture_preview =
+                    matches!(format, Some(ExportFormat::Mask | ExportFormat::Paste));
+                let fab = matches!(format, Some(ExportFormat::Fab));
+                if stencil && !fab {
+                    return Err("stencil requires a fabrication export".into());
+                }
+                if variant.is_some() && !(fab || matches!(format, Some(ExportFormat::Paste))) {
+                    return Err("variant requires a fabrication export or paste preview".into());
+                }
                 if (ratsnest && !board_preview)
-                    || (side.is_some() && !(board_preview || mask_preview))
+                    || (side.is_some() && !(board_preview || aperture_preview))
                 {
                     return Err(
                         "side requires a preview, and ratsnest requires a PCB preview".into(),
                     );
                 }
-                if mask_preview && side.is_none() {
-                    return Err("mask preview requires a side".into());
+                if aperture_preview && side.is_none() {
+                    return Err("mask and paste previews require a side".into());
                 }
                 let side_suffix = match side {
                     Some(Side::Top) => "-top",
@@ -436,22 +456,33 @@ impl Engine {
                     return Err("board_only requires a mesh export format".into());
                 }
                 with_project(&self.project, false, |project| {
-                    if matches!(format, Some(ExportFormat::Fab)) {
-                        let bundle = Bundle::build(Snapshot::select(project, revision)?)?;
+                    if fab {
+                        let options = crate::fab::Options {
+                            variant: variant.as_deref(),
+                            stencil,
+                        };
+                        let bundle = Bundle::build_with_options(
+                            Snapshot::select(project, revision)?,
+                            options,
+                        )?;
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
-                    if let (Some(ExportFormat::Mask), Some(side)) = (&format, side) {
+                    if let (true, Some(side)) = (aperture_preview, side) {
                         let board = project.board(revision)?;
-                        let path =
-                            self.output_path(&format!("board-r{revision}-mask{suffix}.svg"))?;
-                        crate::visual::svg::save_apertures(
-                            board,
-                            &path,
-                            side,
-                            "mask",
-                            crate::apertures::mask(board, side),
-                        )?;
+                        let (layer, openings) = if matches!(format, Some(ExportFormat::Paste)) {
+                            let selected =
+                                crate::fab::assembly::Variant::select(board, variant.as_deref())?;
+                            let mut stencil = crate::apertures::Stencil::build(board, selected)?;
+                            ("paste", stencil.layers.remove(&side).unwrap_or_default())
+                        } else {
+                            ("mask", crate::apertures::mask(board, side).collect())
+                        };
+                        let variant_suffix = crate::fab::variant_suffix(variant.as_deref());
+                        let path = self.output_path(&format!(
+                            "board-r{revision}-{layer}{suffix}{variant_suffix}.svg"
+                        ))?;
+                        crate::visual::svg::save_apertures(board, &path, side, layer, openings)?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Schematic)) {

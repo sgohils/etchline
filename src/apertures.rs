@@ -1,5 +1,6 @@
+use crate::fab::assembly::{Variant, classification};
 use crate::geometry::{Copper, hole_extent};
-use crate::model::{Board, Pad, Result, Side, um};
+use crate::model::{Assembly, Board, Pad, Result, Side, um};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -53,10 +54,16 @@ pub struct Input {
 }
 
 impl Input {
-    pub(crate) fn resolve(self) -> Result<Settings> {
+    pub(crate) fn resolve(self, id: &str) -> Result<Settings> {
+        let expansion = |value: Option<f64>, layer| {
+            value
+                .map(um)
+                .transpose()
+                .map_err(|error| format!("invalid solder-{layer} expansion for pad {id}: {error}"))
+        };
         Ok(Settings {
-            mask_expansion: self.mask_expansion.map(um).transpose()?,
-            paste_expansion: self.paste_expansion.map(um).transpose()?,
+            mask_expansion: expansion(self.mask_expansion, "mask")?,
+            paste_expansion: expansion(self.paste_expansion, "paste")?,
             mask_enabled: self.mask_enabled,
             paste_enabled: self.paste_enabled,
         })
@@ -70,7 +77,7 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
         .get_mut(reference)
         .and_then(|component| component.pads.get_mut(pin))
         .ok_or_else(|| format!("unknown pad {id}"))?;
-    let settings = input.resolve()?;
+    let settings = input.resolve(id)?;
     settings
         .over(pad.aperture_defaults)
         .validate_mask(pad.diameter, id)?;
@@ -85,11 +92,13 @@ fn effective(pad: &Pad) -> Settings {
 pub(crate) struct Opening {
     pub id: String,
     pub shape: Copper,
+    pub drill: Option<i32>,
 }
 
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
     Opening {
         id,
+        drill: pad.drill,
         shape: Copper {
             a: pad.a,
             b: pad.b,
@@ -121,6 +130,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
         .chain(board.holes.iter().map(|(id, hole)| Opening {
             id: format!("hole/{id}"),
             shape: hole_extent(hole),
+            drill: None,
         }))
 }
 
@@ -135,14 +145,68 @@ pub(crate) fn has_mask_settings(board: &Board) -> bool {
         })
 }
 
+pub(crate) struct Stencil {
+    pub layers: BTreeMap<Side, Vec<Opening>>,
+    pub omitted: Vec<String>,
+}
+
+fn paste_candidate(mounting: Option<Assembly>, pad: &Pad, mechanical: bool) -> bool {
+    mounting == Some(Assembly::Smd) && pad.drill.is_none() && !mechanical
+}
+
+impl Stencil {
+    pub(crate) fn build(board: &Board, variant: Option<&Variant>) -> Result<Self> {
+        let mut layers: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let mut omitted = Vec::new();
+        let mut errors = Vec::new();
+        for (reference, component) in &board.components {
+            if !Variant::populated(variant, reference) {
+                continue;
+            }
+            let (mounting, _) = classification(board, component);
+            for (pin, pad) in &component.pads {
+                let settings = effective(pad);
+                let candidate =
+                    paste_candidate(mounting, pad, component.mechanical_pads.contains(pin));
+                if !settings.paste_enabled.unwrap_or(candidate) {
+                    if candidate && settings.paste_enabled == Some(false) {
+                        omitted.push(format!("{reference}.{pin}"));
+                    }
+                    continue;
+                }
+                let id = format!("{reference}.{pin}");
+                if !candidate || pad.side != component.side {
+                    errors.push(format!(
+                        "unsupported solder-paste aperture for pad {id}; disable paste explicitly"
+                    ));
+                } else if let Some(width) = adjusted(pad.diameter, settings.paste_expansion) {
+                    layers
+                        .entry(pad.side)
+                        .or_default()
+                        .push(opening(id, pad, pad.side, width));
+                } else {
+                    errors.push(format!("invalid solder-paste aperture dimensions for pad {id}; adjust expansion or disable paste explicitly"));
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("\n").into());
+        }
+        Ok(Self { layers, omitted })
+    }
+}
+
 pub(crate) fn inspect(board: &Board) -> Value {
     let millimeters = |value: Option<i32>| f64::from(value.unwrap_or_default()) / 1000.0;
     let pads: BTreeMap<_, _> = board
         .components
         .iter()
         .flat_map(|(reference, component)| {
+            let (mounting, _) = classification(board, component);
             component.pads.iter().map(move |(pin, pad)| {
                 let settings = effective(pad);
+                let candidate =
+                    paste_candidate(mounting, pad, component.mechanical_pads.contains(pin));
                 (
                     format!("{reference}.{pin}"),
                     json!({
@@ -150,7 +214,8 @@ pub(crate) fn inspect(board: &Board) -> Value {
                         "mask_expansion_mm": millimeters(settings.mask_expansion),
                         "paste_expansion_mm": millimeters(settings.paste_expansion),
                         "mask_enabled": settings.mask_enabled.unwrap_or(true),
-                        "paste_enabled": settings.paste_enabled,
+                        "paste_enabled": settings.paste_enabled.unwrap_or(candidate),
+                        "paste_eligible": candidate && pad.side == component.side,
                     }),
                 )
             })

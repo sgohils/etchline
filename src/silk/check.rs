@@ -26,7 +26,11 @@ fn beyond_edge(line: &SilkLine, outline: Rect) -> Option<Point> {
 }
 
 fn near_opening(line: Copper, opening: &Opening) -> bool {
-    let area = opening.shape;
+    let mut area = opening.shape;
+    if let Some(drill) = opening.drill {
+        // An exposed drill bore can extend beyond the drawn mask aperture.
+        area.radius = area.radius.max(f64::from(drill) / 2.0);
+    }
     line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7
 }
 

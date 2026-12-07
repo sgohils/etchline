@@ -1,7 +1,90 @@
 use super::{Frame, mm};
-use crate::model::{Assembly, Board, Side};
+use crate::model::{Assembly, Board, Component, Result, Side, id};
 use crate::parts;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(transparent)]
+pub struct Variant(BTreeMap<String, bool>);
+
+impl Variant {
+    pub(crate) fn put(
+        board: &mut Board,
+        name: String,
+        populate: BTreeMap<String, bool>,
+    ) -> Result<()> {
+        id(&name)?;
+        if board
+            .assembly_variants
+            .keys()
+            .any(|key| key != &name && key.eq_ignore_ascii_case(&name))
+        {
+            return Err(format!("assembly variant {name} conflicts with an existing name").into());
+        }
+        let variant = Self(populate);
+        variant.validate(board, &name)?;
+        board.assembly_variants.insert(name, variant);
+        Ok(())
+    }
+
+    pub(crate) fn select<'a>(board: &'a Board, name: Option<&str>) -> Result<Option<&'a Self>> {
+        name.map(|name| {
+            id(name)?;
+            let variant = board
+                .assembly_variants
+                .get(name)
+                .ok_or_else(|| format!("unknown assembly variant {name}"))?;
+            variant.validate(board, name)?;
+            Ok(variant)
+        })
+        .transpose()
+    }
+
+    fn validate(&self, board: &Board, name: &str) -> Result<()> {
+        for reference in self.0.keys() {
+            if !board.components.contains_key(reference) && !board.unplaced.contains_key(reference)
+            {
+                return Err(
+                    format!("unknown component {reference} in assembly variant {name}").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn populated(variant: Option<&Self>, reference: &str) -> bool {
+        variant
+            .and_then(|selected| selected.0.get(reference))
+            .copied()
+            .unwrap_or(true)
+    }
+
+    pub(crate) fn dnp(&self) -> impl Iterator<Item = &str> {
+        self.0
+            .iter()
+            .filter_map(|(reference, &populate)| (!populate).then_some(reference.as_str()))
+    }
+}
+
+pub(crate) fn classification<'a>(
+    board: &Board,
+    component: &'a Component,
+) -> (Option<Assembly>, &'a str) {
+    let part = component.part.as_str();
+    let revision = component.library_revision;
+    if let Some(footprint) = board
+        .custom
+        .get(part)
+        .and_then(|revisions| revisions.get(&revision))
+    {
+        (footprint.assembly, part)
+    } else if let Some((mounting, package)) = parts::assembly(part, revision) {
+        (Some(mounting), package)
+    } else {
+        (None, part)
+    }
+}
 
 pub struct Tables<'a> {
     pub bom: String,
@@ -10,6 +93,14 @@ pub struct Tables<'a> {
 }
 
 pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
+    variant_tables(board, frame, None)
+}
+
+pub(super) fn variant_tables<'a>(
+    board: &'a Board,
+    frame: Frame,
+    variant: Option<&Variant>,
+) -> Tables<'a> {
     let mut output = Tables {
         bom: "part,library_revision,package,mounting,quantity,references\r\n".into(),
         placement: "reference,part,library_revision,package,x_mm,y_mm,side,rotation_ccw_deg\r\n"
@@ -20,17 +111,7 @@ pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
     for (reference, component) in &board.components {
         let part = component.part.as_str();
         let revision = component.library_revision;
-        let (mounting, package) = if let Some(footprint) = board
-            .custom
-            .get(part)
-            .and_then(|revisions| revisions.get(&revision))
-        {
-            (footprint.assembly, part)
-        } else if let Some((mounting, package)) = parts::assembly(part, revision) {
-            (Some(mounting), package)
-        } else {
-            (None, part)
-        };
+        let (mounting, package) = classification(board, component);
         let mounting = match mounting {
             Some(Assembly::Smd) => "smd",
             Some(Assembly::ThroughHole) => "through_hole",
@@ -44,6 +125,9 @@ pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
                 continue;
             }
         };
+        if !Variant::populated(variant, reference) {
+            continue;
+        }
         groups
             .entry((part, revision, package, mounting))
             .or_default()

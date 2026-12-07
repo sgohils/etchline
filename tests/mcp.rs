@@ -148,6 +148,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "schematic",
                 "svg",
                 "mask",
+                "paste",
                 "glb",
                 "stl",
                 "obj",

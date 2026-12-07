@@ -236,6 +236,8 @@ pub struct Board {
     pub keepouts: BTreeMap<String, Rect>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
     pub components: BTreeMap<String, Component>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
     pub vias: BTreeMap<String, Via>,
@@ -334,6 +336,10 @@ pub enum Edit {
     PadApertures {
         pad: String,
         settings: crate::apertures::Input,
+    },
+    AssemblyVariant {
+        name: String,
+        populate: BTreeMap<String, bool>,
     },
     Connect {
         net: String,
@@ -626,8 +632,9 @@ pub(crate) fn edit_with_report(
                         return Err("drilled pads must be circular".into());
                     }
                     let diameter = size(pad.diameter)?;
-                    let apertures = pad.apertures.resolve()?;
-                    apertures.validate_mask(diameter, &format!("{name}.{pin}"))?;
+                    let pad_id = format!("{name}.{pin}");
+                    let apertures = pad.apertures.resolve(&pad_id)?;
+                    apertures.validate_mask(diameter, &pad_id)?;
                     Ok((
                         pin,
                         PadSpec {
@@ -657,6 +664,9 @@ pub(crate) fn edit_with_report(
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
+        Edit::AssemblyVariant { name, populate } => {
+            crate::fab::assembly::Variant::put(board, name, populate)?;
+        }
         Edit::AddComponent {
             id,
             part,

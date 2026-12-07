@@ -1,4 +1,5 @@
 use super::{Frame, mm};
+use crate::apertures::Opening;
 use crate::geometry::{self, Item};
 use crate::model::{Board, Point, Rect, Side};
 use crate::pour::Fill;
@@ -84,18 +85,31 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
 }
 
 pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
-    let openings: Vec<_> = crate::apertures::mask(board, side)
-        .map(|opening| Stroke {
-            a: opening.shape.a,
-            b: opening.shape.b,
-            width: (opening.shape.radius * 2.0) as i32,
-        })
-        .collect();
     let function = match side {
         Side::Top => "Soldermask,Top",
         Side::Bottom => "Soldermask,Bot",
     };
+    let openings = crate::apertures::mask(board, side)
+        .map(|opening| opening_stroke(&opening))
+        .collect::<Vec<_>>();
     write(frame, function, "Negative", &openings)
+}
+
+pub(super) fn paste(openings: &[Opening], frame: Frame, side: Side) -> String {
+    let function = match side {
+        Side::Top => "Paste,Top",
+        Side::Bottom => "Paste,Bot",
+    };
+    let strokes = openings.iter().map(opening_stroke).collect::<Vec<_>>();
+    write(frame, function, "Positive", &strokes)
+}
+
+fn opening_stroke(opening: &Opening) -> Stroke {
+    Stroke {
+        a: opening.shape.a,
+        b: opening.shape.b,
+        width: (opening.shape.radius * 2.0) as i32,
+    }
 }
 
 pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
