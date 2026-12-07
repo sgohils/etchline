@@ -47,6 +47,7 @@ fn full_tools() -> Value {
     );
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
     let movement = json!({"id":name,"at":point,"rotation":rotation,"side":side});
+    let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
@@ -69,6 +70,9 @@ fn full_tools() -> Value {
         edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
         edit("disconnect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
         edit("clear_route",json!({"net":name}), &["net"]),
+        edit("lock_copper",json!({"objects":copper_ids}), &["objects"]),
+        edit("unlock_copper",json!({"objects":copper_ids}), &["objects"]),
+        edit("delete_copper",json!({"id":copper_ids["items"]}), &["id"]),
         edit("net_class",json!({"name":name,"revision":library_rev,"trace_width":dimension,
             "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
@@ -100,7 +104,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
@@ -184,7 +188,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -210,6 +214,13 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"compare","against":3,"revision":4},
             "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
             "cli":"CLI accepts the same inspect object through --request."
+        }),
+        "locked_copper" => json!({
+            "inspect":{"view":"copper","net":"3V3"},
+            "lock":{"revision":4,"edits":[{"op":"lock_copper","objects":["track/power","via/power"]}]},
+            "clear":{"revision":5,"edits":[{"op":"clear_route","net":"3V3"}]},
+            "unlock":{"revision":5,"edits":[{"op":"unlock_copper","objects":["track/power"]},{"op":"delete_copper","id":"track/power"}]},
+            "details":"Use track/ID and via/ID from the copper report. Clears and selected reroutes report retained objects. To replace copper, unlock, delete, and add it in the same edit batch."
         }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",

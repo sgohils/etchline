@@ -233,6 +233,8 @@ pub struct Board {
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
     pub vias: BTreeMap<String, Via>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub locked_copper: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -331,6 +333,15 @@ pub enum Edit {
     },
     ClearRoute {
         net: String,
+    },
+    LockCopper {
+        objects: Vec<String>,
+    },
+    UnlockCopper {
+        objects: Vec<String>,
+    },
+    DeleteCopper {
+        id: String,
     },
     NetClass(crate::rules::ClassEdit),
     AssignNetClass {
@@ -513,11 +524,17 @@ pub fn edit(
     edit_with_report(board, edit, catalog).map(drop)
 }
 
+#[derive(Default)]
+pub(crate) struct EditReport {
+    pub references: Option<crate::silk::ReferenceReport>,
+    pub clear: Option<crate::copper_lock::ClearReport>,
+}
+
 pub(crate) fn edit_with_report(
     board: &mut Board,
     edit: Edit,
     catalog: fn(&str, u32) -> Option<Footprint>,
-) -> Result<Option<crate::silk::ReferenceReport>> {
+) -> Result<EditReport> {
     match edit {
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
@@ -568,7 +585,12 @@ pub(crate) fn edit_with_report(
         )?,
         Edit::SilkText(text) => text.put(board)?,
         Edit::DeleteSilk { id } => crate::silk::delete(board, &id)?,
-        Edit::GenerateSilkRefs => return Ok(Some(crate::silk::generate(board))),
+        Edit::GenerateSilkRefs => {
+            return Ok(EditReport {
+                references: Some(crate::silk::generate(board)),
+                ..EditReport::default()
+            });
+        }
         Edit::Keepout { id, min, max } => {
             unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
         }
@@ -762,6 +784,13 @@ pub(crate) fn edit_with_report(
             }
         }
         Edit::Disconnect { net, pads } => {
+            board.require_net(&net)?;
+            let existing = &board.nets[&net];
+            if existing.iter().all(|pad| pads.contains(pad))
+                && !crate::copper_lock::on_net(board, &net).is_empty()
+            {
+                return Err(format!("unlock copper on {net} before removing its net").into());
+            }
             let existing = board
                 .nets
                 .get_mut(&net)
@@ -779,13 +808,14 @@ pub(crate) fn edit_with_report(
             board.mark_route_stale(&net);
         }
         Edit::ClearRoute { net } => {
-            if !board.stale_routes.contains(&net) {
-                board.require_net(&net)?;
-            }
-            board.tracks.retain(|_, track| track.net != net);
-            board.vias.retain(|_, via| via.net != net);
-            board.stale_routes.remove(&net);
+            return Ok(EditReport {
+                clear: Some(crate::copper_lock::clear(board, net)?),
+                ..EditReport::default()
+            });
         }
+        Edit::LockCopper { objects } => crate::copper_lock::set(board, objects, true)?,
+        Edit::UnlockCopper { objects } => crate::copper_lock::set(board, objects, false)?,
+        Edit::DeleteCopper { id } => crate::copper_lock::delete(board, &id)?,
         Edit::Track {
             id,
             net,
@@ -795,6 +825,9 @@ pub(crate) fn edit_with_report(
             width,
         } => {
             board.require_net(&net)?;
+            if board.locked_copper.contains(&format!("track/{id}")) {
+                return Err(format!("unlock track/{id} before replacing it").into());
+            }
             let (a, b) = (point(from)?, point(to)?);
             if a == b {
                 return Err("track endpoints must differ".into());
@@ -819,6 +852,9 @@ pub(crate) fn edit_with_report(
             drill,
         } => {
             board.require_net(&net)?;
+            if board.locked_copper.contains(&format!("via/{id}")) {
+                return Err(format!("unlock via/{id} before replacing it").into());
+            }
             unique(
                 &mut board.vias,
                 id,
@@ -831,5 +867,5 @@ pub(crate) fn edit_with_report(
             )?;
         }
     }
-    Ok(None)
+    Ok(EditReport::default())
 }

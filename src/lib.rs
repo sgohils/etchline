@@ -1,3 +1,4 @@
+mod copper_lock;
 pub mod engine;
 pub mod error;
 pub mod export;

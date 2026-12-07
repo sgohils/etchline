@@ -88,6 +88,7 @@ enum InspectView {
     Ratsnest,
     Placement,
     Compare,
+    Copper,
 }
 
 #[derive(Deserialize)]
@@ -284,7 +285,8 @@ impl Engine {
                     }
                     return crate::mcp::help(&topic);
                 }
-                if (net.is_some() && !matches!(view, Some(InspectView::Ratsnest)))
+                if (net.is_some()
+                    && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some() && !matches!(view, Some(InspectView::Compare)))
                 {
@@ -320,6 +322,9 @@ impl Engine {
                         Some(InspectView::Compare) => {
                             let against = against.ok_or("compare requires an against revision")?;
                             return self.compare(project.board(against)?, against, board, revision);
+                        }
+                        Some(InspectView::Copper) => {
+                            return self.copper(board, revision, net.as_deref());
                         }
                         None | Some(InspectView::Board) => None,
                     };
@@ -544,6 +549,32 @@ impl Engine {
         Ok(summary)
     }
 
+    fn copper(&self, board: &Board, revision: u64, net: Option<&str>) -> Result<Value> {
+        if let Some(net) = net
+            && !board.stale_routes.contains(net)
+        {
+            board.require_net(net)?;
+        }
+        let items: Vec<_> = crate::geometry::items(board)
+            .into_iter()
+            .filter(|item| item.id.contains('/') && net.is_none_or(|net| item.net == Some(net)))
+            .map(|item| {
+                json!({"id":item.id,"net":item.net,"locked":board.locked_copper.contains(&item.id),
+                "from_um":item.copper.a,"to_um":item.copper.b,"side":item.copper.side,
+                "diameter_um":item.copper.radius * 2.0,"drill_um":item.drill})
+            })
+            .collect();
+        let locked = items.iter().filter(|item| item["locked"] == true).count();
+        let report = self.write_report(
+            "copper",
+            revision,
+            &serde_json::to_vec(&json!({"revision":revision,"objects":items}))?,
+        )?;
+        Ok(
+            json!({"revision":revision,"object_count":items.len(),"locked_count":locked,"report":report}),
+        )
+    }
+
     fn import(
         &self,
         revision: u64,
@@ -629,7 +660,7 @@ impl Engine {
 
     fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
         with_project(&self.project, true, |p| {
-            let (unresolved, references) = p.apply(revision, |board| {
+            let (unresolved, references, clears) = p.apply(revision, |board| {
                 let edits: Vec<Value> = args(edits).map_err(|error| {
                     CallError::new("invalid_batch", error)
                         .at("edits")
@@ -651,18 +682,22 @@ impl Engine {
                     .into());
                 }
                 let mut references = None;
+                let mut clears = Vec::new();
                 for (index, change) in edits.into_iter().enumerate() {
                     let report = args(change)
                         .and_then(|change| edit_with_report(board, change, parts::get))
-                        .map_err(|error| {
-                            let mut error = CallError::new("invalid_edit", error)
+                        .map_err(|cause| {
+                            let mut error = CallError::new("invalid_edit", &cause)
                                 .at("edits")
                                 .at_revision(revision);
                             error.edit_index = Some(index);
                             error
                         })?;
-                    if report.is_some() {
-                        references = report;
+                    if report.references.is_some() {
+                        references = report.references;
+                    }
+                    if let Some(clear) = report.clear {
+                        clears.push(clear);
                     }
                 }
                 let unresolved = command
@@ -670,7 +705,7 @@ impl Engine {
                     .map(|cmd| router::route(board, cmd))
                     .transpose()
                     .map_err(|error| route_error(&error))?;
-                Ok((unresolved, references))
+                Ok((unresolved, references, clears))
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});
@@ -694,6 +729,14 @@ impl Engine {
                     summary["unplaced"] = json!(references.unplaced);
                 }
                 result["silk_references"] = summary;
+            }
+            if !clears.is_empty() {
+                let bytes = serde_json::to_vec(&clears)?;
+                result["cleared_routes"] = if bytes.len() > INLINE_REPORT_BYTES {
+                    json!({"count":clears.len(),"report":self.write_report("cleared-routes", revision, &bytes)?})
+                } else {
+                    json!(clears)
+                };
             }
             let board = p.board(revision)?;
             if let Some(fill) = crate::pour::fill(board) {
