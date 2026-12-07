@@ -235,6 +235,8 @@ pub struct Board {
     pub outline: Option<Rect>,
     pub keepouts: BTreeMap<String, Rect>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub library: BTreeMap<String, BTreeMap<u32, crate::library::Part>>,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
@@ -446,15 +448,37 @@ fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<(
 }
 
 impl Board {
+    pub(crate) fn library_part(&self, part: &str, revision: u32) -> Option<&crate::library::Part> {
+        self.library.get(part)?.get(&revision)
+    }
+
+    pub(crate) fn local_footprint(&self, part: &str, revision: u32) -> Option<&Footprint> {
+        self.library_part(part, revision)
+            .map(|part| &part.footprint)
+            .or_else(|| self.custom.get(part)?.get(&revision))
+    }
+
+    pub(crate) fn embed_library_part(&mut self, part: crate::library::Part) -> Result<()> {
+        let name = part.key.qualified();
+        let revision = part.key.revision;
+        if let Some(existing) = self.library_part(&name, revision) {
+            if existing != &part {
+                return Err(format!("project revision conflict for {}", part.key).into());
+            }
+            return Ok(());
+        }
+        part.validate()?;
+        self.library.entry(name).or_default().insert(revision, part);
+        Ok(())
+    }
+
     pub(crate) fn footprint(
         &self,
         part: &str,
         revision: u32,
         catalog: fn(&str, u32) -> Option<Footprint>,
     ) -> Result<Footprint> {
-        self.custom
-            .get(part)
-            .and_then(|revs| revs.get(&revision))
+        self.local_footprint(part, revision)
             .cloned()
             .or_else(|| catalog(part, revision))
             .ok_or_else(|| format!("unknown footprint {part}@{revision}").into())
