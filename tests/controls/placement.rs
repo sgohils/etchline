@@ -51,3 +51,21 @@ fn move_preview_reports_overlap_edge_and_nets_without_saving() {
     );
     session.close();
 }
+
+#[test]
+fn courtyard_touching_and_opposite_faces_are_allowed() {
+    let demo = Demo::new("courtyard-faces", None);
+    let mut session = demo.fixture();
+    for probe in [
+        movement("U", [9., 9.], 0, "top"),
+        movement("U", [13., 9.], 0, "bottom"),
+    ] {
+        assert_eq!(
+            session
+                .tool("inspect", json!({"view":"placement","movement":probe}))
+                .0["issue_count"],
+            0
+        );
+    }
+    session.close();
+}
