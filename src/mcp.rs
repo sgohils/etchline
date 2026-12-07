@@ -100,8 +100,9 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
+            "against":revision,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -183,7 +184,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -204,6 +205,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
             "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions and connectivity changes."
+        }),
+        "compare" => json!({
+            "inspect":{"view":"compare","against":3,"revision":4},
+            "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
+            "cli":"CLI accepts the same inspect object through --request."
         }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",

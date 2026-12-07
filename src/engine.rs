@@ -73,6 +73,7 @@ struct Selected {
     topic: Option<String>,
     net: Option<String>,
     movement: Option<Move>,
+    against: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -86,6 +87,7 @@ enum InspectView {
     Pour,
     Ratsnest,
     Placement,
+    Compare,
 }
 
 #[derive(Deserialize)]
@@ -269,15 +271,22 @@ impl Engine {
                     topic,
                     net,
                     movement,
+                    against,
                 } = args(input)?;
                 if let Some(topic) = topic {
-                    if revision.is_some() || view.is_some() || net.is_some() || movement.is_some() {
+                    if revision.is_some()
+                        || view.is_some()
+                        || net.is_some()
+                        || movement.is_some()
+                        || against.is_some()
+                    {
                         return Err("topic must be used on its own".into());
                     }
                     return crate::mcp::help(&topic);
                 }
                 if (net.is_some() && !matches!(view, Some(InspectView::Ratsnest)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
+                    || (against.is_some() && !matches!(view, Some(InspectView::Compare)))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -307,6 +316,10 @@ impl Engine {
                         }
                         Some(InspectView::Placement) => {
                             return self.placement(board, revision, movement.as_ref());
+                        }
+                        Some(InspectView::Compare) => {
+                            let against = against.ok_or("compare requires an against revision")?;
+                            return self.compare(project.board(against)?, against, board, revision);
                         }
                         None | Some(InspectView::Board) => None,
                     };
@@ -512,6 +525,25 @@ impl Engine {
         Ok(summary)
     }
 
+    fn compare(&self, before: &Board, against: u64, after: &Board, revision: u64) -> Result<Value> {
+        let old_courtyards = placement::courtyards(before);
+        let new_courtyards = placement::courtyards(after);
+        let old_ratsnest = crate::ratsnest::Ratsnest::new(before);
+        let new_ratsnest = crate::ratsnest::Ratsnest::new(after);
+        let old_nets = old_ratsnest.nets();
+        let new_nets = new_ratsnest.nets();
+        let moves = placement::moves(before, after);
+        let mut summary = json!({"revision":revision,"against":against,"changed_footprints":moves.len(),
+            "before":placement_summary(&old_nets,&old_courtyards,before),
+            "after":placement_summary(&new_nets,&new_courtyards,after)});
+        let report = json!({"summary":summary,"moves":moves,
+            "courtyards":{"before":old_courtyards,"after":new_courtyards},
+            "nets":placement::estimate_delta(&old_nets,&new_nets)});
+        summary["report"] =
+            json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);
+        Ok(summary)
+    }
+
     fn import(
         &self,
         revision: u64,
@@ -671,6 +703,15 @@ impl Engine {
             Ok(result)
         })
     }
+}
+
+fn placement_summary(
+    nets: &std::collections::BTreeMap<&str, crate::ratsnest::Net<'_>>,
+    courtyards: &placement::Courtyards<'_>,
+    board: &Board,
+) -> Value {
+    json!({"ratsnest":crate::ratsnest::metrics(nets),"courtyard_issues":courtyards.issues.len(),
+        "missing_courtyards":courtyards.missing.len(),"outline_present":board.outline.is_some()})
 }
 
 fn board_sync_summary(board: &Board, result: &mut Value) {
