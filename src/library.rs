@@ -80,9 +80,16 @@ pub struct Metadata {
 #[serde(deny_unknown_fields)]
 pub struct Part {
     pub key: Key,
+    pub footprint_units: FootprintUnits,
     pub footprint: Footprint,
     pub(crate) symbol: Definition,
     pub metadata: Metadata,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Model>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum FootprintUnits {
+    #[serde(rename = "um")]
+    Micrometers,
 }
