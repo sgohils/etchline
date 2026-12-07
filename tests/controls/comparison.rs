@@ -53,3 +53,26 @@ fn comparison_with_equal_trial_budgets_is_deterministic_and_read_only() {
     assert_eq!(demo.read().head(), 2);
     session.close();
 }
+
+#[test]
+fn trials_report_added_copper_separately_from_preconnected_nets() {
+    let demo = Demo::new("trial-locked", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"lock_copper","objects":["track/feed","track/return","via/feed"]}]),
+    );
+    let reply = session
+        .tool(
+            "inspect",
+            json!({"view":"compare","revision":2,"against":2,"trial_route":true}),
+        )
+        .0;
+    let trial = report::read(reply)["trial"].clone();
+    assert_eq!(trial["before"], trial["after"]);
+    assert_eq!(trial["after"]["routed_nets"], json!(["SIGNAL"]));
+    assert_eq!(trial["after"]["added_vias"], 1);
+    assert_eq!(trial["after"]["remaining"]["connections"], 0);
+    session.close();
+}
