@@ -37,6 +37,22 @@ impl Settings {
         }
         Ok(())
     }
+
+    pub(crate) fn validate_library(self, width: i32, id: &str) -> Result<()> {
+        let bounds = -crate::model::LIMIT..=crate::model::LIMIT;
+        if [self.mask_expansion, self.paste_expansion]
+            .into_iter()
+            .flatten()
+            .any(|value| !bounds.contains(&value))
+        {
+            return Err(format!("aperture expansion is out of bounds for pad {id}").into());
+        }
+        self.validate_mask(width, id)?;
+        if self.paste_enabled != Some(false) && adjusted(width, self.paste_expansion).is_none() {
+            return Err(format!("invalid solder-paste aperture dimensions for pad {id}").into());
+        }
+        Ok(())
+    }
 }
 
 fn adjusted(width: i32, expansion: Option<i32>) -> Option<i32> {

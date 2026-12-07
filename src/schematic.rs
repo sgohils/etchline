@@ -197,6 +197,24 @@ pub(crate) fn define(
 }
 
 impl Definition {
+    pub(crate) fn validate_mapping(&self, footprint: &crate::model::Footprint) -> Result<()> {
+        self.validate()?;
+        if self.pins.len() > 512 {
+            return Err("symbols support at most 512 pins".into());
+        }
+        if self
+            .pins
+            .iter()
+            .any(|pin| pin.pad.is_none() && pin.kind != Kind::NoConnect)
+        {
+            return Err("only no-connect symbol pins may omit a pad mapping".into());
+        }
+        crate::library::validate::validate_mapping(
+            footprint,
+            self.pins.iter().filter_map(|pin| pin.pad.as_deref()),
+        )
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         check_text(&self.name)?;
         let mut numbers = BTreeSet::new();
