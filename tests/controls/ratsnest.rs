@@ -30,13 +30,63 @@ fn ratsnest_agrees_with_drc_including_vias_and_pours() {
     assert_eq!(ground["nets"]["GND"], detail["nets"]["GND"]);
     assert_eq!(demo.bytes(), before);
 
-    session.tool(
-        "apply",
-        json!({"revision":1,"edits":[{"op":"delete_copper_pour"}]}),
-    );
+    apply(&mut session, 1, json!([{"op":"delete_copper_pour"}]));
     let ground = session
         .tool("inspect", json!({"view":"ratsnest","net":"GND"}))
         .0;
     assert_eq!(ground["connections"], 1);
+    session.close();
+}
+
+#[test]
+fn ratsnest_overlay_is_opt_in_for_svg_and_png() {
+    let demo = Demo::new("overlay", None);
+    let mut session = demo.fixture();
+    for (format, key) in [("svg", "svg"), ("preview", "png")] {
+        let plain = session
+            .tool("export", json!({"format":format,"side":"bottom"}))
+            .0;
+        let overlay = session
+            .tool(
+                "export",
+                json!({"format":format,"side":"bottom","ratsnest":true}),
+            )
+            .0;
+        assert_ne!(path(&plain, key), path(&overlay, key));
+        let base = fs::read(path(&plain, key)).unwrap();
+        let drawn = fs::read(path(&overlay, key)).unwrap();
+        assert_ne!(base, drawn);
+        if format == "svg" {
+            let svg = String::from_utf8(drawn).unwrap();
+            assert!(svg.contains("id=\"ratsnest\""));
+            assert_eq!(svg.matches("data-net=\"SIGNAL\"").count(), 2);
+        } else {
+            assert_eq!(path(&plain, "native"), path(&overlay, "native"));
+        }
+    }
+    session.close();
+}
+
+#[test]
+fn unplaced_pads_are_reported_separately() {
+    let demo = Demo::new("unplaced", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"add_component","id":"TBD","part":"land","library_revision":1},
+            {"op":"connect","net":"SIGNAL","pads":["TBD.P"]}
+        ]),
+    );
+    let result = session
+        .tool("inspect", json!({"view":"ratsnest","net":"SIGNAL"}))
+        .0;
+    assert_eq!(result["missing_pad_nets"], json!(["SIGNAL"]));
+    assert_eq!(result["connections"], 2);
+    assert_eq!(
+        report::read(result)["nets"]["SIGNAL"]["missing_pads"],
+        json!(["TBD.P"])
+    );
     session.close();
 }

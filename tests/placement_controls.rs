@@ -8,7 +8,7 @@ mod ratsnest;
 
 use serde_json::{Value, json};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_etchline");
@@ -68,4 +68,14 @@ impl Drop for Demo {
             fs::remove_dir_all(&self.root).unwrap();
         }
     }
+}
+
+fn apply(session: &mut mcp::Session, revision: u64, edits: Value) -> Value {
+    session
+        .tool("apply", json!({"revision":revision,"edits":edits}))
+        .0
+}
+
+fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
+    Path::new(reply[key].as_str().unwrap())
 }
