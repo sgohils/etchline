@@ -12,6 +12,7 @@ Etchline is an offline-first PCB design tool written in Rust. A person can use i
 - **Review an existing board as a schematic.** Follow short connections directly and longer nets by name. Automatic layout groups related components, while saved symbol and label positions carry across exports. Inspect pin-to-pad mappings, layout overlaps, and electrical checks.
 - **Lay out and route a two-layer PCB.** Place parts on either side, set keepouts, and add tracks and vias manually or run the autorouter. When a connectivity edit makes copper stale, the board checks identify the affected nets before fabrication can pass.
 - **Control copper by net.** Assign trace, clearance, and via rules to power and signal nets. Add a solid or thermal copper pour on either face and inspect its filled geometry before fabrication. [Net classes and copper pours](docs/copper-pours.md)
+- **Review placement and protect hand routing.** Inspect unfinished connections or overlay them on the board preview. Preview component moves, compare revisions, and lock tracks and vias before rerouting selected nets. [Placement and routing controls](docs/placement-and-routing-controls.md)
 - **Reuse designs and export their results.** Import supported KiCad footprints, rectangular DXF or SVG outlines, and Etchline JSON netlists. Export schematics and PCB top views, 3D models, or a fabrication ZIP with a check report. [Asset imports](docs/asset-imports.md)
 
 Each successful edit batch creates a revision. The caller supplies the revision it expects to update, so parallel edits based on an older snapshot are rejected. Checkpoint a design before trying a routing change, undo an edit, or export a specific revision for review.
@@ -83,7 +84,7 @@ To connect an MCP client directly, build with `cargo build --locked --bin etchli
 | `find` | Batch compact ranked searches or use the legacy full-detail query. |
 | `apply` | Submit an atomic batch of schematic, connectivity, or PCB edits, or run the router. |
 | `import` | Preview a local asset to identify mapping issues before applying it. |
-| `inspect` | Get tool help or a schematic, electrical check, or PCB design-rule report. |
+| `inspect` | Get tool help or review placement, unfinished nets, locks, schematics, and design rules. |
 | `tx` | Read the project revision, checkpoint, restore, or undo. |
 | `export` | Get paths to drawings, models, the native project, or the fabrication ZIP. |
 
