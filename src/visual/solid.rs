@@ -2,6 +2,7 @@ use super::{
     mesh::{Triangle, Vertex},
     publish, scene,
 };
+use crate::library::Catalog;
 use crate::model::{Board, Result};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -45,11 +46,12 @@ impl Format {
         revision: u64,
         board_only: bool,
         path: &Path,
+        catalogs: &[Catalog],
     ) -> Result<Value> {
         if matches!(self, Self::Step) && !board_only {
             return Err("experimental STEP requires board-only output".into());
         }
-        let (mut scene, frame) = scene::build(board, board_only)?;
+        let (mut scene, frame) = scene::build(board, board_only, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         for mesh in &mut scene.meshes {
             for vertex in mesh.triangles.iter_mut().flatten() {
@@ -61,6 +63,7 @@ impl Format {
         let mut reply = json!({"revision":revision, self.extension():path});
         for (key, entries) in [
             ("approximate_component_bodies", &scene.approximate),
+            ("exact_component_models", &scene.exact),
             ("missing_component_models", &scene.missing),
             ("omitted_board_drills", &scene.omitted_drills),
             ("omitted_copper", &scene.omitted_copper),

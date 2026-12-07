@@ -1,6 +1,7 @@
 use super::mesh::{Plane, Triangle, capsule, rectangle, volume};
 use super::{Frame, drills};
 use crate::geometry;
+use crate::library::Catalog;
 use crate::model::{Board, Result, Side};
 
 pub(super) const BOARD_HALF: f64 = 0.0008;
@@ -29,6 +30,7 @@ pub(super) struct Scene {
     pub materials: Vec<Material>,
     pub meshes: Vec<Mesh>,
     pub approximate: Vec<String>,
+    pub exact: Vec<String>,
     pub missing: Vec<String>,
     pub accepted_drills: Vec<(Plane, f64)>,
     pub omitted_drills: Vec<String>,
@@ -55,7 +57,11 @@ impl Scene {
     }
 }
 
-pub(super) fn build(board: &Board, board_only: bool) -> Result<(Scene, Frame)> {
+pub(super) fn build(
+    board: &Board,
+    board_only: bool,
+    catalogs: &[Catalog],
+) -> Result<(Scene, Frame)> {
     let frame = Frame::new(board)?;
     let [width, depth] = frame.size().map(|um| metres(f64::from(um)));
     let at = |point| frame.position(point).map(metres);
@@ -146,9 +152,7 @@ pub(super) fn build(board: &Board, board_only: bool) -> Result<(Scene, Frame)> {
             }
         }
     }
-    let (approximate, missing) = bodies::add(&mut scene, board, &frame)?;
-    scene.approximate = approximate;
-    scene.missing = missing;
+    bodies::add(&mut scene, board, &frame, catalogs)?;
     scene.omitted_copper = omitted_copper;
     Ok((scene, frame))
 }

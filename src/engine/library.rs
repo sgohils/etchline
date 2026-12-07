@@ -51,6 +51,20 @@ enum UseOp {
 }
 
 impl Engine {
+    pub(super) fn model_catalogs(&self, board: &Board) -> Vec<Catalog> {
+        if !board.components.values().any(|component| {
+            board
+                .library_part(&component.part, component.library_revision)
+                .is_some_and(|part| part.model.is_some())
+        }) {
+            return Vec::new();
+        }
+        self.catalogs
+            .iter()
+            .filter_map(|path| Catalog::open(path).ok())
+            .collect()
+    }
+
     pub(super) fn library(&self, request: Request) -> Result<Value> {
         match request {
             Request::Publish {

@@ -542,7 +542,13 @@ impl Engine {
                     }
                     if let Some(solid) = solid {
                         let path = self.output_path(&solid.filename(revision, board_only))?;
-                        return solid.save(project.board(revision)?, revision, board_only, &path);
+                        let board = project.board(revision)?;
+                        let catalogs = if board_only {
+                            Vec::new()
+                        } else {
+                            self.model_catalogs(board)
+                        };
+                        return solid.save(board, revision, board_only, &path, &catalogs);
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
@@ -554,7 +560,13 @@ impl Engine {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}.glb"))?;
                         let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
-                        crate::visual::glb::save(board, revision, &path, &report)?;
+                        crate::visual::glb::save(
+                            board,
+                            revision,
+                            &path,
+                            &report,
+                            &self.model_catalogs(board),
+                        )?;
                         return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
                     let png = self.output_path(&format!("board-r{revision}{suffix}.png"))?;
