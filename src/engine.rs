@@ -91,6 +91,7 @@ enum InspectView {
     Placement,
     Compare,
     Copper,
+    Pads,
 }
 
 #[derive(Deserialize)]
@@ -99,6 +100,7 @@ enum ExportFormat {
     Preview,
     Fab,
     Svg,
+    Mask,
     Schematic,
     Glb,
     Stl,
@@ -337,6 +339,17 @@ impl Engine {
                         Some(InspectView::Copper) => {
                             return self.copper(board, revision, net.as_deref());
                         }
+                        Some(InspectView::Pads) => {
+                            let pads = crate::apertures::inspect(board);
+                            let report = self.write_report(
+                                "pads",
+                                revision,
+                                &serde_json::to_vec_pretty(
+                                    &json!({"revision":revision,"pads":pads}),
+                                )?,
+                            )?;
+                            return Ok(json!({"revision":revision,"report":report}));
+                        }
                         None | Some(InspectView::Board) => None,
                     };
                     if let Some(view) = view {
@@ -386,13 +399,20 @@ impl Engine {
                     experimental,
                     ratsnest,
                 } = args(input)?;
-                if (side.is_some() || ratsnest)
-                    && !matches!(
-                        format,
-                        None | Some(ExportFormat::Preview | ExportFormat::Svg)
-                    )
+                let board_preview = matches!(
+                    format,
+                    None | Some(ExportFormat::Preview | ExportFormat::Svg)
+                );
+                let mask_preview = matches!(format, Some(ExportFormat::Mask));
+                if (ratsnest && !board_preview)
+                    || (side.is_some() && !(board_preview || mask_preview))
                 {
-                    return Err("side and ratsnest require a PCB preview or SVG export".into());
+                    return Err(
+                        "side requires a preview, and ratsnest requires a PCB preview".into(),
+                    );
+                }
+                if mask_preview && side.is_none() {
+                    return Err("mask preview requires a side".into());
                 }
                 let side_suffix = match side {
                     Some(Side::Top) => "-top",
@@ -421,6 +441,19 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if let (Some(ExportFormat::Mask), Some(side)) = (&format, side) {
+                        let board = project.board(revision)?;
+                        let path =
+                            self.output_path(&format!("board-r{revision}-mask{suffix}.svg"))?;
+                        crate::visual::svg::save_apertures(
+                            board,
+                            &path,
+                            side,
+                            "mask",
+                            crate::apertures::mask(board, side),
+                        )?;
+                        return Ok(json!({"revision":revision,"svg":path}));
+                    }
                     if matches!(format, Some(ExportFormat::Schematic)) {
                         let path = self.output_path(&format!("schematic-r{revision}.svg"))?;
                         crate::schematic::save(project.board(revision)?, &path)?;

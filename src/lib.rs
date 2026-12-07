@@ -1,3 +1,4 @@
+pub mod apertures;
 mod copper_lock;
 pub mod engine;
 pub mod error;

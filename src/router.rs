@@ -390,6 +390,8 @@ fn route_net(
                             diameter: (item.copper.radius * 2.0) as i32,
                             drill: item.drill,
                             side: item.copper.side.unwrap_or(Side::Top),
+                            aperture_defaults: Default::default(),
+                            aperture_overrides: Default::default(),
                         }),
                     ));
                 }

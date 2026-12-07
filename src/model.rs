@@ -101,6 +101,10 @@ pub struct Pad {
     pub diameter: i32,
     pub drill: Option<i32>,
     pub side: Side,
+    #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
+    pub aperture_defaults: crate::apertures::Settings,
+    #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
+    pub aperture_overrides: crate::apertures::Settings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -111,6 +115,8 @@ pub struct PadSpec {
     pub drill: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite: Option<bool>,
+    #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
+    pub apertures: crate::apertures::Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -280,6 +286,8 @@ pub struct PadInput {
     end: Option<[f64; 2]>,
     diameter: f64,
     drill: Option<f64>,
+    #[serde(default)]
+    apertures: crate::apertures::Input,
 }
 
 #[derive(Debug, Deserialize)]
@@ -323,6 +331,10 @@ pub enum Edit {
         side: Side,
     },
     MoveComponent(crate::placement::Move),
+    PadApertures {
+        pad: String,
+        settings: crate::apertures::Input,
+    },
     Connect {
         net: String,
         pads: Vec<String>,
@@ -613,14 +625,18 @@ pub(crate) fn edit_with_report(
                     if drill.is_some() && a != b {
                         return Err("drilled pads must be circular".into());
                     }
+                    let diameter = size(pad.diameter)?;
+                    let apertures = pad.apertures.resolve()?;
+                    apertures.validate_mask(diameter, &format!("{name}.{pin}"))?;
                     Ok((
                         pin,
                         PadSpec {
                             a,
                             b,
-                            diameter: size(pad.diameter)?,
+                            diameter,
                             drill,
                             opposite: None,
+                            apertures,
                         },
                     ))
                 })
@@ -640,6 +656,7 @@ pub(crate) fn edit_with_report(
             board.add_footprint(footprint, catalog)?;
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
+        Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
         Edit::AddComponent {
             id,
             part,
@@ -712,6 +729,8 @@ pub(crate) fn edit_with_report(
                             b: transform(p.b),
                             diameter: p.diameter,
                             drill: p.drill,
+                            aperture_defaults: p.apertures,
+                            aperture_overrides: Default::default(),
                             side: if p.opposite == Some(true) {
                                 side.other()
                             } else {

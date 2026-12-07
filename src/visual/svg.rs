@@ -14,6 +14,54 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+pub(crate) fn save_apertures(
+    board: &Board,
+    path: &Path,
+    side: Side,
+    layer: &str,
+    openings: impl IntoIterator<Item = crate::apertures::Opening>,
+) -> Result<()> {
+    let frame = Frame::new(board)?;
+    let view = preview::View {
+        outline: frame.outline,
+        side: Some(side),
+    };
+    let face = match side {
+        Side::Top => "top",
+        Side::Bottom => "bottom",
+    };
+    let [width, height] = frame.size().map(|v| mm(f64::from(v)));
+    let at = |p| frame.position(view.position(p)).map(mm);
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
+<title>Etchline {face} solder {layer} apertures</title>
+<rect width="{width}" height="{height}" fill="#1a3433" stroke="#6f968c" stroke-width="0.24"/>
+<g id="{layer}-{face}" fill="#f7d897" stroke-linecap="round">
+"##
+    );
+    for opening in openings {
+        let id = escape(&opening.id);
+        let shape = opening.shape;
+        let [x, y] = at(shape.a);
+        let radius = mm(shape.radius);
+        if shape.a == shape.b {
+            writeln!(
+                svg,
+                r#"<circle data-item="{id}" cx="{x}" cy="{y}" r="{radius}"/>"#
+            )?;
+        } else {
+            let [bx, by] = at(shape.b);
+            let width = radius * 2.0;
+            writeln!(
+                svg,
+                r##"<line data-item="{id}" x1="{x}" y1="{y}" x2="{bx}" y2="{by}" stroke="#f7d897" stroke-width="{width}"/>"##
+            )?;
+        }
+    }
+    svg.push_str("</g>\n</svg>\n");
+    publish(path, svg.as_bytes())
+}
+
 pub(crate) fn save(
     board: &Board,
     path: &Path,

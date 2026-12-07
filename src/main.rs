@@ -12,11 +12,12 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     reroute PROJECT REVISION NET [NET ...]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom] [--ratsnest]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
@@ -69,7 +70,7 @@ fn run() -> Result<()> {
             _,
             ..,
             option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
-            | "--ratsnest" | "--placement" | "--copper"),
+            | "--ratsnest" | "--placement" | "--copper" | "--pads"),
         ] => (
             &args[..args.len() - 1],
             Some(&option[2..]),
@@ -87,7 +88,7 @@ fn run() -> Result<()> {
             while let Some(option) = options.next() {
                 match option {
                     "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
-                    | "--blend" | "--schematic"
+                    | "--blend" | "--schematic" | "--mask"
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])

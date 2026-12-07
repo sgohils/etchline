@@ -169,6 +169,9 @@ impl Bundle {
         if fill.is_some() {
             manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
         }
+        if crate::apertures::has_mask_settings(board) {
+            manifest["solder_mask"]["per_pad_settings"] = json!(true);
+        }
         files.insert(
             manifest_name.into(),
             serde_json::to_string_pretty(&manifest)? + "\n",

@@ -1,44 +1,11 @@
 use super::Marking;
-use crate::geometry::{Copper, Issue, hole_extent};
+use crate::apertures::{Opening, mask};
+use crate::geometry::{Copper, Issue};
 use crate::model::{Board, Point, Rect, Side, SilkLine};
 
 pub(super) const MIN_WIDTH: i32 = 150;
 const EDGE_GAP: f64 = 250.0;
 const MASK_GAP: f64 = 100.0;
-
-pub(crate) struct Opening {
-    pub id: String,
-    pub shape: Copper,
-    drill: Option<i32>,
-}
-
-// This list is also used to emit solder mask. Routing vias are tented.
-pub(crate) fn mask_openings(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
-    board
-        .components
-        .iter()
-        .flat_map(move |(reference, component)| {
-            component
-                .pads
-                .iter()
-                .filter(move |(_, pad)| pad.drill.is_some() || pad.side == side)
-                .map(move |(pin, pad)| Opening {
-                    id: format!("{reference}.{pin}"),
-                    shape: Copper {
-                        a: pad.a,
-                        b: pad.b,
-                        radius: f64::from(pad.diameter) / 2.0,
-                        side: Some(side),
-                    },
-                    drill: pad.drill,
-                })
-        })
-        .chain(board.holes.iter().map(|(id, hole)| Opening {
-            id: format!("hole/{id}"),
-            shape: hole_extent(hole),
-            drill: None,
-        }))
-}
 
 pub(super) fn extent(line: &SilkLine) -> Copper {
     Copper {
@@ -59,10 +26,7 @@ fn beyond_edge(line: &SilkLine, outline: Rect) -> Option<Point> {
 }
 
 fn near_opening(line: Copper, opening: &Opening) -> bool {
-    let mut area = opening.shape;
-    if let Some(drill) = opening.drill {
-        area.radius = area.radius.max(f64::from(drill) / 2.0);
-    }
+    let area = opening.shape;
     line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7
 }
 
@@ -76,8 +40,8 @@ impl Rules {
     pub(super) fn new(board: &Board) -> Self {
         Self {
             outline: board.outline,
-            top: mask_openings(board, Side::Top).collect(),
-            bottom: mask_openings(board, Side::Bottom).collect(),
+            top: mask(board, Side::Top).collect(),
+            bottom: mask(board, Side::Bottom).collect(),
         }
     }
 

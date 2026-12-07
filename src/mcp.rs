@@ -41,8 +41,13 @@ fn full_tools() -> Value {
         "required":boolean}),
         &["number", "label", "at"],
     );
+    let settings = object(
+        json!({"mask_expansion":{"type":"number"},"paste_expansion":{"type":"number"},
+        "mask_enabled":boolean,"paste_enabled":boolean}),
+        &[],
+    );
     let pad = object(
-        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension}),
+        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension,"apertures":settings}),
         &["at", "diameter"],
     );
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
@@ -59,6 +64,7 @@ fn full_tools() -> Value {
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
+        edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
             "at":point,"rotation":rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
@@ -104,7 +110,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"trial_route":boolean,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
@@ -138,7 +144,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. Preview writes PNG and native project.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean}), &[])}
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean}), &[])}
     ]})
 }
 

@@ -133,6 +133,7 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
             diameter,
             drill,
             opposite,
+            apertures: Default::default(),
         },
         mechanical,
     ))

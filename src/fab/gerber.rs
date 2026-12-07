@@ -84,7 +84,7 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
 }
 
 pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
-    let openings: Vec<_> = crate::silk::mask_openings(board, side)
+    let openings: Vec<_> = crate::apertures::mask(board, side)
         .map(|opening| Stroke {
             a: opening.shape.a,
             b: opening.shape.b,
