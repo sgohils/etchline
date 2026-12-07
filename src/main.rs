@@ -11,10 +11,12 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour]\n\
+    reroute PROJECT REVISION NET [NET ...]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper]\n\
+    inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] --side top|bottom\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
@@ -61,23 +63,26 @@ fn run() -> Result<()> {
             full_schema,
         );
     }
-    let (args, option, board_only, experimental, side) = match args.as_slice() {
+    let (args, option, board_only, experimental, side, ratsnest) = match args.as_slice() {
         [
             "inspect",
             _,
             ..,
-            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"),
+            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
+            | "--ratsnest" | "--placement" | "--copper"),
         ] => (
             &args[..args.len() - 1],
             Some(&option[2..]),
             false,
             false,
             None,
+            false,
         ),
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
             let (mut format, mut board_only, mut experimental, mut side) =
                 (None, false, false, None);
+            let mut ratsnest = false;
             let mut options = tail[positional_count..].iter().copied();
             while let Some(option) = options.next() {
                 match option {
@@ -89,6 +94,7 @@ fn run() -> Result<()> {
                     }
                     "--board-only" if !board_only => board_only = true,
                     "--experimental" if !experimental => experimental = true,
+                    "--ratsnest" if !ratsnest => ratsnest = true,
                     "--side" if side.is_none() => {
                         side = Some(
                             options
@@ -106,9 +112,10 @@ fn run() -> Result<()> {
                 board_only,
                 experimental,
                 side,
+                ratsnest,
             )
         }
-        _ => (args.as_slice(), None, false, false, None),
+        _ => (args.as_slice(), None, false, false, None, false),
     };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
@@ -154,8 +161,8 @@ fn run() -> Result<()> {
             }
             ("import", *path, None, args)
         }
-        ["route", path, rev, selector @ ..] => {
-            let command = ["route"]
+        [operation @ ("route" | "reroute"), path, rev, selector @ ..] => {
+            let command = [*operation]
                 .into_iter()
                 .chain(selector.iter().copied())
                 .collect::<Vec<_>>()
@@ -170,6 +177,12 @@ fn run() -> Result<()> {
         ["inspect", path, "--help-topic", topic] => {
             ("inspect", *path, None, json!({"topic":topic}))
         }
+        ["inspect", path, "--request", file, tail @ ..] if tail.len() <= 1 => (
+            "inspect",
+            *path,
+            tail.first().map(PathBuf::from),
+            read_json(file)?,
+        ),
         [tool @ ("inspect" | "export"), path, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;
             (
@@ -177,7 +190,7 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side})
+                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"ratsnest":ratsnest})
                 } else {
                     json!({"revision":rev,"view":option})
                 },
