@@ -2,7 +2,7 @@ use crate::geometry::{
     Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within,
 };
 use crate::model::{
-    Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, TRACK, Track, VIA, Via, point,
+    Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
 };
 use serde::Serialize;
 use std::cmp::Reverse;
@@ -47,8 +47,10 @@ struct Space<'a> {
     outline: Rect,
     keepouts: &'a BTreeMap<String, Rect>,
     holes: &'a BTreeMap<String, MechanicalHole>,
-    items: Vec<Item<'a>>,
+    items: Vec<(Item<'a>, f64)>,
     net: &'a str,
+    trace_width: i32,
+    via: [i32; 2],
 }
 
 impl Space<'_> {
@@ -61,8 +63,11 @@ impl Space<'_> {
             && !self.holes.values().any(|hole| {
                 let extent = hole_extent(hole);
                 copper.near(extent, CLEARANCE) && copper.gap(extent) < CLEARANCE - 1e-7
+                    || drill.is_some_and(|diameter| {
+                        drill_gap(copper.a, diameter, hole.at, hole.diameter) < CLEARANCE - 1e-7
+                    })
             })
-            && !self.items.iter().any(|item| {
+            && !self.items.iter().any(|(item, clearance)| {
                 if let (Some(a), Some(b)) = (drill, item.drill)
                     && drill_gap(copper.a, a, item.copper.a, b) < CLEARANCE - 1e-7
                 {
@@ -70,8 +75,8 @@ impl Space<'_> {
                 }
                 item.net != Some(self.net)
                     && copper.layers_overlap(item.copper)
-                    && copper.near(item.copper, CLEARANCE)
-                    && copper.gap(item.copper) < CLEARANCE - 1e-7
+                    && copper.near(item.copper, *clearance)
+                    && copper.gap(item.copper) < *clearance - 1e-7
             })
     }
 
@@ -81,7 +86,7 @@ impl Space<'_> {
                 a,
                 b,
                 side: Some(side),
-                radius: f64::from(TRACK) / 2.0,
+                radius: f64::from(self.trace_width) / 2.0,
             },
             None,
         )
@@ -93,9 +98,9 @@ impl Space<'_> {
                 a: at,
                 b: at,
                 side: None,
-                radius: f64::from(VIA[0]) / 2.0,
+                radius: f64::from(self.via[0]) / 2.0,
             },
-            Some(VIA[1]),
+            Some(self.via[1]),
         )
     }
 
@@ -292,6 +297,8 @@ fn unique_id<T>(items: &BTreeMap<String, T>, next: &mut usize) -> String {
 }
 
 fn add_path(board: &mut Board, net: &str, mut path: Path) {
+    let width = board.net_rules(net).trace_width;
+    let [diameter, drill] = board.routing_via(net);
     let mut index = 1;
     while index + 1 < path.len() {
         let [(a, s), (b, t), (c, u)] = [path[index - 1], path[index], path[index + 1]];
@@ -315,8 +322,8 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                     Via {
                         at: a,
                         net: net.into(),
-                        diameter: VIA[0],
-                        drill: VIA[1],
+                        diameter,
+                        drill,
                     },
                 );
             }
@@ -328,7 +335,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                     a,
                     b,
                     side,
-                    width: TRACK,
+                    width,
                     net: net.into(),
                 },
             );
@@ -375,8 +382,16 @@ fn route_net(
             outline,
             keepouts: &board.keepouts,
             holes: &board.holes,
-            items: copper,
+            items: copper
+                .into_iter()
+                .map(|item| {
+                    let clearance = board.copper_clearance(Some(net), item.net);
+                    (item, clearance)
+                })
+                .collect(),
             net,
+            trace_width: board.net_rules(net).trace_width,
+            via: board.routing_via(net),
         };
         let mut path = None;
         let mut reason = "no_path";
@@ -391,7 +406,7 @@ fn route_net(
                     direct(&space, starts, ends).ok_or("no_path")
                 };
                 match attempt {
-                    Ok(candidate) if valid_drill_spacing(&candidate) => {
+                    Ok(candidate) if valid_drill_spacing(&candidate, space.via[1]) => {
                         path = Some(candidate);
                         break 'attempt;
                     }
@@ -409,13 +424,13 @@ fn route_net(
     }
 }
 
-fn valid_drill_spacing(path: &[Node]) -> bool {
+fn valid_drill_spacing(path: &[Node], drill: i32) -> bool {
     let mut vias = Vec::new();
     for pair in path.windows(2) {
         if pair[0].1 != pair[1].1 && !vias.contains(&pair[0].0) {
             if vias
                 .iter()
-                .any(|&p| drill_gap(p, VIA[1], pair[0].0, VIA[1]) < CLEARANCE - 1e-7)
+                .any(|&p| drill_gap(p, drill, pair[0].0, drill) < CLEARANCE - 1e-7)
             {
                 return false;
             }

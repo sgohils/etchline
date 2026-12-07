@@ -1,6 +1,4 @@
-use crate::model::{
-    ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Point, Rect, Side, TRACK,
-};
+use crate::model::{ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Point, Rect, Side};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -271,13 +269,21 @@ pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>
                 add("keepout", first.net, vec![first.id.clone(), name.clone()]);
             }
         }
-        if first.id.starts_with("track/") && copper.radius * 2.0 < f64::from(TRACK) {
+        let rules = first
+            .net
+            .map_or(crate::rules::DEFAULT_CLASS, |net| board.net_rules(net));
+        if first.id.starts_with("track/") && copper.radius * 2.0 < f64::from(rules.trace_width) {
             add("trace_width", first.net, vec![first.id.clone()]);
         }
         if first.drill.is_some_and(|d| {
             d < MIN_DRILL || copper.radius * 2.0 - f64::from(d) < f64::from(2 * ANNULUS)
         }) {
             add("drill_rule", first.net, vec![first.id.clone()]);
+        } else if first.id.starts_with("via/")
+            && (copper.radius * 2.0 < f64::from(rules.via_land)
+                || first.drill.is_some_and(|d| d < rules.via_drill))
+        {
+            add("via_size", first.net, vec![first.id.clone()]);
         }
         for second in &items[..i] {
             if let (Some(a), Some(b)) = (first.drill, second.drill)
@@ -289,14 +295,15 @@ pub(crate) fn check_with_silk(board: &Board, artwork: &[crate::silk::Marking<'_>
                     vec![first.id.clone(), second.id.clone()],
                 );
             }
+            let clearance = board.copper_clearance(first.net, second.net);
             if (first.net.is_none() || first.net != second.net)
                 && copper.layers_overlap(second.copper)
-                && copper.near(second.copper, CLEARANCE)
+                && copper.near(second.copper, clearance)
             {
                 let gap = copper.gap(second.copper);
                 if gap <= 1e-7 {
                     add("short", None, vec![first.id.clone(), second.id.clone()]);
-                } else if gap < CLEARANCE - 1e-7 {
+                } else if gap < clearance - 1e-7 {
                     add("clearance", None, vec![first.id.clone(), second.id.clone()]);
                 }
             }

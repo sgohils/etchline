@@ -79,6 +79,7 @@ enum InspectView {
     Schematic,
     Erc,
     Silkscreen,
+    Rules,
 }
 
 #[derive(Deserialize)]
@@ -277,6 +278,10 @@ impl Engine {
                             return Ok(
                                 json!({"revision":revision,"markings":markings,"report":path}),
                             );
+                        }
+                        Some(InspectView::Rules) => {
+                            let path = self.output_path(&format!("rules-r{revision}.json"))?;
+                            return crate::rules::report(board, revision, &path);
                         }
                         None | Some(InspectView::Board) => None,
                     };

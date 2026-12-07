@@ -218,6 +218,10 @@ pub struct Board {
     pub tracks: BTreeMap<String, Track>,
     pub vias: BTreeMap<String, Via>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_classes: BTreeMap<String, crate::rules::NetClass>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_assignments: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk: BTreeMap<String, SilkLine>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk_text: BTreeMap<String, crate::silk::Text>,
@@ -307,6 +311,11 @@ pub enum Edit {
     },
     ClearRoute {
         net: String,
+    },
+    NetClass(crate::rules::ClassEdit),
+    AssignNetClass {
+        net: String,
+        class: String,
     },
     GenerateSchematic,
     RelayoutSchematic,
@@ -489,6 +498,8 @@ pub(crate) fn edit_with_report(
 ) -> Result<Option<crate::silk::ReferenceReport>> {
     match edit {
         Edit::GenerateSchematic => crate::schematic::generate(board),
+        Edit::NetClass(class) => class.put(board)?,
+        Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {
@@ -734,6 +745,7 @@ pub(crate) fn edit_with_report(
             }
             if existing.is_empty() {
                 board.nets.remove(&net);
+                board.net_assignments.remove(&net);
             }
             board.mark_route_stale(&net);
         }

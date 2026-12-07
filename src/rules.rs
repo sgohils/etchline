@@ -1,0 +1,151 @@
+use crate::model::{ANNULUS, Board, CLEARANCE, MIN_DRILL, Result, TRACK, VIA, id, size};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub const DEFAULT: &str = "default";
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct NetClass {
+    pub revision: u32,
+    pub trace_width: i32,
+    pub clearance: i32,
+    pub via_land: i32,
+    pub via_drill: i32,
+}
+
+pub const DEFAULT_CLASS: NetClass = NetClass {
+    revision: 1,
+    trace_width: TRACK,
+    clearance: CLEARANCE as i32,
+    via_land: MIN_DRILL + 2 * ANNULUS,
+    via_drill: MIN_DRILL,
+};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClassEdit {
+    name: String,
+    revision: u32,
+    trace_width: f64,
+    clearance: f64,
+    via_land: f64,
+    via_drill: f64,
+}
+
+impl ClassEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.name)?;
+        if self.name == DEFAULT
+            || self.revision == 0
+            || board
+                .net_classes
+                .get(&self.name)
+                .is_some_and(|current| self.revision <= current.revision)
+        {
+            return Err("use a new positive revision for a named class other than default".into());
+        }
+        let class = NetClass {
+            revision: self.revision,
+            trace_width: size(self.trace_width)?,
+            clearance: size(self.clearance)?,
+            via_land: size(self.via_land)?,
+            via_drill: size(self.via_drill)?,
+        };
+        if class.trace_width < TRACK
+            || class.clearance < CLEARANCE as i32
+            || class.via_drill < MIN_DRILL
+            || class.via_land < class.via_drill + 2 * ANNULUS
+        {
+            return Err(
+                "net class dimensions must meet board minima and the via annular ring".into(),
+            );
+        }
+        board.net_classes.insert(self.name, class);
+        Ok(())
+    }
+}
+
+impl Board {
+    pub fn class_name(&self, net: &str) -> &str {
+        self.net_assignments
+            .get(net)
+            .map_or(DEFAULT, String::as_str)
+    }
+
+    pub fn net_rules(&self, net: &str) -> NetClass {
+        self.net_classes
+            .get(self.class_name(net))
+            .copied()
+            .unwrap_or(DEFAULT_CLASS)
+    }
+
+    pub fn routing_via(&self, net: &str) -> [i32; 2] {
+        if self.class_name(net) == DEFAULT {
+            VIA
+        } else {
+            let rules = self.net_rules(net);
+            [rules.via_land, rules.via_drill]
+        }
+    }
+
+    pub fn copper_clearance(&self, first: Option<&str>, second: Option<&str>) -> f64 {
+        first
+            .into_iter()
+            .chain(second)
+            .map(|net| f64::from(self.net_rules(net).clearance))
+            .fold(CLEARANCE, f64::max)
+    }
+
+    pub(crate) fn assign_class(&mut self, net: String, class: String) -> Result<()> {
+        self.require_net(&net)?;
+        if class == DEFAULT {
+            self.net_assignments.remove(&net);
+        } else {
+            if !self.net_classes.contains_key(&class) {
+                return Err(format!("unknown net class {class}").into());
+            }
+            self.net_assignments.insert(net, class);
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    let nets: BTreeMap<_, _> = board
+        .nets
+        .keys()
+        .map(|net| {
+            (
+                net,
+                json!({"class":board.class_name(net),"minimums_um":board.net_rules(net),
+                    "routing_via_land_drill_um":board.routing_via(net)}),
+            )
+        })
+        .collect();
+    let issues: Vec<_> = crate::geometry::check(board)
+        .into_iter()
+        .filter(|issue| {
+            matches!(
+                issue.code,
+                "trace_width"
+                    | "via_size"
+                    | "drill_rule"
+                    | "clearance"
+                    | "short"
+                    | "drill_clearance"
+                    | "hole_copper_clearance"
+            )
+        })
+        .collect();
+    crate::project::publish_atomic(path, |out| {
+        serde_json::to_writer_pretty(
+            out,
+            &json!({"revision":revision,"nets":nets,
+            "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues}),
+        )?;
+        Ok(())
+    })?;
+    Ok(json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":path}))
+}

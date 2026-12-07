@@ -11,7 +11,7 @@ const USAGE: &str = "etchline <command> PROJECT\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--fab|--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] --side top|bottom\n\
@@ -66,7 +66,7 @@ fn run() -> Result<()> {
             "inspect",
             _,
             ..,
-            option @ ("--schematic" | "--erc" | "--silkscreen"),
+            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules"),
         ] => (
             &args[..args.len() - 1],
             Some(&option[2..]),

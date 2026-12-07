@@ -9,6 +9,7 @@ pub mod model;
 pub mod parts;
 pub mod project;
 pub mod router;
+pub mod rules;
 pub mod schematic;
 pub mod silk;
 mod visual;

@@ -66,6 +66,10 @@ fn full_tools() -> Value {
         edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
         edit("disconnect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
         edit("clear_route",json!({"net":name}), &["net"]),
+        edit("net_class",json!({"name":name,"revision":library_rev,"trace_width":dimension,
+            "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
+            &["name","revision","trace_width","clearance","via_land","via_drill"]),
+        edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
@@ -89,8 +93,8 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen"]},
-            "topic":{"type":"string","description":"quickstart, edits, edit:<op>, import, import:<format>, route, or silkscreen"}}),
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules"]},
+            "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
     json!({"tools":[
@@ -171,7 +175,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -180,6 +184,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"}}),
+        "net_classes" => json!({
+            "units":"Edit dimensions are in mm. The rules report is in micrometers.",
+            "review":{"view":"rules"},
+            "example":{"revision":2,"edits":[
+                {"op":"net_class","name":"power","revision":1,"trace_width":0.5,
+                    "clearance":0.25,"via_land":0.85,"via_drill":0.45},
+                {"op":"assign_net_class","net":"3V3","class":"power"}]},
+            "revision":"Define a higher class revision to update assigned nets. Inspect rules for affected existing copper. Assign default to reset a net.",
+            "route":{"revision":3,"edits":[{"op":"clear_route","net":"3V3"}],"route":"route 3V3"}
+        }),
         "silkscreen" => json!({
             "units":"Native top-view mm. Text anchors use the top of the capital strokes. Bottom text is mirrored before clockwise rotation.",
             "review":{"view":"silkscreen"},
