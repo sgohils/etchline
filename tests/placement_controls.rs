@@ -1,0 +1,71 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+#[path = "support/report.rs"]
+mod report;
+
+#[path = "controls/ratsnest.rs"]
+mod ratsnest;
+
+use serde_json::{Value, json};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+
+struct Demo {
+    root: PathBuf,
+    keep: bool,
+}
+
+impl Demo {
+    fn new(name: &str, retained: Option<PathBuf>) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let keep = retained.is_some();
+        let root = retained.unwrap_or_else(|| {
+            std::env::temp_dir().join(format!(
+                "etchline-controls-{name}-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ))
+        });
+        fs::create_dir(&root).unwrap();
+        Self { root, keep }
+    }
+
+    fn project(&self) -> PathBuf {
+        self.root.join("project.etch")
+    }
+
+    fn connect(&self) -> mcp::Session {
+        mcp::Session::spawn(
+            BIN,
+            &self.project(),
+            &self.root.join("artifacts"),
+            Some(fs::File::create(self.root.join("mcp.jsonl")).unwrap()),
+        )
+    }
+
+    fn fixture(&self) -> mcp::Session {
+        let mut session = self.connect();
+        let edits: Value =
+            serde_json::from_str(include_str!("../fixtures/placement-controls.json")).unwrap();
+        assert_eq!(
+            session.tool("apply", json!({"revision":0,"edits":edits})).0["revision"],
+            1
+        );
+        session
+    }
+
+    fn bytes(&self) -> Vec<u8> {
+        fs::read(self.project()).unwrap()
+    }
+}
+
+impl Drop for Demo {
+    fn drop(&mut self) {
+        if !self.keep && !std::thread::panicking() {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+}
