@@ -74,6 +74,8 @@ struct Selected {
     net: Option<String>,
     movement: Option<Move>,
     against: Option<u64>,
+    #[serde(default)]
+    trial_route: bool,
 }
 
 #[derive(Deserialize)]
@@ -273,6 +275,7 @@ impl Engine {
                     net,
                     movement,
                     against,
+                    trial_route,
                 } = args(input)?;
                 if let Some(topic) = topic {
                     if revision.is_some()
@@ -280,6 +283,7 @@ impl Engine {
                         || net.is_some()
                         || movement.is_some()
                         || against.is_some()
+                        || trial_route
                     {
                         return Err("topic must be used on its own".into());
                     }
@@ -288,7 +292,8 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
-                    || (against.is_some() && !matches!(view, Some(InspectView::Compare)))
+                    || ((against.is_some() || trial_route)
+                        && !matches!(view, Some(InspectView::Compare)))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -321,7 +326,13 @@ impl Engine {
                         }
                         Some(InspectView::Compare) => {
                             let against = against.ok_or("compare requires an against revision")?;
-                            return self.compare(project.board(against)?, against, board, revision);
+                            return self.compare(
+                                project.board(against)?,
+                                against,
+                                board,
+                                revision,
+                                trial_route,
+                            );
                         }
                         Some(InspectView::Copper) => {
                             return self.copper(board, revision, net.as_deref());
@@ -530,7 +541,14 @@ impl Engine {
         Ok(summary)
     }
 
-    fn compare(&self, before: &Board, against: u64, after: &Board, revision: u64) -> Result<Value> {
+    fn compare(
+        &self,
+        before: &Board,
+        against: u64,
+        after: &Board,
+        revision: u64,
+        trial: bool,
+    ) -> Result<Value> {
         let old_courtyards = placement::courtyards(before);
         let new_courtyards = placement::courtyards(after);
         let old_ratsnest = crate::ratsnest::Ratsnest::new(before);
@@ -541,9 +559,20 @@ impl Engine {
         let mut summary = json!({"revision":revision,"against":against,"changed_footprints":moves.len(),
             "before":placement_summary(&old_nets,&old_courtyards,before),
             "after":placement_summary(&new_nets,&new_courtyards,after)});
-        let report = json!({"summary":summary,"moves":moves,
+        let mut report = json!({"summary":summary,"moves":moves,
             "courtyards":{"before":old_courtyards,"after":new_courtyards},
             "nets":placement::estimate_delta(&old_nets,&new_nets)});
+        if trial {
+            let before = placement::trial(before)?;
+            let after = placement::trial(after)?;
+            report["trial"] = json!({"before":before,"after":after,
+                "search_budget":{"nodes_per_search":router::SEARCH_LIMIT,
+                    "searched_pairs_per_connection":router::SEARCH_PAIRS}});
+            summary["trial"] = json!({
+                "before":{"routed_nets":before["routed_nets"],"added_vias":before["added_vias"]},
+                "after":{"routed_nets":after["routed_nets"],"added_vias":after["added_vias"]}
+            });
+        }
         summary["report"] =
             json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);
         Ok(summary)

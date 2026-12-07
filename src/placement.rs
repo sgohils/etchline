@@ -253,3 +253,38 @@ pub(crate) fn estimate_delta(
         })
         .collect()
 }
+
+pub(crate) fn trial(board: &Board) -> Result<serde_json::Value> {
+    let mut copy = board.clone();
+    let nets: BTreeSet<_> = copy.nets.keys().cloned().collect();
+    let (unresolved, _) = crate::router::reroute(&mut copy, nets)?;
+    let remaining = crate::ratsnest::Ratsnest::new(&copy);
+    let net_details = remaining.nets();
+    let mut added = BTreeMap::<&str, (usize, usize)>::new();
+    for (id, track) in &copy.tracks {
+        if !copy.locked_copper.contains(&format!("track/{id}"))
+            && copy.nets.contains_key(&track.net)
+        {
+            added.entry(&track.net).or_default().0 += 1;
+        }
+    }
+    for (id, via) in &copy.vias {
+        if !copy.locked_copper.contains(&format!("via/{id}")) && copy.nets.contains_key(&via.net) {
+            added.entry(&via.net).or_default().1 += 1;
+        }
+    }
+    let routed: Vec<_> = added
+        .keys()
+        .copied()
+        .filter(|net| {
+            net_details[*net].links.is_empty() && net_details[*net].missing_pads.is_empty()
+        })
+        .collect();
+    let via_count: usize = added.values().map(|(_, vias)| vias).sum();
+    Ok(serde_json::json!({
+        "routed_nets":routed,"added_vias":via_count,"unresolved":unresolved,
+        "remaining":crate::ratsnest::metrics(&net_details),
+        "added_by_net":added.into_iter().map(|(id,(tracks,vias))|
+            (id,serde_json::json!({"tracks":tracks,"vias":vias}))).collect::<BTreeMap<_,_>>()
+    }))
+}

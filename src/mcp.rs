@@ -106,7 +106,7 @@ fn full_tools() -> Value {
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
-            "against":revision,
+            "against":revision,"trial_route":boolean,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -212,9 +212,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions, connectivity changes, and conflicts with locked copper."
         }),
         "compare" => json!({
-            "inspect":{"view":"compare","against":3,"revision":4},
+            "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
             "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
-            "cli":"CLI accepts the same inspect object through --request."
+            "trial":"Trials reroute disposable copies with the same fixed search limits. Routed nets gained explicit copper and have no remaining connection or missing pad. CLI accepts the same inspect object through --request."
         }),
         "locked_copper" => json!({
             "inspect":{"view":"copper","net":"3V3"},
