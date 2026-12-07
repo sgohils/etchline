@@ -69,3 +69,37 @@ fn courtyard_touching_and_opposite_faces_are_allowed() {
     }
     session.close();
 }
+
+#[test]
+fn imported_courtyard_is_previewed_and_placed_in_native_units() {
+    let demo = Demo::new("import-courtyard", None);
+    let mut session = demo.connect();
+    let request = json!({
+        "format":"kicad","revision":0,"path":"fixtures/imports/uart-test.kicad_mod",
+        "options":{"id":"test-courtyard","pin_map":{"1":"GND","2":"TX","3":"RX"},
+            "courtyard":{"min":[-1.2,-0.8],"max":[1.7,0.8]}}
+    });
+    let mut preview = request.clone();
+    preview["preview"] = json!(true);
+    let preview = report::read(session.tool("import", preview).0);
+    assert_eq!(
+        preview["preview"]["objects"][0]["courtyard_um"],
+        json!({"min":[-1200,-800],"max":[1700,800]})
+    );
+    let imported = session.tool("import", request).0;
+    assert_eq!(imported["revision"], 1);
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"place","id":"J","part":"test-courtyard","library_revision":1,"at":[10,12],"rotation":270,"side":"bottom"}
+        ]),
+    );
+    let report = report::read(session.tool("inspect", json!({"view":"placement"})).0);
+    assert_eq!(
+        report["courtyards"]["bounds"]["J"],
+        json!({"min":[9200,10800],"max":[10800,13700]})
+    );
+    session.close();
+}
