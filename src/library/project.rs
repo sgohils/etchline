@@ -38,7 +38,8 @@ impl Catalog {
                 let file = File::open(path)
                     .map_err(|error| format!("cannot open model {}: {error}", path.display()))?;
                 let text = String::from_utf8(read_limited(file, MAX_MODEL_BYTES)?)?;
-                let model = Model::from_text(&text)?;
+                let (model, bounds) = Model::from_text(&text)?;
+                footprint.geometry.body.get_or_insert(bounds);
                 catalog.models.insert(model.sha256.clone(), text);
                 Ok(model)
             })

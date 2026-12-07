@@ -1,4 +1,4 @@
-use crate::model::{LIMIT, Result};
+use crate::model::{Body, LIMIT, Rect, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -37,13 +37,35 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 }
 
 impl Model {
-    pub(super) fn from_text(text: &str) -> Result<Self> {
-        triangles(text.as_bytes())?;
-        Ok(Self {
+    pub(super) fn from_text(text: &str) -> Result<(Self, Body)> {
+        let mesh = triangles(text.as_bytes())?;
+        let (mut min, mut max) = ([LIMIT; 2], [-LIMIT; 2]);
+        let mut height = 1;
+        for &[x, y, z] in mesh.iter().flatten() {
+            for (axis, value) in [x, y].into_iter().enumerate() {
+                min[axis] = min[axis].min(value);
+                max[axis] = max[axis].max(value);
+            }
+            height = height.max(z);
+        }
+        for axis in 0..2 {
+            if min[axis] == max[axis] {
+                min[axis] = (min[axis] - 1).max(-LIMIT);
+                max[axis] = (max[axis] + 1).min(LIMIT);
+            }
+        }
+        let model = Self {
             sha256: digest(text.as_bytes()),
             bytes: text.len(),
             format: ModelFormat::EtchlineMeshV1,
-        })
+        };
+        Ok((
+            model,
+            Body {
+                profile: Rect { min, max },
+                height,
+            },
+        ))
     }
 
     pub(super) fn validate(&self) -> Result<()> {

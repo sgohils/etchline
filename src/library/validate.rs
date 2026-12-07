@@ -13,6 +13,9 @@ impl Part {
         self.metadata.validate()?;
         if let Some(model) = &self.model {
             model.validate()?;
+            if self.footprint.geometry.body.is_none() {
+                return Err("model-bearing parts require a fallback body envelope".into());
+            }
         }
         Ok(())
     }
