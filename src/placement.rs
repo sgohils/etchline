@@ -1,7 +1,88 @@
 use crate::geometry::Issue;
-use crate::model::{Board, Component, Rect, Side, placed_point};
-use serde::Serialize;
-use std::collections::BTreeMap;
+use crate::model::{Board, Component, Point, Rect, Result, Side, placed_point, point};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    pub(crate) id: String,
+    at: [f64; 2],
+    rotation: i16,
+    side: Side,
+}
+
+pub(crate) fn candidate(board: &Board, movement: &Move) -> Result<(Board, BTreeSet<String>)> {
+    let old = board
+        .components
+        .get(&movement.id)
+        .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
+    let at = point(movement.at)?;
+    let rotation = movement.rotation;
+    let side = movement.side;
+    if ![0, 90, 180, 270].contains(&rotation) {
+        return Err("rotation must be 0, 90, 180 or 270 degrees".into());
+    }
+    let mut after = board.clone();
+    let component = after
+        .components
+        .get_mut(&movement.id)
+        .expect("component cloned");
+    let transform = |p: Point| {
+        let delta = [p[0] - old.at[0], p[1] - old.at[1]];
+        let mut local = placed_point(delta, [0, 0], (360 - old.rotation) % 360, Side::Top);
+        if old.side == Side::Bottom {
+            local[0] = -local[0];
+        }
+        placed_point(local, at, rotation, side)
+    };
+    let transform_side = |item: Side| if old.side == side { item } else { item.other() };
+    component.at = at;
+    component.rotation = rotation;
+    component.side = side;
+    for pad in component.pads.values_mut() {
+        pad.a = transform(pad.a);
+        pad.b = transform(pad.b);
+        pad.side = transform_side(pad.side);
+    }
+    let hole_prefix = format!("{}.hole.", movement.id);
+    for (id, hole) in &mut after.holes {
+        if id.starts_with(&hole_prefix) {
+            hole.at = transform(hole.at);
+        }
+    }
+    let silk_prefix = format!("{}.silk.", movement.id);
+    for (id, line) in &mut after.silk {
+        if id.starts_with(&silk_prefix) {
+            line.a = transform(line.a);
+            line.b = transform(line.b);
+            line.side = transform_side(line.side);
+        }
+    }
+    let affected: BTreeSet<_> = board
+        .nets
+        .iter()
+        .filter_map(|(net, pads)| {
+            pads.iter()
+                .any(|pad| {
+                    pad.split_once('.').is_some_and(|(id, pin)| {
+                        id == movement.id && old.pads.get(pin) != component.pads.get(pin)
+                    })
+                })
+                .then_some(net.clone())
+        })
+        .collect();
+    for net in &affected {
+        after.mark_route_stale(net);
+    }
+    Ok((after, affected))
+}
+
+pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<()> {
+    let (after, _) = candidate(board, movement)?;
+    *board = after;
+    Ok(())
+}
 
 #[derive(Serialize)]
 pub(crate) struct Courtyards<'a> {
@@ -77,4 +158,77 @@ fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
         side: Some(side),
         reason: None,
     }
+}
+
+#[derive(Eq, PartialEq, Serialize)]
+struct Position<'a> {
+    part: &'a str,
+    library_revision: u32,
+    at_um: Point,
+    rotation: i16,
+    side: Side,
+}
+
+impl<'a> From<&'a Component> for Position<'a> {
+    fn from(component: &'a Component) -> Self {
+        Self {
+            part: &component.part,
+            library_revision: component.library_revision,
+            at_um: component.at,
+            rotation: component.rotation,
+            side: component.side,
+        }
+    }
+}
+
+pub(crate) fn moves<'a>(
+    before: &'a Board,
+    after: &'a Board,
+) -> BTreeMap<&'a str, serde_json::Value> {
+    let ids: BTreeSet<_> = before
+        .components
+        .keys()
+        .chain(after.components.keys())
+        .collect();
+    ids.into_iter()
+        .filter_map(|id| {
+            let from = before.components.get(id).map(Position::from);
+            let to = after.components.get(id).map(Position::from);
+            (from != to).then(|| (id.as_str(), serde_json::json!({"before":from,"after":to})))
+        })
+        .collect()
+}
+
+pub(crate) fn estimate_delta(
+    before: &BTreeMap<&str, crate::ratsnest::Net<'_>>,
+    after: &BTreeMap<&str, crate::ratsnest::Net<'_>>,
+) -> BTreeMap<String, serde_json::Value> {
+    let ids: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
+    ids.into_iter()
+        .map(|id| {
+            let summary = |net: Option<&crate::ratsnest::Net<'_>>| {
+                net.map(|net| {
+                    serde_json::json!({
+                        "connections":net.links.len(), "missing_pads":net.missing_pads.len(),
+                        "estimated_placement_um":net.estimated_placement_um,
+                        "estimated_remaining_um":net.estimated_remaining_um
+                    })
+                })
+            };
+            let old = before.get(id);
+            let new = after.get(id);
+            let delta = |measure: fn(&crate::ratsnest::Net<'_>) -> u64| {
+                new.zip(old)
+                    .map(|(b, a)| measure(b) as i64 - measure(a) as i64)
+            };
+            (
+                id.into(),
+                serde_json::json!({
+                    "before":summary(old),"after":summary(new),
+                    "placement_delta_um":delta(|net| net.estimated_placement_um),
+                    "remaining_delta_um":delta(|net| net.estimated_remaining_um)
+                }),
+            )
+        })
+        .collect()
 }

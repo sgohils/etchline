@@ -2,6 +2,7 @@ use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
+use crate::placement::Move;
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
 use serde::{Deserialize, de::DeserializeOwned};
@@ -71,6 +72,7 @@ struct Selected {
     view: Option<InspectView>,
     topic: Option<String>,
     net: Option<String>,
+    movement: Option<Move>,
 }
 
 #[derive(Deserialize)]
@@ -266,14 +268,17 @@ impl Engine {
                     view,
                     topic,
                     net,
+                    movement,
                 } = args(input)?;
                 if let Some(topic) = topic {
-                    if revision.is_some() || view.is_some() || net.is_some() {
+                    if revision.is_some() || view.is_some() || net.is_some() || movement.is_some() {
                         return Err("topic must be used on its own".into());
                     }
                     return crate::mcp::help(&topic);
                 }
-                if net.is_some() && !matches!(view, Some(InspectView::Ratsnest)) {
+                if (net.is_some() && !matches!(view, Some(InspectView::Ratsnest)))
+                    || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
+                {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
                 with_project(&self.project, false, |project| {
@@ -301,7 +306,7 @@ impl Engine {
                             return self.ratsnest(board, revision, net.as_deref());
                         }
                         Some(InspectView::Placement) => {
-                            return self.placement(board, revision);
+                            return self.placement(board, revision, movement.as_ref());
                         }
                         None | Some(InspectView::Board) => None,
                     };
@@ -399,7 +404,7 @@ impl Engine {
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}{suffix}.svg"))?;
-                        crate::visual::svg::save(board, &path, side, ratsnest)?;
+                        crate::visual::svg::save(board, &path, side, ratsnest, None)?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Glb)) {
@@ -437,17 +442,74 @@ impl Engine {
         Ok(summary)
     }
 
-    fn placement(&self, board: &Board, revision: u64) -> Result<Value> {
-        let courtyards = placement::courtyards(board);
+    fn placement(&self, board: &Board, revision: u64, movement: Option<&Move>) -> Result<Value> {
+        let Some(movement) = movement else {
+            let courtyards = placement::courtyards(board);
+            let report = self.write_report(
+                "placement",
+                revision,
+                &serde_json::to_vec(&json!({"revision":revision,"courtyards":courtyards}))?,
+            )?;
+            return Ok(
+                json!({"revision":revision,"issue_count":courtyards.issues.len(),
+                "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some(),"report":report}),
+            );
+        };
+        let (after, mut affected) = placement::candidate(board, movement)?;
+        let courtyards = placement::courtyards(&after);
+        let before_ratsnest = crate::ratsnest::Ratsnest::new(board);
+        let after_ratsnest = crate::ratsnest::Ratsnest::new(&after);
+        if let Some(pour) = &board.pour
+            && board.nets.contains_key(&pour.net)
+            && before_ratsnest.net(&pour.net).groups != after_ratsnest.net(&pour.net).groups
+        {
+            affected.insert(pour.net.clone());
+        }
+        let before = affected
+            .iter()
+            .map(|net| (net.as_str(), before_ratsnest.net(net)))
+            .collect();
+        let next = affected
+            .iter()
+            .map(|net| (net.as_str(), after_ratsnest.net(net)))
+            .collect();
+        let pad_prefix = format!("{}.", movement.id);
+        let hole_prefix = format!("hole/{}.hole.", movement.id);
+        let copper_edge: Vec<_> = crate::geometry::check(&after)
+            .into_iter()
+            .filter(|issue| {
+                issue.code == "board_edge"
+                    && issue
+                        .items
+                        .iter()
+                        .any(|item| item.starts_with(&pad_prefix) || item.starts_with(&hole_prefix))
+            })
+            .collect();
+        let moves = placement::moves(board, &after);
         let report = self.write_report(
-            "placement",
+            "move",
             revision,
-            &serde_json::to_vec(&json!({"revision":revision,"courtyards":courtyards}))?,
+            &serde_json::to_vec(&json!({
+                "revision":revision,"component":movement.id,"moves":moves,"courtyards":courtyards,
+                "net_changes":placement::estimate_delta(&before,&next),
+                "copper_edge":copper_edge
+            }))?,
         )?;
-        Ok(
-            json!({"revision":revision,"issue_count":courtyards.issues.len(),
-            "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some(),"report":report}),
-        )
+        let mut summary = json!({"revision":revision,"component":movement.id,
+            "affected_nets":affected,"issue_count":courtyards.issues.len(),
+            "copper_edge_issues":copper_edge.len(),"missing_courtyards":courtyards.missing,
+            "outline_present":board.outline.is_some(),
+            "report":report});
+        if after.outline.is_some() {
+            let name = report
+                .file_stem()
+                .expect("report has a filename")
+                .to_string_lossy();
+            let svg = self.output_path(&format!("{name}.svg"))?;
+            crate::visual::svg::save(&after, &svg, None, true, Some(&courtyards))?;
+            summary["svg"] = json!(svg);
+        }
+        Ok(summary)
     }
 
     fn import(

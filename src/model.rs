@@ -320,6 +320,7 @@ pub enum Edit {
         rotation: i16,
         side: Side,
     },
+    MoveComponent(crate::placement::Move),
     Connect {
         net: String,
         pads: Vec<String>,
@@ -446,7 +447,7 @@ impl Board {
         self.pad(endpoint).map(|_| ())
     }
 
-    fn mark_route_stale(&mut self, net: &str) {
+    pub(crate) fn mark_route_stale(&mut self, net: &str) {
         if self.tracks.values().any(|track| track.net == net)
             || self.vias.values().any(|via| via.net == net)
         {
@@ -616,6 +617,7 @@ pub(crate) fn edit_with_report(
             };
             board.add_footprint(footprint, catalog)?;
         }
+        Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::AddComponent {
             id,
             part,

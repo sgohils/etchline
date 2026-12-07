@@ -46,6 +46,7 @@ fn full_tools() -> Value {
         &["at", "diameter"],
     );
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
+    let movement = json!({"id":name,"at":point,"rotation":rotation,"side":side});
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
@@ -62,6 +63,7 @@ fn full_tools() -> Value {
             &["id","part","library_revision","at","rotation","side"]),
         edit("add_component",json!({"id":name,"part":name,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
+        edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
         edit("disconnect",json!({"net":name,"pads":pads}), &["net","pads"]),
         edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
@@ -99,7 +101,7 @@ fn full_tools() -> Value {
     ]}});
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement"]},
-            "net":name,
+            "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -197,8 +199,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "placement" => json!({
             "inspect":{"view":"placement"},
+            "preview":{"view":"placement","revision":4,
+                "movement":{"id":"U1","at":[16,9],"rotation":90,"side":"bottom"}},
+            "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face."
+            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions and connectivity changes."
         }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",

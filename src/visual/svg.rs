@@ -14,7 +14,13 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
-pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -> Result<()> {
+pub(crate) fn save(
+    board: &Board,
+    path: &Path,
+    side: Option<Side>,
+    ratsnest: bool,
+    courtyards: Option<&crate::placement::Courtyards<'_>>,
+) -> Result<()> {
     let frame = Frame::new(board)?;
     let view = preview::View {
         outline: frame.outline,
@@ -162,6 +168,31 @@ pub(crate) fn save(board: &Board, path: &Path, side: Option<Side>, ratsnest: boo
         )?;
     }
     svg.push_str("</g>\n");
+    if let Some(courtyards) = courtyards {
+        svg.push_str("<g id=\"courtyards\" fill=\"none\" stroke-width=\"0.14\">\n");
+        for (&id, rect) in &courtyards.bounds {
+            if side.is_some_and(|face| face != board.components[id].side) {
+                continue;
+            }
+            let ([ax, y], [bx, bottom]) = (at(rect.min), at(rect.max));
+            let (x, width, height) = (ax.min(bx), (bx - ax).abs(), bottom - y);
+            let color = if courtyards
+                .issues
+                .iter()
+                .any(|issue| issue.items.iter().any(|item| item == id))
+            {
+                "#ff7373"
+            } else {
+                "#a8e6c1"
+            };
+            let id = escape(id);
+            writeln!(
+                svg,
+                r#"<rect data-component="{id}" x="{x}" y="{y}" width="{width}" height="{height}" stroke="{color}"/>"#
+            )?;
+        }
+        svg.push_str("</g>\n");
+    }
     if ratsnest {
         svg.push_str("<g id=\"ratsnest\" stroke=\"#f0a9ff\" stroke-width=\"0.12\" stroke-dasharray=\"0.5 0.3\" pointer-events=\"none\">\n");
         for (net, detail) in crate::ratsnest::Ratsnest::new(board).nets() {
