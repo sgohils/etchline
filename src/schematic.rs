@@ -53,7 +53,8 @@ enum Kind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-struct Definition {
+#[serde(deny_unknown_fields)]
+pub(crate) struct Definition {
     name: String,
     pins: Vec<Pin>,
     #[serde(default)]
@@ -181,36 +182,42 @@ pub(crate) fn define(
     board: &mut Board,
     reference: String,
     name: String,
-    mut pins: Vec<Pin>,
+    pins: Vec<Pin>,
 ) -> Result<()> {
     symbols::get(board, &reference)?;
-    check_text(&name)?;
-    let mut numbers = BTreeSet::new();
-    let mut positions = BTreeSet::new();
-    for pin in &pins {
-        id(&pin.number)?;
-        if let Some(pad) = &pin.pad {
-            id(pad)?;
-        }
-        check_text(&pin.label)?;
-        check_point(pin.at)?;
-        let [x, y] = pin.at;
-        if x == 0 || !numbers.insert(&pin.number) || !positions.insert([x.signum(), y]) {
-            return Err(
-                "symbol pins require unique numbers, unique rows on each side and nonzero X".into(),
-            );
-        }
-    }
-    pins.sort_by(|a, b| a.number.cmp(&b.number));
-    board.schematic.custom.insert(
-        reference,
-        Definition {
-            name,
-            pins,
-            artwork: Artwork::Box,
-        },
-    );
+    let mut definition = Definition {
+        name,
+        pins,
+        artwork: Artwork::Box,
+    };
+    definition.validate()?;
+    definition.pins.sort_by(|a, b| a.number.cmp(&b.number));
+    board.schematic.custom.insert(reference, definition);
     Ok(())
+}
+
+impl Definition {
+    pub(crate) fn validate(&self) -> Result<()> {
+        check_text(&self.name)?;
+        let mut numbers = BTreeSet::new();
+        let mut positions = BTreeSet::new();
+        for pin in &self.pins {
+            id(&pin.number)?;
+            if let Some(pad) = &pin.pad {
+                id(pad)?;
+            }
+            check_text(&pin.label)?;
+            check_point(pin.at)?;
+            let [x, y] = pin.at;
+            if x == 0 || !numbers.insert(&pin.number) || !positions.insert([x.signum(), y]) {
+                return Err(
+                    "symbol pins require unique numbers, unique rows on each side and nonzero X"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 fn check_text(text: &str) -> Result<()> {
