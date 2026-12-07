@@ -83,3 +83,50 @@ fn locks_persist_in_clear_reroute_and_historical_revisions() {
     assert_eq!(demo.read().board(6).unwrap(), project.board(4).unwrap());
     session.close();
 }
+
+#[test]
+fn a_move_that_detaches_locked_copper_rejects_the_entire_batch() {
+    let demo = Demo::new("locked-move", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"lock_copper","objects":POWER}]),
+    );
+    let before = demo.bytes();
+    let probe = movement("P1", [5., 4.], 0, "bottom");
+    let preview = session
+        .tool("inspect", json!({"view":"placement","movement":probe}))
+        .0;
+    assert_eq!(preview["lock_conflicts"], 1);
+    let report = report::read(preview);
+    let error = fail(
+        &mut session,
+        2,
+        json!([
+            {"op":"clear_route","net":"SIGNAL"},
+            move_edit(probe.clone())
+        ]),
+    );
+    assert_eq!(error["edit_index"], 1);
+    assert_eq!(
+        error["details"]["locked_pad_conflicts"],
+        report["locked_pad_conflicts"]
+    );
+    assert_eq!(
+        report["locked_pad_conflicts"],
+        json!([{
+            "component":"P1","pad":"P1.P","net":"POWER","locked_objects":POWER
+        }])
+    );
+    assert_eq!(demo.bytes(), before);
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"unlock_copper","objects":POWER},move_edit(probe)
+        ]),
+    );
+    assert!(demo.read().board(3).unwrap().stale_routes.contains("POWER"));
+    session.close();
+}
