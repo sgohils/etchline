@@ -1,0 +1,85 @@
+use super::*;
+
+const POWER: &[&str] = &["track/feed", "track/return", "via/feed"];
+
+#[test]
+fn locks_persist_in_clear_reroute_and_historical_revisions() {
+    let demo = Demo::new("locks", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"lock_copper","objects":POWER}]),
+    );
+    let clear = apply(&mut session, 2, json!([{"op":"clear_route","net":"POWER"}]));
+    assert_eq!(clear["cleared_routes"][0]["retained"], json!(POWER));
+    let reroute = session
+        .tool(
+            "apply",
+            json!({"revision":3,"route":"reroute SIGNAL POWER SIGNAL"}),
+        )
+        .0;
+    assert_eq!(reroute["unresolved"], json!([]));
+    assert_eq!(reroute["cleared_routes"][0]["retained"], json!(POWER));
+    let project = demo.read();
+    let original = project.board(1).unwrap();
+    for revision in 2..=4 {
+        let board = project.board(revision).unwrap();
+        assert!(
+            POWER
+                .iter()
+                .all(|&object| board.locked_copper.contains(object))
+        );
+        assert_eq!(board.tracks["feed"], original.tracks["feed"]);
+        assert_eq!(board.tracks["return"], original.tracks["return"]);
+        assert_eq!(board.vias["feed"], original.vias["feed"]);
+    }
+    let routed = project.board(4).unwrap();
+    assert!(
+        routed
+            .tracks
+            .values()
+            .any(|track| track.net == "SIGNAL" && track.width == 320)
+    );
+    assert!(
+        routed
+            .vias
+            .values()
+            .any(|via| via.net == "SIGNAL" && via.diameter == 800 && via.drill == 400)
+    );
+    assert_eq!(routed.pour, original.pour);
+    let historic = session
+        .tool(
+            "inspect",
+            json!({"revision":1,"view":"copper","net":"POWER"}),
+        )
+        .0;
+    assert_eq!(historic["locked_count"], 0);
+    assert_eq!(historic["object_count"], 3);
+    let current = session
+        .tool(
+            "inspect",
+            json!({"revision":4,"view":"copper","net":"POWER"}),
+        )
+        .0;
+    assert_eq!(current["locked_count"], 3);
+    assert_eq!(current["object_count"], 3);
+
+    let rejection = fail(
+        &mut session,
+        4,
+        json!([{"op":"delete_copper","id":"via/feed"}]),
+    );
+    assert!(rejection["message"].as_str().unwrap().contains("unlock"));
+    apply(
+        &mut session,
+        4,
+        json!([
+            {"op":"unlock_copper","objects":["via/feed"]},{"op":"delete_copper","id":"via/feed"}
+        ]),
+    );
+    assert!(!demo.read().board(5).unwrap().vias.contains_key("feed"));
+    session.tool("tx", json!({"action":"undo","revision":5}));
+    assert_eq!(demo.read().board(6).unwrap(), project.board(4).unwrap());
+    session.close();
+}

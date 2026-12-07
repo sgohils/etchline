@@ -3,11 +3,14 @@ mod mcp;
 #[path = "support/report.rs"]
 mod report;
 
+#[path = "controls/locks.rs"]
+mod locks;
 #[path = "controls/placement.rs"]
 mod placement;
 #[path = "controls/ratsnest.rs"]
 mod ratsnest;
 
+use etchline::project::Project;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -62,6 +65,10 @@ impl Demo {
     fn bytes(&self) -> Vec<u8> {
         fs::read(self.project()).unwrap()
     }
+
+    fn read(&self) -> Project {
+        serde_json::from_slice(&self.bytes()).unwrap()
+    }
 }
 
 impl Drop for Demo {
@@ -76,6 +83,15 @@ fn apply(session: &mut mcp::Session, revision: u64, edits: Value) -> Value {
     session
         .tool("apply", json!({"revision":revision,"edits":edits}))
         .0
+}
+
+fn fail(session: &mut mcp::Session, revision: u64, edits: Value) -> Value {
+    let (result, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":revision,"edits":edits}}),
+    );
+    assert_eq!(result["isError"], true, "{result}");
+    serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
