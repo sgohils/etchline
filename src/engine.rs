@@ -271,6 +271,7 @@ impl Engine {
 
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
+            "library" => self.library(args(input)?),
             "find" => {
                 if input.get("queries").is_some() {
                     let batch: parts::Batch = args(input)?;
@@ -814,18 +815,23 @@ impl Engine {
                 let mut references = None;
                 let mut clears = Vec::new();
                 for (index, change) in edits.into_iter().enumerate() {
-                    let report = args(change)
-                        .and_then(|change| edit_with_report(board, change, parts::get))
-                        .map_err(|cause| {
-                            let mut error = CallError::new("invalid_edit", &cause)
-                                .at("edits")
-                                .at_revision(revision);
-                            error.edit_index = Some(index);
-                            if let Some(locked) = cause.downcast_ref::<LockedMove>() {
-                                error.details = Some(json!({"locked_pad_conflicts":locked.0}));
-                            }
-                            error
-                        })?;
+                    let report = if change["op"] == "use_part" {
+                        args(change)
+                            .and_then(|request| self.use_part(board, request))
+                            .map(|()| Default::default())
+                    } else {
+                        args(change).and_then(|change| edit_with_report(board, change, parts::get))
+                    }
+                    .map_err(|cause| {
+                        let mut error = CallError::new("invalid_edit", &cause)
+                            .at("edits")
+                            .at_revision(revision);
+                        error.edit_index = Some(index);
+                        if let Some(locked) = cause.downcast_ref::<LockedMove>() {
+                            error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                        }
+                        error
+                    })?;
                     if report.references.is_some() {
                         references = report.references;
                     }

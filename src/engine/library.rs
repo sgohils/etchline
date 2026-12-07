@@ -1,0 +1,178 @@
+use super::{Engine, file_and_lock, overlaps, resolve_destination};
+use crate::library::{Catalog, Key, Metadata};
+use crate::model::{Board, Result};
+use crate::project::read_snapshot;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Request {
+    Publish {
+        catalog: usize,
+        revision: u64,
+        component: String,
+        key: Key,
+        #[serde(default)]
+        metadata: Metadata,
+        model: Option<PathBuf>,
+        #[serde(default)]
+        preview: bool,
+    },
+    ImportPack {
+        catalog: usize,
+        path: PathBuf,
+        #[serde(default)]
+        preview: bool,
+    },
+    ExportPack {
+        catalog: usize,
+        path: PathBuf,
+        parts: Vec<Key>,
+        #[serde(default)]
+        preview: bool,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UsePart {
+    op: UseOp,
+    part: String,
+    library_revision: u32,
+    catalog: Option<usize>,
+}
+
+#[derive(Deserialize)]
+enum UseOp {
+    #[serde(rename = "use_part")]
+    UsePart,
+}
+
+impl Engine {
+    pub(super) fn library(&self, request: Request) -> Result<Value> {
+        match request {
+            Request::Publish {
+                catalog,
+                revision,
+                component,
+                key,
+                metadata,
+                model,
+                preview,
+            } => {
+                let path = self.catalog_path(catalog)?;
+                key.validate()?;
+                let project = read_snapshot(&self.project)?;
+                let incoming = Catalog::capture(
+                    project.board(revision)?,
+                    &component,
+                    key.clone(),
+                    metadata,
+                    model.as_deref(),
+                )?;
+                let added = update(path, incoming, preview)?;
+                Ok(
+                    json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
+                    "preview":preview,"added":added}),
+                )
+            }
+            Request::ImportPack {
+                catalog,
+                path,
+                preview,
+            } => {
+                let destination = self.catalog_path(catalog)?;
+                let incoming = Catalog::read_pack(&path)?;
+                let count = incoming.parts().len();
+                let parts: Vec<_> = incoming
+                    .parts()
+                    .iter()
+                    .take(20)
+                    .map(|part| part.key.clone())
+                    .collect();
+                let added = update(destination, incoming, preview)?;
+                Ok(
+                    json!({"catalog":catalog,"count":count,"parts":parts,"preview":preview,"added":added}),
+                )
+            }
+            Request::ExportPack {
+                catalog,
+                path,
+                parts,
+                preview,
+            } => {
+                let catalog = Catalog::open(self.catalog_path(catalog)?)?;
+                let path = self.pack_destination(&path)?;
+                let bytes = catalog.export_pack(&parts, &path, preview)?;
+                Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
+            }
+        }
+    }
+
+    fn catalog_path(&self, index: usize) -> Result<&Path> {
+        self.catalogs
+            .get(index)
+            .map(PathBuf::as_path)
+            .ok_or_else(|| {
+                format!("unknown catalog index {index}; configure paths with --catalog").into()
+            })
+    }
+
+    pub(super) fn open_catalogs(&self) -> Result<Vec<(usize, Catalog)>> {
+        self.catalogs
+            .iter()
+            .enumerate()
+            .map(|(index, path)| {
+                Catalog::open(path)
+                    .map(|catalog| (index, catalog))
+                    .map_err(|error| {
+                        format!("catalog {index} ({}): {error}", path.display()).into()
+                    })
+            })
+            .collect()
+    }
+
+    pub(super) fn use_part(&self, board: &mut Board, request: UsePart) -> Result<()> {
+        let UsePart {
+            op: UseOp::UsePart,
+            part,
+            library_revision,
+            catalog,
+        } = request;
+        let key = Key::parse(&part, library_revision)?;
+        if let Some(index) = catalog {
+            let local = Catalog::open(self.catalog_path(index)?)?;
+            let part = Catalog::resolve(std::iter::once((index, &local)), &key)?;
+            return board.embed_library_part(part.clone());
+        }
+        let catalogs = self.open_catalogs()?;
+        let part = Catalog::resolve(
+            catalogs.iter().map(|(index, catalog)| (*index, catalog)),
+            &key,
+        )?;
+        board.embed_library_part(part.clone())
+    }
+
+    fn pack_destination(&self, path: &Path) -> Result<PathBuf> {
+        let path = resolve_destination(&std::path::absolute(path)?)?;
+        for reserved in std::iter::once(&self.project).chain(&self.catalogs) {
+            if file_and_lock(reserved)?
+                .iter()
+                .any(|file| overlaps(file, &path))
+            {
+                return Err("pack destination overlaps a project or catalog file".into());
+            }
+        }
+        Ok(path)
+    }
+}
+
+fn update(path: &Path, incoming: Catalog, preview: bool) -> Result<usize> {
+    if preview {
+        Catalog::preview(path, incoming)
+    } else {
+        Catalog::commit(path, incoming)
+    }
+}
