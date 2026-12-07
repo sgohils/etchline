@@ -238,6 +238,10 @@ impl Engine {
         Ok(self)
     }
 
+    pub(crate) fn has_catalogs(&self) -> bool {
+        !self.catalogs.is_empty()
+    }
+
     fn output_path(&self, name: &str) -> Result<PathBuf> {
         let project = resolve_destination(&std::path::absolute(&self.project)?)?;
         let directory = std::path::absolute(&self.artifacts)?;

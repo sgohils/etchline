@@ -1,4 +1,4 @@
-use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect, Result};
+use crate::model::{Assembly, Board, Body, Footprint, PadSpec, Point, Rect};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 

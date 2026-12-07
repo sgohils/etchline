@@ -24,6 +24,8 @@ fn full_tools() -> Value {
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
     let name = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
+    let qualified = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}:[a-zA-Z0-9_-]{1,64}$"});
+    let part = json!({"anyOf":[name,qualified]});
     let text = json!({"type":"string"});
     let dimension = json!({"type":"number","exclusiveMinimum":0});
     let revision = json!({"type":"integer","minimum":0});
@@ -31,6 +33,20 @@ fn full_tools() -> Value {
     let side = json!({"enum":["top","bottom"]});
     let rotation = json!({"enum":[0,90,180,270]});
     let boolean = json!({"type":"boolean"});
+    let catalog = json!({"type":"integer","minimum":0,"maximum":15});
+    let verification = json!({"enum":["unverified","source_checked"]});
+    let electrical = json!({"type":"object","additionalProperties":text});
+    let key = object(
+        json!({"namespace":name,"part":name,"revision":library_rev}),
+        &["namespace", "part", "revision"],
+    );
+    let metadata = object(
+        json!({"manufacturer_part_number":text,"package":text,
+            "electrical":electrical,"verification":verification,"sources":{"type":"array",
+                "items":object(json!({"document":text,"revision":text}), &["document"])}
+        }),
+        &[],
+    );
     let endpoints =
         |kind| json!({"type":"array","minItems":1,"items":{"type":"string","description":kind}});
     let pads = endpoints("COMPONENT.PAD");
@@ -66,10 +82,12 @@ fn full_tools() -> Value {
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
-        edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
+        edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
+            &["part","library_revision"]),
+        edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
             "at":point,"rotation":rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
-        edit("add_component",json!({"id":name,"part":name,"library_revision":library_rev}), &["id","part","library_revision"]),
+        edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
@@ -122,7 +140,8 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
-                "pins":boolean,"source":boolean}), &[])},
+                "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
+                "package":text,"electrical":electrical,"verification":verification}), &[])},
         {"name":"apply", "description":"Apply edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...]"}}), &["revision"])},
@@ -146,12 +165,29 @@ fn full_tools() -> Value {
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
-                "variant":name,"stencil":boolean}), &[])}
+                "variant":name,"stencil":boolean}), &[])},
+        {"name":"library", "description":"Publish a part or preview, import and export local packs. See inspect topic library.",
+            "inputSchema":{"type":"object","oneOf":[
+                object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
+                    "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
+                    &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean}),
+                    &["action","catalog","path"]),
+                object(json!({"action":{"const":"export_pack"},"catalog":catalog,"path":text,
+                    "parts":{"type":"array","minItems":1,"maxItems":4096,"items":key},"preview":boolean}),
+                    &["action","catalog","path","parts"])
+            ]}}
     ]})
 }
 
-fn tools(full_schema: bool) -> Value {
+fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     let mut discovery = full_tools();
+    if !has_catalogs {
+        discovery["tools"]
+            .as_array_mut()
+            .expect("tools array")
+            .retain(|tool| tool["name"] != "library");
+    }
     if !full_schema {
         let tools = discovery["tools"].as_array_mut().expect("tools array");
         for tool in tools {
@@ -167,6 +203,17 @@ fn tools(full_schema: bool) -> Value {
                             "format":{"enum":["kicad","netlist","dxf","svg"]},
                             "path":{"type":"string"},"options":{"type":"object"}}),
                         &["revision"],
+                    );
+                }
+                Some("library") => {
+                    tool["inputSchema"] = object(
+                        json!({"action":{"enum":["publish","import_pack","export_pack"]},
+                            "catalog":{"type":"integer"},"revision":{"type":"integer"},
+                            "component":{"type":"string"},"key":{"type":"object"},
+                            "metadata":{"type":"object"},"model":{"type":"string"},
+                            "path":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},
+                            "preview":{"type":"boolean"}}),
+                        &["action", "catalog"],
                     );
                 }
                 _ => {}
@@ -373,7 +420,7 @@ pub fn serve_with_schema(
     mut output: impl Write,
     full_schema: bool,
 ) -> Result<()> {
-    let discovery = tools(full_schema);
+    let discovery = tools(full_schema, engine.has_catalogs());
     for line in input.lines() {
         let line = line?;
         let response = match serde_json::from_str(&line) {
