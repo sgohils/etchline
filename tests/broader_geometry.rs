@@ -274,10 +274,56 @@ fn broader_geometry_workflow() {
     let glb = session
         .tool("export", json!({"revision":4,"format":"glb"}))
         .0;
+    let stl = session
+        .tool(
+            "export",
+            json!({"revision":4,"format":"stl","board_only":true}),
+        )
+        .0;
+    let stl = artifact(&stl, "stl");
+    for format in ["obj", "3mf", "blend"] {
+        let mesh = session
+            .tool(
+                "export",
+                json!({"revision":4,"format":format,"board_only":true,
+            "experimental":format == "blend"}),
+            )
+            .0;
+        assert!(!artifact(&mesh, format).is_empty());
+        assert!(mesh["omitted_board_drills"].is_null(), "{mesh}");
+    }
+    let (step, _) = session.request(
+        "tools/call",
+        json!({"name":"export",
+        "arguments":{"revision":4,"format":"step","board_only":true,"experimental":true}}),
+    );
+    assert_eq!(step["isError"], true);
+    assert!(step.to_string().contains("without cutouts"), "{step}");
     let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
     let board = model.board(4).unwrap();
     verify_fabrication(board, &archive);
     verify_previews(board, &svg, &preview, &glb);
+    for p in [
+        [14_000, 10_000],
+        [23_000, 20_000],
+        [34_000, 23_000],
+        [8000, 20_000],
+    ]
+    .into_iter()
+    .chain(
+        board.components["J1"]
+            .pads
+            .values()
+            .map(|pad| pad.slot.unwrap().center),
+    ) {
+        let [x, y] = p.map(|v| v as f32 / 1000.0);
+        for z in [0.0, 1.6] {
+            assert_eq!(
+                readers::stl_cap(&stl, [x, 27.0 - y, z]),
+                p == [8000, 20_000]
+            );
+        }
+    }
 
     let mirror = workspace.path.join("cli.etch");
     assert_eq!(cli("import", &mirror, &["0", "dxf", DXF])["revision"], 1);
@@ -326,6 +372,14 @@ fn broader_geometry_workflow() {
             .iter()
             .any(|issue| issue["code"] == "board_edge"
                 && issue["items"] == json!(["track/crossing"]))
+    );
+    assert!(
+        invalid["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "slot_track_overlap"
+                && issue["items"] == json!(["track/crossing", "J1.1"]))
     );
     session.tool("tx", json!({"action":"undo","revision":6}));
     assert_eq!(

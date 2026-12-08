@@ -136,3 +136,24 @@ pub fn svg_points(path: &str) -> Vec<Vec<Point>> {
     }
     contours
 }
+
+pub fn stl_cap(stl: &[u8], [x, y, z]: [f32; 3]) -> bool {
+    let count = u32::from_le_bytes(stl[80..84].try_into().unwrap()) as usize;
+    assert_eq!(stl.len(), 84 + 50 * count);
+    stl[84..].as_chunks::<50>().0.iter().any(|facet| {
+        let triangle: [[f32; 3]; 3] = std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let offset = 12 + (i * 3 + j) * 4;
+                f32::from_le_bytes(facet[offset..offset + 4].try_into().unwrap())
+            })
+        });
+        if triangle.iter().any(|p| (p[2] - z).abs() > 1e-5) {
+            return false;
+        }
+        let signs = std::array::from_fn::<_, 3, _>(|i| {
+            let [a, b] = [triangle[i], triangle[(i + 1) % 3]];
+            (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+        });
+        signs.iter().all(|v| *v >= -1e-5) || signs.iter().all(|v| *v <= 1e-5)
+    })
+}
