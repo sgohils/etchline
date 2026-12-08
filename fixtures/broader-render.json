@@ -1,0 +1,10 @@
+[
+  {"op":"board_profile","outer":[[0,0],[40,0],[40,18],[35,18],[35,28],[0,28],[0,0]],"cutouts":[[[16,9],[24,9],[24,18],[16,18],[16,9]]]},
+  {"op":"hole","id":"H1","at":[4,4],"diameter":3.2},
+  {"op":"hole","id":"H2","at":[31,23],"diameter":3.2},
+  {"op":"footprint","id":"SLOT-TEST","revision":1,"description":"Plated slot coupon","source":"Etchline render fixture","assembly":"bare_land","pads":{"1":{"at":[0,0],"diameter":2.8,"slot":{"center":[0,0],"width":0.8,"length":2}},"2":{"at":[0,4],"diameter":2.8,"slot":{"center":[0,4],"width":0.8,"length":2}}}},
+  {"op":"place","id":"P1","part":"SLOT-TEST","library_revision":1,"at":[31,7],"rotation":90,"side":"top"},
+  {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[8,14],"rotation":0,"side":"top"},
+  {"op":"silk_text","id":"title","text":"PROFILE COUPON","at":[8,4],"side":"top","rotation":0,"height":1,"width":0.16},
+  {"op":"silk_text","id":"underside","text":"BOTTOM","at":[25,23],"side":"bottom","rotation":0,"height":1,"width":0.16}
+]
