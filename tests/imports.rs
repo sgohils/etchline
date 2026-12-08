@@ -626,3 +626,117 @@ fn kicad_exports_are_repeatable_and_round_trip_board_geometry() {
     .unwrap();
     assert_eq!(fs::read(original).unwrap(), snapshot);
 }
+
+#[test]
+#[ignore = "requires KiCad CLI 9 or later"]
+fn kicad_cli_reads_exported_board_and_footprint_library() {
+    use gerber_parser::gerber_types::{Command as Gerber, DCode, FunctionCode, Operation};
+    use std::io::BufReader;
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, Some(dir.0.join("exports")));
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    engine
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    let board = engine
+        .call("export", json!({"format":"kicad_pcb"}))
+        .unwrap();
+    let bundle = engine
+        .call("export", json!({"format":"kicad_footprints"}))
+        .unwrap();
+    let exported = Path::new(board["kicad_pcb"].as_str().unwrap());
+    let kicad = std::env::var_os("KICAD_CLI").unwrap_or_else(|| "kicad-cli".into());
+    let checked = |command: &mut Command| {
+        let result = command.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{command:?}\n{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    let read_with_kicad = |source: &Path, label: &str| {
+        let output = dir.0.join(label);
+        fs::create_dir(&output).unwrap();
+        checked(
+            Command::new(&kicad)
+                .args([
+                    "pcb",
+                    "export",
+                    "gerbers",
+                    "--layers",
+                    "F.Cu,B.Cu,Edge.Cuts",
+                    "--output",
+                ])
+                .arg(&output)
+                .arg(source),
+        );
+        checked(
+            Command::new(&kicad)
+                .args([
+                    "pcb",
+                    "export",
+                    "drill",
+                    "--excellon-separate-th",
+                    "--output",
+                ])
+                .arg(&output)
+                .arg(source),
+        );
+        let stem = source.file_stem().unwrap().to_str().unwrap();
+        let plots = ["F_Cu.gtl", "B_Cu.gbl"].map(|suffix| {
+            let plot = fs::File::open(output.join(format!("{stem}-{suffix}"))).unwrap();
+            let gerber = gerber_parser::parse(BufReader::new(plot)).unwrap();
+            assert!(gerber.errors().is_empty(), "{:?}", gerber.errors());
+            let mut flashes: Vec<_> = gerber
+                .commands()
+                .iter()
+                .filter_map(|command| {
+                    if let Gerber::FunctionCode(FunctionCode::DCode(DCode::Operation(
+                        Operation::Flash(Some(at)),
+                    ))) = command
+                    {
+                        Some([at.x?, at.y?].map(|value| (f64::from(value) * 1000.0).round() as i32))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            flashes.sort_unstable();
+            assert!(!flashes.is_empty());
+            flashes
+        });
+        let drills = ["PTH", "NPTH"].map(|suffix| {
+            let drill = fs::read_to_string(output.join(format!("{stem}-{suffix}.drl"))).unwrap();
+            let contents = drill
+                .lines()
+                .filter(|line| line.starts_with('T') || line.starts_with('X'))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(contents.contains('X'));
+            contents
+        });
+        (plots, drills)
+    };
+    assert_eq!(
+        read_with_kicad(fixture, "source"),
+        read_with_kicad(exported, "roundtrip")
+    );
+    let library = dir.0.join("library");
+    zip::ZipArchive::new(fs::File::open(bundle["zip"].as_str().unwrap()).unwrap())
+        .unwrap()
+        .extract(&library)
+        .unwrap();
+    checked(
+        Command::new(&kicad)
+            .args(["fp", "upgrade", "--force"])
+            .arg(library.join("Etchline.pretty")),
+    );
+    assert_eq!(
+        fs::read_dir(library.join("Etchline.pretty"))
+            .unwrap()
+            .count(),
+        4
+    );
+}
