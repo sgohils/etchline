@@ -132,6 +132,7 @@ struct Export {
     variant: Option<String>,
     #[serde(default)]
     stencil: bool,
+    render: Option<crate::visual::glb::studio::Settings>,
 }
 
 #[derive(Deserialize)]
@@ -480,7 +481,11 @@ impl Engine {
                     ratsnest,
                     variant,
                     stencil,
+                    render,
                 } = args(input)?;
+                if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
+                    return Err("render settings require GLB output".into());
+                }
                 let board_preview = matches!(
                     format,
                     None | Some(ExportFormat::Preview | ExportFormat::Svg)
@@ -580,6 +585,20 @@ impl Engine {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}.glb"))?;
                         let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
+                        if let Some(settings) = render {
+                            let path =
+                                self.output_path(&format!("board-r{revision}-render.glb"))?;
+                            let report =
+                                self.output_path(&format!("board-r{revision}-render.json"))?;
+                            return crate::visual::glb::studio::save(
+                                board,
+                                revision,
+                                &path,
+                                &report,
+                                &self.model_catalogs(board),
+                                &settings,
+                            );
+                        }
                         crate::visual::glb::save(
                             board,
                             revision,

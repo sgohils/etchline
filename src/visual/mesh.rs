@@ -22,16 +22,43 @@ fn area(points: &[Plane]) -> f64 {
 }
 
 pub(super) fn capsule(a: Plane, b: Plane, radius: f64) -> Vec<Plane> {
+    capsule_segments(a, b, radius, CIRCLE_SEGMENTS)
+}
+
+#[derive(Debug, Clone, Copy, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Detail {
+    Draft,
+    #[default]
+    Standard,
+    High,
+}
+
+impl Detail {
+    pub(super) fn segments(self, radius: f64) -> usize {
+        let error = match self {
+            Self::Draft => 12e-6,
+            Self::Standard => 4e-6,
+            Self::High => 1e-6,
+        };
+        let half_angle = (1.0 - error / radius).clamp(-1.0, 1.0).acos();
+        let segments = (std::f64::consts::PI / half_angle).ceil() as usize;
+        segments.clamp(12, 256).next_multiple_of(4)
+    }
+
+    pub(super) fn capsule(self, a: Plane, b: Plane, radius: f64) -> Vec<Plane> {
+        capsule_segments(a, b, radius, self.segments(radius))
+    }
+}
+
+fn capsule_segments(a: Plane, b: Plane, radius: f64, segments: usize) -> Vec<Plane> {
     let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
     let sample = |p: Plane, theta: f64| [p[0] + theta.cos() * radius, p[1] + theta.sin() * radius];
-    let step = std::f64::consts::TAU / CIRCLE_SEGMENTS as f64;
+    let step = std::f64::consts::TAU / segments as f64;
     if a == b {
-        return (0..CIRCLE_SEGMENTS)
-            .map(|i| sample(a, i as f64 * step))
-            .collect();
+        return (0..segments).map(|i| sample(a, i as f64 * step)).collect();
     }
-    let half =
-        |p, start| (0..=CIRCLE_SEGMENTS / 2).map(move |i| sample(p, start + i as f64 * step));
+    let half = |p, start| (0..=segments / 2).map(move |i| sample(p, start + i as f64 * step));
     half(b, angle - std::f64::consts::FRAC_PI_2)
         .chain(half(a, angle + std::f64::consts::FRAC_PI_2))
         .collect()

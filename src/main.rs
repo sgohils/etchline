@@ -22,6 +22,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
+    render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -72,6 +73,61 @@ fn run() -> Result<()> {
             std::io::stdout().lock(),
             full_schema,
         );
+    }
+    if let ["render", project, tail @ ..] = args.as_slice() {
+        let split = tail
+            .iter()
+            .position(|value| value.starts_with("--"))
+            .unwrap_or(tail.len());
+        let (selection, options) = tail.split_at(split);
+        if selection.len() > 2 {
+            return Err(USAGE.into());
+        }
+        let mut options = options.iter().copied();
+        let mut settings = serde_json::Map::new();
+        while let Some(option) = options.next() {
+            let (key, value) = match option {
+                "--preset" => ("preset", json!(options.next().ok_or(USAGE)?)),
+                "--view" => ("view", json!(options.next().ok_or(USAGE)?)),
+                "--solder-mask" => ("solder_mask", json!(options.next().ok_or(USAGE)?)),
+                "--surface-finish" => ("surface_finish", json!(options.next().ok_or(USAGE)?)),
+                "--board-thickness-mm" => (
+                    "board_thickness_mm",
+                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                ),
+                "--copper-thickness-um" => (
+                    "copper_thickness_um",
+                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                ),
+                "--resolution" => {
+                    let (width, height) = options
+                        .next()
+                        .and_then(|value| value.split_once('x'))
+                        .ok_or(USAGE)?;
+                    if settings
+                        .insert("height".into(), json!(height.parse::<u32>()?))
+                        .is_some()
+                    {
+                        return Err("duplicate render resolution".into());
+                    }
+                    ("width", json!(width.parse::<u32>()?))
+                }
+                "--transparent" => ("transparent", json!(true)),
+                _ => return Err(USAGE.into()),
+            };
+            if settings.insert(key.to_owned(), value).is_some() {
+                return Err(format!("duplicate render option {option}").into());
+            }
+        }
+        let rev = selection.first().map(|value| revision(value)).transpose()?;
+        let input = json!({"format":"glb","revision":rev,"render":settings});
+        println!(
+            "{}",
+            Engine::new(*project, selection.get(1).map(PathBuf::from))
+                .with_catalogs(catalogs)?
+                .call("export", input)?
+        );
+        return Ok(());
     }
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) =
         match args.as_slice() {

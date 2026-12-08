@@ -178,7 +178,12 @@ fn full_tools() -> Value {
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
-                "variant":name,"stencil":boolean}), &[])},
+                "variant":name,"stencil":boolean,
+                "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
+                    "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
+                    "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
+                    "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
+                    "additionalProperties":false}}), &[])},
         {"name":"library", "description":"Publish a part or preview, import and export local packs. See inspect topic library.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
@@ -207,6 +212,10 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
             match tool["name"].as_str() {
                 Some("apply") => {
                     tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
+                }
+                Some("export") => {
+                    tool["inputSchema"]["properties"]["render"] =
+                        json!({"type":"object","description":"See inspect topic rendering."});
                 }
                 Some("inspect") => {
                     tool["inputSchema"]["properties"]["movement"] = json!({"type":"object"});
@@ -260,7 +269,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","rendering","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -270,6 +279,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"}}),
+        "rendering" => json!({
+            "schema":schema("export")["properties"]["render"],
+            "example":{"format":"glb","revision":2,"render":{"preset":"high","view":"isometric","solder_mask":"matte_black","surface_finish":"enig","transparent":true,"width":3840,"height":2160}},
+            "details":"Render writes GLB and a scene settings report. Blender is optional for stills and render-ready scenes."
+        }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},

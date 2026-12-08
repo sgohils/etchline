@@ -21,3 +21,64 @@ Add `--side top` or `--side bottom` to a PNG or SVG export. MCP accepts a `side`
 - Laminate edges and drill walls, mask-covered faces and traces, exposed lands, and package envelopes use distinct materials. The mask is a surface appearance. Plating, legend, and external 3D models are omitted. Draft drills that overlap, touch an accepted drill, or meet or cross the board edge can be omitted from the substrate and are listed in the report. Invalid annuli are listed separately under omitted copper.
 
 See the [reference render comparison](design-visual-verification.md) for artifacts, timings, and byte-for-byte fabrication checks.
+
+## Product scenes and copper inspection
+
+Use the render command for an indexed GLB with package geometry, plated bores, solder, saved silkscreen, and studio camera positions. It runs offline and needs no renderer.
+
+```sh
+etchline render board.etch 2 artifacts --preset high --view isometric
+etchline render board.etch 2 artifacts --view bottom --solder-mask matte_black --surface-finish hasl
+etchline render board.etch 2 artifacts --view copper --board-thickness-mm 1.6 --copper-thickness-um 35
+etchline render board.etch 2 artifacts --resolution 3840x2160 --transparent
+```
+
+The revision and artifact directory are optional. The result contains `board-rN-render.glb` and its companion `board-rN-render.json`. The JSON report records frame, thickness, scene settings, model coverage, selected camera, mesh storage counts, and geometry diagnostics. The reply also reports elapsed export time in milliseconds. Project files and fabrication geometry are read-only during rendering. Use `export --glb` for the engineering mesh shared with the physical solid exports.
+
+MCP uses the same `export` tool with a `render` object. Ask `inspect` for `{"topic":"rendering"}` to get the options and an example.
+
+```json
+{
+  "format": "glb",
+  "revision": 2,
+  "render": {
+    "preset": "high",
+    "view": "isometric",
+    "solder_mask": "matte_black",
+    "surface_finish": "enig",
+    "width": 3840,
+    "height": 2160,
+    "transparent": true
+  }
+}
+```
+
+- Geometry presets `draft`, `standard`, and `high` target chord errors of 12, 4, and 1 µm when generating arcs. Full circles use 12–256 segments. The native rounded pad contour remains in micrometers. Repeated procedural package revisions share indexed mesh data, with individual named placement transforms.
+- Views `isometric`, `top`, `bottom`, `front`, `rear`, and `low` frame the entire assembly. `connector` and `macro` frame recognized connector geometry and a modeled component, respectively. They can crop the board intentionally. `substrate` exports the drilled laminate. `copper` omits component bodies and mask so the chosen inspection colors show both native copper faces.
+- The solder-mask palette includes `green`, `black`, `blue`, `red`, `white`, and `purple`. Prefix each with `matte_` for the higher-roughness finish. Surface finishes are `enig` and `hasl`. Thickness defaults to 1.6 mm laminate and 35 µm copper. Overrides apply to the render scene and can be repeated in a render script. Width, height, and transparency are passed to the companion renderer as presentation settings.
+- Copper uses saved tracks, pad contours, vias, and the native pour fill. Mask openings use fabrication aperture settings, including disabled apertures and tented routing vias. Plated circular holes and slots share the nominal finished bore geometry. Legend geometry uses the saved fabrication strokes and clips them to remaining mask. Rendering substitutes finely sampled surfaces for the full stack of physical coatings and a nominal meniscus for solder. LED lenses are passive and use transmission where the reader supports it.
+
+### Offline component resolution
+
+A model associated with the selected catalog part revision takes precedence. If the model is unavailable, the report records the missing asset and the scene tries a dimensional package generator, the saved body envelope, or a missing-body diagnostic. Wire terminations and bare lands keep their footprint appearance. The checked-in generators are parametric geometry with recorded nominal dimensions. No manufacturer meshes ship with the executable. [Package keys and verification](rendering-verification.md)
+
+### Blender stills and render-ready scenes
+
+Run the optional Blender runner with a render GLB. The report next to the GLB supplies the selected camera, output dimensions, and transparency. Command-line dimensions can override the report.
+
+```sh
+blender -b --python-exit-code 1 --python tests/support/render_visual_scenes.py -- \
+  artifacts/board-r2-render.glb --preset showcase --device auto --output uart.png
+blender -b --python-exit-code 1 --python tests/support/render_visual_scenes.py -- \
+  artifacts/board-r2-render.glb --preset studio --blend uart.blend --scene-only
+```
+
+| Preset | Resolution | Maximum Cycles samples |
+| --- | ---: | ---: |
+| Draft | 1280 × 960 | 24 |
+| Studio | 2560 × 1920 | 96 |
+| Showcase | 3840 × 2160 | 160 |
+
+Set `--resolution WIDTHxHEIGHT`, `--samples COUNT`, `--format PNG|OPEN_EXR|JPEG`, `--background gray|white`, `--transparent`, `--hdri LOCAL_PATH`, or `--view` to customize a still. `--depth-of-field` applies to the macro camera. The runner fits the selected image aspect ratio, scales lighting from board bounds, uses AgX or Filmic color management, and enables adaptive sampling. It uses Blender’s denoiser when available and logs whether it was active. `--device auto` and `--device gpu` try supported Cycles accelerators and fall back to CPU. A `VISUAL` JSON log line records actual dimensions, sample limit, device, camera, time, and artifact paths.
+
+The Blender-assisted scene includes the original GLB material assignments, component origins, metric units, collections, cameras, lights, and render settings. The existing offline experimental BLEND writer is available through the [mesh export commands](mesh-exports.md). The assisted workflow was independently opened in Blender 4.3.2.
