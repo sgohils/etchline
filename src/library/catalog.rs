@@ -78,9 +78,10 @@ impl Catalog {
         };
         let mut catalog = Self::open(path)?;
         let existing = catalog.parts.len();
+        let existing_models = catalog.models.len();
         catalog.merge(incoming)?;
         let inserted = catalog.parts.len() - existing;
-        if inserted > 0 {
+        if inserted > 0 || catalog.models.len() > existing_models {
             let data = serde_json::to_vec(&Snapshot {
                 version: 1,
                 catalog,
