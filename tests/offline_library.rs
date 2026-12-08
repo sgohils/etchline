@@ -590,3 +590,78 @@ fn new_revision_preserves_an_existing_parts_geometry_and_symbol_mapping() {
     assert_eq!(report["pins"]["J2.TX"]["pad"], "TX");
     assert_eq!(report["pins"]["J3.TX"]["pad"], "RX");
 }
+
+#[test]
+fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
+    let root = Workspace::new(None);
+    let first = root.path("first.json");
+    let second = root.path("second.json");
+    let project = root.path("source.etch");
+    let catalogs = [&*first, &*second];
+    let design = engine(&project, &catalogs);
+    seed(&design);
+    let mut request = publish();
+    request["metadata"]["manufacturer_part_number"] = json!("REF-UART-3");
+    design.call("library", request.clone()).unwrap();
+    request["catalog"] = json!(1);
+    request["metadata"]["package"] = json!("TERMINAL-3");
+    request["metadata"]["verification"] = json!("unverified");
+    design.call("library", request).unwrap();
+    let query = json!({"queries":["REF-UART-3"],"limit":1,"exact":true});
+    let ambiguous = design.call("find", query.clone()).unwrap();
+    assert_eq!(ambiguous["results"][0]["ambiguous"], true);
+    assert_eq!(ambiguous["results"][0]["matching_catalogs"], json!([0, 1]));
+    assert_eq!(ambiguous["results"][0]["parts"][0]["catalog"], 0);
+    assert_eq!(design.call("find", query).unwrap(), ambiguous);
+
+    let found = design
+        .call(
+            "find",
+            json!({
+                "queries":[" ref-uart-3 "],"exact":true,"limit":1,"package":"terminal-3",
+                "electrical":{"signals":"UART","pitch":"2.54 mm"},"verification":"unverified",
+                "pins":true,"source":true,"assets":true
+            }),
+        )
+        .unwrap();
+    let result = &found["results"][0];
+    assert!(result.get("ambiguous").is_none());
+    let part = &result["parts"][0];
+    assert_eq!(part["catalog"], 1);
+    assert_eq!(part["pins"][0]["pad"], "TX");
+    assert_eq!(part["metadata"]["sources"][0]["revision"], "b6a268b");
+    assert_eq!(part["model"]["status"], "none");
+    let found = design
+        .call(
+            "find",
+            json!({
+                "queries":["FT232RL","UART-TEST-3"],"exact":true,"limit":5
+            }),
+        )
+        .unwrap();
+    assert_eq!(found["results"][0]["parts"][0]["part"], "FT232RL");
+    assert_eq!(found["results"][1]["parts"][0]["part"], "UART-TEST-3");
+    assert_eq!(found["results"][1]["parts"][1]["part"], PART);
+
+    let project = root.path("blank.etch");
+    let client = engine(&project, &catalogs);
+    let mut edit = json!({"op":"use_part","part":PART,"library_revision":1});
+    let error = client
+        .call("apply", json!({"revision":0,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("ambiguous catalog part"));
+    assert!(!project.exists());
+    edit["catalog"] = json!(1);
+    client
+        .call("apply", json!({"revision":0,"edits":[edit]}))
+        .unwrap();
+    assert_eq!(
+        board_at(&project).library[PART][&1].metadata.package,
+        "TERMINAL-3"
+    );
+    edit["catalog"] = json!(0);
+    let error = client
+        .call("apply", json!({"revision":1,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("project revision conflict"));
+}
