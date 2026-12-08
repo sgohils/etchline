@@ -244,7 +244,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -261,6 +261,25 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
             "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture."
+        }),
+        "library" => json!({
+            "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",
+            "cli":"Run etchline --catalog PATH.json library PROJECT REQUEST.json with a request below. Run find PROJECT --batch REQUEST.json for the find example.",
+            "schema":schema("library"),
+            "find":{"queries":["UART-TEST-3"],"exact":true,"limit":1,"package":"UART-TEST-3",
+                "electrical":{"signals":"uart"},"verification":"source_checked","pins":true,"source":true,"assets":true},
+            "publish":{"action":"publish","catalog":0,"revision":1,"component":"J2",
+                "key":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1},
+                "metadata":{"package":"UART-TEST-3","electrical":{"signals":"uart"},"verification":"source_checked",
+                    "sources":[{"document":"fixtures/usb-uart.json","revision":"b6a268b"}]},"preview":true},
+            "export":{"action":"export_pack","catalog":0,"path":"uart-library.zip",
+                "parts":[{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1}],"preview":true},
+            "import":{"action":"import_pack","catalog":0,"path":"uart-library.zip","preview":true},
+            "place":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]},
+                {"op":"use_part","part":"etchline-ref:UART-TEST-3","library_revision":1,"catalog":0},
+                {"op":"place","id":"J2","part":"etchline-ref:UART-TEST-3","library_revision":1,"at":[5,8],"rotation":0,"side":"top"}]},
+            "preview":"Omit preview or set it to false to write. Import previews check the whole pack and list up to 20 entries.",
+            "models":"Set publish.model to an Etchline mesh JSON file, with units um and triangles of [x,y,height] integer vertices. A pack carries the original mesh bytes and verifies them with SHA-256. Configure a catalog imported from the pack to render the exact model."
         }),
         "ratsnest" => json!({
             "inspect":{"view":"ratsnest","net":"SDA"},
