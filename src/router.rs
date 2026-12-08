@@ -580,15 +580,48 @@ fn route_net(
         space.index_items();
         let mut path = None;
         let mut reason = "no_path";
+        let mut searched = Vec::new();
+        if budget.dense && roots.len() > 2 {
+            // Reserve part of the search budget for different connected groups
+            // so one difficult fanout cannot starve the rest of a distribution net.
+            let mut group_pairs = BTreeSet::new();
+            searched.extend(pairs.iter().take(SEARCH_PAIRS / 2));
+            for &(_, i, j) in &searched {
+                let (a, b) = (endpoints[i].0, endpoints[j].0);
+                group_pairs.insert((a.min(b), a.max(b)));
+            }
+            for pair @ &(_, i, j) in pairs.iter().skip(SEARCH_PAIRS / 2) {
+                let (a, b) = (endpoints[i].0, endpoints[j].0);
+                if group_pairs.insert((a.min(b), a.max(b))) {
+                    searched.push(*pair);
+                }
+                if searched.len() == SEARCH_PAIRS {
+                    break;
+                }
+            }
+            if searched.len() < SEARCH_PAIRS {
+                for pair in pairs.iter().skip(SEARCH_PAIRS / 2) {
+                    if !searched.contains(pair) {
+                        searched.push(*pair);
+                    }
+                    if searched.len() == SEARCH_PAIRS {
+                        break;
+                    }
+                }
+            }
+        } else {
+            searched.extend(pairs.iter().take(SEARCH_PAIRS));
+        }
         'attempt: for search in [false, true] {
-            let limit = if search {
-                SEARCH_PAIRS
+            let count = if search {
+                searched.len()
             } else if dense {
-                192
+                pairs.len().min(192)
             } else {
-                usize::MAX
+                pairs.len()
             };
-            for &(_, i, j) in pairs.iter().take(limit) {
+            for (index, &pair) in pairs.iter().take(count).enumerate() {
+                let (_, i, j) = if search { searched[index] } else { pair };
                 let (starts, ends) = (&endpoints[i].1, &endpoints[j].1);
                 let attempt = if let Some(p) = waypoint {
                     follow_waypoint(&space, starts, ends, p, search)
