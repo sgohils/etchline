@@ -34,6 +34,11 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
             .push("only two copper layers are supported".into());
     }
     let nets = Nets::read(nodes)?;
+    let setup = nodes.iter().find(|node| node.tag() == Some("setup"));
+    let apertures = setup
+        .map(super::aperture_margins)
+        .transpose()?
+        .unwrap_or_default();
     let mut board = Board::default();
     for (original, alias) in nets.mapping() {
         board.nets.insert(alias.into(), BTreeSet::new());
@@ -56,9 +61,15 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
             .map(|entry| atom(entry, 1))
             .transpose()?;
         let result = match (tag, layer) {
-            ("footprint" | "module", _) => {
-                component(&mut board, &mut preview, &nets, node, path, index)
-            }
+            ("footprint" | "module", _) => component(
+                &mut board,
+                &mut preview,
+                &nets,
+                node,
+                path,
+                index,
+                apertures,
+            ),
             ("segment" | "via", _) => {
                 copper_objects += 1;
                 routed(&mut board, &nets, node, copper_objects)
@@ -225,6 +236,7 @@ fn component(
     node: &Expr,
     path: &Path,
     index: usize,
+    apertures: crate::apertures::Settings,
 ) -> Result<()> {
     let nodes = node.list()?;
     for child in nodes {
@@ -323,7 +335,7 @@ fn component(
         pin_map: aliases,
         ..Options::default()
     };
-    let parsed = parse_footprint(node, path, settings, placement_angle)?;
+    let parsed = parse_footprint(node, path, settings, placement_angle, Some(apertures))?;
     preview.omissions.extend(
         parsed
             .preview

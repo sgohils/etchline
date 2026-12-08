@@ -276,7 +276,7 @@ pub(super) fn parse(
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
-    parse_footprint(&root, path, options, 0.0)
+    parse_footprint(&root, path, options, 0.0, None)
 }
 
 fn parse_footprint(
@@ -284,6 +284,7 @@ fn parse_footprint(
     path: &std::path::Path,
     options: Options,
     placement_angle: f64,
+    board_apertures: Option<crate::apertures::Settings>,
 ) -> Result<Plan> {
     if !matches!(root.tag(), Some("footprint" | "module")) {
         return Err("expected a KiCad footprint or module".into());
@@ -345,7 +346,7 @@ fn parse_footprint(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
-        let (spec, mechanical) = match pad(node, placement_angle) {
+        let (mut spec, mechanical) = match pad(node, placement_angle) {
             Ok(value) => value,
             Err(error) => {
                 preview
@@ -362,6 +363,17 @@ fn parse_footprint(
             });
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":spec.a,"drill_um":spec.diameter}));
             continue;
+        }
+        if let Some(defaults) = board_apertures {
+            match placed_apertures(node, root, defaults, &selector) {
+                Ok(settings) => spec.apertures = settings,
+                Err(error) => {
+                    preview
+                        .unsupported_geometry
+                        .push(format!("pad {selector}: {error}"));
+                    continue;
+                }
+            }
         }
         let key = if options.pin_map.contains_key(&selector) {
             selector.as_str()
@@ -457,4 +469,73 @@ fn parse_footprint(
         footprint: Some(footprint),
         ..Plan::default()
     })
+}
+
+fn aperture_margins(node: &Expr) -> Result<crate::apertures::Settings> {
+    use crate::apertures::Input;
+    let margin = |key| node.field(key).map(|field| number(field, 1)).transpose();
+    if margin("solder_paste_margin_ratio")?.is_some_and(|ratio| ratio != 0.0) {
+        return Err("relative solder-paste margins are unsupported".into());
+    }
+    Input {
+        mask_expansion: margin("solder_mask_margin")?,
+        paste_expansion: margin("solder_paste_margin")?,
+        ..Input::default()
+    }
+    .resolve("KiCad")
+}
+
+fn placed_apertures(
+    node: &Expr,
+    footprint: &Expr,
+    defaults: crate::apertures::Settings,
+    id: &str,
+) -> Result<crate::apertures::Settings> {
+    let layers = field(node, "layers")?[1..]
+        .iter()
+        .map(Expr::atom)
+        .collect::<Result<Vec<_>>>()?;
+    let kind = atom(node.list()?, 2)?;
+    let mask_layers = layers
+        .iter()
+        .filter(|layer| layer.ends_with(".Mask"))
+        .count();
+    let through = kind == "thru_hole";
+    if through
+        && mask_layers > 0
+        && !layers.contains(&"*.Mask")
+        && !(layers.contains(&"F.Mask") && layers.contains(&"B.Mask"))
+    {
+        return Err("side-specific through-hole mask openings are unsupported".into());
+    }
+    if through && layers.iter().any(|layer| layer.ends_with(".Paste")) {
+        return Err("through-hole paste apertures are unsupported".into());
+    }
+    if !through {
+        let expected_mask = if layers.contains(&"B.Cu") {
+            "B.Mask"
+        } else {
+            "F.Mask"
+        };
+        let expected_paste = if layers.contains(&"B.Cu") {
+            "B.Paste"
+        } else {
+            "F.Paste"
+        };
+        if layers.iter().any(|layer| {
+            layer.ends_with(".Mask") && *layer != expected_mask
+                || layer.ends_with(".Paste") && *layer != expected_paste
+        }) {
+            return Err("mask or paste on a different layer from SMD copper is unsupported".into());
+        }
+    }
+    let settings = aperture_margins(node)?.over(aperture_margins(footprint)?.over(defaults));
+    let settings = crate::apertures::Settings {
+        mask_enabled: (mask_layers == 0).then_some(false),
+        paste_enabled: (!through).then_some(layers.iter().any(|layer| layer.ends_with(".Paste"))),
+        ..settings
+    };
+    let [x, y] = xy(field(node, "size")?)?;
+    settings.validate_library(size(x.min(y))?, id)?;
+    Ok(settings)
 }
