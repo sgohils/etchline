@@ -160,6 +160,8 @@ pub struct FootprintGeometry {
     pub body: Option<Body>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub courtyard: Option<Rect>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub courtyards: BTreeMap<Side, Vec<Vec<Point>>>,
 }
 
 impl FootprintGeometry {
@@ -172,6 +174,7 @@ impl FootprintGeometry {
             && self.silk.is_empty()
             && self.body.is_none()
             && self.courtyard.is_none()
+            && self.courtyards.is_empty()
     }
 }
 

@@ -291,26 +291,34 @@ pub(crate) fn save(
     svg.push_str("</g>\n");
     if let Some(courtyards) = courtyards {
         svg.push_str("<g id=\"courtyards\" fill=\"none\" stroke-width=\"0.14\">\n");
-        for (&id, rect) in &courtyards.bounds {
-            if side.is_some_and(|face| face != board.components[id].side) {
-                continue;
+        for (&id, faces) in &courtyards.outlines {
+            for (&face, contours) in faces {
+                if side.is_some_and(|selected| selected != face) {
+                    continue;
+                }
+                let color = if courtyards.issues.iter().any(|issue| {
+                    issue.side == Some(face) && issue.items.iter().any(|item| item == id)
+                }) {
+                    "#ff7373"
+                } else {
+                    "#a8e6c1"
+                };
+                let id = escape(id);
+                for contour in contours {
+                    let points = contour
+                        .iter()
+                        .map(|&p| {
+                            let [x, y] = at(p);
+                            format!("{x},{y}")
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    writeln!(
+                        svg,
+                        r#"<polygon data-component="{id}" points="{points}" stroke="{color}"/>"#
+                    )?;
+                }
             }
-            let ([ax, y], [bx, bottom]) = (at(rect.min), at(rect.max));
-            let (x, width, height) = (ax.min(bx), (bx - ax).abs(), bottom - y);
-            let color = if courtyards
-                .issues
-                .iter()
-                .any(|issue| issue.items.iter().any(|item| item == id))
-            {
-                "#ff7373"
-            } else {
-                "#a8e6c1"
-            };
-            let id = escape(id);
-            writeln!(
-                svg,
-                r#"<rect data-component="{id}" x="{x}" y="{y}" width="{width}" height="{height}" stroke="{color}"/>"#
-            )?;
         }
         svg.push_str("</g>\n");
     }

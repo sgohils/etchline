@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) mod dxf;
 pub(super) mod svg;
 
-type Segment = [[f64; 2]; 2];
+pub(super) type Segment = [[f64; 2]; 2];
 
-fn edges(vertices: &[[f64; 2]], closed: bool, segments: &mut Vec<Segment>) {
+pub(super) fn edges(vertices: &[[f64; 2]], closed: bool, segments: &mut Vec<Segment>) {
     segments.extend(vertices.windows(2).map(|p| [p[0], p[1]]));
     if closed
         && let (Some(first), Some(last)) = (vertices.first(), vertices.last())
@@ -19,7 +19,7 @@ fn edges(vertices: &[[f64; 2]], closed: bool, segments: &mut Vec<Segment>) {
     }
 }
 
-fn profile(segments: Vec<Segment>) -> Result<Profile> {
+pub(super) fn contours(segments: Vec<Segment>) -> Result<Vec<Vec<Point>>> {
     let mut links = BTreeMap::<Point, Vec<Point>>::new();
     let mut unique = BTreeSet::new();
     for [a, b] in segments {
@@ -59,6 +59,11 @@ fn profile(segments: Vec<Segment>) -> Result<Profile> {
         contour.push(start);
         contours.push(contour);
     }
+    Ok(contours)
+}
+
+fn profile(segments: Vec<Segment>) -> Result<Profile> {
+    let mut contours = contours(segments)?;
     // A single enclosing contour necessarily has greater area than any cutout.
     let index = (0..contours.len())
         .max_by_key(|&i| area2(&contours[i]).abs())

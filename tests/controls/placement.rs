@@ -103,3 +103,63 @@ fn imported_courtyard_is_previewed_and_placed_in_native_units() {
     );
     session.close();
 }
+
+#[test]
+fn imports_concave_and_back_courtyards_with_board_clearance() {
+    let demo = Demo::new("courtyard-polygons", None);
+    let mut session = demo.connect();
+    let asset = demo.root.join("courtyard.kicad_mod");
+    fs::write(
+        &asset,
+        r#"(footprint "dual" (layer "F.Cu")
+        (pad "1" smd circle (at 0.5 0.5) (size 0.3 0.3) (layers "F.Cu"))
+        (fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 1) (xy 1 1) (xy 1 4) (xy 0 4)) (layer "F.CrtYd"))
+        (fp_line (start 0 1) (end -1 0) (layer "B.CrtYd"))
+        (fp_line (start -1 0) (end 0 0) (layer "B.CrtYd"))
+        (fp_line (start 0 0) (end 0 1) (layer "B.CrtYd"))
+    )"#,
+    )
+    .unwrap();
+    session.tool(
+        "import",
+        json!({"format":"kicad","revision":0,"path":asset}),
+    );
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"board_profile","outer":[[0,0],[16,0],[16,16],[10,16],[10,9],[0,9],[0,0]],
+             "cutouts":[[[8,4],[9,4],[9,5],[8,5],[8,4]]]},
+            {"op":"place","id":"U","part":"dual","library_revision":1,"at":[4.1,4.1],"rotation":0,"side":"top"},
+            {"op":"place","id":"V","part":"dual","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+            {"op":"place","id":"W","part":"dual","library_revision":1,"at":[13,8],"rotation":90,"side":"bottom"}
+        ]),
+    );
+    let detail = report::read(session.tool("inspect", json!({"view":"placement"})).0);
+    assert_eq!(
+        detail["courtyards"]["outlines"]["U"]["top"]
+            .as_array()
+            .unwrap()[0]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(
+        detail["courtyards"]["outlines"]["W"]["top"],
+        json!([[[13000, 9000], [13000, 8000], [12000, 8000]]])
+    );
+    let issues = detail["courtyards"]["issues"].as_array().unwrap();
+    assert!(
+        issues
+            .iter()
+            .any(|i| i["code"] == "courtyard_cutout" && i["items"][0] == "U")
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|i| i["code"] == "courtyard_board_edge" && i["items"][0] == "V")
+    );
+    assert!(!issues.iter().any(|i| i["code"] == "courtyard_overlap"));
+    session.close();
+}

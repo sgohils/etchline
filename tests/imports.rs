@@ -386,7 +386,12 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
     let mut request = asset(0, "kicad", &path, false);
     request["options"] = json!({"pin_map":{"#1":null}});
     let imported = engine.call("import", request).unwrap();
-    assert_eq!(imported["omissions"].as_array().unwrap().len(), 1);
+    assert!(
+        imported["omissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("no footprint courtyard data"))
+    );
     engine
         .call(
             "apply",

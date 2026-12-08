@@ -52,6 +52,30 @@ fn xy(values: &[Expr]) -> Result<[f64; 2]> {
     Ok([number(values, 1)?, number(values, 2)?])
 }
 
+fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
+    match tag {
+        "fp_poly" => field(node, "pts")?[1..]
+            .iter()
+            .map(|p| {
+                if p.tag() != Some("xy") {
+                    return Err("expected a polygon vertex".into());
+                }
+                xy(p.list()?)
+            })
+            .collect(),
+        "fp_line" | "fp_rect" => {
+            let a = xy(field(node, "start")?)?;
+            let b = xy(field(node, "end")?)?;
+            if tag == "fp_rect" {
+                Ok(vec![a, [b[0], a[1]], b, [a[0], b[1]]])
+            } else {
+                Ok(vec![a, b])
+            }
+        }
+        _ => Err("unsupported courtyard primitive".into()),
+    }
+}
+
 fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
     let group = node.list()?;
     let kind = atom(group, 2)?;
@@ -406,6 +430,7 @@ pub(super) fn parse(
     for key in options.pin_map.keys().filter(|key| !used.contains(*key)) {
         preview.errors.push(format!("unused pin mapping {key:?}"));
     }
+    let mut courtyard_segments = BTreeMap::new();
     for node in nodes {
         let Some(tag) = node.tag() else { continue };
         if !(tag.starts_with("fp_") || tag == "property") {
@@ -415,6 +440,26 @@ pub(super) fn parse(
             continue;
         };
         let side = match atom(layer, 1)? {
+            face @ ("F.CrtYd" | "B.CrtYd") => {
+                let side = if face == "F.CrtYd" {
+                    Side::Top
+                } else {
+                    Side::Bottom
+                };
+                let segments = courtyard_segments.entry(side).or_insert_with(Vec::new);
+                match courtyard_vertices(node, tag) {
+                    Ok(vertices) if tag == "fp_line" || vertices.len() >= 3 => {
+                        super::outline::edges(&vertices, tag != "fp_line", segments)
+                    }
+                    Ok(_) => preview.unsupported_geometry.push(format!(
+                        "{tag} on {face}: polygon requires at least three vertices"
+                    )),
+                    Err(error) => preview
+                        .unsupported_geometry
+                        .push(format!("{tag} on {face}: {error}")),
+                }
+                continue;
+            }
             "F.SilkS" => Side::Top,
             "B.SilkS" => Side::Bottom,
             _ => continue,
@@ -435,10 +480,30 @@ pub(super) fn parse(
             ));
         }
     }
+    for (side, segments) in courtyard_segments {
+        match super::outline::contours(segments).and_then(|contours| {
+            contours
+                .into_iter()
+                .map(crate::profile::validate)
+                .collect::<Result<Vec<_>>>()
+        }) {
+            Ok(contours) => {
+                footprint.geometry.courtyards.insert(side, contours);
+            }
+            Err(error) => preview
+                .unsupported_geometry
+                .push(format!("{side:?} courtyard: {error}")),
+        }
+    }
     let mut review = json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,
         "source":footprint.source,"legend_segments":footprint.geometry.silk.len(),"body":footprint.geometry.body});
     if let Some(courtyard) = footprint.geometry.courtyard {
         review["courtyard_um"] = json!(courtyard);
+    }
+    if !footprint.geometry.courtyards.is_empty() {
+        review["courtyard_contours_um"] = json!(footprint.geometry.courtyards);
+    } else if footprint.geometry.courtyard.is_none() {
+        preview.omissions.push("no footprint courtyard data".into());
     }
     preview.objects.insert(0, review);
     Ok(Plan {
