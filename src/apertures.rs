@@ -239,17 +239,21 @@ pub(crate) fn inspect(board: &Board) -> Value {
                 let settings = effective(pad);
                 let candidate =
                     paste_candidate(mounting, pad, component.mechanical_pads.contains(pin));
-                (
-                    format!("{reference}.{pin}"),
-                    json!({
+                let mut details = json!({
                         "side": pad.side,
                         "mask_expansion_mm": millimeters(settings.mask_expansion),
                         "paste_expansion_mm": millimeters(settings.paste_expansion),
                         "mask_enabled": settings.mask_enabled.unwrap_or(true),
                         "paste_enabled": settings.paste_enabled.unwrap_or(candidate),
                         "paste_eligible": candidate && pad.side == component.side,
-                    }),
-                )
+                });
+                if let Some(shape) = pad.shape {
+                    details["land_um"] = json!({"center":pad.a,"shape":shape});
+                }
+                if let Some(slot) = pad.slot {
+                    details["slot_um"] = json!({"geometry":slot,"ends":slot.ends(),"plated":true});
+                }
+                (format!("{reference}.{pin}"), details)
             })
         })
         .collect();

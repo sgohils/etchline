@@ -95,6 +95,7 @@ enum InspectView {
     Compare,
     Copper,
     Pads,
+    Profile,
     Assembly,
 }
 
@@ -410,6 +411,19 @@ impl Engine {
                                 )?,
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
+                        }
+                        Some(InspectView::Profile) => {
+                            let report = self.write_report(
+                                "profile",
+                                revision,
+                                &serde_json::to_vec_pretty(&json!({
+                                    "revision":revision,
+                                    "bounds_um":board.outline,
+                                    "profile_um":board.profile,
+                                }))?,
+                            )?;
+                            return Ok(json!({"revision":revision,"report":report,
+                                "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())}));
                         }
                         Some(InspectView::Assembly) => {
                             return Ok(
