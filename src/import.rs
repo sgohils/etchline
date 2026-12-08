@@ -24,6 +24,14 @@ impl Format {
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadPcb if options.is_none() => kicad::board::parse(&text, path),
+            Self::Kicad
+                if options.is_none()
+                    && path
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) =>
+            {
+                kicad::board::parse(&text, path)
+            }
             Self::Kicad => kicad::parse(&text, path, options),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),

@@ -161,7 +161,7 @@ fn full_tools() -> Value {
         {"name":"import", "description":"Preview or import local assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
-                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_pcb"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
@@ -225,7 +225,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                     *schema = object(
                         json!({"revision":schema["oneOf"][0]["properties"]["revision"],
                             "preview":{"type":"boolean"}, "footprint":{"type":"object"},
-                            "format":{"enum":["kicad","netlist","dxf","svg"]},
+                            "format":{"enum":["kicad","netlist","dxf","svg","kicad_pcb"]},
                             "path":{"type":"string"},"options":{"type":"object"}}),
                         &["revision"],
                     );
@@ -380,7 +380,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"profile"},
             "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
         }),
-        "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
+        "import" => json!({"formats":["native","kicad","netlist","dxf","svg","kicad_pcb"],
             "lookup":{"topic":"import:kicad"},
             "example":{"revision":0,"format":"svg","path":"outline.svg","preview":true}}),
         _ => {
