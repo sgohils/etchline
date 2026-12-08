@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Result, Side, edit_with_report, id};
+use crate::model::{Board, Result, Side, edit_with_report};
 use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
@@ -884,23 +884,10 @@ impl Engine {
                     }
                 }
                 let mut run = |cmd: &str| -> Result<_> {
-                    let mut words = cmd.split_whitespace();
-                    if words.next() == Some("reroute") {
-                        let nets = words
-                            .map(|net| {
-                                id(net)?;
-                                Ok(net.to_owned())
-                            })
-                            .collect::<Result<std::collections::BTreeSet<_>>>()?;
-                        if nets.is_empty() {
-                            return Err("expected reroute NET [NET ...]".into());
-                        }
-                        let (unresolved, cleared) = router::reroute(board, nets)?;
-                        clears.extend(cleared);
-                        Ok(unresolved)
-                    } else {
-                        router::route(board, cmd)
-                    }
+                    let (cmd, options) = router::Options::parse(cmd)?;
+                    let (unresolved, cleared, retry) = router::run(board, &cmd, options)?;
+                    clears.extend(cleared);
+                    Ok((unresolved, retry, options.limits()))
                 };
                 let unresolved = command
                     .as_deref()
@@ -911,7 +898,11 @@ impl Engine {
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});
-            if let Some(unresolved) = unresolved {
+            if let Some((unresolved, retry, budget)) = unresolved {
+                if retry.attempted > 0 || !unresolved.is_empty() {
+                    result["retry"] = json!(retry);
+                    result["search_budget"] = budget;
+                }
                 let summary: Vec<_> = unresolved
                     .iter()
                     .map(|item| {

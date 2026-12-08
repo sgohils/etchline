@@ -157,7 +157,7 @@ fn full_tools() -> Value {
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
         {"name":"apply", "description":"Apply edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
-                "description":"route [NET [through X,Y]] | reroute NET [NET ...]"}}), &["revision"])},
+                "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
         {"name":"import", "description":"Preview or import local assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
@@ -269,7 +269,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "route" => json!({"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
-            "reroute":{"revision":4,"route":"reroute SDA SCL"}}),
+            "reroute":{"revision":4,"route":"reroute SDA SCL"},
+            "full_board":{"revision":4,"route":"reroute --all"},
+            "options":"Append --search-nodes N (1?12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up.",
+            "diagnostics":"Open the route report for endpoint groups and nearby object IDs for each remaining connection. Nearby copper is a candidate obstruction. The reason identifies a proven barrier or the stage that stopped the search."}),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},

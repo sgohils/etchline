@@ -5,15 +5,22 @@ use crate::model::{
     Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
 };
 mod diagnostics;
+mod plan;
 
 pub use diagnostics::{BlockedConnection, Unresolved};
+pub(crate) use plan::{Options, run};
+use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 
 const STEP: i32 = 250;
 const TILE: i32 = 2000;
 pub(crate) const SEARCH_LIMIT: usize = 12_000;
 pub(crate) const SEARCH_PAIRS: usize = 12;
+const RETRY_LIMIT: usize = 6;
+const RETRY_NETS: usize = 3;
+const RETRY_NODES: usize = 144_000;
+const RETRY_TRIAL_NODES: usize = RETRY_NODES / RETRY_LIMIT;
 const DIRECTIONS: [Point; 8] = [
     [1, 0],
     [0, 1],
@@ -51,6 +58,32 @@ struct Space<'a> {
     net: &'a str,
     trace_width: i32,
     via: [i32; 2],
+    budget: &'a Budget,
+    dense: bool,
+}
+
+struct Budget {
+    per_search: usize,
+    remaining: Cell<usize>,
+    recovery: bool,
+    dense: bool,
+}
+
+impl Budget {
+    fn new(per_search: usize, total: usize, dense: bool) -> Self {
+        Self {
+            per_search,
+            remaining: Cell::new(total),
+            recovery: total != usize::MAX,
+            dense,
+        }
+    }
+
+    fn visit(&self) -> bool {
+        let left = self.remaining.get();
+        self.remaining.set(left.saturating_sub(1));
+        left > 0
+    }
 }
 
 fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
@@ -170,11 +203,12 @@ impl Space<'_> {
 
     fn anchors(&self, endpoints: &[Node]) -> BTreeMap<Node, Path> {
         let mut result = BTreeMap::new();
+        let step = self.step();
         for &(p, side) in endpoints {
-            let grid = p.map(|value| value.div_euclid(STEP) * STEP);
+            let grid = p.map(|value| value.div_euclid(step) * step);
             for dx in -2..=3 {
                 for dy in -2..=3 {
-                    let node = ([grid[0] + dx * STEP, grid[1] + dy * STEP], side);
+                    let node = ([grid[0] + dx * step, grid[1] + dy * step], side);
                     if let Some(path) = self.direct((p, side), node) {
                         let current = result.entry(node).or_insert_with(|| path.clone());
                         if path_cost(&path) < path_cost(current) {
@@ -187,23 +221,36 @@ impl Space<'_> {
         result
     }
 
+    fn step(&self) -> i32 {
+        if self.budget.recovery { STEP / 2 } else { STEP }
+    }
+
     fn search(&self, starts: &[Node], ends: &[Node]) -> std::result::Result<Path, &'static str> {
         let starts = self.anchors(starts);
         let goals = self.anchors(ends);
         if starts.is_empty() || goals.is_empty() {
             return Err("pad_access_blocked");
         }
+        let step = self.step();
         let heuristic = |p| {
-            ends.iter()
+            let estimate = ends
+                .iter()
                 .map(|&(end, _)| distance(p, end))
                 .min()
-                .unwrap_or(0)
+                .unwrap_or(0);
+            if self.budget.recovery {
+                estimate * 2
+            } else if self.dense {
+                estimate + estimate / 2
+            } else {
+                estimate
+            }
         };
         let mut queue = BinaryHeap::new();
         let mut best = HashMap::new();
         for (&node, path) in &starts {
             let cost = path_cost(path);
-            best.insert(node, (cost, None));
+            best.insert(node, (cost, None, None));
             queue.push(Reverse((cost + heuristic(node.0), cost, node)));
         }
         let mut visited = 0;
@@ -224,25 +271,31 @@ impl Space<'_> {
                 return Ok(path);
             }
             visited += 1;
-            if visited >= SEARCH_LIMIT {
+            if visited >= self.budget.per_search || !self.budget.visit() {
                 return Err("search_limit");
             }
             let (p, side) = node;
-            let mut add = |next: Node, step_cost| {
+            let last_via = best[&node].2;
+            let mut add = |next: Node, step_cost, via| {
                 let new_cost = cost + step_cost;
-                if best.get(&next).is_none_or(|&(prior, _)| new_cost < prior) {
-                    best.insert(next, (new_cost, Some(node)));
+                if best.get(&next).is_none_or(|&(prior, ..)| new_cost < prior) {
+                    best.insert(next, (new_cost, Some(node), via));
                     queue.push(Reverse((new_cost + heuristic(next.0), new_cost, next)));
                 }
             };
             for [dx, dy] in DIRECTIONS {
-                let q = [p[0] + dx * STEP, p[1] + dy * STEP];
+                let q = [p[0] + dx * step, p[1] + dy * step];
                 if self.trace(p, q, side) {
-                    add((q, side), distance(p, q));
+                    add((q, side), distance(p, q), last_via);
                 }
             }
-            if self.via(p) {
-                add((p, side.other()), 2500);
+            if self.via(p)
+                && (!(self.dense || self.budget.recovery)
+                    || last_via.is_none_or(|prior| {
+                        drill_gap(prior, self.via[1], p, self.via[1]) >= CLEARANCE - 1e-7
+                    }))
+            {
+                add((p, side.other()), 2500, Some(p));
             }
         }
         Err("no_path")
@@ -423,7 +476,9 @@ fn route_net(
     net: &str,
     mut waypoint: Option<Point>,
     rerouting: bool,
+    budget: &Budget,
 ) -> Option<&'static str> {
+    let dense = budget.dense && board.nets[net].len() <= 8;
     loop {
         let copper = items(board);
         let trace_width = board.net_rules(net).trace_width;
@@ -450,14 +505,15 @@ fn route_net(
                 }
             })
             .collect();
-        if rerouting && !board.locked_copper.is_empty() {
+        if rerouting {
             let pad_roots: std::collections::BTreeSet<_> =
                 endpoints.iter().map(|(root, _)| *root).collect();
             for (i, item) in copper.iter().enumerate() {
                 let root = connectivity.root(i);
                 if item.net == Some(net)
                     && pad_roots.contains(&root)
-                    && board.locked_copper.contains(&item.id)
+                    && item.id.contains('/')
+                    && (budget.recovery || board.locked_copper.contains(&item.id))
                 {
                     endpoints.push((
                         root,
@@ -479,7 +535,15 @@ fn route_net(
                 }
             }
         }
-        if endpoints.iter().any(|(_, pads)| pads.is_empty()) {
+        let roots: BTreeSet<_> = endpoints.iter().map(|(root, _)| *root).collect();
+        endpoints.retain(|(_, pads)| !pads.is_empty());
+        if roots.len()
+            != endpoints
+                .iter()
+                .map(|(root, _)| *root)
+                .collect::<BTreeSet<_>>()
+                .len()
+        {
             return Some("pad_access_blocked");
         }
         let mut pairs = Vec::new();
@@ -510,15 +574,21 @@ fn route_net(
             net,
             trace_width,
             via: board.routing_via(net),
+            budget,
+            dense,
         };
         space.index_items();
         let mut path = None;
         let mut reason = "no_path";
         'attempt: for search in [false, true] {
-            for &(_, i, j) in pairs
-                .iter()
-                .take(if search { SEARCH_PAIRS } else { usize::MAX })
-            {
+            let limit = if search {
+                SEARCH_PAIRS
+            } else if dense {
+                192
+            } else {
+                usize::MAX
+            };
+            for &(_, i, j) in pairs.iter().take(limit) {
                 let (starts, ends) = (&endpoints[i].1, &endpoints[j].1);
                 let attempt = if let Some(p) = waypoint {
                     follow_waypoint(&space, starts, ends, p, search)
@@ -563,59 +633,18 @@ fn valid_drill_spacing(path: &[Node], drill: i32) -> bool {
 }
 
 pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
-    let (net, waypoint) = parse(command)?;
-    let outline = board.outline.ok_or("routing requires an outline")?;
-    let nets: std::collections::BTreeSet<_> = if let Some(net) = net {
-        if !board.stale_routes.contains(net) {
-            board.require_net(net)?;
-        }
-        [net.to_owned()].into()
-    } else {
-        board
-            .nets
-            .keys()
-            .chain(&board.stale_routes)
-            .cloned()
-            .collect()
-    };
-    Ok(route_selected(board, outline, &nets, waypoint, false))
+    let (command, options) = Options::parse(command)?;
+    Ok(run(board, &command, options)?.0)
 }
 
 pub(crate) fn reroute(
     board: &mut Board,
-    nets: std::collections::BTreeSet<String>,
+    nets: BTreeSet<String>,
 ) -> Result<(Vec<Unresolved>, Vec<crate::copper_lock::ClearReport>)> {
-    let outline = board.outline.ok_or("routing requires an outline")?;
-    for net in &nets {
-        board.require_net(net)?;
+    if nets.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
     }
-    let cleared = nets
-        .iter()
-        .map(|net| crate::copper_lock::clear(board, net.clone()))
-        .collect::<Result<_>>()?;
-    let unresolved = route_selected(board, outline, &nets, None, true);
+    let command = format!("reroute {}", nets.into_iter().collect::<Vec<_>>().join(" "));
+    let (unresolved, cleared, _) = run(board, &command, Options::default())?;
     Ok((unresolved, cleared))
-}
-
-fn route_selected(
-    board: &mut Board,
-    outline: Rect,
-    nets: &std::collections::BTreeSet<String>,
-    waypoint: Option<Point>,
-    rerouting: bool,
-) -> Vec<Unresolved> {
-    let mut reasons = BTreeMap::new();
-    for net in nets {
-        let reason = if board.stale_routes.contains(net) {
-            Some("stale_route")
-        } else if board.unavailable_pads(&board.nets[net]).next().is_some() {
-            Some("missing_board_pad")
-        } else {
-            route_net(board, outline, net, waypoint, rerouting)
-        };
-        if let Some(reason) = reason {
-            reasons.insert(net.clone(), reason);
-        }
-    }
-    diagnostics::unresolved(board, nets, &reasons)
 }
