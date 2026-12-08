@@ -177,7 +177,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,
                 "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
                     "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
@@ -379,6 +379,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",
             "inspect":{"view":"profile"},
             "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
+        }),
+        "kicad" => json!({
+            "import":{"revision":0,"format":"kicad_pcb","path":"board.kicad_pcb","preview":true},
+            "export":[{"format":"kicad_pcb"},{"format":"kicad_footprints"}],
+            "details":"See docs/asset-imports.md for supported geometry and migration diagnostics."
         }),
         "import" => json!({"formats":["native","kicad","netlist","dxf","svg","kicad_pcb"],
             "lookup":{"topic":"import:kicad"},
