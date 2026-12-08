@@ -114,3 +114,37 @@ The replay publishes J2 from the original UART fixture, previews and exports the
 The retained sample pack is at `.dev/offline-parts-library-final/uart-library.zip`. Its SHA-256 is `06d770e4cc5206aed82a230aabe93abbe26bffc998d828fac1c774304e4d1f3b`.
 
 The Rust suite covers CLI/MCP search and preview parity, repeated imports, rollback on conflicts and malformed packs, concurrent writers, mapping and geometry validation, pinned revisions, and model integrity and fallback. The model fixture replay checks the exact packed bytes and transformed mesh coordinates.
+
+### Multimaterial render models
+
+`EtchlineMeshV2` adds source provenance, license, placement transform metadata, material slots, and optional corner normals. Coordinates remain integer micrometers in the footprint-local `[x, y, height]` frame. The origin is the mounting plane and height increases away from the board. The model producer bakes the origin and rotation into the coordinates and records that transform for audit. V1 models and packs continue to load.
+
+```json
+{
+  "version": 2,
+  "units": "um",
+  "source": "Locally measured part, drawing revision A",
+  "license": "CC0-1.0",
+  "origin_um": [0, 0, 0],
+  "rotation_deg": [0, 0, 0],
+  "materials": [
+    {"name": "Tin", "color": [0.6, 0.6, 0.6, 1], "metallic": 1, "roughness": 0.4}
+  ],
+  "faces": [
+    {"points": [[0, 0, 0], [1000, 0, 0], [0, 1000, 0]], "material": 0,
+     "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1]]}
+  ]
+}
+```
+
+Publish the V2 file through the same catalog `model` field as V1. The same SHA-256 and size checks apply when a pack or render reads a model. V2 validates 1–32 materials, unit-facing corner normals, and valid material indices. The asset limits are 2 MiB, 20,000 triangles, and placement coordinates within Etchline’s local micrometer bounds. Solid and engineering GLB exports consume positions. The product render also uses the V2 materials and normals.
+
+The optional offline conversion helper accepts local GLB, OBJ, and STL via Blender. Use Blender's imported axes to determine the mounting-plane origin and rotation. Inspect the resulting model placement against its footprint before publishing.
+
+```sh
+blender -b --python-exit-code 1 --python tools/convert_render_model.py -- \
+  model.glb part-model.json --units m --provenance 'source drawing and revision' \
+  --license CC0-1.0 --origin-um 0 0 0 --rotation-deg 0 0 0
+```
+
+The helper carries constant material factors, triangle positions, and corner normals. Image textures, animation, and material graph effects are outside the V2 subset. A STEP or WRL asset can be triangulated in a local CAD tool to one of the input formats. Use the source's actual redistribution terms and keep the associated attribution with the catalog.
