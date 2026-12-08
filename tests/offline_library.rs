@@ -583,6 +583,14 @@ fn model_pack_preserves_exact_bytes_and_falls_back_when_asset_is_missing() {
         );
     }
 
+    let studio = |client: &Engine| {
+        client
+            .call("export", json!({"format":"glb","render":{}}))
+            .unwrap()
+    };
+    let studio_exact = studio(&client);
+    let report = json_at(&read_reply_path(&studio_exact, "report"));
+    assert_eq!(report["component_models"]["imported"], json!(["J2"]));
     let mut missing = json_at(&fresh);
     missing["catalog"]["models"] = json!({});
     fs::write(&fresh, missing.to_string()).unwrap();
@@ -591,6 +599,14 @@ fn model_pack_preserves_exact_bytes_and_falls_back_when_asset_is_missing() {
     assert_eq!(fallback["missing_component_models"], json!(["J2"]));
     assert_eq!(fallback["approximate_component_bodies"], json!(["J2"]));
     assert!(fallback.get("exact_component_models").is_none());
+    let studio_fallback = studio(&client);
+    let report = json_at(&read_reply_path(&studio_fallback, "report"));
+    assert_eq!(report["component_models"]["missing_assets"], json!(["J2"]));
+    assert_eq!(
+        report["component_models"]["bare_terminations"],
+        json!(["J2"])
+    );
+    assert_eq!(report["component_models"]["imported"], json!([]));
     assert_eq!(client.call("library", import).unwrap()["added"], 0);
     assert_eq!(status(&client), "available");
     assert_eq!(status(&engine(&replay, &[])), "missing");
