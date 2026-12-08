@@ -1,4 +1,4 @@
-use super::model::{MAX_MODEL_BYTES, ModelTriangle};
+use super::model::{MAX_MODEL_BYTES, ModelTriangle, RenderModel};
 use super::{Key, Part};
 use crate::model::Result;
 use crate::project::publish_atomic;
@@ -158,6 +158,11 @@ impl Catalog {
     pub(crate) fn model(&self, part: &Part) -> Option<Vec<ModelTriangle>> {
         let model = part.model.as_ref()?;
         model.decode(self.models.get(&model.sha256)?).ok()
+    }
+
+    pub(crate) fn render_model(&self, part: &Part) -> Option<RenderModel> {
+        let model = part.model.as_ref()?;
+        model.render_model(self.models.get(&model.sha256)?).ok()
     }
 
     pub(crate) fn model_available(&self, part: &Part) -> bool {
