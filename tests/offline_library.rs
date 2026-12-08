@@ -448,3 +448,79 @@ fn publication_validates_geometry_mapping_provenance_and_model_units() {
         json!({"pad":null,"no_connect":true,"nets":[]})
     );
 }
+
+#[test]
+fn model_pack_preserves_exact_bytes_and_falls_back_when_asset_is_missing() {
+    let root = Workspace::new(None);
+    let original = root.path("original.etch");
+    let replay = root.path("model.etch");
+    let source = root.path("source.json");
+    let fresh = root.path("fresh.json");
+    let pack = root.path("model-library.zip");
+    let design = engine(&original, &[&source]);
+    seed(&design);
+    let mut request = publish();
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    request["model"] = json!(model);
+    design.call("library", request).unwrap();
+    design.call("library", export_pack(0, &pack)).unwrap();
+    let files = pack_files(&pack);
+    let members: Vec<_> = files
+        .iter()
+        .filter(|(name, _)| name.starts_with("models/"))
+        .collect();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].1, &fs::read(&model).unwrap());
+
+    let client = engine(&replay, &[&fresh]);
+    let import = json!({"action":"import_pack","catalog":0,"path":pack});
+    client.call("library", import.clone()).unwrap();
+    client.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"bottom","rotation":90}
+    ]})).unwrap();
+    let query = json!({"queries":[PART],"exact":true,"assets":true});
+    let status = |client: &Engine| {
+        client.call("find", query.clone()).unwrap()["results"][0]["parts"][0]["model"]["status"]
+            .clone()
+    };
+    assert_eq!(status(&client), "available");
+    let export = |client: &Engine| client.call("export", json!({"format":"glb"})).unwrap();
+    let exact = export(&client);
+    let report = json_at(&read_reply_path(&exact, "report"));
+    assert_eq!(report["exact_component_models"], json!(["J2"]));
+    assert_eq!(report["missing_component_models"], json!([]));
+    let glb = gltf::Gltf::open(read_reply_path(&exact, "glb")).unwrap();
+    let mesh = glb
+        .nodes()
+        .find(|node| node.name() == Some("bottom/body/J2"))
+        .unwrap()
+        .mesh()
+        .unwrap();
+    let primitive = mesh.primitives().next().unwrap();
+    let positions: Vec<_> = primitive
+        .reader(|_| glb.blob.as_deref())
+        .read_positions()
+        .unwrap()
+        .collect();
+    assert_eq!(positions.len(), 12);
+    for (axis, expected) in [0.0054_f32, -0.000835, 0.0085].into_iter().enumerate() {
+        assert!(
+            (positions[0][axis] - expected).abs() < 1e-8,
+            "{positions:?}"
+        );
+    }
+
+    let mut missing = json_at(&fresh);
+    missing["catalog"]["models"] = json!({});
+    fs::write(&fresh, missing.to_string()).unwrap();
+    assert_eq!(status(&client), "missing");
+    let fallback = json_at(&read_reply_path(&export(&client), "report"));
+    assert_eq!(fallback["missing_component_models"], json!(["J2"]));
+    assert_eq!(fallback["approximate_component_bodies"], json!(["J2"]));
+    assert!(fallback.get("exact_component_models").is_none());
+    assert_eq!(client.call("library", import).unwrap()["added"], 0);
+    assert_eq!(status(&client), "available");
+    assert_eq!(status(&engine(&replay, &[])), "missing");
+}
