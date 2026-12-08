@@ -416,3 +416,29 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
 }
 #[path = "support/report.rs"]
 mod report;
+
+#[test]
+fn unsupported_curved_courtyard_is_reported_in_import_preview() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let path = dir.asset(
+        "curved.kicad_mod",
+        r#"
+        (footprint "CURVED" (layer "F.Cu")
+          (fp_circle (center 0 0) (end 2 0) (layer "B.CrtYd"))
+          (pad "1" smd circle (at 0 0) (size 1 1) (layers "F.Cu")))
+    "#,
+    );
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad", &path, true))
+            .unwrap(),
+    );
+    assert!(
+        preview["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.as_str().unwrap().contains("fp_circle on B.CrtYd"))
+    );
+}
