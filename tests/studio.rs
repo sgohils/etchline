@@ -1,0 +1,191 @@
+use etchline::engine::Engine;
+use serde_json::{Value, json};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new(name: &str) -> Self {
+        let path =
+            std::env::temp_dir().join(format!("etchline-studio-{name}-{}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn project(&self, name: &str, fixture: &str) -> (Engine, PathBuf) {
+        let path = self.0.join(format!("{name}.etch"));
+        let engine = Engine::new(&path, Some(self.0.join(name)));
+        let edits: Value = serde_json::from_str(fixture).unwrap();
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        (engine, path)
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+}
+
+fn get(reply: &Value, key: &str) -> Vec<u8> {
+    fs::read(Path::new(reply[key].as_str().unwrap())).unwrap()
+}
+
+fn read(engine: &Engine, settings: Value) -> (Value, Value, gltf::Gltf) {
+    let reply = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"glb","render":settings}),
+        )
+        .unwrap();
+    let report = serde_json::from_slice(&get(&reply, "report")).unwrap();
+    let doc = gltf::Gltf::from_slice(&get(&reply, "glb")).unwrap();
+    (reply, report, doc)
+}
+
+type Point = [f32; 3];
+
+fn points(doc: &gltf::Gltf, name: &str, material: &str) -> Vec<Point> {
+    let node = doc.nodes().find(|node| node.name() == Some(name)).unwrap();
+    let mesh = node.mesh().unwrap();
+    mesh.primitives()
+        .filter(|p| p.material().name() == Some(material))
+        .flat_map(|p| {
+            p.reader(|_| doc.blob.as_deref())
+                .read_positions()
+                .unwrap()
+                .map(|p| transform(node.transform().matrix(), p))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn transform(matrix: [[f32; 4]; 4], point: Point) -> Point {
+    std::array::from_fn(|axis| {
+        matrix[3][axis] + (0..3).map(|i| matrix[i][axis] * point[i]).sum::<f32>()
+    })
+}
+
+fn bounds(vertices: &[Point]) -> (Point, Point) {
+    (
+        std::array::from_fn(|i| vertices.iter().map(|p| p[i]).reduce(f32::min).unwrap()),
+        std::array::from_fn(|i| vertices.iter().map(|p| p[i]).reduce(f32::max).unwrap()),
+    )
+}
+
+fn close(a: f32, b: f32) {
+    assert!((a - b).abs() < 2e-6, "{a} versus {b}");
+}
+
+fn validate_indexed(doc: &gltf::Gltf, report: &Value) -> Vec<Point> {
+    let mut count = 0;
+    let mut vertex_count = 0;
+    for mesh in doc.meshes() {
+        for primitive in mesh.primitives() {
+            let reader = primitive.reader(|_| doc.blob.as_deref());
+            let vertices = reader.read_positions().unwrap().collect::<Vec<_>>();
+            let normals = reader.read_normals().unwrap().collect::<Vec<_>>();
+            let indices = reader
+                .read_indices()
+                .unwrap()
+                .into_u32()
+                .collect::<Vec<_>>();
+            assert_eq!(vertices.len(), normals.len());
+            assert!(indices.len().is_multiple_of(3));
+            assert!(vertices.iter().flatten().all(|v| v.is_finite()));
+            for face in indices.as_chunks::<3>().0 {
+                let [a, b, c] = face.map(|i| vertices[i as usize]);
+                let u: Point = std::array::from_fn(|i| b[i] - a[i]);
+                let v: Point = std::array::from_fn(|i| c[i] - a[i]);
+                let n: Point = std::array::from_fn(|i| {
+                    u[(i + 1) % 3] * v[(i + 2) % 3] - v[(i + 1) % 3] * u[(i + 2) % 3]
+                });
+                for i in face {
+                    let normal = normals[*i as usize];
+                    assert!((normal.into_iter().map(|s| s * s).sum::<f32>() - 1.0).abs() < 2e-3);
+                    assert!(normal.into_iter().zip(n).map(|(a, b)| a * b).sum::<f32>() > 0.0);
+                }
+            }
+            count += indices.len() / 3;
+            vertex_count += vertices.len();
+        }
+    }
+    assert_eq!(report["mesh"]["vertices"], vertex_count);
+    assert_eq!(report["mesh"]["triangles"], count);
+    assert!(vertex_count < count * 3);
+    doc.nodes()
+        .flat_map(|node| {
+            let matrix = node.transform().matrix();
+            node.mesh().into_iter().flat_map(move |mesh| {
+                mesh.primitives().flat_map(move |primitive| {
+                    primitive
+                        .reader(|_| doc.blob.as_deref())
+                        .read_positions()
+                        .unwrap()
+                        .map(move |point| transform(matrix, point))
+                })
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn ssop_leads_match_native_pads_and_camera_includes_assembly() {
+    let workspace = Workspace::new("ssop");
+    let (engine, path) = workspace.project("uart", include_str!("../fixtures/usb-uart.json"));
+    let snapshot = fs::read(&path).unwrap();
+    let (reply, report, doc) = read(&engine, json!({}));
+    let all = validate_indexed(&doc, &report);
+    assert_eq!(report["component_models"]["parametric"]["U1"], "SSOP-28");
+    assert_eq!(
+        report["component_models"]["bare_terminations"],
+        json!(["J1", "J2"])
+    );
+    let body = points(&doc, "top/body/U1", "Molded epoxy");
+    let (min, max) = bounds(&body);
+    close(max[0] - min[0], 0.0053);
+    close(max[2] - min[2], 0.0102);
+    close(min[1], 0.000935);
+    let terminals = points(&doc, "top/body/U1", "Tin plated terminals");
+    let solder = points(&doc, "top/body/U1", "Reflow solder");
+    for i in 0..14 {
+        let z = 0.013 + (i as f32 - 6.5) * 0.00065;
+        for sign in [-1.0, 1.0] {
+            let x = 0.017 + sign * 0.002975;
+            assert!(terminals.iter().any(|p| (p[0] - x).abs() < 0.00037
+                && (p[2] - z).abs() < 0.00013
+                && (p[1] - 0.000835).abs() < 1e-7));
+            assert!(solder.iter().any(|p| (p[0] - x).abs() < 0.00017
+                && (p[2] - z).abs() < 0.00017
+                && p[1] > 0.00086));
+        }
+    }
+    for node in doc
+        .nodes()
+        .filter(|n| matches!(n.name(), Some("Isometric" | "Top" | "Bottom" | "Low angle")))
+    {
+        let camera = node.camera().unwrap();
+        let gltf::camera::Projection::Orthographic(view) = camera.projection() else {
+            panic!("orthographic camera")
+        };
+        let [right, up, back, eye] = node.transform().matrix();
+        let project =
+            |p: Point, axis: [f32; 4]| (0..3).map(|i| (p[i] - eye[i]) * axis[i]).sum::<f32>();
+        for &p in &all {
+            assert!(project(p, right).abs() < view.xmag());
+            assert!(project(p, up).abs() < view.ymag());
+            assert!((view.znear()..view.zfar()).contains(&-project(p, back)));
+        }
+    }
+    let glb = get(&reply, "glb");
+    let report_bytes = get(&reply, "report");
+    let (second, _, _) = read(&engine, json!({}));
+    assert_eq!(glb, get(&second, "glb"));
+    assert_eq!(report_bytes, get(&second, "report"));
+    assert_eq!(fs::read(path).unwrap(), snapshot);
+}
