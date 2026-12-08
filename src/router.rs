@@ -4,7 +4,9 @@ use crate::geometry::{
 use crate::model::{
     Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
 };
-use serde::Serialize;
+mod diagnostics;
+
+pub use diagnostics::{BlockedConnection, Unresolved};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
@@ -24,12 +26,6 @@ const DIRECTIONS: [Point; 8] = [
 ];
 type Node = (Point, Side);
 type Path = Vec<Node>;
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct Unresolved {
-    pub net: String,
-    pub reason: &'static str,
-}
 
 pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
     match command.split_whitespace().collect::<Vec<_>>().as_slice() {
@@ -597,26 +593,7 @@ pub(crate) fn reroute(
         .iter()
         .map(|net| crate::copper_lock::clear(board, net.clone()))
         .collect::<Result<_>>()?;
-    let mut unresolved = route_selected(board, outline, &nets, None, true);
-    if board.pour.is_some() {
-        let final_nest = crate::ratsnest::Ratsnest::new(board);
-        let reasons: BTreeMap<_, _> = unresolved
-            .into_iter()
-            .map(|failure| (failure.net, failure.reason))
-            .collect();
-        unresolved = nets
-            .into_iter()
-            .filter_map(|net| {
-                let current = final_nest.net(&net);
-                (!current.links.is_empty() || !current.missing_pads.is_empty()).then(|| {
-                    Unresolved {
-                        reason: reasons.get(&net).copied().unwrap_or("pour_changed"),
-                        net,
-                    }
-                })
-            })
-            .collect();
-    }
+    let unresolved = route_selected(board, outline, &nets, None, true);
     Ok((unresolved, cleared))
 }
 
@@ -627,7 +604,7 @@ fn route_selected(
     waypoint: Option<Point>,
     rerouting: bool,
 ) -> Vec<Unresolved> {
-    let mut unresolved = Vec::new();
+    let mut reasons = BTreeMap::new();
     for net in nets {
         let reason = if board.stale_routes.contains(net) {
             Some("stale_route")
@@ -637,11 +614,8 @@ fn route_selected(
             route_net(board, outline, net, waypoint, rerouting)
         };
         if let Some(reason) = reason {
-            unresolved.push(Unresolved {
-                net: net.clone(),
-                reason,
-            });
+            reasons.insert(net.clone(), reason);
         }
     }
-    unresolved
+    diagnostics::unresolved(board, nets, &reasons)
 }

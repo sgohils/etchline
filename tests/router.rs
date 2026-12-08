@@ -123,12 +123,13 @@ fn reports_a_blocked_net_without_removing_copper() {
     );
     let before = board.clone();
     let unresolved = router::route(&mut board, "route SDA").unwrap();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0].net, "SDA");
+    assert_eq!(unresolved[0].reason, "keepout");
+    assert_eq!(unresolved[0].connections[0].groups, [["R1.2"], ["R2.1"]]);
     assert_eq!(
-        unresolved,
-        vec![router::Unresolved {
-            net: "SDA".into(),
-            reason: "no_path"
-        }]
+        unresolved[0].connections[0].nearby_objects,
+        ["keepout/wall"]
     );
     assert_eq!(board, before);
 }

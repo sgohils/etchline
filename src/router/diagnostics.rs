@@ -1,0 +1,214 @@
+use super::access;
+use crate::geometry::{Copper, Item, hole_extent, intersects_keepout, items};
+use crate::model::{Board, CLEARANCE, Rect};
+use crate::ratsnest::{Net, Ratsnest};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct Unresolved {
+    pub net: String,
+    pub reason: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<BlockedConnection>,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct BlockedConnection {
+    pub groups: [Vec<String>; 2],
+    pub reason: &'static str,
+    pub nearby_objects: Vec<String>,
+}
+
+pub(super) fn unresolved(
+    board: &Board,
+    nets: &BTreeSet<String>,
+    reasons: &BTreeMap<String, &'static str>,
+) -> Vec<Unresolved> {
+    let nest = Ratsnest::new(board);
+    let copper = items(board);
+    nets.iter()
+        .filter_map(|net| {
+            if !board.nets.contains_key(net) {
+                return Some(Unresolved {
+                    net: net.clone(),
+                    reason: "stale_route",
+                    connections: Vec::new(),
+                });
+            }
+            let detail = nest.net(net);
+            let reason = reasons.get(net).copied().unwrap_or("pour_changed");
+            let incomplete = !detail.links.is_empty()
+                || !detail.missing_pads.is_empty()
+                || board.stale_routes.contains(net);
+            incomplete.then(|| diagnose(board, net, reason, detail, &copper))
+        })
+        .collect()
+}
+
+fn diagnose(
+    board: &Board,
+    net: &str,
+    reason: &'static str,
+    detail: Net<'_>,
+    copper: &[Item<'_>],
+) -> Unresolved {
+    let mut failure = Unresolved {
+        net: net.into(),
+        reason,
+        connections: Vec::new(),
+    };
+    let group = |pad| {
+        detail
+            .groups
+            .iter()
+            .find(|group| group.contains(&pad))
+            .expect("ratsnest link has a group")
+            .iter()
+            .map(|&id| id.to_owned())
+            .collect()
+    };
+    let trace_width = board.net_rules(net).trace_width;
+    let access_block = |pads: &[String]| {
+        let points: Vec<_> = pads
+            .iter()
+            .filter_map(|id| board.pad(id).ok())
+            .flat_map(|pad| access(pad, trace_width))
+            .collect();
+        let local = |point, side| Copper {
+            a: point,
+            b: point,
+            land: None,
+            side: Some(side),
+            radius: f64::from(trace_width) / 2.0,
+        };
+        let mut blockers = BTreeSet::new();
+        let mut all_locked = !points.is_empty();
+        let mut all_keepout = !points.is_empty();
+        for (point, side) in points {
+            let probe = local(point, side);
+            let locked: Vec<_> = copper
+                .iter()
+                .filter(|item| {
+                    board.locked_copper.contains(&item.id)
+                        && item.net != Some(net)
+                        && probe.layers_overlap(item.copper)
+                        && probe.gap(item.copper)
+                            < board.copper_clearance(Some(net), item.net) - 1e-7
+                })
+                .map(|item| item.id.clone())
+                .collect();
+            let keepouts: Vec<_> = board
+                .keepouts
+                .iter()
+                .filter(|(_, rect)| intersects_keepout(probe, **rect))
+                .map(|(id, _)| format!("keepout/{id}"))
+                .collect();
+            all_locked &= !locked.is_empty();
+            all_keepout &= !keepouts.is_empty();
+            blockers.extend(locked.into_iter().chain(keepouts));
+        }
+        let reason = if all_locked {
+            "locked_copper"
+        } else if all_keepout {
+            "keepout"
+        } else {
+            "pad_access_blocked"
+        };
+        (reason, blockers.into_iter().collect::<Vec<_>>())
+    };
+    for link in detail.links {
+        let corridor = Copper {
+            a: link.from_um,
+            b: link.to_um,
+            side: None,
+            land: None,
+            radius: f64::from(board.net_rules(net).trace_width) / 2.0,
+        };
+        let margins = |rect: &Rect| intersects_keepout(corridor, *rect);
+        let keepouts: Vec<_> = board
+            .keepouts
+            .iter()
+            .filter(|(_, rect)| margins(rect))
+            .collect();
+        let barrier = board.outline.is_some_and(|outline| {
+            keepouts.iter().any(|(_, rect)| {
+                (0..2).any(|axis| {
+                    let across = 1 - axis;
+                    rect.min[across] <= outline.min[across]
+                        && rect.max[across] >= outline.max[across]
+                        && corridor.a[axis].min(corridor.b[axis]) < rect.min[axis]
+                        && corridor.a[axis].max(corridor.b[axis]) > rect.max[axis]
+                })
+            })
+        });
+        let mut nearby_objects: Vec<_> = keepouts
+            .into_iter()
+            .map(|(id, _)| format!("keepout/{id}"))
+            .collect();
+        nearby_objects.extend(
+            board
+                .holes
+                .iter()
+                .filter(|(_, hole)| corridor.gap(hole_extent(hole)) < CLEARANCE)
+                .map(|(id, _)| format!("hole/{id}")),
+        );
+        nearby_objects.extend(
+            copper
+                .iter()
+                .filter(|item| {
+                    item.net != Some(net)
+                        && corridor.gap(item.copper) < board.copper_clearance(Some(net), item.net)
+                })
+                .map(|item| item.id.clone()),
+        );
+        let groups: [Vec<String>; 2] = [group(link.from), group(link.to)];
+        let reason = if barrier && matches!(reason, "search_limit" | "no_path") {
+            "keepout"
+        } else if reason == "pad_access_blocked" {
+            let (first, a) = access_block(&groups[0]);
+            let (second, b) = access_block(&groups[1]);
+            nearby_objects.extend(a.into_iter().chain(b));
+            if first == "locked_copper" || second == "locked_copper" {
+                "locked_copper"
+            } else if first == "keepout" || second == "keepout" {
+                "keepout"
+            } else {
+                reason
+            }
+        } else {
+            reason
+        };
+        nearby_objects.sort_unstable();
+        nearby_objects.dedup();
+        failure.connections.push(BlockedConnection {
+            groups,
+            reason,
+            nearby_objects,
+        });
+    }
+    for missing in detail.missing_pads {
+        failure.connections.push(BlockedConnection {
+            groups: [
+                vec![missing.to_owned()],
+                detail
+                    .groups
+                    .iter()
+                    .flatten()
+                    .map(|&pad| pad.to_owned())
+                    .collect(),
+            ],
+            reason: "missing_board_pad",
+            nearby_objects: Vec::new(),
+        });
+    }
+    if let Some(first) = failure.connections.first()
+        && failure
+            .connections
+            .iter()
+            .all(|connection| connection.reason == first.reason)
+    {
+        failure.reason = first.reason;
+    }
+    failure
+}

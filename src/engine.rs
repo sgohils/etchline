@@ -912,13 +912,22 @@ impl Engine {
             let revision = p.head();
             let mut result = json!({"revision":revision});
             if let Some(unresolved) = unresolved {
-                let report = json!({"revision":revision,"unresolved":unresolved});
-                let bytes = serde_json::to_vec(&report)?;
-                if bytes.len() > INLINE_REPORT_BYTES {
-                    result["unresolved_count"] = json!(unresolved.len());
+                let summary: Vec<_> = unresolved
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "net":item.net,"reason":item.reason
+                        })
+                    })
+                    .collect();
+                if serde_json::to_vec(&summary)?.len() <= INLINE_REPORT_BYTES {
+                    result["unresolved"] = json!(summary);
+                }
+                if !unresolved.is_empty() {
+                    result["unresolved_count"] = json!(summary.len());
+                    let bytes =
+                        serde_json::to_vec(&json!({"revision":revision,"unresolved":unresolved}))?;
                     result["report"] = json!(self.write_report("route", revision, &bytes)?);
-                } else {
-                    result = report;
                 }
             }
             if let Some(references) = references {
