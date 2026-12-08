@@ -195,6 +195,9 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("apply") => {
                     tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
                 }
+                Some("inspect") => {
+                    tool["inputSchema"]["properties"]["movement"] = json!({"type":"object"});
+                }
                 Some("import") => {
                     let schema = &mut tool["inputSchema"];
                     *schema = object(

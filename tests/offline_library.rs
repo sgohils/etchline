@@ -174,6 +174,19 @@ fn uart_reference_round_trip_through_mcp() {
     let (preview, _) = session.tool("library", import.clone());
     assert_eq!(preview["added"], 1);
     assert_eq!(preview["parts"], json!([publish()["key"]]));
+    let import_file = root.path("import-preview.json");
+    fs::write(&import_file, import.to_string()).unwrap();
+    assert_eq!(
+        cli(
+            &catalog_arg,
+            &[
+                "library",
+                replay.to_str().unwrap(),
+                import_file.to_str().unwrap()
+            ],
+        ),
+        preview
+    );
     assert!(!fresh.exists());
     import["preview"] = json!(false);
     assert_eq!(session.tool("library", import.clone()).0["added"], 1);
@@ -733,10 +746,11 @@ fn malformed_packs_leave_existing_catalog_untouched() {
     reject("part identity differs from manifest");
 
     let mut bytes = fs::read(&pack).unwrap();
-    let offset = bytes
-        .windows(member.len())
-        .position(|window| window == member.as_bytes())
-        .unwrap();
+    let offset = {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        usize::try_from(archive.by_name(member).unwrap().header_start()).unwrap() + 30
+    };
+    assert_eq!(&bytes[offset..offset + member.len()], member.as_bytes());
     bytes[offset..offset + member.len()].copy_from_slice(b"../outside.json");
     fs::write(&bad, &bytes).unwrap();
     reject("invalid local ZIP member");

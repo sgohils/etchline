@@ -84,3 +84,33 @@ Pack version 1 uses a single-disk ZIP with stored entries. Its manifest records 
 To carry an exact model, supply `model` with a local Etchline mesh JSON path when publishing. The mesh uses `"units":"um"` and triangles of integer `[x,y,height]` vertices relative to the footprint anchor. The file may hold up to 20,000 triangles or 2 MiB. The pack carries the original mesh bytes. Import the pack into a catalog and configure that catalog to render the exact model. If Etchline cannot load the saved model, the export identifies the affected component and renders its saved body envelope. [Example mesh](../fixtures/library/uart-wire-model.json)
 
 Supplier lookup, pricing, and direct STEP, OBJ, or GLB **model import** are outside this checkpoint. Electrical filters compare saved attributes as text. Source verification remains a publisher declaration.
+
+## Reproduce the UART verification
+
+Run from the repository root with the Rust toolchain from `rust-toolchain.toml`. The replay uses a new directory each time and keeps both projects, the pack, and the exports.
+
+```powershell
+$env:CARGO_NET_OFFLINE = 'true'
+New-Item -ItemType Directory -Force .dev | Out-Null
+$env:ETCHLINE_LIBRARY_DEMO_DIR = Join-Path (Resolve-Path .dev).Path ("offline-library-" + [guid]::NewGuid())
+cargo test --locked --test offline_library uart_reference_round_trip_through_mcp -- --nocapture
+Join-Path $env:ETCHLINE_LIBRARY_DEMO_DIR 'uart-library.zip'
+Remove-Item Env:ETCHLINE_LIBRARY_DEMO_DIR
+cargo test --locked --test offline_library
+cargo rustc --locked --release --bin etchline -- -C strip=symbols
+(Get-Item target/release/etchline.exe).Length
+```
+
+The replay publishes J2 from the original UART fixture, previews and exports the pack, and imports it into a fresh catalog over MCP. A second blank project embeds the part, places it, and connects the schematic pins through MCP. A new process opens that project after the catalog is moved, routes it, and exports fabrication. Pad geometry, nets, tracks, vias, schematic pin connections and issues, and fabrication archive members matched the original. The BOM matches after normalizing the qualified part ID. Both fabrication checks passed.
+
+| Measurement | Result |
+| --- | ---: |
+| Stripped Windows x86-64 GNU release executable | 5,483,520 bytes |
+| One exact UART search, compact result JSON | 116 bytes |
+| Same result over MCP, including JSON-RPC and newline | 206 bytes |
+| Compact MCP tool discovery with no catalog configured | 2,843 bytes |
+| UART library pack | 1,657 bytes |
+
+The retained sample pack is at `.dev/offline-parts-library-final/uart-library.zip`. Its SHA-256 is `06d770e4cc5206aed82a230aabe93abbe26bffc998d828fac1c774304e4d1f3b`.
+
+The Rust suite covers CLI/MCP search and preview parity, repeated imports, rollback on conflicts and malformed packs, concurrent writers, mapping and geometry validation, pinned revisions, and model integrity and fallback. The model fixture replay checks the exact packed bytes and transformed mesh coordinates.
