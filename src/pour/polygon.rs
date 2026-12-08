@@ -7,8 +7,8 @@ use i_overlay::core::{
 };
 use i_overlay::i_float::int::point::IntPoint;
 
-pub(super) type Path = Vec<Point>;
-pub(super) type Shape = Vec<Path>;
+pub(crate) type Path = Vec<Point>;
+pub(crate) type Shape = Vec<Path>;
 
 pub(super) fn corners(rect: Rect) -> [Point; 4] {
     [
@@ -53,7 +53,7 @@ pub(super) fn shape_area2(shape: &Shape) -> i64 {
     area2(&shape[0]).abs() - shape[1..].iter().map(|hole| area2(hole).abs()).sum::<i64>()
 }
 
-pub(super) fn boolean<'a>(
+pub(crate) fn boolean<'a>(
     subject: impl IntoIterator<Item = &'a Path>,
     clip: impl IntoIterator<Item = &'a Path>,
     rule: OverlayRule,

@@ -1,4 +1,4 @@
-mod polygon;
+pub(crate) mod polygon;
 
 use crate::geometry::{self, Connectivity, Copper, Item, hole_extent};
 use crate::model::{Board, CLEARANCE, EDGE, Rect, Result, Side, size};
