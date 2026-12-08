@@ -189,3 +189,52 @@ fn ssop_leads_match_native_pads_and_camera_includes_assembly() {
     assert_eq!(report_bytes, get(&second, "report"));
     assert_eq!(fs::read(path).unwrap(), snapshot);
 }
+
+#[test]
+fn board_profiles_drills_mask_and_bottom_legend_are_geometric() {
+    let workspace = Workspace::new("layers");
+    let (engine, _) = workspace.project("profile", include_str!("../fixtures/broader-render.json"));
+    let (_, report, doc) = read(
+        &engine,
+        json!({"preset":"high","view":"bottom","solder_mask":"matte_black",
+        "surface_finish":"hasl","board_thickness_mm":2.0,"copper_thickness_um":70}),
+    );
+    validate_indexed(&doc, &report);
+    assert_eq!(report["layers"]["plated_barrels"], 4);
+    let (min, max) = bounds(&points(&doc, "Board", "FR-4 glass epoxy"));
+    close(max[1] - min[1], 0.002);
+    let plating = points(&doc, "Board", "HASL finish");
+    assert!(
+        plating
+            .iter()
+            .any(|p| (p[0] - 0.031).abs() < 0.00045 && (p[2] - 0.007).abs() < 0.0011)
+    );
+    assert!(
+        !plating
+            .iter()
+            .any(|p| (p[0] - 0.004).abs() < 0.00161 && (p[2] - 0.004).abs() < 0.00161)
+    );
+    let ink = points(&doc, "bottom/silk/underside", "Printed legend");
+    assert!(ink.iter().all(|p| p[1] < -0.00107));
+    let (min, max) = bounds(&ink);
+    assert!(min[0] < 0.025 && max[0] < 0.0251);
+    let lens = doc
+        .materials()
+        .find(|m| m.name() == Some("Red LED epoxy lens"))
+        .unwrap();
+    assert!(lens.pbr_metallic_roughness().roughness_factor() < 0.3);
+    assert!(
+        doc.extensions_used()
+            .any(|name| name == "KHR_materials_transmission")
+    );
+    let (_, draft, _) = read(&engine, json!({"preset":"draft","view":"bottom"}));
+    assert!(report["mesh"]["triangles"].as_u64() > draft["mesh"]["triangles"].as_u64());
+    let (_, bare, doc) = read(&engine, json!({"view":"substrate"}));
+    assert_eq!(bare["model_coverage"]["parametric"], 0);
+    assert_eq!(doc.meshes().count(), 1);
+    assert!(
+        engine
+            .call("export", json!({"format":"glb","render":{"width":3840}}))
+            .is_err()
+    );
+}
