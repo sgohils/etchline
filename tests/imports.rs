@@ -562,3 +562,67 @@ fn imports_kicad_netlist_for_existing_components() {
     })
     .unwrap();
 }
+
+#[test]
+fn kicad_exports_are_repeatable_and_round_trip_board_geometry() {
+    let dir = Workspace::new();
+    let original = dir.0.join("original.etch");
+    let copy = dir.0.join("copy.etch");
+    let artifacts = dir.0.join("exported");
+    let engine = Engine::new(&original, Some(artifacts));
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    engine
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    let snapshot = fs::read(&original).unwrap();
+    let export = |format| {
+        engine
+            .call("export", json!({"format":format,"revision":1}))
+            .unwrap()
+    };
+    let board = export("kicad_pcb");
+    let path = Path::new(board["kicad_pcb"].as_str().unwrap());
+    let first = fs::read(path).unwrap();
+    assert_eq!(board, export("kicad_pcb"));
+    assert_eq!(fs::read(path).unwrap(), first);
+    let library = export("kicad_footprints");
+    let zip_path = Path::new(library["zip"].as_str().unwrap());
+    let bytes = fs::read(zip_path).unwrap();
+    assert_eq!(library, export("kicad_footprints"));
+    assert_eq!(fs::read(zip_path).unwrap(), bytes);
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(archive.len(), 4);
+    assert!(
+        archive
+            .file_names()
+            .all(|name| name.starts_with("Etchline.pretty/") && name.ends_with(".kicad_mod"))
+    );
+    let engine = Engine::new(&copy, None);
+    engine
+        .call("import", asset(0, "kicad_pcb", path, false))
+        .unwrap();
+    with_project(&original, false, |before| {
+        with_project(&copy, false, |after| {
+            let a = before.board(1)?;
+            let b = after.board(1)?;
+            assert_eq!(a.outline, b.outline);
+            assert_eq!(a.profile, b.profile);
+            assert_eq!(a.nets, b.nets);
+            assert_eq!(a.tracks, b.tracks);
+            assert_eq!(a.vias, b.vias);
+            assert_eq!(a.holes, b.holes);
+            assert_eq!(a.silk, b.silk);
+            assert_eq!(a.locked_copper, b.locked_copper);
+            for (name, cmp) in &a.components {
+                let imported = &b.components[name];
+                assert_eq!(cmp.side, imported.side);
+                assert_eq!(cmp.rotation, imported.rotation);
+                assert_eq!(cmp.at, imported.at);
+                assert_eq!(cmp.pads, imported.pads);
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    assert_eq!(fs::read(original).unwrap(), snapshot);
+}
