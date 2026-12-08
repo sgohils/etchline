@@ -52,7 +52,7 @@ fn xy(values: &[Expr]) -> Result<[f64; 2]> {
     Ok([number(values, 1)?, number(values, 2)?])
 }
 
-fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
+fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
     let group = node.list()?;
     let kind = atom(group, 2)?;
     let shape = atom(group, 3)?;
@@ -63,7 +63,7 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
     }
     // KiCad angles are counterclockwise in the top view; file Y increases downward.
     let rotation = if at.len() == 4 {
-        angle(-number(at, 3)?)?
+        angle(placement_angle - number(at, 3)?)?
     } else {
         0
     };
@@ -264,18 +264,27 @@ pub(super) fn parse(
     path: &std::path::Path,
     options: Option<serde_json::Value>,
 ) -> Result<Plan> {
-    let options: Options = options
-        .map(serde_json::from_value)
-        .transpose()?
-        .unwrap_or_default();
     let root = sexpr::parse(text)?;
-    if !matches!(root.tag(), Some("footprint" | "module")) {
-        return Err("expected a KiCad footprint or module".into());
-    }
     if let Some(layer) = root.field("layer")
         && atom(layer, 1)? != "F.Cu"
     {
         return Err("import the library footprint in its front-side coordinate frame".into());
+    }
+    let options = options
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    parse_footprint(&root, path, options, 0.0)
+}
+
+fn parse_footprint(
+    root: &Expr,
+    path: &std::path::Path,
+    options: Options,
+    placement_angle: f64,
+) -> Result<Plan> {
+    if !matches!(root.tag(), Some("footprint" | "module")) {
+        return Err("expected a KiCad footprint or module".into());
     }
     let nodes = root.list()?;
     let name = atom(nodes, 1)?;
@@ -334,7 +343,7 @@ pub(super) fn parse(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
-        let (spec, mechanical) = match pad(node) {
+        let (spec, mechanical) = match pad(node, placement_angle) {
             Ok(value) => value,
             Err(error) => {
                 preview
