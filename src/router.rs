@@ -636,15 +636,3 @@ pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
     let (command, options) = Options::parse(command)?;
     Ok(run(board, &command, options)?.0)
 }
-
-pub(crate) fn reroute(
-    board: &mut Board,
-    nets: BTreeSet<String>,
-) -> Result<(Vec<Unresolved>, Vec<crate::copper_lock::ClearReport>)> {
-    if nets.is_empty() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let command = format!("reroute {}", nets.into_iter().collect::<Vec<_>>().join(" "));
-    let (unresolved, cleared, _) = run(board, &command, Options::default())?;
-    Ok((unresolved, cleared))
-}

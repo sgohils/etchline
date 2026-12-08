@@ -316,6 +316,7 @@ pub(crate) fn estimate_delta(
                 id.into(),
                 serde_json::json!({
                     "before":summary(old),"after":summary(new),
+                    "connections_delta":delta(|net| net.links.len() as u64),
                     "placement_delta_um":delta(|net| net.estimated_placement_um),
                     "remaining_delta_um":delta(|net| net.estimated_remaining_um)
                 }),
@@ -324,22 +325,19 @@ pub(crate) fn estimate_delta(
         .collect()
 }
 
-pub(crate) fn trial(board: &Board) -> Result<serde_json::Value> {
+pub(crate) fn trial(board: &Board, options: crate::router::Options) -> Result<serde_json::Value> {
     let mut copy = board.clone();
-    let nets: BTreeSet<_> = copy.nets.keys().cloned().collect();
-    let (unresolved, _) = crate::router::reroute(&mut copy, nets)?;
+    let (unresolved, _, retry) = crate::router::run(&mut copy, "reroute --all", options)?;
     let remaining = crate::ratsnest::Ratsnest::new(&copy);
     let net_details = remaining.nets();
     let mut added = BTreeMap::<&str, (usize, usize)>::new();
     for (id, track) in &copy.tracks {
-        if !copy.locked_copper.contains(&format!("track/{id}"))
-            && copy.nets.contains_key(&track.net)
-        {
+        if board.tracks.get(id) != Some(track) && copy.nets.contains_key(&track.net) {
             added.entry(&track.net).or_default().0 += 1;
         }
     }
     for (id, via) in &copy.vias {
-        if !copy.locked_copper.contains(&format!("via/{id}")) && copy.nets.contains_key(&via.net) {
+        if board.vias.get(id) != Some(via) && copy.nets.contains_key(&via.net) {
             added.entry(&via.net).or_default().1 += 1;
         }
     }
@@ -351,8 +349,14 @@ pub(crate) fn trial(board: &Board) -> Result<serde_json::Value> {
         })
         .collect();
     let via_count: usize = added.values().map(|(_, vias)| vias).sum();
+    let physical_findings: Vec<_> = crate::geometry::check(&copy)
+        .into_iter()
+        .filter(|issue| issue.code != "unconnected")
+        .collect();
     Ok(serde_json::json!({
-        "routed_nets":routed,"added_vias":via_count,"unresolved":unresolved,
+        "routed_nets":routed,"added_vias":via_count,"unresolved":unresolved,"retry":retry,
+        "retry_trials":retry.trials,
+        "physical_drc_count":physical_findings.len(),"physical_drc":physical_findings,
         "remaining":crate::ratsnest::metrics(&net_details),
         "added_by_net":added.into_iter().map(|(id,(tracks,vias))|
             (id,serde_json::json!({"tracks":tracks,"vias":vias}))).collect::<BTreeMap<_,_>>()

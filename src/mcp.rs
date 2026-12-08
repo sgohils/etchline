@@ -144,7 +144,7 @@ fn full_tools() -> Value {
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
-            "against":revision,"trial_route":boolean,
+            "against":revision,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
         &[],
     );
@@ -271,7 +271,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":1,"route":"route"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"},
             "full_board":{"revision":4,"route":"reroute --all"},
-            "options":"Append --search-nodes N (1?12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up.",
+            "options":"Append --search-nodes N (1–12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up.",
             "diagnostics":"Open the route report for endpoint groups and nearby object IDs for each remaining connection. Nearby copper is a candidate obstruction. The reason identifies a proven barrier or the stage that stopped the search."}),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
@@ -311,12 +311,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "movement":{"id":"U1","at":[16,9],"rotation":90,"side":"bottom"}},
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Set courtyard on a footprint in local mm. Overlaps require positive shared area on the same face. The preview reports outline excursions, connectivity changes, and conflicts with locked copper."
+            "details":"KiCad front and back courtyard line loops, rectangles, and polygons are imported in local coordinates. Overlaps require positive shared area on the same face. The preview reports courtyard edge and cutout clearance, connectivity changes, and conflicts with locked copper. Add trial_route and optionally search_nodes to route the before and after copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
             "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
-            "trial":"Trials reroute disposable copies with the same fixed search limits. Routed nets gained explicit copper and have no remaining connection or missing pad. CLI accepts the same inspect object through --request."
+            "trial":"Trials reroute disposable copies under the same search limits. Set search_nodes with trial_route to override nodes per search on both sides. CLI accepts the same inspect object through --request."
         }),
         "locked_copper" => json!({
             "inspect":{"view":"copper","net":"3V3"},
