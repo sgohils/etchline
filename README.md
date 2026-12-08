@@ -14,6 +14,7 @@ Etchline is an offline-first PCB design tool written in Rust. A person can use i
 - **Control copper by net.** Assign trace, clearance, and via rules to power and signal nets. Add a solid or thermal copper pour on either face and inspect its filled geometry before fabrication. [Net classes and copper pours](docs/copper-pours.md)
 - **Review placement and protect hand routing.** Inspect unfinished connections or overlay them on the board preview. Preview component moves, compare revisions, and lock tracks and vias before rerouting selected nets. [Placement and routing controls](docs/placement-and-routing-controls.md)
 - **Reuse designs and export their results.** Import supported KiCad footprints, rectangular DXF or SVG outlines, and Etchline JSON netlists. Export schematics and PCB top views, 3D models, or a fabrication ZIP with a check report. [Asset imports](docs/asset-imports.md)
+- **Share custom parts offline.** Publish a symbol, footprint, mapping, and optional model to a local catalog. Move exact part revisions between projects with library packs. [Offline parts library](docs/offline-parts-library.md)
 
 Each successful edit batch creates a revision. The caller supplies the revision it expects to update, so parallel edits based on an older snapshot are rejected. Checkpoint a design before trying a routing change, undo an edit, or export a specific revision for review.
 
@@ -87,6 +88,7 @@ To connect an MCP client directly, build with `cargo build --locked --bin etchli
 | `inspect` | Get tool help or review placement, unfinished nets, locks, schematics, and design rules. |
 | `tx` | Read the project revision, checkpoint, restore, or undo. |
 | `export` | Get paths to drawings, models, the native project, or the fabrication ZIP. |
+| `library` | Publish parts and preview, import, or export library packs when a catalog is configured. |
 
 See [Asset imports](docs/asset-imports.md) for preview and apply syntax and the supported file subsets. [Milestone 3 verification](docs/import-verification.md) rebuilds USB-to-UART from imported assets and records the visual and fabrication checks.
 
