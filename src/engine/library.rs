@@ -1,4 +1,4 @@
-use super::{Engine, file_and_lock, overlaps, resolve_destination};
+use super::{Engine, file_and_lock, overlaps, resolve_destination, resolve_suffix};
 use crate::library::{Catalog, Key, Metadata};
 use crate::model::{Board, Result};
 use crate::project::read_snapshot;
@@ -171,15 +171,25 @@ impl Engine {
 
     fn pack_destination(&self, path: &Path) -> Result<PathBuf> {
         let path = resolve_destination(&std::path::absolute(path)?)?;
-        for reserved in std::iter::once(&self.project).chain(&self.catalogs) {
+        let mut project_files = file_and_lock(&self.project)?.to_vec();
+        project_files.push(resolve_suffix(&self.project, ".pending")?);
+        if project_files.iter().any(|file| overlaps(file, &path)) {
+            return Err("pack destination overlaps a project file".into());
+        }
+        self.check_catalog_output(&path)?;
+        Ok(path)
+    }
+
+    pub(super) fn check_catalog_output(&self, path: &Path) -> Result<()> {
+        for reserved in &self.catalogs {
             if file_and_lock(reserved)?
                 .iter()
-                .any(|file| overlaps(file, &path))
+                .any(|file| overlaps(file, path))
             {
-                return Err("pack destination overlaps a project or catalog file".into());
+                return Err("output overlaps a catalog file or lock".into());
             }
         }
-        Ok(path)
+        Ok(())
     }
 }
 

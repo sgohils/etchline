@@ -209,6 +209,7 @@ impl Engine {
     }
 
     pub fn with_catalogs(mut self, catalogs: Vec<PathBuf>) -> Result<Self> {
+        self.catalogs.clear();
         if catalogs.is_empty() {
             return Ok(self);
         }
@@ -216,15 +217,17 @@ impl Engine {
             return Err("configure at most 16 catalogs".into());
         }
         let mut reserved = file_and_lock(&self.project)?.to_vec();
+        reserved.push(resolve_suffix(&self.project, ".pending")?);
         for catalog in catalogs {
             let path = resolve_destination(&std::path::absolute(&catalog)?)?;
             let [_, lock] = file_and_lock(&path)?;
             if path.is_dir() {
                 return Err(format!("catalog path {} must be a file", catalog.display()).into());
             }
-            if reserved
-                .iter()
-                .any(|other| overlaps(other, &path) || overlaps(other, &lock))
+            if overlaps(&path, &lock)
+                || reserved
+                    .iter()
+                    .any(|other| overlaps(other, &path) || overlaps(other, &lock))
             {
                 return Err(format!(
                     "catalog path {} overlaps the project or another catalog",
@@ -253,6 +256,9 @@ impl Engine {
                 .is_ok_and(|output| is_at_or_under(&output, &project))
         {
             return Err("artifact path overlaps the active project".into());
+        }
+        if !self.catalogs.is_empty() {
+            self.check_catalog_output(&resolve_destination(&output)?)?;
         }
         std::fs::create_dir_all(&resolved_directory)?;
         Ok(if directory.is_dir() {
@@ -931,12 +937,18 @@ impl Engine {
 }
 
 fn file_and_lock(path: &Path) -> Result<[PathBuf; 2]> {
-    let mut lock = path.as_os_str().to_owned();
-    lock.push(".lock");
     Ok([
         resolve_destination(&std::path::absolute(path)?)?,
-        resolve_destination(&std::path::absolute(PathBuf::from(lock))?)?,
+        resolve_suffix(path, ".lock")?,
     ])
+}
+
+fn resolve_suffix(path: &Path, suffix: &str) -> Result<PathBuf> {
+    let mut sibling = path.as_os_str().to_owned();
+    sibling.push(suffix);
+    Ok(resolve_destination(&std::path::absolute(PathBuf::from(
+        sibling,
+    ))?)?)
 }
 
 fn overlaps(a: &Path, b: &Path) -> bool {

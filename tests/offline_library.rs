@@ -741,3 +741,29 @@ fn malformed_packs_leave_existing_catalog_untouched() {
     fs::write(&bad, &bytes).unwrap();
     reject("invalid local ZIP member");
 }
+
+#[test]
+fn project_and_artifact_paths_cannot_overwrite_configured_catalogs() {
+    let root = Workspace::new(None);
+    let project = root.path("board.etch");
+    let catalog = root.path("board-r1.glb");
+    let design = Engine::new(&project, Some(root.root.clone()))
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    seed(&design);
+    design.call("library", publish()).unwrap();
+    let snapshot = fs::read(&catalog).unwrap();
+    let error = design.call("export", json!({"format":"glb"})).unwrap_err();
+    assert!(error.to_string().contains("overlaps a catalog"));
+    let error = design
+        .call("library", export_pack(0, &root.path("board-r1.glb.lock")))
+        .unwrap_err();
+    assert!(error.to_string().contains("overlaps a catalog"));
+    assert_eq!(fs::read(&catalog).unwrap(), snapshot);
+    let pending = root.path("board.etch.pending");
+    assert!(
+        Engine::new(&project, None)
+            .with_catalogs(vec![pending])
+            .is_err()
+    );
+}
