@@ -1,4 +1,5 @@
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -178,6 +179,11 @@ fn reference_workflow(fab: bool, retain_env: &str) {
         let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
         let bytes = std::fs::read(zip).unwrap();
         assert_eq!(bytes, std::fs::read(cli["zip"].as_str().unwrap()).unwrap());
+        // Captured at checkpoint/offline-parts-library, commit 3860a336.
+        assert_eq!(
+            format!("{:x}", Sha256::digest(&bytes)),
+            "bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245"
+        );
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let manifest: Value =
             serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
