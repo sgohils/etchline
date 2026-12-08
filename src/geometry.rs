@@ -462,6 +462,18 @@ pub(crate) fn check_snapshot(
             add("via_size", first.net, vec![first.id.clone()]);
         }
         for second in &items[..i] {
+            // Pads are collected before tracks. A track can join a plated land
+            // on either face, but its copper should stop at the slot wall.
+            if let Some(slot) = second.slot.filter(|_| first.id.starts_with("track/")) {
+                let bore = slot.bore();
+                if copper.near(bore, 0.0) && copper.gap(bore) < -1e-7 {
+                    add(
+                        "slot_track_overlap",
+                        first.net,
+                        vec![first.id.clone(), second.id.clone()],
+                    );
+                }
+            }
             if let (Some(a), Some(b)) = (bore, second.bore())
                 && a.near(b, CLEARANCE)
                 && a.gap(b) < CLEARANCE - 1e-7

@@ -70,6 +70,12 @@ impl Space<'_> {
                     })
             })
             && !self.items.iter().any(|(item, clearance)| {
+                if let Some(slot) = item.slot {
+                    let bore = slot.bore();
+                    if copper.near(bore, 0.0) && copper.gap(bore) < -1e-7 {
+                        return true;
+                    }
+                }
                 if let (Some(a), Some(b)) = (drill, item.bore())
                     && b.gap(Copper {
                         land: None,
@@ -231,12 +237,37 @@ fn path_cost(path: &[Node]) -> i32 {
         .sum()
 }
 
-fn access(pad: &Pad) -> Vec<Node> {
+fn access(pad: &Pad, trace_width: i32) -> Vec<Node> {
     let mut points = vec![
         pad.a,
         pad.b,
         [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2],
     ];
+    if let Some(slot) = pad.slot {
+        let bore = slot.bore();
+        let land = crate::geometry::pad_copper(pad);
+        let radius = f64::from(trace_width) / 2.0;
+        // Account for rounding the final trace position to the micrometer grid.
+        let reach = bore.radius + radius + 2.0;
+        points.clear();
+        for origin in [bore.a, slot.center, bore.b] {
+            for i in 0..12 {
+                let delta =
+                    crate::pad_geometry::rotated([reach, 0.0], slot.rotation_mdeg + i * 30_000);
+                let at = std::array::from_fn(|axis| origin[axis] + delta[axis].round() as i32);
+                let trace = Copper {
+                    land: None,
+                    a: at,
+                    b: at,
+                    radius,
+                    side: Some(pad.side),
+                };
+                if trace.gap(bore) >= 0.0 && trace.gap(land) < 0.0 {
+                    points.push(at);
+                }
+            }
+        }
+    }
     points.sort_unstable();
     points.dedup();
     points
@@ -364,6 +395,7 @@ fn route_net(
 ) -> Option<&'static str> {
     loop {
         let copper = items(board);
+        let trace_width = board.net_rules(net).trace_width;
         let fill = if rerouting {
             crate::pour::fill_items(board, &copper)
         } else {
@@ -377,7 +409,10 @@ fn route_net(
                 if board.nets[net].contains(&item.id) {
                     Some((
                         connectivity.root(i),
-                        access(board.pad(&item.id).expect("assigned pad exists")),
+                        access(
+                            board.pad(&item.id).expect("assigned pad exists"),
+                            trace_width,
+                        ),
                     ))
                 } else {
                     None
@@ -395,20 +430,26 @@ fn route_net(
                 {
                     endpoints.push((
                         root,
-                        access(&Pad {
-                            a: item.copper.a,
-                            b: item.copper.b,
-                            diameter: (item.copper.radius * 2.0) as i32,
-                            drill: item.drill,
-                            slot: item.slot,
-                            shape: item.copper.land,
-                            side: item.copper.side.unwrap_or(Side::Top),
-                            aperture_defaults: Default::default(),
-                            aperture_overrides: Default::default(),
-                        }),
+                        access(
+                            &Pad {
+                                a: item.copper.a,
+                                b: item.copper.b,
+                                diameter: (item.copper.radius * 2.0) as i32,
+                                drill: item.drill,
+                                slot: item.slot,
+                                shape: item.copper.land,
+                                side: item.copper.side.unwrap_or(Side::Top),
+                                aperture_defaults: Default::default(),
+                                aperture_overrides: Default::default(),
+                            },
+                            trace_width,
+                        ),
                     ));
                 }
             }
+        }
+        if endpoints.iter().any(|(_, pads)| pads.is_empty()) {
+            return Some("pad_access_blocked");
         }
         let mut pairs = Vec::new();
         for (i, (root, a)) in endpoints.iter().enumerate() {
@@ -435,7 +476,7 @@ fn route_net(
                 })
                 .collect(),
             net,
-            trace_width: board.net_rules(net).trace_width,
+            trace_width,
             via: board.routing_via(net),
         };
         let mut path = None;
