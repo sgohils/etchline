@@ -1,6 +1,6 @@
 use super::{atom, field, nets::native_names, sexpr};
 use crate::import::Plan;
-use crate::model::{Edit, Result, id};
+use crate::model::{Board, Edit, Result, id};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +9,10 @@ pub(in crate::import) fn parse(text: &str) -> Result<Plan> {
     if root.tag() != Some("export") {
         return Err("expected a KiCad S-expression netlist (export root)".into());
     }
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        lookup_pad_numbers: true,
+        ..Plan::default()
+    };
     let mut source = BTreeMap::new();
     let mut used = BTreeSet::new();
     for net in &field(&root, "nets")?[1..] {
@@ -29,7 +32,9 @@ pub(in crate::import) fn parse(text: &str) -> Result<Plan> {
             let reference = atom(field(entry, "ref")?, 1)?;
             let pin = atom(field(entry, "pin")?, 1)?;
             id(reference)?;
-            id(pin)?;
+            if pin.is_empty() || pin.len() > 128 {
+                return Err(format!("invalid KiCad pin on {reference}").into());
+            }
             let endpoint = format!("{reference}.{pin}");
             if !used.insert(endpoint.clone()) {
                 return Err(format!("pin {endpoint} is repeated in the KiCad netlist").into());
@@ -60,4 +65,32 @@ pub(in crate::import) fn parse(text: &str) -> Result<Plan> {
         });
     }
     Ok(plan)
+}
+
+pub(in crate::import) fn map_pin(board: &Board, endpoint: &str) -> Vec<String> {
+    let Some((reference, number)) = endpoint.split_once('.') else {
+        return Vec::new();
+    };
+    let part = board
+        .components
+        .get(reference)
+        .map(|component| (component.part.as_str(), component.library_revision))
+        .or_else(|| {
+            board
+                .unplaced
+                .get(reference)
+                .map(|part| (part.part.as_str(), part.library_revision))
+        });
+    let Some(footprint) = part.and_then(|(part, rev)| board.local_footprint(part, rev)) else {
+        return Vec::new();
+    };
+    footprint
+        .geometry
+        .pad_numbers
+        .iter()
+        .filter(|(pin, original)| {
+            original.as_str() == number && !footprint.geometry.mechanical_pads.contains(*pin)
+        })
+        .map(|(pin, _)| format!("{reference}.{pin}"))
+        .collect()
 }

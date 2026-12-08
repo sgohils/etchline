@@ -59,6 +59,7 @@ pub(crate) struct Plan {
     pub edits: Vec<Edit>,
     pub footprint: Option<Footprint>,
     pub board: Option<Box<Board>>,
+    pub lookup_pad_numbers: bool,
 }
 
 impl Preview {
@@ -98,8 +99,19 @@ impl Plan {
     }
 
     pub fn check_mappings(&mut self, board: &Board) {
-        for edit in &self.edits {
+        for edit in &mut self.edits {
             if let Edit::Connect { pads, .. } = edit {
+                if self.lookup_pad_numbers {
+                    *pads = pads.iter().flat_map(|endpoint| {
+                        let mapped = kicad::netlist::map_pin(board, endpoint);
+                        if mapped.is_empty() { vec![endpoint.clone()] } else {
+                            if mapped.as_slice() != [endpoint.as_str()] {
+                                self.preview.objects.push(json!({"kind":"pin_mapping","source":endpoint,"pins":mapped}));
+                            }
+                            mapped
+                        }
+                    }).collect();
+                }
                 self.preview.missing_mappings.extend(
                     pads.iter()
                         .filter(|pad| board.require_endpoint(pad, crate::parts::get).is_err())

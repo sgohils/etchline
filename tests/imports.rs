@@ -740,3 +740,34 @@ fn kicad_cli_reads_exported_board_and_footprint_library() {
         4
     );
 }
+
+#[test]
+fn kicad_netlist_resolves_original_footprint_numbers() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let mut request = asset(
+        0,
+        "kicad",
+        Path::new("fixtures/imports/uart-test.kicad_mod"),
+        false,
+    );
+    request["options"] =
+        serde_json::from_str(include_str!("../fixtures/imports/uart-test-options.json")).unwrap();
+    engine.call("import", request).unwrap();
+    engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"place","id":"J2","part":"UART-TEST-3","library_revision":1,"at":[8,8],"side":"top","rotation":0}
+    ]})).unwrap();
+    let netlist = dir.asset(
+        "fixture.net",
+        r#"(export (version "E") (nets (net (code "1") (name "TX") (node (ref "J2") (pin "1")))))"#,
+    );
+    engine
+        .call("import", asset(2, "kicad_netlist", &netlist, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        assert_eq!(project.board(3)?.nets["TX"], ["J2.TX".to_owned()].into());
+        Ok(())
+    })
+    .unwrap();
+}

@@ -210,8 +210,8 @@ pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value
                 .map(|c| (c.part.as_str(), c.library_revision)),
         )
     {
-        if !footprints.contains_key(&item) {
-            footprints.insert(item, board.footprint(item.0, item.1, parts::get)?);
+        if let std::collections::btree_map::Entry::Vacant(slot) = footprints.entry(item) {
+            slot.insert(board.footprint(item.0, item.1, parts::get)?);
         }
     }
     for (part, revisions) in &board.custom {
