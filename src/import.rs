@@ -13,6 +13,7 @@ mod sexpr;
 pub(crate) enum Format {
     Netlist,
     Kicad,
+    KicadPcb,
     Dxf,
     Svg,
 }
@@ -22,6 +23,7 @@ impl Format {
         let text = std::fs::read_to_string(path)?;
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
+            Self::KicadPcb if options.is_none() => kicad::board::parse(&text, path),
             Self::Kicad => kicad::parse(&text, path, options),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),

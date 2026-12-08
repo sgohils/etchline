@@ -27,7 +27,10 @@ impl Nets {
                 }
             }
             let objects: Vec<_> = if node.tag() == Some("footprint") {
-                node.list()?.iter().filter(|child| child.tag() == Some("pad")).collect()
+                node.list()?
+                    .iter()
+                    .filter(|child| child.tag() == Some("pad"))
+                    .collect()
             } else {
                 vec![node]
             };
@@ -46,7 +49,11 @@ impl Nets {
         }
         names.remove("");
         let mut aliases = BTreeMap::new();
-        let mut used: BTreeSet<_> = names.iter().filter(|name| id(name).is_ok()).cloned().collect();
+        let mut used: BTreeSet<_> = names
+            .iter()
+            .filter(|name| id(name).is_ok())
+            .cloned()
+            .collect();
         let mut next = 1;
         for name in names {
             let alias = if id(&name).is_ok() {
@@ -72,13 +79,22 @@ impl Nets {
         let value = atom(entry, 1)?;
         let name = if let Ok(index) = value.parse::<u32>() {
             if index == 0 {
-                if entry.get(2).is_some_and(|name| name.atom().ok() != Some("")) {
+                if entry
+                    .get(2)
+                    .is_some_and(|name| name.atom().ok() != Some(""))
+                {
                     return Err("unassigned KiCad pad has a net name".into());
                 }
                 return Ok(None);
             }
-            let declared = self.ids.get(&index).ok_or_else(|| format!("undeclared KiCad net {index}"))?;
-            if entry.get(2).is_some_and(|name| name.atom().ok() != Some(declared)) {
+            let declared = self
+                .ids
+                .get(&index)
+                .ok_or_else(|| format!("undeclared KiCad net {index}"))?;
+            if entry
+                .get(2)
+                .is_some_and(|name| name.atom().ok() != Some(declared))
+            {
                 return Err(format!("KiCad net {index} conflicts with its declaration").into());
             }
             declared
@@ -88,10 +104,15 @@ impl Nets {
         if name.is_empty() {
             return Ok(None);
         }
-        self.aliases.get(name).map(|value| Some(value.as_str())).ok_or_else(|| format!("undeclared KiCad net {name}").into())
+        self.aliases
+            .get(name)
+            .map(|value| Some(value.as_str()))
+            .ok_or_else(|| format!("undeclared KiCad net {name}").into())
     }
 
     pub(super) fn mapping(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.aliases.iter().map(|(name, alias)| (name.as_str(), alias.as_str()))
+        self.aliases
+            .iter()
+            .map(|(name, alias)| (name.as_str(), alias.as_str()))
     }
 }

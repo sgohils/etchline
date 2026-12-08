@@ -1,3 +1,5 @@
+pub(super) mod board;
+mod nets;
 use super::{
     Plan, Preview,
     sexpr::{self, Expr},

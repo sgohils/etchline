@@ -1,6 +1,6 @@
 use crate::model::Result;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Expr {
     Atom(String),
     List(Vec<Self>),
