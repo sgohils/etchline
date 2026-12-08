@@ -234,6 +234,43 @@ fn verify_previews(board: &Board, svg: &Value, preview: &Value, glb: &Value) {
     }
 }
 
+fn verify_pour(board: &Board, archive: &[u8], svg: &Value) {
+    let members = readers::zip(archive);
+    let (_, gerber) = readers::gerber(&members["copper-bottom.gbr"], board);
+    let svg = String::from_utf8(artifact(svg, "svg")).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let regions: Vec<_> = doc
+        .descendants()
+        .filter(|n| n.attribute("data-item") == Some("pour"))
+        .map(|n| readers::svg_points(n.attribute("d").unwrap()))
+        .collect();
+    assert!(!regions.is_empty());
+    for (point, expected) in [
+        ([14_000, 10_000], false),
+        ([11_900, 10_000], false),
+        ([11_600, 10_000], true),
+        ([23_000, 20_000], false),
+        ([20_900, 20_000], false),
+        ([20_600, 20_000], true),
+        ([29_100, 23_000], false),
+        ([28_900, 23_000], false),
+        ([28_600, 23_000], true),
+    ] {
+        let svg_copper = regions.iter().any(|region| {
+            readers::contains(&region[0], point)
+                && !region[1..]
+                    .iter()
+                    .any(|hole| readers::contains(hole, point))
+        });
+        let gerber_copper = gerber.iter().any(|region| readers::contains(region, point));
+        assert_eq!(
+            (svg_copper, gerber_copper),
+            (expected, expected),
+            "{point:?}"
+        );
+    }
+}
+
 #[test]
 fn broader_geometry_workflow() {
     let workspace = Workspace::new();
@@ -301,6 +338,21 @@ fn broader_geometry_workflow() {
     assert!(step.to_string().contains("without cutouts"), "{step}");
     let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
     let board = model.board(4).unwrap();
+    let profile = session
+        .tool("inspect", json!({"revision":4,"view":"profile"}))
+        .0;
+    assert_eq!(profile["cutout_count"], 2);
+    assert_eq!(report::read(profile)["profile_um"], json!(board.profile));
+    let pads = report::read(
+        session
+            .tool("inspect", json!({"revision":4,"view":"pads"}))
+            .0,
+    );
+    for (pin, pad) in &board.components["J1"].pads {
+        let record = &pads["pads"][format!("J1.{pin}")];
+        assert_eq!(record["land_um"]["shape"], json!(pad.shape));
+        assert_eq!(record["slot_um"]["ends"], json!(pad.slot.unwrap().ends()));
+    }
     verify_fabrication(board, &archive);
     verify_previews(board, &svg, &preview, &glb);
     for p in [
@@ -361,6 +413,14 @@ fn broader_geometry_workflow() {
         session.tool("inspect", json!({"revision":5})).0["issue_count"],
         0
     );
+    let filled = session
+        .tool("export", json!({"revision":5,"format":"fab"}))
+        .0;
+    assert_eq!(filled["check_status"], "pass", "{filled}");
+    let filled_svg = session
+        .tool("export", json!({"revision":5,"format":"svg"}))
+        .0;
+    verify_pour(board, &artifact(&filled, "zip"), &filled_svg);
     session.tool("apply", json!({"revision":5,"edits":[
         {"op":"track","id":"crossing","net":"GND","side":"bottom","from":[6,12],"to":[24,12],"width":0.2}
     ]}));
@@ -390,6 +450,25 @@ fn broader_geometry_workflow() {
         .tool("export", json!({"revision":4,"format":"fab"}))
         .0;
     assert_eq!(artifact(&historical, "zip"), archive);
+    session.tool(
+        "apply",
+        json!({"revision":7,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}),
+    );
+    let profile = session
+        .tool("inspect", json!({"revision":8,"view":"profile"}))
+        .0;
+    assert_eq!(profile["cutout_count"], 0);
+    assert!(report::read(profile)["profile_um"].is_null());
+    let (step, _) = session.request(
+        "tools/call",
+        json!({"name":"export",
+        "arguments":{"revision":8,"format":"step","board_only":true,"experimental":true}}),
+    );
+    assert_eq!(step["isError"], true);
+    assert!(
+        step.to_string().contains("plated slots are unsupported"),
+        "{step}"
+    );
     session.close();
     println!(
         "Verified CLI parity, atomic failure, undo, historical export, and deterministic archives"

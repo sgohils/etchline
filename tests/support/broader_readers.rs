@@ -137,6 +137,20 @@ pub fn svg_points(path: &str) -> Vec<Vec<Point>> {
     contours
 }
 
+pub fn contains(contour: &[Point], [x, y]: Point) -> bool {
+    contour
+        .iter()
+        .zip(contour.iter().cycle().skip(1))
+        .fold(false, |inside, (&a, &b)| {
+            if (a[1] > y) == (b[1] > y) {
+                return inside;
+            }
+            let hit = f64::from(a[0])
+                + f64::from(b[0] - a[0]) * f64::from(y - a[1]) / f64::from(b[1] - a[1]);
+            inside ^ (f64::from(x) < hit)
+        })
+}
+
 pub fn stl_cap(stl: &[u8], [x, y, z]: [f32; 3]) -> bool {
     let count = u32::from_le_bytes(stl[80..84].try_into().unwrap()) as usize;
     assert_eq!(stl.len(), 84 + 50 * count);
