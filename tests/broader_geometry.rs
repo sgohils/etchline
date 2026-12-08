@@ -1,0 +1,343 @@
+#[path = "support/glb.rs"]
+mod glb;
+#[path = "support/mcp.rs"]
+mod mcp;
+#[path = "support/broader_readers.rs"]
+mod readers;
+#[path = "support/report.rs"]
+mod report;
+
+use etchline::model::{Board, Pad, Point};
+use etchline::project::Project;
+use serde_json::{Value, json};
+use std::fs::{self, File};
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+const SVG: &str = "fixtures/imports/broader-board.svg";
+const DXF: &str = "fixtures/imports/broader-board.dxf";
+const CONNECTOR: &str = "fixtures/imports/broader-connector.kicad_mod";
+const PLACEMENT: &str = "fixtures/imports/broader-board-placement.json";
+
+struct Workspace {
+    path: PathBuf,
+    keep: bool,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        let selected = std::env::var_os("ETCHLINE_BROADER_DEMO_DIR");
+        let path = selected.as_ref().map_or_else(
+            || std::env::temp_dir().join(format!("etchline-broader-{}", std::process::id())),
+            PathBuf::from,
+        );
+        fs::create_dir(&path).expect("use a fresh verification directory");
+        Self {
+            path,
+            keep: selected.is_some(),
+        }
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if !self.keep && !std::thread::panicking() {
+            fs::remove_dir_all(&self.path).unwrap();
+        }
+    }
+}
+
+fn artifact(result: &Value, key: &str) -> Vec<u8> {
+    fs::read(result[key].as_str().unwrap()).unwrap()
+}
+
+fn cli(command: &str, project: &Path, args: &[&str]) -> Value {
+    let output = Command::new(BIN)
+        .arg(command)
+        .arg(project)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{command}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn verify_fabrication(board: &Board, archive: &[u8]) {
+    let members = readers::zip(archive);
+    let contours = board.profile.as_ref().unwrap().contours();
+    let expected_edges = contours
+        .flat_map(|path| path.iter().zip(path.iter().cycle().skip(1)))
+        .map(|(&a, &b)| [a.min(b), a.max(b)])
+        .collect();
+    let (edges, regions) = readers::gerber(&members["outline.gbr"], board);
+    assert!(regions.is_empty());
+    assert_eq!(edges, expected_edges);
+
+    let pads = &board.components["J1"].pads;
+    let expected = pads
+        .values()
+        .map(|pad| {
+            let slot = pad.slot.unwrap();
+            let (sin, cos) =
+                (f64::from(slot.rotation_mdeg) * std::f64::consts::PI / 180_000.0).sin_cos();
+            let half = f64::from(slot.length - slot.width) / 2.0;
+            let mut points = [-1.0, 1.0].map(|sign| {
+                std::array::from_fn(|i| {
+                    (f64::from(slot.center[i]) + sign * half * [cos, sin][i]).round() as i32
+                })
+            });
+            points.sort();
+            (points, slot.width)
+        })
+        .collect();
+    let slots = readers::plated_slots(&members["plated.drl"], board);
+    assert_eq!(slots, expected);
+    assert_eq!(slots.len(), 2);
+    for (ends, width) in &slots {
+        let center: Point = std::array::from_fn(|i| (ends[0][i] + ends[1][i]) / 2);
+        let native = pads
+            .values()
+            .find_map(|pad| pad.slot.filter(|slot| slot.center == center))
+            .unwrap();
+        assert_eq!(*width, native.width);
+        let [dx, dy]: [f64; 2] = std::array::from_fn(|i| f64::from(ends[1][i] - ends[0][i]));
+        assert!((dx.hypot(dy) + f64::from(*width - native.length)).abs() < 1.5);
+    }
+    assert!(!members.contains_key("non-plated.drl"));
+
+    for stem in ["copper-top", "copper-bottom", "mask-top", "mask-bottom"] {
+        let (_, regions) = readers::gerber(&members[&format!("{stem}.gbr")], board);
+        assert_eq!(regions.len(), 2);
+        for (path, pad) in regions.iter().zip(pads.values()) {
+            verify_land_outline(path, pad);
+        }
+    }
+    println!(
+        "Independent Gerber and Excellon readers matched {} edges, two lands on both copper and mask faces, and two plated slots",
+        edges.len()
+    );
+}
+
+fn verify_land_outline(path: &[Point], pad: &Pad) {
+    let shape = pad.shape.unwrap();
+    let (sine, cosine) =
+        (f64::from(shape.rotation_mdeg) * std::f64::consts::PI / 180_000.0).sin_cos();
+    let r = f64::from(shape.corner_radius);
+    let half = shape.size.map(|s| f64::from(s) / 2.0);
+    let mut extent = [0.0_f64; 2];
+    for &p in path {
+        let [x, y] = std::array::from_fn(|i| f64::from(p[i] - pad.a[i]));
+        let local = [(cosine * x + sine * y).abs(), (cosine * y - sine * x).abs()];
+        for i in 0..2 {
+            extent[i] = extent[i].max(local[i]);
+        }
+        let [dx, dy] = std::array::from_fn(|i| local[i] - half[i] + r);
+        let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - r;
+        assert!(
+            distance.abs() < 1.0,
+            "boundary error {distance} micrometers"
+        );
+    }
+    assert!(
+        extent
+            .iter()
+            .zip(half)
+            .all(|(got, want)| (got - want).abs() < 1.0)
+    );
+    assert!(if r == 0.0 {
+        path.len() == 4
+    } else {
+        path.len() > 12
+    });
+}
+
+fn verify_previews(board: &Board, svg: &Value, preview: &Value, glb: &Value) {
+    let svg = String::from_utf8(artifact(svg, "svg")).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let outline = doc
+        .descendants()
+        .find(|n| n.attribute("id") == Some("outline"))
+        .unwrap();
+    assert_eq!(outline.attribute("fill-rule"), Some("evenodd"));
+    assert_eq!(
+        readers::svg_points(outline.attribute("d").unwrap()),
+        board
+            .profile
+            .as_ref()
+            .unwrap()
+            .contours()
+            .collect::<Vec<_>>()
+    );
+
+    let png = File::open(preview["png"].as_str().unwrap()).unwrap();
+    let mut decoder = png::Decoder::new(BufReader::new(png)).read_info().unwrap();
+    let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+    let info = decoder.next_frame(&mut pixels).unwrap();
+    let scale = 1040.0 / 38_000.0;
+    let x_offset = (info.width - 1040) / 2;
+    let sample = |[x, y]: Point| {
+        let x = (f64::from(x) * scale).round() as u32 + x_offset;
+        let y = (f64::from(y) * scale).round() as u32 + 24;
+        &pixels[((y * info.width + x) * 3) as usize..][..3]
+    };
+    let surround = &pixels[..3];
+    let mesh = glb::Glb::open(Path::new(glb["glb"].as_str().unwrap()));
+    mesh.bounds_mm("Board", [0.0, -0.8, 0.0], [38.0, 0.8, 27.0]);
+    for p in [
+        [14_000, 10_000],
+        [23_000, 20_000],
+        [34_000, 23_000],
+        [8000, 20_000],
+    ] {
+        let outside = p != [8000, 20_000];
+        assert_eq!(sample(p) == surround, outside);
+        for height in [-0.8, 0.8] {
+            let [x, z] = p.map(|v| v as f32 / 1000.0);
+            assert_eq!(mesh.solid_face_at_mm("Board", [x, height, z]), !outside);
+        }
+    }
+    for (pin, pad) in &board.components["J1"].pads {
+        let id = format!("J1.{pin}");
+        let slot = pad.slot.unwrap();
+        let line = doc
+            .descendants()
+            .find(|n| {
+                n.attribute("data-item") == Some(&id) && n.attribute("data-plated") == Some("true")
+            })
+            .unwrap();
+        let values = |names: [&str; 2]| {
+            readers::xy(names.map(|name| line.attribute(name).unwrap().parse().unwrap()))
+        };
+        let ends = [values(["x1", "y1"]), values(["x2", "y2"])];
+        assert_eq!(ends, slot.ends());
+        assert_eq!(values(["stroke-width", "stroke-width"])[0], slot.width);
+        let mut probes = slot.ends().to_vec();
+        probes.push(slot.center);
+        for p in probes {
+            assert_eq!(sample(p), [10, 15, 21]);
+            let [x, z] = p.map(|v| v as f32 / 1000.0);
+            for height in [-0.8, 0.8] {
+                assert!(!mesh.solid_face_at_mm("Board", [x, height, z]));
+            }
+        }
+        let land = doc
+            .descendants()
+            .find(|n| n.attribute("data-item") == Some(&id) && n.has_tag_name("path"))
+            .unwrap();
+        verify_land_outline(&readers::svg_points(land.attribute("d").unwrap())[0], pad);
+    }
+}
+
+#[test]
+fn broader_geometry_workflow() {
+    let workspace = Workspace::new();
+    let project = workspace.path.join("mcp.etch");
+    let paths = workspace.path.join("mcp");
+    let transcript = File::create(workspace.path.join("mcp.jsonl")).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project, &paths, Some(transcript));
+    for (revision, format, path) in [(0, "svg", SVG), (1, "kicad", CONNECTOR)] {
+        let args = json!({"revision":revision,"format":format,"path":path});
+        let mut preview = args.clone();
+        preview["preview"] = json!(true);
+        let preview = report::read(session.tool("import", preview).0);
+        assert_eq!(preview["ready"], true, "{preview}");
+        assert_eq!(session.tool("import", args).0["revision"], revision + 1);
+    }
+    let edits: Value = serde_json::from_reader(File::open(PLACEMENT).unwrap()).unwrap();
+    assert_eq!(
+        session.tool("apply", json!({"revision":2,"edits":edits})).0["revision"],
+        3
+    );
+    assert_eq!(
+        session
+            .tool("apply", json!({"revision":3,"route":"route"}))
+            .0,
+        json!({"revision":4,"unresolved":[]})
+    );
+    let inspected = session.tool("inspect", json!({"revision":4})).0;
+    assert_eq!(inspected["issue_count"], 0, "{inspected}");
+    let fab = session
+        .tool("export", json!({"revision":4,"format":"fab"}))
+        .0;
+    assert_eq!(fab["check_status"], "pass", "{fab}");
+    let archive = artifact(&fab, "zip");
+    let preview = session.tool("export", json!({"revision":4})).0;
+    let svg = session
+        .tool("export", json!({"revision":4,"format":"svg"}))
+        .0;
+    let glb = session
+        .tool("export", json!({"revision":4,"format":"glb"}))
+        .0;
+    let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
+    let board = model.board(4).unwrap();
+    verify_fabrication(board, &archive);
+    verify_previews(board, &svg, &preview, &glb);
+
+    let mirror = workspace.path.join("cli.etch");
+    assert_eq!(cli("import", &mirror, &["0", "dxf", DXF])["revision"], 1);
+    assert_eq!(
+        cli("import", &mirror, &["1", "kicad", CONNECTOR])["revision"],
+        2
+    );
+    assert_eq!(cli("apply", &mirror, &["2", PLACEMENT])["revision"], 3);
+    assert_eq!(cli("route", &mirror, &["3"])["unresolved"], json!([]));
+    assert_eq!(cli("inspect", &mirror, &["4"])["issue_count"], 0);
+    let output = workspace.path.join("cli");
+    for (flag, key, mcp) in [
+        ("--fab", "zip", &fab),
+        ("--svg", "svg", &svg),
+        ("--glb", "glb", &glb),
+    ] {
+        let reply = cli("export", &mirror, &["4", output.to_str().unwrap(), flag]);
+        assert_eq!(artifact(&reply, key), artifact(mcp, key), "{flag}");
+    }
+
+    let original = fs::read(&project).unwrap();
+    let bad = workspace.path.join("bad.svg");
+    fs::write(&bad, r#"<svg width="38mm" height="27mm" viewBox="0 0 38 27"><circle cx="5" cy="5" r="4"/></svg>"#).unwrap();
+    let (blocked, _) = session.request(
+        "tools/call",
+        json!({"name":"import",
+        "arguments":{"revision":4,"format":"svg","path":bad}}),
+    );
+    assert_eq!(blocked["isError"], true);
+    assert_eq!(fs::read(&project).unwrap(), original);
+    session.tool("apply", json!({"revision":4,"edits":[
+        {"op":"copper_pour","net":"GND","layer":"bottom","min":[0,0],"max":[38,27],"connection":"solid"}
+    ]}));
+    assert_eq!(
+        session.tool("inspect", json!({"revision":5})).0["issue_count"],
+        0
+    );
+    session.tool("apply", json!({"revision":5,"edits":[
+        {"op":"track","id":"crossing","net":"GND","side":"bottom","from":[6,12],"to":[24,12],"width":0.2}
+    ]}));
+    let invalid = report::read(session.tool("inspect", json!({"revision":6})).0);
+    assert!(
+        invalid["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "board_edge"
+                && issue["items"] == json!(["track/crossing"]))
+    );
+    session.tool("tx", json!({"action":"undo","revision":6}));
+    assert_eq!(
+        session.tool("inspect", json!({"revision":7})).0["issue_count"],
+        0
+    );
+    let historical = session
+        .tool("export", json!({"revision":4,"format":"fab"}))
+        .0;
+    assert_eq!(artifact(&historical, "zip"), archive);
+    session.close();
+    println!(
+        "Verified CLI parity, atomic failure, undo, historical export, and deterministic archives"
+    );
+}

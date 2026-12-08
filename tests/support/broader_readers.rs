@@ -1,0 +1,138 @@
+use etchline::model::{Board, Point};
+use gerber_parser::gerber_types::{
+    Command, Coordinates, DCode, FunctionCode, GCode, Operation, Unit,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufReader, Cursor, Read};
+
+pub fn zip(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    (0..archive.len())
+        .map(|index| {
+            let mut file = archive.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            (file.name().to_owned(), bytes)
+        })
+        .collect()
+}
+
+pub fn xy(native: [f64; 2]) -> Point {
+    native.map(|v| (v * 1000.0).round() as i32)
+}
+
+pub fn gerber(bytes: &[u8], board: &Board) -> (BTreeSet<[Point; 2]>, Vec<Vec<Point>>) {
+    let result = gerber_parser::parse(BufReader::new(bytes)).unwrap();
+    assert!(result.errors().is_empty(), "{:?}", result.errors());
+    assert_eq!(result.units, Some(Unit::Millimeters));
+    let bounds = board.outline.unwrap();
+    let position = |p: &Coordinates| {
+        let [x, y] = xy([f64::from(p.x.unwrap()), f64::from(p.y.unwrap())]);
+        [bounds.min[0] + x, bounds.max[1] - y]
+    };
+    let mut strokes = BTreeSet::new();
+    let mut regions = Vec::new();
+    let mut region = None;
+    let mut previous = None;
+    for command in result.commands() {
+        match command {
+            Command::FunctionCode(FunctionCode::GCode(GCode::RegionMode(true))) => {
+                assert!(region.replace(Vec::new()).is_none());
+            }
+            Command::FunctionCode(FunctionCode::GCode(GCode::RegionMode(false))) => {
+                let mut vertices: Vec<Point> = region.take().unwrap();
+                assert_eq!(vertices.pop(), vertices.first().copied());
+                regions.push(vertices);
+            }
+            Command::FunctionCode(FunctionCode::DCode(DCode::Operation(operation))) => {
+                match operation {
+                    Operation::Move(Some(p)) => {
+                        let p = position(p);
+                        previous = Some(p);
+                        if let Some(vertices) = &mut region {
+                            assert!(vertices.is_empty());
+                            vertices.push(p);
+                        }
+                    }
+                    Operation::Interpolate(Some(p), None) => {
+                        let p = position(p);
+                        if let Some(vertices) = &mut region {
+                            vertices.push(p);
+                        } else {
+                            let a = previous.unwrap();
+                            strokes.insert([a.min(p), a.max(p)]);
+                        }
+                        previous = Some(p);
+                    }
+                    Operation::Flash(Some(_)) => {}
+                    other => panic!("unexpected command {other:?}"),
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(region.is_none());
+    (strokes, regions)
+}
+
+pub fn plated_slots(bytes: &[u8], board: &Board) -> BTreeMap<[Point; 2], i32> {
+    let text = std::str::from_utf8(bytes).unwrap();
+    let bounds = board.outline.unwrap();
+    assert!(text.starts_with("M48\n; #@! TF.FileFunction,Plated,1,2,PTH\nMETRIC\n"));
+    assert!(text.ends_with("M30\n"));
+    let (header, body) = text.split_once("%\nG05\n").unwrap();
+    let mut tools = BTreeMap::new();
+    let mut plated = false;
+    for line in header.lines() {
+        if let Some((tool, size)) = line.strip_prefix('T').and_then(|s| s.split_once('C')) {
+            assert!(plated);
+            tools.insert(tool, xy([size.parse().unwrap(), 0.0])[0]);
+            plated = false;
+        } else {
+            plated = line == ";TYPE=PLATED";
+        }
+    }
+    let position = |s: &str| {
+        let (x, y) = s.strip_prefix('X').unwrap().split_once('Y').unwrap();
+        let [x, y] = xy([x.parse().unwrap(), y.parse().unwrap()]);
+        [bounds.min[0] + x, bounds.max[1] - y]
+    };
+    let mut active = None;
+    let mut slots = BTreeMap::new();
+    let mut lines = body.lines();
+    while let Some(line) = lines.next() {
+        if let Some(tool) = line.strip_prefix('T') {
+            active = Some(tools[tool]);
+        } else if let Some((a, b)) = line.split_once("G85") {
+            let [a, b] = [position(a), position(b)];
+            assert_ne!(a, b);
+            assert!(
+                slots
+                    .insert([a.min(b), a.max(b)], active.unwrap())
+                    .is_none()
+            );
+            assert_eq!(lines.next(), Some("G05"));
+        } else if line.starts_with('X') {
+            position(line);
+        } else {
+            assert_eq!(line, "M30");
+        }
+    }
+    slots
+}
+
+pub fn svg_points(path: &str) -> Vec<Vec<Point>> {
+    let mut tokens = path.split_whitespace();
+    let mut contours = Vec::new();
+    while let Some(token) = tokens.next() {
+        match token {
+            "M" => contours.push(Vec::new()),
+            "L" => {}
+            "Z" => continue,
+            _ => panic!("expected an explicit polygon command, got {token}"),
+        }
+        let p = xy([0; 2].map(|_| tokens.next().unwrap().parse().unwrap()));
+        contours.last_mut().unwrap().push(p);
+    }
+    contours
+}

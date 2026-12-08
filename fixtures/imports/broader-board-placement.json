@@ -1,0 +1,6 @@
+[
+  {"op":"place","id":"J1","part":"BROADER-CONNECTOR","library_revision":1,"at":[8,13],"rotation":90,"side":"bottom"},
+  {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[25,12],"rotation":0,"side":"bottom"},
+  {"op":"connect","net":"GND","pads":["J1.1","R1.1"]},
+  {"op":"connect","net":"SIG","pads":["J1.2","R1.2"]}
+]
