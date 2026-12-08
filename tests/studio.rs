@@ -238,3 +238,38 @@ fn board_profiles_drills_mask_and_bottom_legend_are_geometric() {
             .is_err()
     );
 }
+
+#[test]
+fn passive_metallization_follows_bottom_mirroring_and_rotation() {
+    let workspace = Workspace::new("sides");
+    let (engine, _) = workspace.project(
+        "board",
+        include_str!("../fixtures/imports/visual-sides.json"),
+    );
+    let (_, report, doc) = read(&engine, json!({"view":"bottom"}));
+    validate_indexed(&doc, &report);
+    let instances = doc
+        .nodes()
+        .filter(|node| matches!(node.name(), Some("top/body/T1" | "bottom/body/B1")))
+        .map(|node| node.mesh().unwrap().index())
+        .collect::<Vec<_>>();
+    assert_eq!(instances.len(), 2);
+    assert_eq!(instances[0], instances[1]);
+    for (name, x, z, sign) in [
+        ("top/body/T1", 0.004, 0.005, 1.0),
+        ("bottom/body/B1", 0.014, 0.009, -1.0),
+    ] {
+        let (min, max) = bounds(&points(&doc, name, "Capacitor ceramic"));
+        close((min[0] + max[0]) * 0.5, x);
+        close((min[2] + max[2]) * 0.5, z);
+        assert!((sign * min[1]).min(sign * max[1]) >= 0.000835);
+        let ends = points(&doc, name, "Tin plated terminals");
+        for pin in [-1.0, 1.0] {
+            assert!(
+                ends.iter()
+                    .any(|p| (p[2] - z - pin * 0.00095).abs() < 0.00011
+                        && (p[1] - sign * 0.000835).abs() < 1e-7)
+            );
+        }
+    }
+}
