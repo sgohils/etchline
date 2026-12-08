@@ -1,0 +1,176 @@
+use crate::model::{Assembly, Footprint, MechanicalHole, PadSpec, Point, Result, Side, SilkLine};
+use crate::pad_geometry::rotated;
+use std::fmt::Write;
+
+pub(super) fn quoted(value: &str) -> String {
+    // JSON and KiCad use the same quote, backslash, and whitespace escapes
+    // for portable identifiers. Filter control characters KiCad cannot store.
+    let value = value.replace(|ch: char| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'), " ");
+    serde_json::to_string(&value).expect("serializing a string")
+}
+
+pub(super) fn mm(value: i32) -> f64 {
+    f64::from(value) / 1000.0
+}
+
+pub(super) fn coordinates([x, y]: Point) -> String {
+    format!("{} {}", mm(x), mm(y))
+}
+
+pub(super) fn copper(side: Side) -> &'static str {
+    match side {
+        Side::Top => "F.Cu",
+        Side::Bottom => "B.Cu",
+    }
+}
+
+pub(super) fn silk(side: Side) -> &'static str {
+    match side {
+        Side::Top => "F.SilkS",
+        Side::Bottom => "B.SilkS",
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Frame {
+    pub at: Point,
+    pub rotation: i16,
+}
+
+impl Frame {
+    fn position(self, p: [f64; 2]) -> String {
+        let [x,y] = rotated(std::array::from_fn(|i|p[i]-f64::from(self.at[i])), -i32::from(self.rotation)*1000);
+        format!("{:.6} {:.6}", x/1000.0, y/1000.0)
+    }
+}
+
+pub(super) fn reference(out: &mut String, name: &str, side: Side) -> Result<()> {
+    let layer = if side==Side::Bottom {"B.Fab"} else {"F.Fab"};
+    writeln!(out, "    (fp_text reference {} (at 0 0) (layer \"{layer}\") hide (effects (font (size 1 1) (thickness 0.15))))",quoted(name))?;
+    Ok(())
+}
+
+pub(super) fn attr(out: &mut String, assembly: Option<Assembly>) -> Result<()> {
+    if let Some(kind)=match assembly {
+        Some(Assembly::Smd)=>Some("smd"),
+        Some(Assembly::ThroughHole)=>Some("through_hole"),
+        _=>None,
+    } {
+        writeln!(out,"    (attr {kind})")?;
+    }
+    Ok(())
+}
+
+pub(super) fn hole(out: &mut String, hole: &MechanicalHole, frame: Frame) -> Result<()> {
+    let at=frame.position(hole.at.map(f64::from));
+    let drill=mm(hole.diameter);
+    writeln!(out,"    (pad \"\" np_thru_hole circle (at {at}) (size {drill} {drill}) (drill {drill}) (layers \"*.Cu\" \"*.Mask\"))")?;
+    Ok(())
+}
+
+pub(super) fn artwork(out: &mut String, tag: &str, layer: &str, line: &SilkLine) -> Result<()> {
+    let a=coordinates(line.a);
+    let width=mm(line.width);
+    if line.a==line.b {
+        let prefix=tag.split_once('_').expect("KiCad graphic prefix").0;
+        let [x,y]=line.a.map(mm);
+        writeln!(out,"  ({prefix}_circle (center {a}) (end {:.6} {y}) (stroke (width {width}) (type solid)) (fill none) (layer \"{layer}\"))",x+width*0.5)?;
+    } else {
+        let b=coordinates(line.b);
+        writeln!(out,"  ({tag} (start {a}) (end {b}) (stroke (width {width}) (type solid)) (layer \"{layer}\"))")?;
+    }
+    Ok(())
+}
+
+pub(super) fn pad(
+    out: &mut String,
+    label: &str,
+    spec: &PadSpec,
+    frame: Frame,
+    side: Side,
+    paste_default: bool,
+    net: Option<(usize,&str)>,
+) -> Result<()> {
+    let [dx,dy]=std::array::from_fn(|i|f64::from(spec.b[i]-spec.a[i]));
+    let center: [f64;2]=std::array::from_fn(|i|(f64::from(spec.a[i])+f64::from(spec.b[i]))/2.0);
+    let diameter=mm(spec.diameter);
+    let (shape,width,height,mut angle)=if let Some(land)=spec.shape {
+        (if land.corner_radius>0 {"roundrect"} else {"rect"},
+            mm(land.size[0]),mm(land.size[1]),land.rotation_mdeg)
+    } else if spec.a==spec.b {
+        ("circle",diameter,diameter,spec.slot.map_or(0,|slot|slot.rotation_mdeg))
+    } else {
+        let angle=(dy.atan2(dx).to_degrees()*1000.0).round() as i32;
+        ("oval",diameter+dx.hypot(dy)/1000.0,diameter,angle)
+    };
+    angle=angle.rem_euclid(360_000);
+    let (kind, drill) = if let Some(slot)=spec.slot {
+        let relative=(slot.rotation_mdeg-angle).rem_euclid(180_000);
+        let (width,height)=match relative {
+            0=>(slot.length,slot.width),
+            90_000=>(slot.width,slot.length),
+            _=>return Err(format!("KiCad cannot represent pad {label:?} with a slot skew to its copper").into())
+        };
+        let delta=std::array::from_fn(|i| center[i]-f64::from(slot.center[i]));
+        let [x,y]=rotated(delta,-angle).map(|v|v/1000.0);
+        let offset=if delta==[0.0;2] {String::new()} else {format!(" (offset {x:.9} {y:.9})")};
+        ("thru_hole",format!(" (drill oval {} {}{offset})",mm(width),mm(height)))
+    } else if let Some(diameter)=spec.drill {
+        ("thru_hole",format!(" (drill {})",mm(diameter)))
+    } else {
+        ("smd",String::new())
+    };
+    let at=frame.position(spec.slot.map_or(center,|slot|slot.center.map(f64::from)));
+    let mask=spec.apertures.mask_enabled.unwrap_or(true);
+    let paste=spec.apertures.paste_enabled.unwrap_or(paste_default);
+    let (metal,mask_layer,paste_layer)=if kind=="thru_hole" {
+        ("*.Cu","*.Mask",None)
+    } else if side==Side::Top {
+        ("F.Cu","F.Mask",Some("F.Paste"))
+    } else {
+        ("B.Cu","B.Mask",Some("B.Paste"))
+    };
+    write!(out,"    (pad {} {kind} {shape} (at {at} {}) (size {width:.6} {height:.6}){drill} (layers \"{metal}\"",quoted(label),-mm(angle))?;
+    if mask { write!(out," \"{mask_layer}\"")?; }
+    if let Some(layer)=paste_layer.filter(|_|paste) { write!(out," \"{layer}\"")?; }
+    write!(out,")")?;
+    if let Some(land)=spec.shape.filter(|land|land.corner_radius>0) {
+        write!(out," (roundrect_rratio {:.9})",f64::from(land.corner_radius)/f64::from(spec.diameter))?;
+    }
+    if let Some(value)=spec.apertures.mask_expansion {
+        write!(out," (solder_mask_margin {})",mm(value))?;
+    }
+    if let Some(value)=spec.apertures.paste_expansion {
+        write!(out," (solder_paste_margin {})",mm(value))?;
+    }
+    if let Some((number,name))=net {
+        write!(out," (net {number} {})",quoted(name))?;
+    }
+    writeln!(out,")")?;
+    Ok(())
+}
+
+pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
+    let mut out=format!("(footprint {} (version 20240108) (generator \"etchline\") (layer \"F.Cu\")\n",quoted(name));
+    writeln!(out,"    (descr {})",quoted(&footprint.description))?;
+    reference(&mut out, "REF**", Side::Top)?;
+    attr(&mut out,footprint.assembly)?;
+    for (label,spec) in &footprint.pads {
+        let label=footprint.geometry.pad_numbers.get(label).unwrap_or(label);
+        let side=if spec.opposite==Some(true) {Side::Bottom} else {Side::Top};
+        let paste=footprint.assembly==Some(Assembly::Smd);
+        pad(&mut out,label,spec,Frame::default(),side,paste,None)?;
+    }
+    for opening in &footprint.geometry.holes {
+        hole(&mut out,opening,Frame::default())?;
+    }
+    for line in &footprint.geometry.silk {
+        artwork(&mut out,"fp_line",silk(line.side),line)?;
+    }
+    if let Some(rect)=&footprint.geometry.courtyard {
+        writeln!(out,"    (fp_rect (start {}) (end {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\"))",
+                 coordinates(rect.min),coordinates(rect.max))?;
+    }
+    out.push_str(")\n");
+    Ok(out)
+}
