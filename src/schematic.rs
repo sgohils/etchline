@@ -213,9 +213,9 @@ impl Definition {
         if self
             .pins
             .iter()
-            .any(|pin| pin.pad.is_none() && pin.kind != Kind::NoConnect)
+            .any(|pin| pin.pad.is_none() && (pin.kind != Kind::NoConnect || pin.required))
         {
-            return Err("only no-connect symbol pins may omit a pad mapping".into());
+            return Err("only optional no-connect symbol pins may omit a pad mapping".into());
         }
         crate::library::validate::validate_mapping(
             footprint,

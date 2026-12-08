@@ -364,3 +364,87 @@ fn conflicting_pack_and_concurrent_writes_preserve_committed_revisions() {
         .collect();
     assert_eq!(revisions, [1, 2, 3, 4]);
 }
+
+#[test]
+fn publication_validates_geometry_mapping_provenance_and_model_units() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let project = root.path("board.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut request = publish();
+    let missing = root.path("missing-model.json");
+    request["model"] = json!(missing);
+    let error = design.call("library", request.clone()).unwrap_err();
+    assert!(error.to_string().contains("cannot open model"));
+    fs::write(&missing, r#"{"units":"mm","triangles":[]}"#).unwrap();
+    let error = design.call("library", request.clone()).unwrap_err();
+    assert!(error.to_string().contains("expected `um`"));
+    request.as_object_mut().unwrap().remove("model");
+
+    request["metadata"]["sources"] = json!([]);
+    let error = design.call("library", request).unwrap_err();
+    assert!(error.to_string().contains("source_checked requires"));
+    let mut request = publish();
+    let mut revision = 1;
+    for (pads, expected) in [
+        (["ABSENT", "RX", "GND"], "missing or non-electrical pad"),
+        (["RX", "RX", "GND"], "multiple symbol pins map to pad RX"),
+        (["TX", "RX", ""], "electrical pad GND has no symbol pin"),
+    ] {
+        let pins = ["TX", "RX", "GND"].into_iter().zip(pads)
+            .filter(|(_, pad)| !pad.is_empty())
+            .enumerate().map(|(row, (pin, pad))| {
+                json!({"number":pin,"label":pin,"pad":pad,"at":[-48,row * 24],"kind":"passive"})
+            }).collect::<Vec<_>>();
+        design
+            .call(
+                "apply",
+                json!({"revision":revision,"edits":[
+                    {"op":"define_symbol","id":"J2","name":"Invalid UART symbol","pins":pins}
+                ]}),
+            )
+            .unwrap();
+        revision += 1;
+        request["revision"] = json!(revision);
+        let error = design.call("library", request.clone()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+    assert!(!catalog.exists());
+
+    let bad = root.path("bad-geometry.etch");
+    let bad = engine(&bad, &[&catalog]);
+    let mut edits = fixture();
+    edits[1]["pads"]["TX"]["drill"] = json!(2);
+    bad.call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let error = bad.call("library", publish()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("invalid footprint geometry for pad TX")
+    );
+    assert!(!catalog.exists());
+
+    let mut pins = vec![json!({"number":"NC","label":"NC","at":[48,0],"kind":"no_connect"})];
+    pins.extend(["TX", "RX", "GND"].into_iter().enumerate().map(
+        |(row, pin)| json!({"number":pin,"label":pin,"pad":pin,"at":[-48,row*24],"kind":"passive"}),
+    ));
+    design
+        .call(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"define_symbol","id":"J2","name":"UART with no-connect marker","pins":pins}
+            ]}),
+        )
+        .unwrap();
+    request["revision"] = json!(revision + 1);
+    design.call("library", request).unwrap();
+    let report = design.call("inspect", json!({"view":"schematic"})).unwrap();
+    let report = json_at(&read_reply_path(&report, "report"));
+    assert_eq!(report["issues"], json!([]));
+    assert_eq!(
+        report["pins"]["J2.NC"],
+        json!({"pad":null,"no_connect":true,"nets":[]})
+    );
+}
