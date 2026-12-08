@@ -248,15 +248,9 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
             canvas.shape(item.copper, preview::copper(item, side));
         }
     }
-    for item in items.iter().filter(|item| item.drill.is_some()) {
+    for (item, bore) in items.iter().filter_map(|item| Some((item, item.bore()?))) {
         canvas.shape(item.copper, preview::copper(item, Side::Top));
-        canvas.shape(
-            Copper {
-                radius: f64::from(item.drill.unwrap_or_default()) / 2.0,
-                ..item.copper
-            },
-            preview::DRILL,
-        );
+        canvas.shape(bore, preview::DRILL);
     }
     for hole in board.holes.values() {
         let bore = Copper {

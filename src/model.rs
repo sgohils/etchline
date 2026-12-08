@@ -100,6 +100,8 @@ pub struct Pad {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::pad_geometry::Slot>,
     pub side: Side,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub aperture_defaults: crate::apertures::Settings,
@@ -113,6 +115,8 @@ pub struct PadSpec {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::pad_geometry::Slot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite: Option<bool>,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
@@ -292,6 +296,7 @@ pub struct PadInput {
     end: Option<[f64; 2]>,
     diameter: f64,
     drill: Option<f64>,
+    slot: Option<crate::pad_geometry::SlotInput>,
     #[serde(default)]
     apertures: crate::apertures::Input,
 }
@@ -674,17 +679,20 @@ pub(crate) fn edit_with_report(
                     let pad_id = format!("{name}.{pin}");
                     let apertures = pad.apertures.resolve(&pad_id)?;
                     apertures.validate_mask(diameter, &pad_id)?;
-                    Ok((
-                        pin,
-                        PadSpec {
-                            a,
-                            b,
-                            diameter,
-                            drill,
-                            opposite: None,
-                            apertures,
-                        },
-                    ))
+                    let spec = PadSpec {
+                        a,
+                        b,
+                        diameter,
+                        drill,
+                        slot: pad
+                            .slot
+                            .map(crate::pad_geometry::SlotInput::resolve)
+                            .transpose()?,
+                        opposite: None,
+                        apertures,
+                    };
+                    spec.validate_slot()?;
+                    Ok((pin, spec))
                 })
                 .collect::<Result<_>>()?;
             let footprint = Footprint {
@@ -778,6 +786,15 @@ pub(crate) fn edit_with_report(
                             b: transform(p.b),
                             diameter: p.diameter,
                             drill: p.drill,
+                            slot: p.slot.map(|mut slot| {
+                                slot.center = transform(slot.center);
+                                slot.rotation_mdeg = crate::pad_geometry::placed_angle(
+                                    slot.rotation_mdeg,
+                                    rotation,
+                                    side,
+                                );
+                                slot
+                            }),
                             aperture_defaults: p.apertures,
                             aperture_overrides: Default::default(),
                             side: if p.opposite == Some(true) {

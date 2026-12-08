@@ -70,8 +70,11 @@ impl Space<'_> {
                     })
             })
             && !self.items.iter().any(|(item, clearance)| {
-                if let (Some(a), Some(b)) = (drill, item.drill)
-                    && drill_gap(copper.a, a, item.copper.a, b) < CLEARANCE - 1e-7
+                if let (Some(a), Some(b)) = (drill, item.bore())
+                    && b.gap(Copper {
+                        radius: f64::from(a) / 2.0,
+                        ..copper
+                    }) < CLEARANCE - 1e-7
                 {
                     return true;
                 }
@@ -236,9 +239,13 @@ fn access(pad: &Pad) -> Vec<Node> {
     points
         .into_iter()
         .flat_map(|p| {
-            [(p, pad.side), (p, pad.side.other())]
-                .into_iter()
-                .take(if pad.drill.is_some() { 2 } else { 1 })
+            [(p, pad.side), (p, pad.side.other())].into_iter().take(
+                if pad.drill.is_some() || pad.slot.is_some() {
+                    2
+                } else {
+                    1
+                },
+            )
         })
         .collect()
 }
@@ -390,6 +397,7 @@ fn route_net(
                             b: item.copper.b,
                             diameter: (item.copper.radius * 2.0) as i32,
                             drill: item.drill,
+                            slot: item.slot,
                             side: item.copper.side.unwrap_or(Side::Top),
                             aperture_defaults: Default::default(),
                             aperture_overrides: Default::default(),

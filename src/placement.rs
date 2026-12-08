@@ -61,6 +61,16 @@ pub(crate) fn candidate(
         pad.a = transform(pad.a);
         pad.b = transform(pad.b);
         pad.side = transform_side(pad.side);
+        if let Some(slot) = &mut pad.slot {
+            slot.center = transform(slot.center);
+            slot.rotation_mdeg = crate::pad_geometry::moved_angle(
+                slot.rotation_mdeg,
+                old.rotation,
+                old.side,
+                rotation,
+                side,
+            );
+        }
     }
     let hole_prefix = format!("{}.hole.", movement.id);
     for (id, hole) in &mut after.holes {

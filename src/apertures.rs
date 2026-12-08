@@ -108,13 +108,20 @@ fn effective(pad: &Pad) -> Settings {
 pub(crate) struct Opening {
     pub id: String,
     pub shape: Copper,
-    pub drill: Option<i32>,
+    pub bore: Option<Copper>,
 }
 
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
     Opening {
         id,
-        drill: pad.drill,
+        bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
+            pad.drill.map(|width| Copper {
+                a: pad.a,
+                b: pad.a,
+                radius: f64::from(width) / 2.0,
+                side: None,
+            })
+        }),
         shape: Copper {
             a: pad.a,
             b: pad.b,
@@ -133,7 +140,9 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             component
                 .pads
                 .iter()
-                .filter(move |(_, pad)| pad.drill.is_some() || pad.side == side)
+                .filter(move |(_, pad)| {
+                    pad.drill.is_some() || pad.slot.is_some() || pad.side == side
+                })
                 .filter_map(move |(pin, pad)| {
                     let settings = effective(pad);
                     if settings.mask_enabled == Some(false) {
@@ -146,7 +155,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
         .chain(board.holes.iter().map(|(id, hole)| Opening {
             id: format!("hole/{id}"),
             shape: hole_extent(hole),
-            drill: None,
+            bore: None,
         }))
 }
 
@@ -167,7 +176,7 @@ pub(crate) struct Stencil {
 }
 
 fn paste_candidate(mounting: Option<Assembly>, pad: &Pad, mechanical: bool) -> bool {
-    mounting == Some(Assembly::Smd) && pad.drill.is_none() && !mechanical
+    mounting == Some(Assembly::Smd) && pad.drill.is_none() && pad.slot.is_none() && !mechanical
 }
 
 impl Stencil {

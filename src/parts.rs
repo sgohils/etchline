@@ -24,6 +24,7 @@ fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
         b: at,
         diameter,
         drill,
+        slot: None,
         opposite: None,
         apertures: Default::default(),
     }
@@ -109,6 +110,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
                             b: [sign * 3625, y],
                             diameter: 350,
                             drill: None,
+                            slot: None,
                             opposite: None,
                             apertures: Default::default(),
                         },

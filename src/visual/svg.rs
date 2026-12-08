@@ -197,7 +197,7 @@ pub(crate) fn save(
         preview::hex(preview::DRILL)
     )?;
     for drill in drills(board, &items) {
-        let [x, y] = at(drill.at);
+        let [x, y] = at(drill.shape.a);
         let radius = mm(f64::from(drill.diameter) / 2.0);
         let id = escape(&drill.id);
         let plated = drill.plated;
@@ -209,10 +209,20 @@ pub(crate) fn save(
                 preview::hex(preview::NON_PLATED)
             )
         };
-        writeln!(
-            svg,
-            r#"<circle data-item="{id}" data-plated="{plated}" cx="{x}" cy="{y}" r="{radius}"{rim}/>"#
-        )?;
+        if drill.shape.a == drill.shape.b {
+            writeln!(
+                svg,
+                r#"<circle data-item="{id}" data-plated="{plated}" cx="{x}" cy="{y}" r="{radius}"{rim}/>"#
+            )?;
+        } else {
+            let [bx, by] = at(drill.shape.b);
+            let width = radius * 2.0;
+            let color = preview::hex(preview::DRILL);
+            writeln!(
+                svg,
+                r#"<line data-item="{id}" data-plated="{plated}" x1="{x}" y1="{y}" x2="{bx}" y2="{by}" stroke-width="{width}" stroke="{color}" stroke-linecap="round"/>"#
+            )?;
+        }
     }
     svg.push_str("</g>\n");
     let artwork = crate::silk::artwork(board);

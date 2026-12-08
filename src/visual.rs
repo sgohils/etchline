@@ -42,7 +42,7 @@ impl Frame {
 
 pub(super) struct Drill {
     id: String,
-    at: Point,
+    shape: crate::geometry::Copper,
     diameter: i32,
     plated: bool,
 }
@@ -51,16 +51,16 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
     items
         .iter()
         .filter_map(|item| {
-            item.drill.map(|diameter| Drill {
+            item.bore().map(|shape| Drill {
                 id: item.id.clone(),
-                at: item.copper.a,
-                diameter,
+                shape,
+                diameter: (shape.radius * 2.0) as i32,
                 plated: true,
             })
         })
         .chain(board.holes.iter().map(|(id, hole)| Drill {
             id: id.clone(),
-            at: hole.at,
+            shape: crate::geometry::hole_extent(hole),
             diameter: hole.diameter,
             plated: false,
         }))

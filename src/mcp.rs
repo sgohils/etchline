@@ -62,8 +62,12 @@ fn full_tools() -> Value {
         "mask_enabled":boolean,"paste_enabled":boolean}),
         &[],
     );
+    let slot = object(
+        json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}),
+        &["center", "width", "length"],
+    );
     let pad = object(
-        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension,"apertures":settings}),
+        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension,"slot":slot,"apertures":settings}),
         &["at", "diameter"],
     );
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
@@ -342,6 +346,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                     "height":1.05,"width":0.15,"align":"center"},
                 {"op":"silk_line","id":"pin-1-mark","side":"top","from":[31,12],"to":[31,12],"width":0.35}
             ]}
+        }),
+        "pad_geometry" => json!({
+            "details":"Use a numeric drill for a circular bore, or slot for a plated slot. The slot center is in footprint-local millimeters and rotation is clockwise in the native top view.",
+            "example":{"op":"footprint","id":"SLOT","revision":1,"description":"Slotted terminal","source":"Example",
+                "pads":{"1":{"at":[0,0],"end":[2,0],"diameter":1.5,
+                    "slot":{"center":[1.2,0],"width":0.8,"length":2.2,"rotation":0}}}}
         }),
         "board_profile" => json!({
             "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",

@@ -104,12 +104,13 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             );
         }
         pad.apertures.validate_library(pad.diameter, key)?;
+        pad.validate_slot()?;
     }
     if shape.mechanical_pads.iter().any(|key| {
         !footprint
             .pads
             .get(key)
-            .is_some_and(|pad| pad.drill.is_some())
+            .is_some_and(|pad| pad.drill.is_some() || pad.slot.is_some())
             || key.len() > 64
             || !key
                 .bytes()

@@ -9,6 +9,7 @@ mod import;
 pub mod library;
 pub mod mcp;
 pub mod model;
+pub mod pad_geometry;
 pub mod parts;
 pub mod placement;
 pub mod pour;

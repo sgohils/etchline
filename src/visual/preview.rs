@@ -51,7 +51,7 @@ pub(crate) fn copper(item: &Item<'_>, side: Side) -> Color {
     match (side, item.id.split_once('/').map(|(kind, _)| kind)) {
         (_, Some("via")) => VIA,
         (Side::Bottom, Some("track")) => BOTTOM,
-        (Side::Bottom, _) if item.drill.is_none() => [163, 212, 241],
+        (Side::Bottom, _) if item.drill.is_none() && item.slot.is_none() => [163, 212, 241],
         (Side::Top, Some("track")) => TOP,
         _ => PAD,
     }

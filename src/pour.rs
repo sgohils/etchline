@@ -138,12 +138,7 @@ fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
 }
 
 fn bore(item: &Item<'_>) -> Option<Copper> {
-    item.drill.map(|drill| Copper {
-        b: item.copper.a,
-        radius: f64::from(drill) / 2.0,
-        side: None,
-        ..item.copper
-    })
+    item.bore()
 }
 
 fn rules<'a>(

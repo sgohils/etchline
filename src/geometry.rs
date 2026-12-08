@@ -33,6 +33,20 @@ pub struct Item<'a> {
     pub net: Option<&'a str>,
     pub copper: Copper,
     pub drill: Option<i32>,
+    pub slot: Option<crate::pad_geometry::Slot>,
+}
+
+impl Item<'_> {
+    pub(crate) fn bore(&self) -> Option<Copper> {
+        self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
+            self.drill.map(|width| Copper {
+                a: self.copper.a,
+                b: self.copper.a,
+                radius: f64::from(width) / 2.0,
+                side: None,
+            })
+        })
+    }
 }
 
 pub fn items(board: &Board) -> Vec<Item<'_>> {
@@ -52,13 +66,14 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                     a: pad.a,
                     b: pad.b,
                     radius: f64::from(pad.diameter) / 2.0,
-                    side: if pad.drill.is_some() {
+                    side: if pad.drill.is_some() || pad.slot.is_some() {
                         None
                     } else {
                         Some(pad.side)
                     },
                 },
                 drill: pad.drill,
+                slot: pad.slot,
             });
         }
     }
@@ -72,6 +87,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             side: Some(track.side),
         },
         drill: None,
+        slot: None,
     }));
     result.extend(board.vias.iter().map(|(id, via)| Item {
         id: format!("via/{id}"),
@@ -83,6 +99,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             side: None,
         },
         drill: Some(via.drill),
+        slot: None,
     }));
     result
 }
@@ -320,9 +337,10 @@ pub(crate) fn check_snapshot(
                     vec![id.clone(), item.id.clone()],
                 );
             }
-            if item.drill.is_some_and(|diameter| {
-                drill_gap(hole.at, hole.diameter, item.copper.a, diameter) < CLEARANCE - 1e-7
-            }) {
+            if item
+                .bore()
+                .is_some_and(|bore| extent.gap(bore) < CLEARANCE - 1e-7)
+            {
                 add("drill_clearance", None, vec![id.clone(), item.id.clone()]);
             }
         }
@@ -346,6 +364,13 @@ pub(crate) fn check_snapshot(
         if first.id.starts_with("track/") && copper.radius * 2.0 < f64::from(rules.trace_width) {
             add("trace_width", first.net, vec![first.id.clone()]);
         }
+        if first
+            .slot
+            .is_some_and(|slot| !crate::pad_geometry::slot_surrounded(slot, copper))
+        {
+            add("slot_annular_ring", first.net, vec![first.id.clone()]);
+        }
+        let bore = first.bore();
         if first.drill.is_some_and(|d| {
             d < MIN_DRILL || copper.radius * 2.0 - f64::from(d) < f64::from(2 * ANNULUS)
         }) {
@@ -357,8 +382,9 @@ pub(crate) fn check_snapshot(
             add("via_size", first.net, vec![first.id.clone()]);
         }
         for second in &items[..i] {
-            if let (Some(a), Some(b)) = (first.drill, second.drill)
-                && drill_gap(copper.a, a, second.copper.a, b) < CLEARANCE - 1e-7
+            if let (Some(a), Some(b)) = (bore, second.bore())
+                && a.near(b, CLEARANCE)
+                && a.gap(b) < CLEARANCE - 1e-7
             {
                 add(
                     "drill_clearance",

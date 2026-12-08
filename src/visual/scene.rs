@@ -70,37 +70,26 @@ pub(super) fn build(
 
     let substrate = scene.material("Board substrate", [0.035, 0.19, 0.13, 1.0], 0.0);
     let mut omitted_drills = Vec::new();
-    let mut accepted: Vec<(Plane, f64)> = Vec::new();
+    let mut accepted: Vec<geometry::Copper> = Vec::new();
+    let bore_path = |bore: geometry::Copper| capsule(at(bore.a), at(bore.b), metres(bore.radius));
 
     for drill in drills(board, &items) {
-        let center = at(drill.at);
-        let r = metres(f64::from(drill.diameter) / 2.0);
-        let [x, z] = center;
+        let bore = drill.shape;
+        let r = metres(bore.radius);
         if r <= 0.0
-            || x - r <= 0.0
-            || z - r <= 0.0
-            || x + r >= width
-            || z + r >= depth
-            || board.profile.as_ref().is_some_and(|profile| {
-                !geometry::clear_profile(
-                    geometry::Copper {
-                        a: drill.at,
-                        b: drill.at,
-                        radius: f64::from(drill.diameter) / 2.0,
-                        side: None,
-                    },
-                    profile,
-                    0.001,
-                )
-            })
-            || accepted
-                .iter()
-                .any(|([ax, az], ar)| (x - ax).hypot(z - az) <= r + ar)
+            || [at(bore.a), at(bore.b)]
+                .into_iter()
+                .any(|[x, z]| x - r <= 0.0 || z - r <= 0.0 || x + r >= width || z + r >= depth)
+            || board
+                .profile
+                .as_ref()
+                .is_some_and(|profile| !geometry::clear_profile(bore, profile, 0.001))
+            || accepted.iter().any(|&previous| bore.gap(previous) <= 0.0)
         {
             omitted_drills.push(drill.id);
             continue;
         }
-        accepted.push((center, r));
+        accepted.push(bore);
     }
     let mut cutouts: Vec<_> = board
         .profile
@@ -108,11 +97,7 @@ pub(super) fn build(
         .flat_map(|profile| &profile.cutouts)
         .map(|contour| contour.iter().copied().map(at).collect())
         .collect();
-    cutouts.extend(
-        accepted
-            .iter()
-            .map(|&(center, r)| capsule(center, center, r)),
-    );
+    cutouts.extend(accepted.iter().copied().map(bore_path));
     scene.mesh(
         "Board",
         substrate,
@@ -126,7 +111,11 @@ pub(super) fn build(
             BOARD_HALF,
         )?,
     );
-    scene.accepted_drills = accepted;
+    scene.accepted_drills = accepted
+        .iter()
+        .filter(|bore| bore.a == bore.b)
+        .map(|bore| (at(bore.a), metres(bore.radius)))
+        .collect();
     scene.omitted_drills = omitted_drills;
     if board_only {
         return Ok((scene, frame));
@@ -139,6 +128,9 @@ pub(super) fn build(
         let b = at(item.copper.b);
         let radius = metres(item.copper.radius);
         if radius <= 0.0
+            || item
+                .slot
+                .is_some_and(|slot| !crate::pad_geometry::slot_surrounded(slot, item.copper))
             || item.drill.is_some_and(|diameter| {
                 diameter <= 0 || metres(f64::from(diameter) / 2.0) >= radius || a != b
             })
@@ -147,11 +139,7 @@ pub(super) fn build(
             continue;
         }
         let outer = capsule(a, b, radius);
-        let inner: Vec<_> = item
-            .drill
-            .into_iter()
-            .map(|diameter| capsule(a, a, metres(f64::from(diameter) / 2.0)))
-            .collect();
+        let inner: Vec<_> = item.bore().into_iter().map(bore_path).collect();
         for (side, material, name, low, high) in [
             (Side::Top, top, "top", BOARD_HALF, BOARD_HALF + COPPER),
             (
