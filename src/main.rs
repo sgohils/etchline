@@ -10,7 +10,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
-    import PROJECT REVISION kicad-pcb FILE [--preview]\n\
+    import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     reroute PROJECT REVISION NET [NET ...]\n\
@@ -230,7 +230,7 @@ fn run() -> Result<()> {
             "import",
             path,
             rev,
-            format @ ("netlist" | "dxf" | "svg" | "kicad-pcb"),
+            format @ ("netlist" | "dxf" | "svg" | "kicad-pcb" | "kicad-netlist"),
             file,
             tail @ ..,
         ] if matches!(tail, [] | ["--preview"]) => (
