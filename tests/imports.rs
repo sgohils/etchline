@@ -72,6 +72,60 @@ fn imports_rotated_plated_slots_and_mirrors_their_offsets() {
         Ok(())
     })
     .unwrap();
+    for (revision, rotation, side) in [(2, 0, "top"), (3, 90, "bottom")] {
+        engine
+            .call(
+                "apply",
+                json!({"revision":revision,"edits":[
+                    {"op":"move_component","id":"J","at":[5,10],"rotation":rotation,"side":side}
+                ]}),
+            )
+            .unwrap();
+    }
+    with_project(&project, false, |project| {
+        assert_eq!(
+            project.board(4)?.components["J"].pads,
+            project.board(2)?.components["J"].pads
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn invalid_plated_slots_leave_the_source_revision_unchanged() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,20]}
+            ]}),
+        )
+        .unwrap();
+    let original = fs::read(&project).unwrap();
+    for (width, length, center, diagnostic) in [
+        (0.2, 1.2, [0.0, 0.0], "minimum width"),
+        (0.8, 0.8, [0.0, 0.0], "end-to-end length"),
+        (0.8, 2.2, [1.0, 0.0], "annular ring"),
+    ] {
+        let mut request = json!({"revision":1,"preview":true,"footprint":{
+            "op":"footprint","id":"BAD","revision":1,"description":"Invalid slot","source":"Etchline",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5]},
+                "slot":{"center":center,"width":width,"length":length}}}
+        }});
+        let result = engine.call("import", request.clone()).unwrap();
+        assert_eq!(result["ready"], false, "{result}");
+        assert!(
+            result["preview"]["errors"].to_string().contains(diagnostic),
+            "{result}"
+        );
+        request["preview"] = json!(false);
+        assert!(engine.call("import", request).is_err());
+        assert_eq!(fs::read(&project).unwrap(), original);
+    }
 }
 
 #[test]

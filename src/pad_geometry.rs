@@ -33,8 +33,29 @@ pub(crate) fn angle(degrees: f64) -> Result<i32> {
 }
 
 pub(crate) fn rotated([x, y]: [f64; 2], rotation_mdeg: i32) -> [f64; 2] {
-    let (sin, cos) = (f64::from(rotation_mdeg) / 1000.0).to_radians().sin_cos();
-    [x * cos - y * sin, x * sin + y * cos]
+    // Use the same magnitudes in every quadrant so rounding to the native
+    // grid commutes with quarter turns and placement mirrors.
+    let angle = rotation_mdeg.rem_euclid(360_000);
+    let remainder = angle % 90_000;
+    let first_octant = remainder.min(90_000 - remainder);
+    let (sin, cos) = if first_octant == 45_000 {
+        let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+        (diagonal, diagonal)
+    } else {
+        (f64::from(first_octant) / 1000.0).to_radians().sin_cos()
+    };
+    let (sin, cos) = if remainder > 45_000 {
+        (cos, sin)
+    } else {
+        (sin, cos)
+    };
+    let [x, y] = [x * cos - y * sin, x * sin + y * cos];
+    match angle / 90_000 {
+        0 => [x, y],
+        1 => [-y, x],
+        2 => [-x, -y],
+        _ => [y, -x],
+    }
 }
 
 pub(crate) fn placed_angle(angle: i32, rotation: i16, side: Side) -> i32 {
@@ -144,4 +165,38 @@ pub(crate) fn slot_surrounded(slot: Slot, land: Copper) -> bool {
     slot.ends()
         .into_iter()
         .all(|p| land.signed_distance(p) + f64::from(ANNULUS) + f64::from(slot.width) / 2.0 <= 1e-7)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::placed_point;
+
+    #[test]
+    fn slots_keep_their_grid_endpoints_through_quarter_turns_and_mirrors() {
+        let at = [3000, 8000];
+        for rotation_mdeg in [0, 30_000, 45_000, 60_000, 123_456, 270_000] {
+            let slot = Slot {
+                center: [1, 7],
+                width: 900,
+                length: 2110,
+                rotation_mdeg,
+            };
+            for side in [Side::Top, Side::Bottom] {
+                for rotation in [0, 90, 180, 270] {
+                    let transform = |p| placed_point(p, at, rotation, side);
+                    let placed = Slot {
+                        center: transform(slot.center),
+                        rotation_mdeg: placed_angle(rotation_mdeg, rotation, side),
+                        ..slot
+                    };
+                    let mut expected = slot.ends().map(transform);
+                    let mut got = placed.ends();
+                    expected.sort_unstable();
+                    got.sort_unstable();
+                    assert_eq!(got, expected);
+                }
+            }
+        }
+    }
 }
