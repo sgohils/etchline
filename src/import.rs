@@ -46,6 +46,7 @@ pub(crate) struct Plan {
     pub preview: Preview,
     pub edits: Vec<Edit>,
     pub footprint: Option<Footprint>,
+    pub board: Option<Box<Board>>,
 }
 
 impl Preview {
@@ -97,6 +98,12 @@ impl Plan {
     }
 
     pub fn execute(self, board: &mut Board) -> Result<()> {
+        if let Some(imported) = self.board {
+            if *board != Board::default() {
+                return Err("a KiCad board requires an empty Etchline revision".into());
+            }
+            *board = *imported;
+        }
         if let Some(footprint) = self.footprint {
             board.add_footprint(footprint, parts::get)?;
         }
