@@ -8,13 +8,13 @@ Add `--side top` or `--side bottom` to a PNG or SVG export. MCP accepts a `side`
 
 ## SVG top view
 
-`board-rN.svg` uses physical width and height in mm and a matching `viewBox`. The origin is the displayed outline's upper-left corner. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups in the combined view. The drill overlay includes plated and non-plated hits. The `silk-top` and `silk-bottom` groups hold the legend geometry and marking IDs. The `references` group contains the inspection-only text.
+`board-rN.svg` uses the outline bounding box in mm for its width, height, and `viewBox`. The outer profile and internal cutouts form a compound path. PNG and SVG clip the artwork to the board. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups in the combined view. The drill overlay shows circular hits and straight plated slots. The `silk-top` and `silk-bottom` groups hold the legend geometry and marking IDs. The `references` group contains the inspection-only text.
 
 ## GLB scene
 
 `board-rN.glb` contains its geometry and materials in a single glTF 2.0 binary. `board-rN-glb.json` records the revision, frame, thickness, approximations, approximate body reference IDs, and missing body reference IDs.
 
-- The right-handed scene uses meters. +X follows native +X, +Y points toward the top copper, and +Z follows native +Y. Scene X and Z are zero at the native outline's upper-left. Scene Y is zero at the board midplane. For a top view matching the SVG, view from +Y with −Z toward the top of the screen.
+- The right-handed scene uses meters. +X follows native +X, +Y points toward the top copper, and +Z follows native +Y. Scene X and Z are zero at the upper-left corner of the outline bounding box. Scene Y is zero at the board midplane. For a top view matching the SVG, view from +Y with −Z toward the top of the screen.
 - The board is nominally 1.6 mm thick. Each copper face is 35 µm thick. The top copper spans +0.800 to +0.835 mm and bottom copper spans −0.835 to −0.800 mm. Through holes cut the board body and open their matching copper rings. Circles and capsule ends use a 32-segment full-circle resolution.
 - Parts with dimensions use solid envelope boxes and a small marker on the outer face near the local minimum-X/minimum-Y corner. The mark indicates the transform and has no pin semantics. Bodies use the same local-X mirror for bottom placement and the same rotation as the pads. The opposite side's bodies project away from the board midplane. Wires, cables and parts without dimensions appear in the missing-model list.
 - Select `Assembled top` or `Assembled bottom` in a viewer that supports glTF cameras. The orthographic cameras fit to the assembled model's bounds and show the surface and board edge. The top view keeps native +X pointing toward screen right.
