@@ -17,6 +17,7 @@ pub(super) struct Scene {
     cameras: Vec<Value>,
     pub vertices: usize,
     pub triangles: usize,
+    extensions: Vec<&'static str>,
 }
 
 impl Scene {
@@ -94,6 +95,14 @@ impl Scene {
             json!({"attributes":{"POSITION":accessor,"NORMAL":accessor+1},
             "material":material,"mode":4}),
         )
+    }
+
+    pub fn transmissive(&mut self, material: usize, transmission: f32) {
+        if !self.extensions.contains(&"KHR_materials_transmission") {
+            self.extensions.push("KHR_materials_transmission");
+        }
+        self.materials[material]["extensions"] =
+            json!({"KHR_materials_transmission":{"transmissionFactor":transmission}});
     }
 
     pub fn indexed_mesh(
@@ -212,12 +221,15 @@ impl Scene {
     }
 
     pub fn encode(self) -> Result<Vec<u8>> {
-        let document = json!({
+        let mut document = json!({
             "asset":{"version":"2.0","generator":"Etchline"},
             "scene":0,"scenes":[{"nodes":(0..self.nodes.len()).collect::<Vec<_>>()}],
             "nodes":self.nodes,"meshes":self.meshes,"materials":self.materials,"cameras":self.cameras,
             "buffers":[{"byteLength":self.bin.len()}],"bufferViews":self.views,"accessors":self.accessors,
         });
+        if !self.extensions.is_empty() {
+            document["extensionsUsed"] = json!(self.extensions);
+        }
         let mut json = serde_json::to_vec(&document)?;
         json.resize(json.len().next_multiple_of(4), b' ');
         let total: u32 = (12 + 8 + json.len() + 8 + self.bin.len()).try_into()?;
