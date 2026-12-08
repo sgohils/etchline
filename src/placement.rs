@@ -71,6 +71,15 @@ pub(crate) fn candidate(
                 side,
             );
         }
+        if let Some(shape) = &mut pad.shape {
+            shape.rotation_mdeg = crate::pad_geometry::moved_angle(
+                shape.rotation_mdeg,
+                old.rotation,
+                old.side,
+                rotation,
+                side,
+            );
+        }
     }
     let hole_prefix = format!("{}.hole.", movement.id);
     for (id, hole) in &mut after.holes {

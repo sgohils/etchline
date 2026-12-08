@@ -72,6 +72,7 @@ impl Space<'_> {
             && !self.items.iter().any(|(item, clearance)| {
                 if let (Some(a), Some(b)) = (drill, item.bore())
                     && b.gap(Copper {
+                        land: None,
                         radius: f64::from(a) / 2.0,
                         ..copper
                     }) < CLEARANCE - 1e-7
@@ -88,6 +89,7 @@ impl Space<'_> {
     fn trace(&self, a: Point, b: Point, side: Side) -> bool {
         self.allowed(
             Copper {
+                land: None,
                 a,
                 b,
                 side: Some(side),
@@ -100,6 +102,7 @@ impl Space<'_> {
     fn via(&self, at: Point) -> bool {
         self.allowed(
             Copper {
+                land: None,
                 a: at,
                 b: at,
                 side: None,
@@ -398,6 +401,7 @@ fn route_net(
                             diameter: (item.copper.radius * 2.0) as i32,
                             drill: item.drill,
                             slot: item.slot,
+                            shape: item.copper.land,
                             side: item.copper.side.unwrap_or(Side::Top),
                             aperture_defaults: Default::default(),
                             aperture_overrides: Default::default(),

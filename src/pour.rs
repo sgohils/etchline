@@ -166,6 +166,7 @@ fn rules<'a>(
 
 fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
     let box_extent = |rect: Rect| Copper {
+        land: None,
         a: rect.min,
         b: rect.max,
         radius: 0.0,
@@ -178,12 +179,17 @@ fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
         polygon::contains(&shape[0], point)
             && !shape[1..].iter().any(|hole| polygon::contains(hole, point))
     }) {
-        return -copper.radius;
+        return -if copper.land.is_some() {
+            copper.radius.max(1e-6)
+        } else {
+            copper.radius
+        };
     }
     shape
         .iter()
         .flat_map(|path| edges(path))
         .map(|(a, b)| Copper {
+            land: None,
             a,
             b,
             radius: 0.0,
@@ -325,6 +331,7 @@ fn compute(
                 .flat_map(crate::profile::edges)
                 .map(|(a, b)| {
                     let edge = Copper {
+                        land: None,
                         a,
                         b,
                         radius: 0.0,

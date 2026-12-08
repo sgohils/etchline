@@ -14,18 +14,27 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn contour_path(
+    path: &mut String,
+    contour: &[Point],
+    at: impl Fn(Point) -> [f64; 2],
+) -> Result<()> {
+    for (i, &p) in contour.iter().enumerate() {
+        let [x, y] = at(p);
+        let verb = if i == 0 { 'M' } else { 'L' };
+        write!(path, "{verb} {x} {y} ")?;
+    }
+    path.push_str("Z ");
+    Ok(())
+}
+
 fn profile(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<bool> {
     let Some(profile) = &board.profile else {
         return Ok(false);
     };
     let mut path = String::new();
     for contour in profile.contours() {
-        for (i, &p) in contour.iter().enumerate() {
-            let [x, y] = at(p);
-            let verb = if i == 0 { 'M' } else { 'L' };
-            write!(path, "{verb} {x} {y} ")?;
-        }
-        path.push_str("Z ");
+        contour_path(&mut path, contour, &at)?;
     }
     let background = preview::hex(preview::BOARD);
     let edge = preview::hex(preview::EDGE);
@@ -80,7 +89,11 @@ pub(crate) fn save_apertures(
         let shape = opening.shape;
         let [x, y] = at(shape.a);
         let radius = mm(shape.radius);
-        if shape.a == shape.b {
+        if let Some(contour) = shape.contour() {
+            let mut d = String::new();
+            contour_path(&mut d, &contour, at)?;
+            writeln!(svg, r#"<path data-item="{id}" d="{d}"/>"#)?;
+        } else if shape.a == shape.b {
             writeln!(
                 svg,
                 r#"<circle data-item="{id}" cx="{x}" cy="{y}" r="{radius}"/>"#
@@ -175,7 +188,11 @@ pub(crate) fn save(
             let radius = mm(c.radius);
             let id = escape(&item.id);
             let color = preview::hex(preview::copper(item, side));
-            if c.a == c.b {
+            if let Some(contour) = c.contour() {
+                let mut d = String::new();
+                contour_path(&mut d, &contour, at)?;
+                writeln!(svg, r#"<path data-item="{id}" d="{d}" fill="{color}"/>"#)?;
+            } else if c.a == c.b {
                 writeln!(
                     svg,
                     r#"<circle data-item="{id}" cx="{x}" cy="{y}" r="{radius}" fill="{color}"/>"#

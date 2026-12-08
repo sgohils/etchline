@@ -9,6 +9,7 @@ const MASK_GAP: f64 = 100.0;
 
 pub(super) fn extent(line: &SilkLine) -> Copper {
     Copper {
+        land: None,
         a: line.a,
         b: line.b,
         radius: f64::from(line.width) / 2.0,

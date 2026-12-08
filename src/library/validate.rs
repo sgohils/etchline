@@ -104,6 +104,12 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             );
         }
         pad.apertures.validate_library(pad.diameter, key)?;
+        if let Some(shape) = pad.shape {
+            shape.validate()?;
+            if pad.a != pad.b || pad.diameter != shape.width() {
+                return Err(format!("inconsistent rectangular land geometry for pad {key}").into());
+            }
+        }
         pad.validate_slot()?;
     }
     if shape.mechanical_pads.iter().any(|key| {

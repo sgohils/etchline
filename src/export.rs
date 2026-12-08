@@ -44,7 +44,11 @@ impl Raster {
     }
 
     fn shape(&mut self, copper: Copper, color: [u8; 3]) {
-        self.paint(copper, color, 0.75);
+        if let Some(contour) = copper.contour() {
+            self.region(&[contour], color);
+        } else {
+            self.paint(copper, color, 0.75);
+        }
     }
 
     fn paint(&mut self, copper: Copper, color: Color, min_radius: f64) {
@@ -254,6 +258,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
     }
     for hole in board.holes.values() {
         let bore = Copper {
+            land: None,
             a: hole.at,
             b: hole.at,
             side: None,
@@ -261,6 +266,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         };
         canvas.shape(
             Copper {
+                land: None,
                 radius: bore.radius + 1.0 / scale,
                 ..bore
             },
@@ -277,6 +283,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         for line in silk().filter(|line| line.side == side) {
             canvas.paint(
                 Copper {
+                    land: None,
                     a: line.a,
                     b: line.b,
                     radius: f64::from(line.width) / 2.0,
@@ -313,6 +320,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                 for dash in 0..span {
                     canvas.shape(
                         Copper {
+                            land: None,
                             a: interpolate(dash * 3),
                             b: interpolate(dash * 3 + 2),
                             radius: 60.0,
@@ -328,6 +336,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         for (a, b) in profile.contours().flat_map(crate::profile::edges) {
             canvas.shape(
                 Copper {
+                    land: None,
                     a,
                     b,
                     radius: 1.5 / scale,

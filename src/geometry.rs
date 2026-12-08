@@ -1,9 +1,12 @@
-use crate::model::{ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Point, Rect, Side};
+use crate::model::{
+    ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub struct Copper {
+    pub land: Option<crate::land::Land>,
     pub a: Point,
     pub b: Point,
     pub radius: f64,
@@ -16,15 +19,59 @@ impl Copper {
     }
 
     pub fn gap(self, other: Self) -> f64 {
+        if self.land.is_some() || other.land.is_some() {
+            let (a, n) = self.core();
+            let (b, m) = other.core();
+            return crate::land::core_gap(&a[..n], &b[..m]) - self.radius - other.radius;
+        }
         segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
     }
 
     pub fn near(self, other: Self, clearance: f64) -> bool {
         let limit = self.radius + other.radius + clearance;
+        if self.land.is_some() || other.land.is_some() {
+            let (a_min, a_max) = self.core_bounds();
+            let (b_min, b_max) = other.core_bounds();
+            return (0..2).all(|i| a_min[i] - b_max[i] <= limit && b_min[i] - a_max[i] <= limit);
+        }
         (0..2).all(|i| {
             f64::from(self.a[i].min(self.b[i]) - other.a[i].max(other.b[i])) <= limit
                 && f64::from(other.a[i].min(other.b[i]) - self.a[i].max(self.b[i])) <= limit
         })
+    }
+
+    pub(crate) fn core(self) -> ([[f64; 2]; 4], usize) {
+        match self.land {
+            Some(land) => (land.core(self.a), 4),
+            None => {
+                let [a, b] = [self.a, self.b].map(|p| p.map(f64::from));
+                ([a, b, a, b], 2)
+            }
+        }
+    }
+
+    pub(crate) fn core_bounds(self) -> ([f64; 2], [f64; 2]) {
+        let (core, len) = self.core();
+        core[..len]
+            .iter()
+            .fold((core[0], core[0]), |(mut min, mut max), p| {
+                for i in 0..2 {
+                    min[i] = min[i].min(p[i]);
+                    max[i] = max[i].max(p[i]);
+                }
+                (min, max)
+            })
+    }
+
+    pub(crate) fn signed_distance(self, p: Point) -> f64 {
+        self.land.map_or_else(
+            || point_distance(p, self.a, self.b) - self.radius,
+            |land| land.signed_distance(self.a, p),
+        )
+    }
+
+    pub(crate) fn contour(self) -> Option<Vec<Point>> {
+        self.land.map(|land| land.contour(self.a))
     }
 }
 
@@ -40,12 +87,29 @@ impl Item<'_> {
     pub(crate) fn bore(&self) -> Option<Copper> {
         self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             self.drill.map(|width| Copper {
+                land: None,
                 a: self.copper.a,
                 b: self.copper.a,
                 radius: f64::from(width) / 2.0,
                 side: None,
             })
         })
+    }
+}
+
+pub(crate) fn pad_copper(pad: &Pad) -> Copper {
+    Copper {
+        land: pad.shape,
+        a: pad.a,
+        b: pad.b,
+        radius: pad.shape.map_or(f64::from(pad.diameter) / 2.0, |land| {
+            f64::from(land.corner_radius)
+        }),
+        side: if pad.drill.is_some() || pad.slot.is_some() {
+            None
+        } else {
+            Some(pad.side)
+        },
     }
 }
 
@@ -62,16 +126,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             result.push(Item {
                 net: assignments.get(id.as_str()).copied(),
                 id,
-                copper: Copper {
-                    a: pad.a,
-                    b: pad.b,
-                    radius: f64::from(pad.diameter) / 2.0,
-                    side: if pad.drill.is_some() || pad.slot.is_some() {
-                        None
-                    } else {
-                        Some(pad.side)
-                    },
-                },
+                copper: pad_copper(pad),
                 drill: pad.drill,
                 slot: pad.slot,
             });
@@ -81,6 +136,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
         id: format!("track/{id}"),
         net: Some(&track.net),
         copper: Copper {
+            land: None,
             a: track.a,
             b: track.b,
             radius: f64::from(track.width) / 2.0,
@@ -93,6 +149,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
         id: format!("via/{id}"),
         net: Some(&via.net),
         copper: Copper {
+            land: None,
             a: via.at,
             b: via.at,
             radius: f64::from(via.diameter) / 2.0,
@@ -142,10 +199,25 @@ pub(crate) fn clear_profile(
         && profile
             .contours()
             .flat_map(crate::profile::edges)
-            .all(|(a, b)| segment_distance(copper.a, copper.b, a, b) >= copper.radius + clearance)
+            .all(|(a, b)| {
+                copper.gap(Copper {
+                    land: None,
+                    a,
+                    b,
+                    radius: 0.0,
+                    side: None,
+                }) >= clearance
+            })
 }
 
 pub fn within(copper: Copper, rect: Rect) -> bool {
+    if copper.land.is_some() {
+        let (min, max) = copper.core_bounds();
+        return (0..2).all(|i| {
+            (min[i] - f64::from(rect.min[i])).min(f64::from(rect.max[i]) - max[i])
+                >= copper.radius + EDGE
+        });
+    }
     [copper.a, copper.b].iter().all(|p| {
         (0..2).all(|i| {
             f64::from(p[i] - rect.min[i]).min(f64::from(rect.max[i] - p[i])) >= copper.radius + EDGE
@@ -157,7 +229,13 @@ pub fn intersects_keepout(copper: Copper, rect: Rect) -> bool {
     let [x1, y1] = rect.min;
     let [x2, y2] = rect.max;
     let corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
+    if copper.land.is_some() {
+        let (core, n) = copper.core();
+        let corners = corners.map(|p| p.map(f64::from));
+        return crate::land::core_gap(&core[..n], &corners) < copper.radius + CLEARANCE;
+    }
     let extent = Copper {
+        land: None,
         a: rect.min,
         b: rect.max,
         radius: 0.0,
@@ -179,6 +257,7 @@ pub fn drill_gap(a: Point, a_drill: i32, b: Point, b_drill: i32) -> f64 {
 
 pub fn hole_extent(hole: &MechanicalHole) -> Copper {
     Copper {
+        land: None,
         a: hole.at,
         b: hole.at,
         radius: f64::from(hole.diameter) / 2.0,
@@ -372,7 +451,8 @@ pub(crate) fn check_snapshot(
         }
         let bore = first.bore();
         if first.drill.is_some_and(|d| {
-            d < MIN_DRILL || copper.radius * 2.0 - f64::from(d) < f64::from(2 * ANNULUS)
+            d < MIN_DRILL
+                || -copper.signed_distance(copper.a) * 2.0 - f64::from(d) < f64::from(2 * ANNULUS)
         }) {
             add("drill_rule", first.net, vec![first.id.clone()]);
         } else if first.id.starts_with("via/")

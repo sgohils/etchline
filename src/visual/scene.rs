@@ -127,18 +127,23 @@ pub(super) fn build(
         let a = at(item.copper.a);
         let b = at(item.copper.b);
         let radius = metres(item.copper.radius);
-        if radius <= 0.0
+        if (radius <= 0.0 && item.copper.land.is_none())
             || item
                 .slot
                 .is_some_and(|slot| !crate::pad_geometry::slot_surrounded(slot, item.copper))
             || item.drill.is_some_and(|diameter| {
-                diameter <= 0 || metres(f64::from(diameter) / 2.0) >= radius || a != b
+                diameter <= 0
+                    || f64::from(diameter) / 2.0 >= -item.copper.signed_distance(item.copper.a)
+                    || a != b
             })
         {
             omitted_copper.push(item.id);
             continue;
         }
-        let outer = capsule(a, b, radius);
+        let outer = item.copper.contour().map_or_else(
+            || capsule(a, b, radius),
+            |vertices| vertices.into_iter().map(at).collect(),
+        );
         let inner: Vec<_> = item.bore().into_iter().map(bore_path).collect();
         for (side, material, name, low, high) in [
             (Side::Top, top, "top", BOARD_HALF, BOARD_HALF + COPPER),

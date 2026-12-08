@@ -112,10 +112,14 @@ pub(crate) struct Opening {
 }
 
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
+    let land = pad
+        .shape
+        .map(|shape| shape.expanded((width - pad.diameter) / 2));
     Opening {
         id,
         bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             pad.drill.map(|width| Copper {
+                land: None,
                 a: pad.a,
                 b: pad.a,
                 radius: f64::from(width) / 2.0,
@@ -123,9 +127,12 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
             })
         }),
         shape: Copper {
+            land,
             a: pad.a,
             b: pad.b,
-            radius: f64::from(width) / 2.0,
+            radius: land.map_or(f64::from(width) / 2.0, |shape| {
+                f64::from(shape.corner_radius)
+            }),
             side: Some(side),
         },
     }

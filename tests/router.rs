@@ -86,6 +86,35 @@ fn polygonal_profile_routes_and_pours_around_cutouts() {
 }
 
 #[test]
+fn design_rules_distinguish_square_and_rounded_pad_corners() {
+    let board = board(
+        r#"[
+      {"op":"outline","min":[0,0],"max":[20,15]},
+      {"op":"footprint","id":"CORNERS","revision":1,"description":"Clearance fixture","source":"Etchline",
+        "pads":{"A":{"at":[0,0],"shape":{"size":[2,2]}},
+                "B":{"at":[5,0],"shape":{"size":[2,2],"corner_radius":0.75}},
+                "C":{"at":[10,0],"diameter":1}}},
+      {"op":"place","id":"X","part":"CORNERS","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+      {"op":"connect","net":"TEST","pads":["X.C"]},
+      {"op":"track","id":"square","net":"TEST","side":"top","from":[5.97,5.97],"to":[6.1,6.1],"width":0.2},
+      {"op":"track","id":"round","net":"TEST","side":"top","from":[10.97,5.97],"to":[11.1,6.1],"width":0.2}
+    ]"#,
+    );
+    let issues = geometry::check(&board);
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == "short" && issue.items.contains(&"track/square".into()))
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|issue| !issue.items.contains(&"track/round".into())),
+        "{issues:?}"
+    );
+}
+
+#[test]
 fn reports_a_blocked_net_without_removing_copper() {
     let mut board = board(TEST_BOARD);
     change(

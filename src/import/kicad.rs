@@ -94,15 +94,37 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
         || node.field("padstack").is_some()
         || node.field("remove_unused_layers").is_some()
         || node.field("zone_layer_connections").is_some()
+        || node.field("chamfer").is_some()
+        || node.field("chamfer_ratio").is_some()
     {
         return Err("pad uses custom, offset, or per-layer copper geometry".into());
     }
-    match shape {
-        "circle" if width == height => {}
-        "oval" => {}
-        "roundrect" if number(field(node, "roundrect_rratio")?, 1)? == 0.5 => {}
-        _ => return Err(format!("pad shape {shape} is not a circle or exact capsule").into()),
-    }
+    let diameter = width.min(height);
+    let land = match shape {
+        "circle" if width == height => None,
+        "oval" => None,
+        "rect" | "roundrect" => {
+            let corner_radius = if shape == "roundrect" {
+                let ratio = number(field(node, "roundrect_rratio")?, 1)?;
+                if !(0.0..=0.5).contains(&ratio) {
+                    return Err(
+                        "KiCad rounded rectangle corner ratio must be between 0 and 0.5".into(),
+                    );
+                }
+                ((f64::from(diameter) * ratio).round() as i32).min(diameter / 2)
+            } else {
+                0
+            };
+            let land = crate::land::Land {
+                size: [width, height],
+                corner_radius,
+                rotation_mdeg: rotation,
+            };
+            land.validate()?;
+            Some(land)
+        }
+        _ => return Err(format!("unsupported KiCad pad shape {shape}").into()),
+    };
     let mut slot = None;
     let mut center = anchor;
     let drill = match (node.field("drill"), kind) {
@@ -134,14 +156,17 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
         }
         _ => return Err("expected a centered circular drill on a through pad".into()),
     };
-    if drill.is_some() && width != height {
-        return Err("drilled copper pads must be circular".into());
+    if drill.is_some() && land.is_none() && width != height {
+        return Err("circular drills require a centered circular or rectangular land".into());
     }
-    let diameter = width.min(height);
-    if mechanical && drill != Some(diameter) {
+    if mechanical && (drill != Some(diameter) || land.is_some()) {
         return Err("non-plated pad opening differs from its drill".into());
     }
-    let half = f64::from((width - height).abs()) / 2.0;
+    let half = if land.is_none() {
+        f64::from((width - height).abs()) / 2.0
+    } else {
+        0.0
+    };
     let delta = rotated(
         if width >= height {
             [half, 0.0]
@@ -157,6 +182,7 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
         diameter,
         drill,
         slot,
+        shape: land,
         opposite,
         apertures: Default::default(),
     };

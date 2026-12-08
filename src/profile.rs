@@ -143,7 +143,7 @@ pub(crate) fn area2(points: &[Point]) -> i64 {
     edges(points).map(|(a, b)| cross([0, 0], a, b)).sum()
 }
 
-fn cross(a: Point, b: Point, c: Point) -> i64 {
+pub(crate) fn cross(a: Point, b: Point, c: Point) -> i64 {
     (i64::from(b[0]) - i64::from(a[0])) * (i64::from(c[1]) - i64::from(a[1]))
         - (i64::from(b[1]) - i64::from(a[1])) * (i64::from(c[0]) - i64::from(a[0]))
 }

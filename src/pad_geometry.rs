@@ -107,6 +107,7 @@ impl Slot {
     pub(crate) fn bore(self) -> Copper {
         let [a, b] = self.ends();
         Copper {
+            land: None,
             a,
             b,
             radius: f64::from(self.width) / 2.0,
@@ -120,9 +121,12 @@ impl PadSpec {
         if let Some(slot) = self.slot {
             slot.validate()?;
             let land = Copper {
+                land: self.shape,
                 a: self.a,
                 b: self.b,
-                radius: f64::from(self.diameter) / 2.0,
+                radius: self.shape.map_or(f64::from(self.diameter) / 2.0, |land| {
+                    f64::from(land.corner_radius)
+                }),
                 side: None,
             };
             if self.drill.is_some() || self.opposite == Some(true) || !slot_surrounded(slot, land) {
@@ -137,10 +141,7 @@ impl PadSpec {
 }
 
 pub(crate) fn slot_surrounded(slot: Slot, land: Copper) -> bool {
-    slot.ends().into_iter().all(|p| {
-        crate::geometry::point_distance(p, land.a, land.b)
-            + f64::from(ANNULUS)
-            + f64::from(slot.width) / 2.0
-            <= land.radius + 1e-7
-    })
+    slot.ends()
+        .into_iter()
+        .all(|p| land.signed_distance(p) + f64::from(ANNULUS) + f64::from(slot.width) / 2.0 <= 1e-7)
 }

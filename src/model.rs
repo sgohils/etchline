@@ -102,6 +102,8 @@ pub struct Pad {
     pub drill: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::pad_geometry::Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<crate::land::Land>,
     pub side: Side,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub aperture_defaults: crate::apertures::Settings,
@@ -117,6 +119,8 @@ pub struct PadSpec {
     pub drill: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::pad_geometry::Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<crate::land::Land>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite: Option<bool>,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
@@ -294,9 +298,10 @@ impl Board {
 pub struct PadInput {
     at: [f64; 2],
     end: Option<[f64; 2]>,
-    diameter: f64,
+    diameter: Option<f64>,
     drill: Option<f64>,
     slot: Option<crate::pad_geometry::SlotInput>,
+    shape: Option<crate::land::LandInput>,
     #[serde(default)]
     apertures: crate::apertures::Input,
 }
@@ -665,36 +670,46 @@ pub(crate) fn edit_with_report(
             assembly,
             courtyard,
         } => {
-            let pads = pads
-                .into_iter()
-                .map(|(pin, pad)| {
-                    id(&pin)?;
-                    let a = point(pad.at)?;
-                    let b = pad.end.map(point).transpose()?.unwrap_or(a);
-                    let drill = pad.drill.map(size).transpose()?;
-                    if drill.is_some() && a != b {
-                        return Err("drilled pads must be circular".into());
-                    }
-                    let diameter = size(pad.diameter)?;
-                    let pad_id = format!("{name}.{pin}");
-                    let apertures = pad.apertures.resolve(&pad_id)?;
-                    apertures.validate_mask(diameter, &pad_id)?;
-                    let spec = PadSpec {
-                        a,
-                        b,
-                        diameter,
-                        drill,
-                        slot: pad
-                            .slot
-                            .map(crate::pad_geometry::SlotInput::resolve)
-                            .transpose()?,
-                        opposite: None,
-                        apertures,
-                    };
-                    spec.validate_slot()?;
-                    Ok((pin, spec))
-                })
-                .collect::<Result<_>>()?;
+            let pads =
+                pads.into_iter()
+                    .map(|(pin, pad)| {
+                        id(&pin)?;
+                        let a = point(pad.at)?;
+                        let b = pad.end.map(point).transpose()?.unwrap_or(a);
+                        let drill = pad.drill.map(size).transpose()?;
+                        if drill.is_some() && a != b {
+                            return Err("drilled pads must be circular".into());
+                        }
+                        let shape = pad.shape.map(crate::land::LandInput::resolve).transpose()?;
+                        let diameter =
+                            match (shape, pad.diameter, pad.end) {
+                                (Some(shape), None, None) => shape.width(),
+                                (None, Some(diameter), _) => size(diameter)?,
+                                _ => return Err(
+                                    "use either shape or diameter with an optional end for a pad"
+                                        .into(),
+                                ),
+                            };
+                        let pad_id = format!("{name}.{pin}");
+                        let apertures = pad.apertures.resolve(&pad_id)?;
+                        apertures.validate_mask(diameter, &pad_id)?;
+                        let spec = PadSpec {
+                            a,
+                            b,
+                            diameter,
+                            drill,
+                            shape,
+                            slot: pad
+                                .slot
+                                .map(crate::pad_geometry::SlotInput::resolve)
+                                .transpose()?,
+                            opposite: None,
+                            apertures,
+                        };
+                        spec.validate_slot()?;
+                        Ok((pin, spec))
+                    })
+                    .collect::<Result<_>>()?;
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -794,6 +809,14 @@ pub(crate) fn edit_with_report(
                                     side,
                                 );
                                 slot
+                            }),
+                            shape: p.shape.map(|mut shape| {
+                                shape.rotation_mdeg = crate::pad_geometry::placed_angle(
+                                    shape.rotation_mdeg,
+                                    rotation,
+                                    side,
+                                );
+                                shape
                             }),
                             aperture_defaults: p.apertures,
                             aperture_overrides: Default::default(),

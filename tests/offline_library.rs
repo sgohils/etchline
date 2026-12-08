@@ -110,6 +110,64 @@ fn export_pack(catalog: usize, path: &Path) -> Value {
 }
 
 #[test]
+fn slotted_rectangular_lands_survive_pack_and_offline_placement() {
+    let root = Workspace::new(None);
+    let source = root.path("source.json");
+    let destination = root.path("destination.json");
+    let original = root.path("source.etch");
+    let replay = root.path("offline.etch");
+    let pack = root.path("connector.zip");
+    let importer = engine(&original, &[&source]);
+    importer
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad",
+        "path":"fixtures/imports/broader-connector.kicad_mod"}),
+        )
+        .unwrap();
+    let placement = json!({"op":"place","id":"J","part":"BROADER-CONNECTOR","library_revision":1,
+        "at":[8,13],"rotation":90,"side":"bottom"});
+    importer
+        .call("apply", json!({"revision":1,"edits":[placement]}))
+        .unwrap();
+    let key = json!({"namespace":"verify","part":"BROADER-CONNECTOR","revision":1});
+    importer
+        .call(
+            "library",
+            json!({"action":"publish","catalog":0,"revision":2,"component":"J",
+        "key":key,"metadata":{"package":"BROADER-CONNECTOR","verification":"source_checked",
+        "sources":[{"document":"fixtures/imports/broader-connector.kicad_mod"}]}}),
+        )
+        .unwrap();
+    importer
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,"path":pack,"parts":[key]}),
+        )
+        .unwrap();
+    let offline = engine(&replay, &[&destination]);
+    assert_eq!(
+        offline
+            .call(
+                "library",
+                json!({"action":"import_pack","catalog":0,"path":pack})
+            )
+            .unwrap()["added"],
+        1
+    );
+    let mut placement = placement;
+    placement["part"] = json!("verify:BROADER-CONNECTOR");
+    offline.call("apply", json!({"revision":0,"edits":[
+        {"op":"use_part","part":"verify:BROADER-CONNECTOR","library_revision":1,"catalog":0},
+        placement
+    ]})).unwrap();
+    assert_eq!(
+        board_at(&replay).components["J"].pads,
+        board_at(&original).components["J"].pads
+    );
+}
+
+#[test]
 fn uart_reference_round_trip_through_mcp() {
     let root = Workspace::new(std::env::var_os("ETCHLINE_LIBRARY_DEMO_DIR").map(PathBuf::from));
     let original = root.path("original.etch");

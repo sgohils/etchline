@@ -1,6 +1,6 @@
 use super::{Frame, mm};
 use crate::apertures::Opening;
-use crate::geometry::{self, Item};
+use crate::geometry::{self, Copper, Item};
 use crate::model::{Board, Point, Rect, Side};
 use crate::pour::Fill;
 use std::collections::BTreeMap;
@@ -29,37 +29,19 @@ pub(crate) fn copper_layer(
     side: Side,
     fill: Option<&Fill>,
 ) -> String {
-    let strokes: Vec<_> = items
+    let shapes = items
         .iter()
         .map(|item| item.copper)
-        .filter(|copper| copper.side.is_none() || copper.side == Some(side))
-        .map(|copper| Stroke {
-            a: copper.a,
-            b: copper.b,
-            width: (copper.radius * 2.0) as i32,
-        })
-        .collect();
+        .filter(|copper| copper.side.is_none() || copper.side == Some(side));
     let function = match side {
         Side::Top => "Copper,L1,Top",
         Side::Bottom => "Copper,L2,Bot",
     };
-    let mut output = write(frame, function, "Positive", &strokes);
-    if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
-        output.truncate(output.len() - "M02*\n".len());
-        for region in &fill.regions {
-            for contour in &region.gerber_regions {
-                let [x, y] = frame.point(contour[0]).map(|um| um * 1000);
-                writeln!(output, "G36*\nX{x}Y{y}D02*").unwrap();
-                for &point in contour.iter().skip(1).chain(&contour[..1]) {
-                    let [x, y] = frame.point(point).map(|um| um * 1000);
-                    writeln!(output, "X{x}Y{y}D01*").unwrap();
-                }
-                output.push_str("G37*\n");
-            }
-        }
-        output.push_str("M02*\n");
-    }
-    output
+    let fill = fill
+        .into_iter()
+        .flat_map(|fill| &fill.regions)
+        .flat_map(|region| region.gerber_regions.iter().map(Vec::as_slice));
+    write_shapes(frame, function, "Positive", shapes, fill)
 }
 
 pub fn profile(outline: Rect, frame: Frame) -> String {
@@ -98,10 +80,8 @@ pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
         Side::Top => "Soldermask,Top",
         Side::Bottom => "Soldermask,Bot",
     };
-    let openings = crate::apertures::mask(board, side)
-        .map(|opening| opening_stroke(&opening))
-        .collect::<Vec<_>>();
-    write(frame, function, "Negative", &openings)
+    let openings = crate::apertures::mask(board, side).map(|opening| opening.shape);
+    write_shapes(frame, function, "Negative", openings, [])
 }
 
 pub(super) fn paste(openings: &[Opening], frame: Frame, side: Side) -> String {
@@ -109,16 +89,57 @@ pub(super) fn paste(openings: &[Opening], frame: Frame, side: Side) -> String {
         Side::Top => "Paste,Top",
         Side::Bottom => "Paste,Bot",
     };
-    let strokes = openings.iter().map(opening_stroke).collect::<Vec<_>>();
-    write(frame, function, "Positive", &strokes)
+    write_shapes(
+        frame,
+        function,
+        "Positive",
+        openings.iter().map(|opening| opening.shape),
+        [],
+    )
 }
 
-fn opening_stroke(opening: &Opening) -> Stroke {
-    Stroke {
-        a: opening.shape.a,
-        b: opening.shape.b,
-        width: (opening.shape.radius * 2.0) as i32,
+fn write_shapes<'a>(
+    frame: Frame,
+    function: &str,
+    polarity: &str,
+    shapes: impl IntoIterator<Item = Copper>,
+    extra: impl IntoIterator<Item = &'a [Point]>,
+) -> String {
+    let mut strokes = Vec::new();
+    let mut regions = Vec::new();
+    for shape in shapes {
+        if let Some(contour) = shape.contour() {
+            regions.push(contour);
+        } else {
+            strokes.push(Stroke {
+                a: shape.a,
+                b: shape.b,
+                width: (shape.radius * 2.0) as i32,
+            });
+        }
     }
+    let mut output = write(frame, function, polarity, &strokes);
+    let mut extra = extra.into_iter().peekable();
+    if !regions.is_empty() || extra.peek().is_some() {
+        output.truncate(output.len() - "M02*\n".len());
+        if strokes.is_empty() {
+            // Region edges ignore the aperture diameter, but the file still selects a tool.
+            output.push_str("%ADD10C,0.100*%\nD10*\n");
+        }
+        let mut append = |contour: &[Point]| {
+            let [x, y] = frame.point(contour[0]).map(|um| um * 1000);
+            writeln!(output, "G36*\nX{x}Y{y}D02*").unwrap();
+            for &point in contour.iter().skip(1).chain(&contour[..1]) {
+                let [x, y] = frame.point(point).map(|um| um * 1000);
+                writeln!(output, "X{x}Y{y}D01*").unwrap();
+            }
+            output.push_str("G37*\n");
+        };
+        regions.iter().map(Vec::as_slice).for_each(&mut append);
+        extra.for_each(append);
+        output.push_str("M02*\n");
+    }
+    output
 }
 
 pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
