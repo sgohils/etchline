@@ -9,6 +9,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 const STEP: i32 = 250;
+const TILE: i32 = 2000;
 pub(crate) const SEARCH_LIMIT: usize = 12_000;
 pub(crate) const SEARCH_PAIRS: usize = 12;
 const DIRECTIONS: [Point; 8] = [
@@ -50,12 +51,37 @@ struct Space<'a> {
     keepouts: &'a BTreeMap<String, Rect>,
     holes: &'a BTreeMap<String, MechanicalHole>,
     items: Vec<(Item<'a>, f64)>,
+    tiles: HashMap<Point, Vec<usize>>,
     net: &'a str,
     trace_width: i32,
     via: [i32; 2],
 }
 
+fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
+    let (min, max) = copper.core_bounds();
+    let margin = copper.radius + margin;
+    let min = min.map(|v| ((v - margin).floor() as i32).div_euclid(TILE));
+    let max = max.map(|v| ((v + margin).ceil() as i32).div_euclid(TILE));
+    (min[0]..=max[0]).flat_map(move |x| (min[1]..=max[1]).map(move |y| [x, y]))
+}
+
 impl Space<'_> {
+    fn index_items(&mut self) {
+        for (index, (item, clearance)) in self.items.iter().enumerate() {
+            for tile in tiles(item.copper, *clearance) {
+                self.tiles.entry(tile).or_default().push(index);
+            }
+            if let Some(bore) = item.bore() {
+                for tile in tiles(bore, CLEARANCE) {
+                    let items = self.tiles.entry(tile).or_default();
+                    if items.last() != Some(&index) {
+                        items.push(index);
+                    }
+                }
+            }
+        }
+    }
+
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
         within_profile(copper, self.outline, self.profile)
             && !self
@@ -69,7 +95,14 @@ impl Space<'_> {
                         drill_gap(copper.a, diameter, hole.at, hole.diameter) < CLEARANCE - 1e-7
                     })
             })
-            && !self.items.iter().any(|(item, clearance)| {
+            && !tiles(
+                copper,
+                drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0)),
+            )
+            .filter_map(|tile| self.tiles.get(&tile))
+            .flatten()
+            .any(|&index| {
+                let (item, clearance) = &self.items[index];
                 if let Some(slot) = item.slot {
                     let bore = slot.bore();
                     if copper.near(bore, 0.0) && copper.gap(bore) < -1e-7 {
@@ -465,7 +498,7 @@ fn route_net(
             return None;
         }
         pairs.sort_unstable();
-        let space = Space {
+        let mut space = Space {
             outline,
             profile: board.profile.as_ref(),
             keepouts: &board.keepouts,
@@ -477,10 +510,12 @@ fn route_net(
                     (item, clearance)
                 })
                 .collect(),
+            tiles: HashMap::new(),
             net,
             trace_width,
             via: board.routing_via(net),
         };
+        space.index_items();
         let mut path = None;
         let mut reason = "no_path";
         'attempt: for search in [false, true] {
