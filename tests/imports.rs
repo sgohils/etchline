@@ -411,3 +411,363 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
 }
 #[path = "support/report.rs"]
 mod report;
+
+#[test]
+fn imports_kicad_board_geometry_and_reports_net_aliases() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", fixture, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    let preview: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        preview["preview"]["omissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("/USB/D-"))
+    );
+    assert!(!project.exists());
+    let result = engine
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    assert_eq!(result["revision"], 1);
+    with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.profile.as_ref().unwrap().cutouts.len(), 1);
+        assert_eq!(board.outline.unwrap().max, [40_000, 25_000]);
+        assert_eq!(board.components["U1"].side, Side::Bottom);
+        assert_eq!(board.components["U1"].rotation, 270);
+        assert_eq!(board.components["U1"].pads["2"].a, [20_000, 2000]);
+        let slot = board.components["J1"].pads["1"].slot.unwrap();
+        assert_eq!(slot.center, [27_000, 6000]);
+        assert_eq!((slot.width, slot.length), (800, 1800));
+        assert_eq!(slot.rotation_mdeg % 180_000, 60_000);
+        assert_eq!(board.holes.values().next().unwrap().at, [34_000, 18_000]);
+        assert_eq!(board.tracks.len(), 2);
+        assert_eq!(board.vias.len(), 1);
+        assert_eq!(board.locked_copper.len(), 1);
+        assert_eq!(board.nets["GND"].len(), 2);
+        assert!(board.nets["KiCadNet1"].contains("R1.2"));
+        assert_eq!(
+            board.silk.values().filter(|line| line.a == line.b).count(),
+            1
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn blocks_unsupported_kicad_board_geometry_and_nonempty_destinations() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    for (name, source) in [
+        (
+            "zone",
+            format!(
+                "{}(zone (net 1) (layer \"F.Cu\")))",
+                fixture.trim_end().strip_suffix(')').unwrap()
+            ),
+        ),
+        (
+            "multilayer",
+            fixture.replace(
+                "(31 \"B.Cu\" signal)",
+                "(1 \"In1.Cu\" signal) (31 \"B.Cu\" signal)",
+            ),
+        ),
+        (
+            "arc",
+            fixture.replace("(gr_rect (start 0 0)", "(gr_arc (start 0 0)"),
+        ),
+    ] {
+        let path = dir.asset(&format!("{name}.kicad_pcb"), &source);
+        let preview = engine
+            .call("import", asset(0, "kicad_pcb", &path, true))
+            .unwrap();
+        assert_eq!(preview["ready"], false, "{preview}");
+        assert!(
+            engine
+                .call("import", asset(0, "kicad_pcb", &path, false))
+                .is_err()
+        );
+        assert!(!project.exists());
+    }
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,20]}]}),
+        )
+        .unwrap();
+    let baseline = fs::read(&project).unwrap();
+    let source = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let preview = engine
+        .call("import", asset(1, "kicad_pcb", source, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false);
+    assert!(
+        engine
+            .call("import", asset(1, "kicad_pcb", source, false))
+            .is_err()
+    );
+    assert_eq!(fs::read(&project).unwrap(), baseline);
+}
+
+#[test]
+fn imports_kicad_netlist_for_existing_components() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let source = dir.asset(
+        "connectivity.net",
+        r#"(export (version "E")
+      (nets (net (code "1") (name "/Power")
+        (node (ref "R1") (pin "1"))
+        (node (ref "R2") (pin "2")))))"#,
+    );
+    let missing = engine
+        .call("import", asset(0, "kicad_netlist", &source, true))
+        .unwrap();
+    assert_eq!(missing["ready"], false);
+    assert!(!project.exists());
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("import")
+        .arg(&project)
+        .args(["1", "kicad-netlist"])
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    with_project(&project, false, |project| {
+        assert_eq!(
+            project.board(2)?.nets["KiCadNet1"],
+            ["R1.1".to_owned(), "R2.2".to_owned()].into()
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn kicad_exports_are_repeatable_and_round_trip_board_geometry() {
+    let dir = Workspace::new();
+    let original = dir.0.join("original.etch");
+    let copy = dir.0.join("copy.etch");
+    let artifacts = dir.0.join("exported");
+    let engine = Engine::new(&original, Some(artifacts));
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    engine
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    let snapshot = fs::read(&original).unwrap();
+    let export = |format| {
+        engine
+            .call("export", json!({"format":format,"revision":1}))
+            .unwrap()
+    };
+    let board = export("kicad_pcb");
+    let path = Path::new(board["kicad_pcb"].as_str().unwrap());
+    let first = fs::read(path).unwrap();
+    assert_eq!(board, export("kicad_pcb"));
+    assert_eq!(fs::read(path).unwrap(), first);
+    let library = export("kicad_footprints");
+    let zip_path = Path::new(library["zip"].as_str().unwrap());
+    let bytes = fs::read(zip_path).unwrap();
+    assert_eq!(library, export("kicad_footprints"));
+    assert_eq!(fs::read(zip_path).unwrap(), bytes);
+    let archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    assert_eq!(archive.len(), 4);
+    assert!(
+        archive
+            .file_names()
+            .all(|name| name.starts_with("Etchline.pretty/") && name.ends_with(".kicad_mod"))
+    );
+    let engine = Engine::new(&copy, None);
+    engine
+        .call("import", asset(0, "kicad_pcb", path, false))
+        .unwrap();
+    with_project(&original, false, |before| {
+        with_project(&copy, false, |after| {
+            let a = before.board(1)?;
+            let b = after.board(1)?;
+            assert_eq!(a.outline, b.outline);
+            assert_eq!(a.profile, b.profile);
+            assert_eq!(a.nets, b.nets);
+            assert_eq!(a.tracks, b.tracks);
+            assert_eq!(a.vias, b.vias);
+            assert_eq!(a.holes, b.holes);
+            assert_eq!(a.silk, b.silk);
+            assert_eq!(a.locked_copper, b.locked_copper);
+            for (name, cmp) in &a.components {
+                let imported = &b.components[name];
+                assert_eq!(cmp.side, imported.side);
+                assert_eq!(cmp.rotation, imported.rotation);
+                assert_eq!(cmp.at, imported.at);
+                assert_eq!(cmp.pads, imported.pads);
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    assert_eq!(fs::read(original).unwrap(), snapshot);
+}
+
+#[test]
+#[ignore = "requires KiCad CLI 9 or later"]
+fn kicad_cli_reads_exported_board_and_footprint_library() {
+    use gerber_parser::gerber_types::{Command as Gerber, DCode, FunctionCode, Operation};
+    use std::io::BufReader;
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, Some(dir.0.join("exports")));
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    engine
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    let board = engine
+        .call("export", json!({"format":"kicad_pcb"}))
+        .unwrap();
+    let bundle = engine
+        .call("export", json!({"format":"kicad_footprints"}))
+        .unwrap();
+    let exported = Path::new(board["kicad_pcb"].as_str().unwrap());
+    let kicad = std::env::var_os("KICAD_CLI").unwrap_or_else(|| "kicad-cli".into());
+    let checked = |command: &mut Command| {
+        let result = command.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{command:?}\n{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    let read_with_kicad = |source: &Path, label: &str| {
+        let output = dir.0.join(label);
+        fs::create_dir(&output).unwrap();
+        checked(
+            Command::new(&kicad)
+                .args([
+                    "pcb",
+                    "export",
+                    "gerbers",
+                    "--layers",
+                    "F.Cu,B.Cu,Edge.Cuts",
+                    "--output",
+                ])
+                .arg(&output)
+                .arg(source),
+        );
+        checked(
+            Command::new(&kicad)
+                .args([
+                    "pcb",
+                    "export",
+                    "drill",
+                    "--excellon-separate-th",
+                    "--output",
+                ])
+                .arg(&output)
+                .arg(source),
+        );
+        let stem = source.file_stem().unwrap().to_str().unwrap();
+        let plots = ["F_Cu.gtl", "B_Cu.gbl"].map(|suffix| {
+            let plot = fs::File::open(output.join(format!("{stem}-{suffix}"))).unwrap();
+            let gerber = gerber_parser::parse(BufReader::new(plot)).unwrap();
+            assert!(gerber.errors().is_empty(), "{:?}", gerber.errors());
+            let mut flashes: Vec<_> = gerber
+                .commands()
+                .iter()
+                .filter_map(|command| {
+                    if let Gerber::FunctionCode(FunctionCode::DCode(DCode::Operation(
+                        Operation::Flash(Some(at)),
+                    ))) = command
+                    {
+                        Some([at.x?, at.y?].map(|value| (f64::from(value) * 1000.0).round() as i32))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            flashes.sort_unstable();
+            assert!(!flashes.is_empty());
+            flashes
+        });
+        let drills = ["PTH", "NPTH"].map(|suffix| {
+            let drill = fs::read_to_string(output.join(format!("{stem}-{suffix}.drl"))).unwrap();
+            let contents = drill
+                .lines()
+                .filter(|line| line.starts_with('T') || line.starts_with('X'))
+                .collect::<Vec<_>>()
+                .join("\n");
+            assert!(contents.contains('X'));
+            contents
+        });
+        (plots, drills)
+    };
+    assert_eq!(
+        read_with_kicad(fixture, "source"),
+        read_with_kicad(exported, "roundtrip")
+    );
+    let library = dir.0.join("library");
+    zip::ZipArchive::new(fs::File::open(bundle["zip"].as_str().unwrap()).unwrap())
+        .unwrap()
+        .extract(&library)
+        .unwrap();
+    checked(
+        Command::new(&kicad)
+            .args(["fp", "upgrade", "--force"])
+            .arg(library.join("Etchline.pretty")),
+    );
+    assert_eq!(
+        fs::read_dir(library.join("Etchline.pretty"))
+            .unwrap()
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn kicad_netlist_resolves_original_footprint_numbers() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let mut request = asset(
+        0,
+        "kicad",
+        Path::new("fixtures/imports/uart-test.kicad_mod"),
+        false,
+    );
+    request["options"] =
+        serde_json::from_str(include_str!("../fixtures/imports/uart-test-options.json")).unwrap();
+    engine.call("import", request).unwrap();
+    engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"place","id":"J2","part":"UART-TEST-3","library_revision":1,"at":[8,8],"side":"top","rotation":0}
+    ]})).unwrap();
+    let netlist = dir.asset(
+        "fixture.net",
+        r#"(export (version "E") (nets (net (code "1") (name "TX") (node (ref "J2") (pin "1")))))"#,
+    );
+    engine
+        .call("import", asset(2, "kicad_netlist", &netlist, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        assert_eq!(project.board(3)?.nets["TX"], ["J2.TX".to_owned()].into());
+        Ok(())
+    })
+    .unwrap();
+}

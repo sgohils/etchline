@@ -1,0 +1,61 @@
+# KiCad interoperability
+
+Etchline reads and writes KiCad files locally through the CLI or MCP. All format handling runs in the Rust executable.
+
+## Import an editable board
+
+```sh
+etchline import migrated.etch 0 kicad-pcb design.kicad_pcb --preview
+etchline import migrated.etch 0 kicad-pcb design.kicad_pcb
+```
+
+Use an empty Etchline revision. Preview reports mapped nets and components, unsupported geometry, and omitted details. A blocked migration leaves the destination unchanged. The `kicad` format also detects a `.kicad_pcb` extension. Library footprints continue to use `kicad` and accept the existing `--options` file. [Footprint import options](asset-imports.md#kicad-footprints)
+
+| Included | Import boundary |
+| --- | --- |
+| Front and back copper, straight traces, and locked traces and vias | Two copper layers and through vias only. Curved traces, extra copper layers, and custom copper artwork block migration. |
+| Components on either side, net assignments, supported pads, circular holes, and plated slots | Placements use quarter turns. Custom pads, non-plated slots, and conductive footprint graphics block migration. |
+| Polygonal board edges, cutouts, and supported silkscreen strokes | Curved edges block migration. Preview lists unsupported nonconductive artwork such as board text. |
+| Pad mask and paste layer presence and absolute margins | Relative paste ratios and side-specific through-hole apertures block migration. Etchline uses tented routing vias. |
+| Native identifiers from valid KiCad names | Other net names receive deterministic aliases such as `KiCadNet1`, with original names in the preview. Repeated or incompatible pad identifiers receive distinct native endpoints. |
+
+KiCad zones block migration because their fill connectivity and rules need a separate mapping. The import carries board data and reports omitted project settings. Keep the `.kicad_pro` settings, schematic, and external libraries with the source project.
+
+## Import schematic connectivity
+
+```sh
+kicad-cli sch export netlist --format kicadsexpr --output design.net design.kicad_sch
+etchline import layout.etch 1 kicad-netlist design.net --preview
+etchline import layout.etch 1 kicad-netlist design.net
+```
+
+Add the Etchline components first and match their reference designators to the netlist. When a footprint has saved KiCad pad numbers, the import resolves those numbers to the selected part revision's native pins. The preview lists unresolved references or pins and any net aliases. The netlist import carries connectivity and uses the symbols, placements, and routes in the destination project.
+
+## Export to KiCad
+
+```sh
+etchline export layout.etch 2 artifacts --kicad-pcb
+etchline export layout.etch 2 artifacts --kicad-footprints
+```
+
+The board export writes `board-r2.kicad_pcb` with the selected revision's copper, native net names, pads, holes, outline, and silkscreen strokes. Etchline text is emitted as strokes. The writer uses the KiCad 8 board header and nominal 1.6 mm thickness. It blocks revisions with copper pours, stale routes, or slot geometry that a KiCad pad cannot describe. The reply lists metadata outside the export, including routing rules and assembly variants. Review the board with its intended KiCad project rules before fabrication.
+
+The footprint export writes `footprints-r2-kicad.zip` containing an `Etchline.pretty` directory. Extract that directory and add it to KiCad's footprint library table. It contains one `.kicad_mod` per used or saved footprint revision. Native pin aliases retain their saved KiCad pad numbers. External model assets stay with their existing catalogs or libraries.
+
+MCP uses `format:"kicad_pcb"`, `format:"kicad_netlist"`, or `format:"kicad_footprints"` as applicable. The `kicad` inspect topic has request examples.
+
+## Verification and executable size
+
+Both unstripped Linux x86-64 executables were built with Rust 1.100.1 and `cargo build --locked --release`. The executable grew from **6,465,184 to 6,726,112 bytes**, an increase of **260,928 bytes (4.0%)**. The baseline was `5af9b28903aae5197fcf0ef7d2062b50fbcb313b`. The dependency list and lockfile are unchanged.
+
+The Rust suite passed 107 tests with 13 opt-in tests skipped by default. We separately ran the KiCad CLI verifier using KiCad 9.0.2. It compared front and back copper pad flashes and the plated and non-plated drill data before and after an Etchline round trip. The fixture includes a rotated back-side footprint, an offset plated slot, and an internal cutout. KiCad also opened and upgraded all four generated footprint files.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --test imports kicad_cli_reads -- --ignored
+cargo build --locked --release
+```
+
+The reference USB-to-UART board opened in KiCad and produced copper plots and drill files. KiCad reported zero unconnected pads and 13 clearance violations under its default 0.2 mm rule. The native fabrication ZIPs for USB-to-UART and LED at revision 2 were byte-identical across the baseline and updated executables.

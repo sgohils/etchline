@@ -153,7 +153,9 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "glb",
                 "stl",
                 "obj",
-                "3mf"
+                "3mf",
+                "kicad_pcb",
+                "kicad_footprints"
             ])
         );
         let exported = tool(6, "export", json!({"revision":2,"format":"fab"}));

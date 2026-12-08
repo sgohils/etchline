@@ -6,6 +6,7 @@ pub mod export;
 pub mod fab;
 pub mod geometry;
 mod import;
+mod kicad_export;
 pub mod land;
 pub mod library;
 pub mod mcp;

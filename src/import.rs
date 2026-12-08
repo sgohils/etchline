@@ -13,6 +13,8 @@ mod sexpr;
 pub(crate) enum Format {
     Netlist,
     Kicad,
+    KicadPcb,
+    KicadNetlist,
     Dxf,
     Svg,
 }
@@ -22,6 +24,16 @@ impl Format {
         let text = std::fs::read_to_string(path)?;
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
+            Self::KicadNetlist if options.is_none() => kicad::netlist::parse(&text),
+            Self::KicadPcb if options.is_none() => kicad::board::parse(&text, path),
+            Self::Kicad
+                if options.is_none()
+                    && path
+                        .extension()
+                        .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) =>
+            {
+                kicad::board::parse(&text, path)
+            }
             Self::Kicad => kicad::parse(&text, path, options),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),
@@ -46,6 +58,8 @@ pub(crate) struct Plan {
     pub preview: Preview,
     pub edits: Vec<Edit>,
     pub footprint: Option<Footprint>,
+    pub board: Option<Box<Board>>,
+    pub lookup_pad_numbers: bool,
 }
 
 impl Preview {
@@ -85,8 +99,19 @@ impl Plan {
     }
 
     pub fn check_mappings(&mut self, board: &Board) {
-        for edit in &self.edits {
+        for edit in &mut self.edits {
             if let Edit::Connect { pads, .. } = edit {
+                if self.lookup_pad_numbers {
+                    *pads = pads.iter().flat_map(|endpoint| {
+                        let mapped = kicad::netlist::map_pin(board, endpoint);
+                        if mapped.is_empty() { vec![endpoint.clone()] } else {
+                            if mapped.as_slice() != [endpoint.as_str()] {
+                                self.preview.objects.push(json!({"kind":"pin_mapping","source":endpoint,"pins":mapped}));
+                            }
+                            mapped
+                        }
+                    }).collect();
+                }
                 self.preview.missing_mappings.extend(
                     pads.iter()
                         .filter(|pad| board.require_endpoint(pad, crate::parts::get).is_err())
@@ -97,6 +122,12 @@ impl Plan {
     }
 
     pub fn execute(self, board: &mut Board) -> Result<()> {
+        if let Some(imported) = self.board {
+            if *board != Board::default() {
+                return Err("a KiCad board requires an empty Etchline revision".into());
+            }
+            *board = *imported;
+        }
         if let Some(footprint) = self.footprint {
             board.add_footprint(footprint, parts::get)?;
         }

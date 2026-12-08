@@ -115,6 +115,10 @@ enum ExportFormat {
     ThreeMf,
     Step,
     Blend,
+    #[serde(rename = "kicad_pcb", alias = "kicad")]
+    KicadPcb,
+    #[serde(rename = "kicad_footprints")]
+    KicadFootprints,
 }
 
 #[derive(Deserialize)]
@@ -543,6 +547,20 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(
+                        format,
+                        Some(ExportFormat::KicadPcb | ExportFormat::KicadFootprints)
+                    ) {
+                        let board = project.board(revision)?;
+                        return if matches!(format, Some(ExportFormat::KicadPcb)) {
+                            let path = self.output_path(&format!("board-r{revision}.kicad_pcb"))?;
+                            crate::kicad_export::board(board, revision, &path)
+                        } else {
+                            let path =
+                                self.output_path(&format!("footprints-r{revision}-kicad.zip"))?;
+                            crate::kicad_export::library(board, revision, &path)
+                        };
+                    }
                     if let (true, Some(side)) = (aperture_preview, side) {
                         let board = project.board(revision)?;
                         let (layer, openings) = if matches!(format, Some(ExportFormat::Paste)) {
