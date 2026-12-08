@@ -1,13 +1,15 @@
 """Capture 2-up normal and thumbnail-size comparisons with Chromium."""
 
 import argparse
+import os
+from html import escape
 import subprocess
 from pathlib import Path
 
 
-def document(board, label, files):
+def document(board, label, files, directory):
     cards = "\n".join(
-        f'<article><h2>{version}</h2><img src="{image.as_uri()}" alt="{label}"></article>'
+        f'<article><h2>{version}</h2><img src="{escape(os.path.relpath(image, directory), quote=True)}" alt="{label}"></article>'
         for version, image in files
     )
     return f"""<!doctype html><meta charset="utf-8"><style>
@@ -26,11 +28,14 @@ def capture(root, chromium):
     output = root / "comparisons"
     output.mkdir(exist_ok=True)
     links = []
-    for board, revision in [("usb-uart", 2), ("led", 2), ("hub", 20)]:
+    boards = [("usb-uart", 2), ("led", 2), ("hub", 20), ("hub-replacement", 1),
+              ("dense", 1), ("double-sided", 1), ("profile", 1)]
+    for board, revision in boards:
         for label, name in [
             ("schematic", f"schematic-r{revision}.svg"),
             ("PCB preview", f"board-r{revision}.png"),
             ("assembled", "assembled.png"),
+            ("underside", "assembled-bottom.png"),
         ]:
             files = [(build.capitalize(), root / build / board / name) for build in ("before", "after")]
             if not all(path.exists() for _, path in files):
@@ -47,7 +52,10 @@ def capture(root, chromium):
                     variants.append((f"{key}-sides", [("Top", files[1][1]), ("Bottom", underside)]))
             for stem, pair in variants:
                 html = output / f"{stem}.html"
-                html.write_text(document(board, label, pair), encoding="utf-8")
+                html.write_text(document(board, label, pair, output), encoding="utf-8")
+                if chromium is None:
+                    links.append(f'<li><a href="{stem}.html">{board} · {label}</a></li>')
+                    continue
                 links.append(
                     f'<li>{stem} · <a href="{stem}-normal.png">normal</a> · '
                     f'<a href="{stem}-thumbnail.png">thumbnail</a> · '
@@ -71,6 +79,6 @@ def capture(root, chromium):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
-    parser.add_argument("chromium")
+    parser.add_argument("chromium", nargs="?", help="optional Chromium executable for screenshots")
     args = parser.parse_args()
     capture(args.directory.resolve(), args.chromium)

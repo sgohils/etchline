@@ -1,5 +1,7 @@
 # Design renderer verification
 
+See the [studio rendering verification](rendering-verification.md) for the later indexed product renderer, current render comparisons, and performance measurements.
+
 The `checkpoint/design-visuals` branch starts at `3d8b6a718c22d27db385150c37d25a382c9b541f`. The comparison uses the USB-to-UART and LED fixtures at revision 2 and the editable four-port I²C hub at revision 20. The hub input is copied from `.dev/i2c-hub/sensor-hub.etch`. A fresh clone contains the hub gallery images and can run the two checked-in fixtures without that local project.
 
 ## Results
