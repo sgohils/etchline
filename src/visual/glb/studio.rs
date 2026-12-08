@@ -126,8 +126,8 @@ impl Materials {
             Finish::Enig => ("ENIG finish", [0.80, 0.57, 0.27, 1.0], 0.31),
             Finish::Hasl => ("HASL finish", [0.66, 0.67, 0.68, 1.0], 0.37),
         };
-        let lens = scene.material("Red LED epoxy lens", [0.63, 0.032, 0.019, 1.0], 0.0, 0.18);
-        scene.transmissive(lens, 0.73);
+        let lens = scene.material("Red LED epoxy lens", [0.63, 0.032, 0.019, 1.0], 0.0, 0.25);
+        scene.transmissive(lens, 0.59);
         Self {
             laminate: scene.material("FR-4 glass epoxy", [0.27, 0.20, 0.097, 1.0], 0.0, 0.77),
             mask: scene.material("Solder mask", [r, g, b, 1.0], 0.0, roughness),

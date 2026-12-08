@@ -297,6 +297,38 @@ impl Build<'_> {
         );
     }
 
+    fn toe_fillet(&mut self, at: Plane, radius: f64, height: f64, axis: usize, outward: f64) {
+        let profile = [
+            [0.0, 0.0],
+            [radius, 0.0],
+            [radius * 0.88, height * 0.10],
+            [radius * 0.68, height * 0.24],
+            [radius * 0.51, height * 0.48],
+            [radius * 0.44, height * 0.74],
+            [radius * 0.42, height],
+            [0.0, height],
+        ];
+        let travel = axis * 2;
+        let scale = 0.74_f32;
+        let taper = (-outward * radius * 0.58 / height) as f32;
+        let center = at[axis] as f32;
+        let mut triangles = lathe(at, &profile, self.detail.segments(radius), None);
+        for triangle in &mut triangles {
+            for point in &mut triangle.points {
+                point[travel] = center + (point[travel] - center) * scale + point[1] * taper;
+            }
+            if let Some(normals) = &mut triangle.normals {
+                for normal in normals {
+                    normal[travel] /= scale;
+                    normal[1] -= taper * normal[travel];
+                    let length = normal[0].hypot(normal[1]).hypot(normal[2]);
+                    *normal = normal.map(|component| component / length);
+                }
+            }
+        }
+        self.add(self.m.solder, triangles);
+    }
+
     fn fillet(&mut self, at: Plane, radius: f64, height: f64) {
         self.drum(
             self.m.solder,
@@ -335,10 +367,12 @@ fn generate(
     let extents = |size: [f64; 2]| (size.map(|v| -mm(v) * 0.5), size.map(|v| mm(v) * 0.5));
     match kind {
         Package::Passive { size, resistor } if smd && pads.len() == 2 => {
-            let [mut a, mut c] = [centre(pads[0]), centre(pads[1])];
+            let (mut first, mut second) = (pads[0], pads[1]);
+            let [mut a, mut c] = [centre(first), centre(second)];
             let axis = usize::from((c[1] - a[1]).abs() > (c[0] - a[0]).abs());
             if a[axis] > c[axis] {
                 std::mem::swap(&mut a, &mut c);
+                std::mem::swap(&mut first, &mut second);
             }
             let pitch = c[axis] - a[axis];
             if !(mm(size[0]) * 0.55..=mm(size[0]) * 1.35).contains(&pitch)
@@ -369,15 +403,20 @@ fn generate(
             left[axis] = min[axis] + cap;
             let mut right = min;
             right[axis] = max[axis] - cap;
-            for (lo, hi, p, dir, pad) in
-                [(min, left, a, -1.0, pads[0]), (right, max, c, 1.0, pads[1])]
+            for (lo, hi, p, dir, pad) in [(min, left, a, -1.0, first), (right, max, c, 1.0, second)]
             {
                 b.bevel(m.terminal, lo, hi, 0.0, height + mm(0.015), mm(0.045))?;
                 let mut toe = p;
                 toe[axis] = if dir < 0.0 { lo[axis] } else { hi[axis] };
                 let radius = metres(f64::from(pad.diameter)) * 0.5 - (toe[axis] - p[axis]).abs();
                 if radius > mm(0.065) {
-                    b.fillet(toe, radius.min(mm(size[1]) * 0.35), height * 0.35);
+                    b.toe_fillet(
+                        toe,
+                        radius.min(mm(size[1]) * 0.43),
+                        height * 0.32,
+                        axis,
+                        dir,
+                    );
                 }
             }
         }
@@ -426,7 +465,10 @@ fn generate(
                 );
                 let limit = metres(f64::from(pad.diameter)) * 0.45;
                 if limit >= mm(0.07) {
-                    b.fillet(p, limit, mm(0.11));
+                    let mut toe = p;
+                    let shift = width * 0.57;
+                    toe[axis] += sign * shift;
+                    b.toe_fillet(toe, limit, mm(0.11), axis, sign);
                 }
             }
             if ft232 {
@@ -583,14 +625,17 @@ fn generate(
                 return Ok(None);
             }
             let middle = [(a[0] + k[0]) * 0.5, a[1]];
+            // Kingbright WP7113ID, package drawing: 8.6 mm tall, 5 mm lens,
+            // 5.9 mm flange, 1 mm flange thickness, 0.5 mm square leads.
             let base = mm(1.0);
             let radius = mm(2.50);
+            let dome_base = base + mm(8.6) - radius;
             let mut lens = vec![
                 [0.0, base],
-                [mm(2.83), base],
-                [mm(2.83), base + mm(0.65)],
-                [radius, base + mm(0.79)],
-                [radius, base + mm(4.0)],
+                [mm(2.95), base],
+                [mm(2.95), base + mm(0.94)],
+                [radius, base + mm(1.0)],
+                [radius, dome_base],
             ];
             let bands = detail.segments(radius) / 4;
             for i in 1..=bands {
@@ -601,12 +646,12 @@ fn generate(
                     } else {
                         radius * theta.cos()
                     },
-                    base + mm(4.0) + radius * theta.sin(),
+                    dome_base + radius * theta.sin(),
                 ]);
             }
-            b.drum(m.lens, middle, &lens, Some(mm(2.51)));
+            b.drum(m.lens, middle, &lens, Some(mm(2.6)));
             for (p, pad) in [(a, &footprint.pads["A"]), (k, &footprint.pads["K"])] {
-                through_pin(&mut b, p, mm(0.24), base + mm(1.62), pad, placement.stack)?;
+                through_pin(&mut b, p, mm(0.25), base + mm(1.62), pad, placement.stack)?;
             }
             b.drum(
                 m.lens_interior,

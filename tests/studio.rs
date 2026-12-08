@@ -218,6 +218,9 @@ fn board_profiles_drills_mask_and_bottom_legend_are_geometric() {
     assert!(ink.iter().all(|p| p[1] < -0.00107));
     let (min, max) = bounds(&ink);
     assert!(min[0] < 0.025 && max[0] < 0.0251);
+    let (min, max) = bounds(&points(&doc, "top/body/D1", "Red LED epoxy lens"));
+    close(max[1] - min[1], 0.0086);
+    close(max[2] - min[2], 0.0059);
     let lens = doc
         .materials()
         .find(|m| m.name() == Some("Red LED epoxy lens"))
@@ -272,4 +275,22 @@ fn passive_metallization_follows_bottom_mirroring_and_rotation() {
             );
         }
     }
+}
+
+#[test]
+fn dimensional_package_keys_resolve_with_compatible_pad_patterns() {
+    let workspace = Workspace::new("package-audit");
+    let (engine, _) = workspace.project(
+        "packages",
+        include_str!("../fixtures/studio-package-audit.json"),
+    );
+    let (_, report, doc) = read(&engine, json!({}));
+    validate_indexed(&doc, &report);
+    let modeled = report["component_models"]["parametric"]
+        .as_object()
+        .unwrap();
+    assert_eq!(modeled.len(), 36);
+    let distinct: std::collections::BTreeSet<_> = modeled.values().map(Value::as_str).collect();
+    assert_eq!(distinct.len(), 36);
+    assert_eq!(report["component_models"]["missing"], json!(["X1"]));
 }
