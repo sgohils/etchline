@@ -188,7 +188,13 @@ pub(crate) fn define(
     name: String,
     pins: Vec<Pin>,
 ) -> Result<()> {
-    symbols::get(board, &reference)?;
+    let symbol = symbols::get(board, &reference)?;
+    if board
+        .library_part(symbol.part, symbol.library_revision)
+        .is_some()
+    {
+        return Err("the component symbol is pinned to its catalog revision".into());
+    }
     let mut definition = Definition {
         name,
         pins,

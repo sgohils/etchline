@@ -524,3 +524,69 @@ fn model_pack_preserves_exact_bytes_and_falls_back_when_asset_is_missing() {
     assert_eq!(status(&client), "available");
     assert_eq!(status(&engine(&replay, &[])), "missing");
 }
+
+#[test]
+fn new_revision_preserves_an_existing_parts_geometry_and_symbol_mapping() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let source = engine(&root.path("original.etch"), &[&catalog]);
+    seed(&source);
+    source.call("library", publish()).unwrap();
+
+    let project = root.path("placed.etch");
+    let design = engine(&project, &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0}
+    ]})).unwrap();
+    let old = board_at(&project).components["J2"].clone();
+
+    let workshop = engine(&root.path("correction.etch"), &[&catalog]);
+    let mut edits = fixture();
+    edits[1]["pads"]["RX"]["at"] = json!([0, 2.1]);
+    edits.push(json!({"op":"define_symbol","id":"J2","name":"UART revised",
+    "pins":[
+        {"number":"TX","label":"TX","pad":"RX","at":[-48,0],"kind":"passive"},
+        {"number":"RX","label":"RX","pad":"TX","at":[-48,24],"kind":"passive"},
+        {"number":"GND","label":"GND","pad":"GND","at":[-48,48],"kind":"passive"}
+    ]}));
+    workshop
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let mut correction = publish();
+    correction["key"]["revision"] = json!(2);
+    correction["metadata"]["verification"] = json!("unverified");
+    workshop.call("library", correction).unwrap();
+
+    let edit = json!({"op":"define_symbol","id":"J2","name":"Override","pins":[]});
+    let error = design
+        .call("apply", json!({"revision":1,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("pinned to its catalog revision"));
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"use_part","part":PART,"library_revision":2},
+                {"op":"add_component","id":"J3","part":PART,"library_revision":2},
+                {"op":"connect_pins","net":"TXD","pins":["J2.TX","J3.TX"]},
+                {"op":"place_component","id":"J3","at":[15,8],"side":"top","rotation":0}
+            ]}),
+        )
+        .unwrap();
+    let board = board_at(&project);
+    assert_eq!(board.components["J2"], old);
+    assert_eq!(board.components["J3"].library_revision, 2);
+    assert_eq!(board.components["J3"].pads["RX"].a, [15_000, 10_100]);
+    assert_eq!(
+        board.nets["TXD"],
+        ["J2.TX".to_owned(), "J3.RX".to_owned()].into()
+    );
+    let report = engine(&project, &[])
+        .call("inspect", json!({"view":"schematic"}))
+        .unwrap();
+    let report = json_at(&read_reply_path(&report, "report"));
+    assert_eq!(report["pins"]["J2.TX"]["pad"], "TX");
+    assert_eq!(report["pins"]["J3.TX"]["pad"], "RX");
+}
