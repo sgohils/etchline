@@ -258,6 +258,8 @@ pub struct Board {
     pub vias: BTreeMap<String, Via>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub locked_copper: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub automatic_copper: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -943,6 +945,7 @@ pub(crate) fn edit_with_report(
             if a == b {
                 return Err("track endpoints must differ".into());
             }
+            board.automatic_copper.remove(&format!("track/{id}"));
             unique(
                 &mut board.tracks,
                 id,
@@ -966,6 +969,7 @@ pub(crate) fn edit_with_report(
             if board.locked_copper.contains(&format!("via/{id}")) {
                 return Err(format!("unlock via/{id} before replacing it").into());
             }
+            board.automatic_copper.remove(&format!("via/{id}"));
             unique(
                 &mut board.vias,
                 id,

@@ -360,6 +360,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
         if side != next_side {
             if !board.vias.values().any(|v| v.at == a && v.net == net) {
                 let id = unique_id(&board.vias, &mut via_id);
+                board.automatic_copper.insert(format!("via/{id}"));
                 board.vias.insert(
                     id,
                     Via {
@@ -372,6 +373,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
             }
         } else if a != b {
             let id = unique_id(&board.tracks, &mut track_id);
+            board.automatic_copper.insert(format!("track/{id}"));
             board.tracks.insert(
                 id,
                 Track {
