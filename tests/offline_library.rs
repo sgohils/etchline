@@ -1,0 +1,285 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+
+use etchline::{engine::Engine, library::Catalog, project::Project};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+const PART: &str = "etchline-ref:UART-TEST-3";
+
+struct Workspace {
+    root: PathBuf,
+    retain: bool,
+}
+
+impl Workspace {
+    fn new(retain_at: Option<PathBuf>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let retain = retain_at.is_some();
+        let root = retain_at.unwrap_or_else(|| {
+            std::env::temp_dir().join(format!(
+                "etchline-library-{}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ))
+        });
+        fs::create_dir(&root).unwrap();
+        Self { root, retain }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if !self.retain {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+}
+
+fn fixture() -> Vec<Value> {
+    serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap()
+}
+
+fn publish() -> Value {
+    serde_json::from_str(include_str!("../fixtures/library/uart-publish.json")).unwrap()
+}
+
+fn json_at(path: &Path) -> Value {
+    serde_json::from_reader(File::open(path).unwrap()).unwrap()
+}
+
+fn read_reply_path(reply: &Value, field: &str) -> PathBuf {
+    reply[field].as_str().unwrap().into()
+}
+
+fn board_at(path: &Path) -> etchline::model::Board {
+    let project: Project = serde_json::from_reader(File::open(path).unwrap()).unwrap();
+    project.board(project.head()).unwrap().clone()
+}
+
+fn pack_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut reader = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+    (0..reader.len())
+        .map(|index| {
+            let mut file = reader.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            (file.name().to_owned(), bytes)
+        })
+        .collect()
+}
+
+fn cli(options: &[&str], args: &[&str]) -> Value {
+    let result = Command::new(BIN).args(options).args(args).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+fn engine(project: &Path, catalogs: &[&Path]) -> Engine {
+    Engine::new(project, None)
+        .with_catalogs(catalogs.iter().map(|path| path.to_path_buf()).collect())
+        .unwrap()
+}
+
+fn seed(engine: &Engine) {
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture()}))
+        .unwrap();
+}
+
+fn export_pack(catalog: usize, path: &Path) -> Value {
+    json!({"action":"export_pack","catalog":catalog,"path":path,"parts":[publish()["key"]]})
+}
+
+#[test]
+fn uart_reference_round_trip_through_mcp() {
+    let root = Workspace::new(std::env::var_os("ETCHLINE_LIBRARY_DEMO_DIR").map(PathBuf::from));
+    let original = root.path("original.etch");
+    let replay = root.path("replay.etch");
+    let source = root.path("source.json");
+    let fresh = root.path("fresh.json");
+    let pack = root.path("uart-library.zip");
+    let original_engine = engine(&original, &[&source]);
+    seed(&original_engine);
+    original_engine
+        .call("apply", json!({"revision":1,"route":"route"}))
+        .unwrap();
+    let mut publication = publish();
+    publication["preview"] = json!(true);
+    assert_eq!(
+        original_engine.call("library", publication).unwrap()["added"],
+        1
+    );
+    assert!(!source.exists());
+    let publish_file = root.path("publish.json");
+    fs::write(&publish_file, publish().to_string()).unwrap();
+    let published = cli(
+        &["--catalog", source.to_str().unwrap()],
+        &[
+            "library",
+            original.to_str().unwrap(),
+            publish_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(published["part"], PART);
+    assert_eq!(published["added"], 1);
+    assert_eq!(
+        original_engine.call("library", publish()).unwrap()["added"],
+        0
+    );
+    let mut export = export_pack(0, &pack);
+    export["preview"] = json!(true);
+    let preview = original_engine.call("library", export).unwrap();
+    assert!(!pack.exists());
+    let result = original_engine
+        .call("library", export_pack(0, &pack))
+        .unwrap();
+    assert_eq!(result["bytes"], preview["bytes"]);
+    let catalog_arg = ["--catalog", fresh.to_str().unwrap()];
+    let mut session = mcp::Session::spawn_with_options(
+        BIN,
+        &replay,
+        &root.path("replay-artifacts"),
+        None,
+        &catalog_arg,
+        &[],
+    );
+    let (discovery, _) = session.request("tools/list", json!({}));
+    assert!(
+        discovery["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "library")
+    );
+    let mut import = json!({"action":"import_pack","catalog":0,"path":pack,"preview":true});
+    let (preview, _) = session.tool("library", import.clone());
+    assert_eq!(preview["added"], 1);
+    assert_eq!(preview["parts"], json!([publish()["key"]]));
+    assert!(!fresh.exists());
+    import["preview"] = json!(false);
+    assert_eq!(session.tool("library", import.clone()).0["added"], 1);
+    assert_eq!(session.tool("library", import).0["added"], 0);
+    assert_eq!(Catalog::open(&fresh).unwrap().parts().len(), 1);
+    let query = json!({"queries":["UART-TEST-3"],"exact":true,"limit":1});
+    let (found, wire) = session.tool("find", query.clone());
+    assert_eq!(
+        found["results"][0]["parts"],
+        json!([{"part":PART,"library_revision":1,"catalog":0}])
+    );
+    let query_file = root.path("find.json");
+    fs::write(&query_file, query.to_string()).unwrap();
+    assert_eq!(
+        cli(
+            &catalog_arg,
+            &[
+                "find",
+                replay.to_str().unwrap(),
+                "--batch",
+                query_file.to_str().unwrap()
+            ]
+        ),
+        found
+    );
+    let payload = serde_json::to_vec(&found).unwrap().len();
+    assert!(wire <= 256, "{wire} wire bytes");
+    println!(
+        "UART pack {} bytes, find {payload} JSON bytes and {wire} MCP wire bytes",
+        result["bytes"]
+    );
+
+    let mut edits = fixture();
+    edits[1] = json!({"op":"use_part","part":PART,"library_revision":1,"catalog":0});
+    edits[4]["part"] = json!(PART);
+    for (index, pin) in [(12, "GND"), (13, "TX"), (14, "RX")] {
+        let edit = &mut edits[index];
+        let pads = edit["pads"].take();
+        edit.as_object_mut().unwrap().remove("pads");
+        edit["pins"] = pads;
+        edit["op"] = json!("connect_pins");
+        assert!(
+            edit["pins"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!("J2.{pin}")))
+        );
+    }
+    assert_eq!(
+        session.tool("apply", json!({"revision":0,"edits":edits})).0["revision"],
+        1
+    );
+    session.close();
+
+    // Reopen the native project in a new MCP process with no catalog.
+    fs::rename(&fresh, root.path("offline-catalog.json")).unwrap();
+    let mut offline = mcp::Session::spawn(BIN, &replay, &root.path("offline-artifacts"), None);
+    assert_eq!(
+        offline
+            .tool("apply", json!({"revision":1,"route":"route"}))
+            .0["revision"],
+        2
+    );
+    let original_board = board_at(&original);
+    let replay_board = board_at(&replay);
+    assert_eq!(
+        replay_board.components["J2"].pads,
+        original_board.components["J2"].pads
+    );
+    assert_eq!(replay_board.nets, original_board.nets);
+    assert_eq!(replay_board.tracks, original_board.tracks);
+    assert_eq!(replay_board.vias, original_board.vias);
+    let schematic = json!({"view":"schematic"});
+    let before = original_engine.call("inspect", schematic.clone()).unwrap();
+    let after = offline.tool("inspect", schematic).0;
+    let before = json_at(&read_reply_path(&before, "report"));
+    let after = json_at(&read_reply_path(&after, "report"));
+    for field in ["pins", "nets", "issues"] {
+        assert_eq!(before[field], after[field], "{field}");
+    }
+    assert_eq!(after["pins"]["J2.TX"]["nets"], json!(["TXD"]));
+    assert_eq!(after["pins"]["J2.RX"]["nets"], json!(["RXD"]));
+    assert_eq!(after["pins"]["J2.GND"]["nets"], json!(["GND"]));
+
+    let fab = json!({"format":"fab"});
+    let before = original_engine.call("export", fab.clone()).unwrap();
+    let after = offline.tool("export", fab).0;
+    assert_eq!(before["check_status"], "pass");
+    assert_eq!(after["check_status"], "pass");
+    let mut before = pack_files(&read_reply_path(&before, "zip"));
+    let mut after = pack_files(&read_reply_path(&after, "zip"));
+    let bom = |bytes: Vec<u8>| {
+        let text = String::from_utf8(bytes)
+            .unwrap()
+            .replace(PART, "UART-TEST-3");
+        let mut rows: Vec<_> = text.lines().map(str::to_owned).collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(
+        bom(before.remove("bom.csv").unwrap()),
+        bom(after.remove("bom.csv").unwrap())
+    );
+    assert_eq!(
+        before, after,
+        "fabrication payload excluding qualified BOM part ID"
+    );
+    offline.close();
+}
