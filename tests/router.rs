@@ -46,6 +46,75 @@ fn change(board: &mut Board, edit_json: &str) {
 }
 
 #[test]
+fn polygonal_profile_routes_and_pours_around_cutouts() {
+    let mut board = board(
+        r#"[
+      {"op":"board_profile","outer":[[0,0],[38,0],[38,17],[29,17],[29,27],[0,27],[0,0]],
+        "cutouts":[[[12,7],[17,7],[17,14],[12,14],[12,7]],[[21,18],[25,18],[25,22],[21,22],[21,18]]]},
+      {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,10],"rotation":0,"side":"top"},
+      {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[22,10],"rotation":0,"side":"top"},
+      {"op":"connect","net":"GND","pads":["R1.2","R2.1"]}
+    ]"#,
+    );
+    assert!(router::route(&mut board, "route").unwrap().is_empty());
+    assert!(board.tracks.values().any(|track| {
+        [track.a, track.b]
+            .iter()
+            .any(|p| p[1] < 7000 || p[1] > 14000)
+    }));
+    change(
+        &mut board,
+        r#"{"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[38,27],"connection":"solid"}"#,
+    );
+    let fill = etchline::pour::fill(&board).unwrap();
+    assert_eq!(fill.failure, None);
+    assert!(
+        fill.regions
+            .iter()
+            .any(|region| region.contours_um.len() >= 3)
+    );
+    assert!(geometry::check(&board).is_empty());
+    change(
+        &mut board,
+        r#"{"op":"track","id":"invalid","net":"GND","side":"top","from":[5,10],"to":[22,10],"width":0.2}"#,
+    );
+    assert!(
+        geometry::check(&board)
+            .iter()
+            .any(|issue| issue.code == "board_edge" && issue.items == ["track/invalid"])
+    );
+}
+
+#[test]
+fn design_rules_distinguish_square_and_rounded_pad_corners() {
+    let board = board(
+        r#"[
+      {"op":"outline","min":[0,0],"max":[20,15]},
+      {"op":"footprint","id":"CORNERS","revision":1,"description":"Clearance fixture","source":"Etchline",
+        "pads":{"A":{"at":[0,0],"shape":{"size":[2,2]}},
+                "B":{"at":[5,0],"shape":{"size":[2,2],"corner_radius":0.75}},
+                "C":{"at":[10,0],"diameter":1}}},
+      {"op":"place","id":"X","part":"CORNERS","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+      {"op":"connect","net":"TEST","pads":["X.C"]},
+      {"op":"track","id":"square","net":"TEST","side":"top","from":[5.97,5.97],"to":[6.1,6.1],"width":0.2},
+      {"op":"track","id":"round","net":"TEST","side":"top","from":[10.97,5.97],"to":[11.1,6.1],"width":0.2}
+    ]"#,
+    );
+    let issues = geometry::check(&board);
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == "short" && issue.items.contains(&"track/square".into()))
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|issue| !issue.items.contains(&"track/round".into())),
+        "{issues:?}"
+    );
+}
+
+#[test]
 fn reports_a_blocked_net_without_removing_copper() {
     let mut board = board(TEST_BOARD);
     change(

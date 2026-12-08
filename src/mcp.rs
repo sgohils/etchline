@@ -24,6 +24,8 @@ fn full_tools() -> Value {
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
     let name = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
+    let qualified = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}:[a-zA-Z0-9_-]{1,64}$"});
+    let part = json!({"anyOf":[name,qualified]});
     let text = json!({"type":"string"});
     let dimension = json!({"type":"number","exclusiveMinimum":0});
     let revision = json!({"type":"integer","minimum":0});
@@ -31,6 +33,20 @@ fn full_tools() -> Value {
     let side = json!({"enum":["top","bottom"]});
     let rotation = json!({"enum":[0,90,180,270]});
     let boolean = json!({"type":"boolean"});
+    let catalog = json!({"type":"integer","minimum":0,"maximum":15});
+    let verification = json!({"enum":["unverified","source_checked"]});
+    let electrical = json!({"type":"object","additionalProperties":text});
+    let key = object(
+        json!({"namespace":name,"part":name,"revision":library_rev}),
+        &["namespace", "part", "revision"],
+    );
+    let metadata = object(
+        json!({"manufacturer_part_number":text,"package":text,
+            "electrical":electrical,"verification":verification,"sources":{"type":"array",
+                "items":object(json!({"document":text,"revision":text}), &["document"])}
+        }),
+        &[],
+    );
     let endpoints =
         |kind| json!({"type":"array","minItems":1,"items":{"type":"string","description":kind}});
     let pads = endpoints("COMPONENT.PAD");
@@ -46,10 +62,21 @@ fn full_tools() -> Value {
         "mask_enabled":boolean,"paste_enabled":boolean}),
         &[],
     );
-    let pad = object(
-        json!({"at":point,"end":point,"diameter":dimension,"drill":dimension,"apertures":settings}),
-        &["at", "diameter"],
+    let slot = object(
+        json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}),
+        &["center", "width", "length"],
     );
+    let land = object(
+        json!({"size":{"type":"array","items":dimension,"minItems":2,"maxItems":2},
+        "corner_radius":{"type":"number","minimum":0},"rotation":{"type":"number"}}),
+        &["size"],
+    );
+    let mut pad = object(
+        json!({"at":point,"end":point,"diameter":dimension,"shape":land,"drill":dimension,"slot":slot,"apertures":settings}),
+        &["at"],
+    );
+    pad["oneOf"] =
+        json!([{"required":["diameter"]},{"required":["shape"],"not":{"required":["end"]}}]);
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
     let movement = json!({"id":name,"at":point,"rotation":rotation,"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
@@ -60,16 +87,20 @@ fn full_tools() -> Value {
         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],
     );
+    let contour = json!({"type":"array","minItems":4,"items":point});
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
+        edit("board_profile",json!({"outer":contour,"cutouts":{"type":"array","items":contour}}), &["outer"]),
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
-        edit("place",json!({"id":name,"part":name,"library_revision":library_rev,
+        edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
+            &["part","library_revision"]),
+        edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
             "at":point,"rotation":rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
-        edit("add_component",json!({"id":name,"part":name,"library_revision":library_rev}), &["id","part","library_revision"]),
+        edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
@@ -111,7 +142,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","assembly"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"trial_route":boolean,
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
@@ -122,7 +153,8 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
-                "pins":boolean,"source":boolean}), &[])},
+                "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
+                "package":text,"electrical":electrical,"verification":verification}), &[])},
         {"name":"apply", "description":"Apply edits or route atomically. See inspect topics edits and route.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...]"}}), &["revision"])},
@@ -146,18 +178,38 @@ fn full_tools() -> Value {
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
-                "variant":name,"stencil":boolean}), &[])}
+                "variant":name,"stencil":boolean}), &[])},
+        {"name":"library", "description":"Publish a part or preview, import and export local packs. See inspect topic library.",
+            "inputSchema":{"type":"object","oneOf":[
+                object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
+                    "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
+                    &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean}),
+                    &["action","catalog","path"]),
+                object(json!({"action":{"const":"export_pack"},"catalog":catalog,"path":text,
+                    "parts":{"type":"array","minItems":1,"maxItems":4096,"items":key},"preview":boolean}),
+                    &["action","catalog","path","parts"])
+            ]}}
     ]})
 }
 
-fn tools(full_schema: bool) -> Value {
+fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     let mut discovery = full_tools();
+    if !has_catalogs {
+        discovery["tools"]
+            .as_array_mut()
+            .expect("tools array")
+            .retain(|tool| tool["name"] != "library");
+    }
     if !full_schema {
         let tools = discovery["tools"].as_array_mut().expect("tools array");
         for tool in tools {
             match tool["name"].as_str() {
                 Some("apply") => {
                     tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
+                }
+                Some("inspect") => {
+                    tool["inputSchema"]["properties"]["movement"] = json!({"type":"object"});
                 }
                 Some("import") => {
                     let schema = &mut tool["inputSchema"];
@@ -167,6 +219,17 @@ fn tools(full_schema: bool) -> Value {
                             "format":{"enum":["kicad","netlist","dxf","svg"]},
                             "path":{"type":"string"},"options":{"type":"object"}}),
                         &["revision"],
+                    );
+                }
+                Some("library") => {
+                    tool["inputSchema"] = object(
+                        json!({"action":{"enum":["publish","import_pack","export_pack"]},
+                            "catalog":{"type":"integer"},"revision":{"type":"integer"},
+                            "component":{"type":"string"},"key":{"type":"object"},
+                            "metadata":{"type":"object"},"model":{"type":"string"},
+                            "path":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},
+                            "preview":{"type":"boolean"}}),
+                        &["action", "catalog"],
                     );
                 }
                 _ => {}
@@ -197,7 +260,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -214,6 +277,25 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
             "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture."
+        }),
+        "library" => json!({
+            "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",
+            "cli":"Run etchline --catalog PATH.json library PROJECT REQUEST.json with a request below. Run find PROJECT --batch REQUEST.json for the find example.",
+            "schema":schema("library"),
+            "find":{"queries":["UART-TEST-3"],"exact":true,"limit":1,"package":"UART-TEST-3",
+                "electrical":{"signals":"uart"},"verification":"source_checked","pins":true,"source":true,"assets":true},
+            "publish":{"action":"publish","catalog":0,"revision":1,"component":"J2",
+                "key":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1},
+                "metadata":{"package":"UART-TEST-3","electrical":{"signals":"uart"},"verification":"source_checked",
+                    "sources":[{"document":"fixtures/usb-uart.json","revision":"b6a268b"}]},"preview":true},
+            "export":{"action":"export_pack","catalog":0,"path":"uart-library.zip",
+                "parts":[{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1}],"preview":true},
+            "import":{"action":"import_pack","catalog":0,"path":"uart-library.zip","preview":true},
+            "place":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]},
+                {"op":"use_part","part":"etchline-ref:UART-TEST-3","library_revision":1,"catalog":0},
+                {"op":"place","id":"J2","part":"etchline-ref:UART-TEST-3","library_revision":1,"at":[5,8],"rotation":0,"side":"top"}]},
+            "preview":"Omit preview or set it to false to write. Import previews check the whole pack and list up to 20 entries.",
+            "models":"Set publish.model to an Etchline mesh JSON file, with units um and triangles of [x,y,height] integer vertices. A pack carries the original mesh bytes and verifies them with SHA-256. Configure a catalog imported from the pack to render the exact model."
         }),
         "ratsnest" => json!({
             "inspect":{"view":"ratsnest","net":"SDA"},
@@ -271,6 +353,18 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                     "height":1.05,"width":0.15,"align":"center"},
                 {"op":"silk_line","id":"pin-1-mark","side":"top","from":[31,12],"to":[31,12],"width":0.35}
             ]}
+        }),
+        "pad_geometry" => json!({
+            "details":"Use shape.size and an optional corner_radius for rectangular copper. Use a numeric drill for a circular bore, or slot for a plated slot. Positions are in footprint-local millimeters and rotation is clockwise in the native top view.",
+            "inspect":{"view":"pads"},
+            "example":{"op":"footprint","id":"SLOT","revision":1,"description":"Slotted terminal","source":"Example",
+                "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5],"corner_radius":0.2},
+                    "slot":{"center":[0.1,0],"width":0.8,"length":2.2,"rotation":0}}}}
+        }),
+        "board_profile" => json!({
+            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",
+            "inspect":{"view":"profile"},
+            "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
         }),
         "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
             "lookup":{"topic":"import:kicad"},
@@ -373,7 +467,7 @@ pub fn serve_with_schema(
     mut output: impl Write,
     full_schema: bool,
 ) -> Result<()> {
-    let discovery = tools(full_schema);
+    let discovery = tools(full_schema, engine.has_catalogs());
     for line in input.lines() {
         let line = line?;
         let response = match serde_json::from_str(&line) {

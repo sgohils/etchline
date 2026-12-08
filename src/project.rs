@@ -130,6 +130,11 @@ impl Project {
         {
             return Err("invalid or unsupported Etchline project".into());
         }
+        for entry in &project.revisions {
+            if let Some(profile) = &entry.board.profile {
+                profile.check_saved(entry.board.outline)?;
+            }
+        }
         Ok(project)
     }
 }

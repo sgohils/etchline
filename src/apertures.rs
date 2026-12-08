@@ -37,6 +37,22 @@ impl Settings {
         }
         Ok(())
     }
+
+    pub(crate) fn validate_library(self, width: i32, id: &str) -> Result<()> {
+        let bounds = -crate::model::LIMIT..=crate::model::LIMIT;
+        if [self.mask_expansion, self.paste_expansion]
+            .into_iter()
+            .flatten()
+            .any(|value| !bounds.contains(&value))
+        {
+            return Err(format!("aperture expansion is out of bounds for pad {id}").into());
+        }
+        self.validate_mask(width, id)?;
+        if self.paste_enabled != Some(false) && adjusted(width, self.paste_expansion).is_none() {
+            return Err(format!("invalid solder-paste aperture dimensions for pad {id}").into());
+        }
+        Ok(())
+    }
 }
 
 fn adjusted(width: i32, expansion: Option<i32>) -> Option<i32> {
@@ -92,17 +108,31 @@ fn effective(pad: &Pad) -> Settings {
 pub(crate) struct Opening {
     pub id: String,
     pub shape: Copper,
-    pub drill: Option<i32>,
+    pub bore: Option<Copper>,
 }
 
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
+    let land = pad
+        .shape
+        .map(|shape| shape.expanded((width - pad.diameter) / 2));
     Opening {
         id,
-        drill: pad.drill,
+        bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
+            pad.drill.map(|width| Copper {
+                land: None,
+                a: pad.a,
+                b: pad.a,
+                radius: f64::from(width) / 2.0,
+                side: None,
+            })
+        }),
         shape: Copper {
+            land,
             a: pad.a,
             b: pad.b,
-            radius: f64::from(width) / 2.0,
+            radius: land.map_or(f64::from(width) / 2.0, |shape| {
+                f64::from(shape.corner_radius)
+            }),
             side: Some(side),
         },
     }
@@ -117,7 +147,9 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             component
                 .pads
                 .iter()
-                .filter(move |(_, pad)| pad.drill.is_some() || pad.side == side)
+                .filter(move |(_, pad)| {
+                    pad.drill.is_some() || pad.slot.is_some() || pad.side == side
+                })
                 .filter_map(move |(pin, pad)| {
                     let settings = effective(pad);
                     if settings.mask_enabled == Some(false) {
@@ -130,7 +162,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
         .chain(board.holes.iter().map(|(id, hole)| Opening {
             id: format!("hole/{id}"),
             shape: hole_extent(hole),
-            drill: None,
+            bore: None,
         }))
 }
 
@@ -151,7 +183,7 @@ pub(crate) struct Stencil {
 }
 
 fn paste_candidate(mounting: Option<Assembly>, pad: &Pad, mechanical: bool) -> bool {
-    mounting == Some(Assembly::Smd) && pad.drill.is_none() && !mechanical
+    mounting == Some(Assembly::Smd) && pad.drill.is_none() && pad.slot.is_none() && !mechanical
 }
 
 impl Stencil {
@@ -207,17 +239,21 @@ pub(crate) fn inspect(board: &Board) -> Value {
                 let settings = effective(pad);
                 let candidate =
                     paste_candidate(mounting, pad, component.mechanical_pads.contains(pin));
-                (
-                    format!("{reference}.{pin}"),
-                    json!({
+                let mut details = json!({
                         "side": pad.side,
                         "mask_expansion_mm": millimeters(settings.mask_expansion),
                         "paste_expansion_mm": millimeters(settings.paste_expansion),
                         "mask_enabled": settings.mask_enabled.unwrap_or(true),
                         "paste_enabled": settings.paste_enabled.unwrap_or(candidate),
                         "paste_eligible": candidate && pad.side == component.side,
-                    }),
-                )
+                });
+                if let Some(shape) = pad.shape {
+                    details["land_um"] = json!({"center":pad.a,"shape":shape});
+                }
+                if let Some(slot) = pad.slot {
+                    details["slot_um"] = json!({"geometry":slot,"ends":slot.ends(),"plated":true});
+                }
+                (format!("{reference}.{pin}"), details)
             })
         })
         .collect();

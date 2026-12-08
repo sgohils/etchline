@@ -94,13 +94,14 @@ pub(super) fn boolean<'a>(
 pub(super) fn obstacle(copper: Copper, clearance: f64) -> Path {
     const STEPS: usize = 32;
     let radius = (copper.radius + clearance + 2.0) / (std::f64::consts::PI / STEPS as f64).cos();
+    let (core, len) = copper.core();
     let mut points: Vec<_> = (0..STEPS)
         .flat_map(|i| {
             let (sin, cos) = (i as f64 * std::f64::consts::TAU / STEPS as f64).sin_cos();
-            [copper.a, copper.b].map(|p| {
+            core[..len].iter().map(move |p| {
                 [
-                    p[0] + (cos * radius).round() as i32,
-                    p[1] + (sin * radius).round() as i32,
+                    p[0].round() as i32 + (cos * radius).round() as i32,
+                    p[1].round() as i32 + (sin * radius).round() as i32,
                 ]
             })
         })

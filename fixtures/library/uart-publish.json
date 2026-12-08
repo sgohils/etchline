@@ -1,0 +1,13 @@
+{
+  "action": "publish",
+  "catalog": 0,
+  "revision": 1,
+  "component": "J2",
+  "key": {"namespace": "etchline-ref", "part": "UART-TEST-3", "revision": 1},
+  "metadata": {
+    "package": "UART-TEST-3",
+    "electrical": {"signals": "uart", "pitch": "2.54 mm"},
+    "verification": "source_checked",
+    "sources": [{"document": "fixtures/usb-uart.json", "revision": "b6a268b"}]
+  }
+}

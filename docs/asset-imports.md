@@ -16,10 +16,13 @@ Apply checks the expected head revision under the project lock and commits one r
 
 Etchline reads front-side library `.kicad_mod` files with a `footprint` or legacy `module` root. The local origin is KiCad's footprint anchor and coordinates are in millimeters. File Y increases downward. KiCad pad angles are counterclockwise in the top view. Placement transforms the imported pad, hole and stroke positions with Etchline's normal side and rotation rules.
 
-- Land shapes include circles, ovals, and rounded rectangles with a corner ratio of 0.5. Copper must fit the native circle or capsule geometry at micrometer resolution.
-- Surface lands can use either outside copper face relative to the footprint's top. Plated through holes use both faces and require round pads and centered circular drills. Circular non-plated holes require a matching opening and drill diameter.
+- Land shapes include circles, ovals, rectangles, and rounded rectangles with a corner ratio from 0 to 0.5. Rectangular land dimensions, corner radius, center, and angle are saved in the native footprint and in offline library packs.
+- Plated oval drills use two dimensions and may carry a KiCad local copper offset. Etchline keeps the drill at the KiCad pad anchor and applies the offset to the copper. The slot width must be at least 0.25 mm and the land must provide a 0.125 mm annular ring. [KiCad pad format](https://dev-docs.kicad.org/en/file-formats/sexpr-intro/#_pad_drill_definition), [KiCad offset implementation](https://docs.kicad.org/doxygen/pcb__io__kicad__sexpr_8cpp_source.html)
+- Surface lands can use either outside copper face relative to the footprint's top. Plated through pads use both faces. Circular drills can use circular or rectangular lands and stay at the land center. Circular non-plated holes require a matching opening and drill diameter.
 - Front and back silk support solid lines, unfilled rectangles, and unfilled polygons. Reference, value, and other silk text are reported as omissions. Unsupported graphic shapes on silk block the import. Mechanical and fabrication drawings on other layers, paste and mask overrides, zones, and external 3D model references are outside this import.
-- Rectangular, custom and mixed-layer lands, slotted or offset drills, and geometry finer than the micrometer grid are reported as unsupported.
+- Trapezoids, chamfers, custom or per-layer pad shapes, non-plated slots, and offset circular drills are reported as unsupported.
+
+Use `inspect PROJECT --help-topic pad_geometry` for a native footprint example. A pad can have a `diameter` with an optional `end` for a circle or capsule, or a `shape` with `size`, `corner_radius`, and `rotation` for a rectangle. Use `slot` for a plated slot with footprint-local `center`, `width`, end-to-end `length`, and clockwise `rotation` in the native view. Coordinates and dimensions use millimeters to micrometer precision, and angles use degrees to millidegree precision.
 
 A unique pad number that matches the Etchline identifier rules is also its default pin identifier. Use `pin_map` to rename it or to supply a name for an empty, repeated, or invalid number. A key such as `"#3"` refers to the third pad declaration, including mechanical pads in the count. Ordinal mapping overrides number mapping. Electrical aliases must be unique. Set an entry to `null` for a plated mechanical land that has a drill and should have no electrical pin. Non-plated pads already carry mechanical intent. The native library retains the KiCad name, original pad numbers, and source attribution.
 
@@ -43,7 +46,9 @@ Net names and component and pin identifiers use letters, digits, underscores, an
 
 ## Board outlines
 
-A profile must be one closed, axis-aligned rectangular perimeter at native micrometer resolution. Etchline checks the entire connected contour, including subdivided edges. Curves, open segments, extra contours, cuts, and nonrectangular profiles fail validation.
+A profile has one closed, simple polygonal outer perimeter and may have multiple internal cutouts. Cutouts must lie fully inside the outer edge and must be separated from each other. Curves, open segments, intersecting contours, and disconnected outer boundaries block preview and application. Coordinates resolve to native integer micrometers.
+
+Use `inspect PROJECT --help-topic board_profile` for a native `apply` example. Repeat the first vertex at the end of each contour. The `outline` rectangle edit is still available as a shortcut.
 
 - SVG supports rectangles with square corners, lines, polygons, polylines, and paths using M/L/H/V/Z and their relative forms. Root width and height must be explicit absolute lengths. Supported units are mm, cm, in, px or unitless CSS pixels at 96 dpi, pt, pc, and Q. Etchline applies the root `viewBox` mapping with `preserveAspectRatio`, then group and element affine transforms in SVG order. The viewport's upper-left is native zero. Profile coordinates outside the viewport, CSS geometry, clipping, nested viewports, and references to other elements are unsupported.
 - ASCII DXF supports LINE, closed LWPOLYLINE, and closed planar POLYLINE with VERTEX/SEQEND in the ENTITIES section. Set header `$INSUNITS` to 1 (in), 2 (ft), 4 (mm), 5 (cm), 6 (m), or 13 (µm). Etchline preserves the drawing's absolute coordinates while converting from Y-up to native Y-down. Bulges, wide polylines, off-plane entities, blocks and inserts, and nonstandard extrusion are unsupported.

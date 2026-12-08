@@ -1,6 +1,6 @@
 use super::{Frame, drills, preview, publish};
 use crate::geometry;
-use crate::model::{Board, Result, Side};
+use crate::model::{Board, Point, Result, Side};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -12,6 +12,42 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('"', "&quot;")
+}
+
+fn contour_path(
+    path: &mut String,
+    contour: &[Point],
+    at: impl Fn(Point) -> [f64; 2],
+) -> Result<()> {
+    for (i, &p) in contour.iter().enumerate() {
+        let [x, y] = at(p);
+        let verb = if i == 0 { 'M' } else { 'L' };
+        write!(path, "{verb} {x} {y} ")?;
+    }
+    path.push_str("Z ");
+    Ok(())
+}
+
+fn profile(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<bool> {
+    let Some(profile) = &board.profile else {
+        return Ok(false);
+    };
+    let mut path = String::new();
+    for contour in profile.contours() {
+        contour_path(&mut path, contour, &at)?;
+    }
+    let background = preview::hex(preview::BOARD);
+    let edge = preview::hex(preview::EDGE);
+    writeln!(
+        svg,
+        r#"<path id="outline" d="{path}" fill="{background}" fill-rule="evenodd" stroke="{edge}" stroke-width="0.24"/>"#
+    )?;
+    writeln!(
+        svg,
+        r##"<defs><clipPath id="board-clip"><path d="{path}" clip-rule="evenodd"/></clipPath></defs>
+<g clip-path="url(#board-clip)">"##
+    )?;
+    Ok(true)
 }
 
 pub(crate) fn save_apertures(
@@ -35,16 +71,29 @@ pub(crate) fn save_apertures(
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
 <title>Etchline {face} solder {layer} apertures</title>
-<rect width="{width}" height="{height}" fill="#1a3433" stroke="#6f968c" stroke-width="0.24"/>
-<g id="{layer}-{face}" fill="#f7d897" stroke-linecap="round">
 "##
     );
+    let clipped = profile(&mut svg, board, at)?;
+    if !clipped {
+        writeln!(
+            svg,
+            r##"<rect width="{width}" height="{height}" fill="#1a3433" stroke="#6f968c" stroke-width="0.24"/>"##
+        )?;
+    }
+    writeln!(
+        svg,
+        r##"<g id="{layer}-{face}" fill="#f7d897" stroke-linecap="round">"##
+    )?;
     for opening in openings {
         let id = escape(&opening.id);
         let shape = opening.shape;
         let [x, y] = at(shape.a);
         let radius = mm(shape.radius);
-        if shape.a == shape.b {
+        if let Some(contour) = shape.contour() {
+            let mut d = String::new();
+            contour_path(&mut d, &contour, at)?;
+            writeln!(svg, r#"<path data-item="{id}" d="{d}"/>"#)?;
+        } else if shape.a == shape.b {
             writeln!(
                 svg,
                 r#"<circle data-item="{id}" cx="{x}" cy="{y}" r="{radius}"/>"#
@@ -58,7 +107,11 @@ pub(crate) fn save_apertures(
             )?;
         }
     }
-    svg.push_str("</g>\n</svg>\n");
+    svg.push_str("</g>\n");
+    if clipped {
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("</svg>\n");
     publish(path, svg.as_bytes())
 }
 
@@ -86,10 +139,16 @@ pub(crate) fn save(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
 <title>Etchline board {face} view</title>
 <desc>Top copper is amber and bottom copper is blue. Silkscreen is stroke artwork. The separate references group contains screen-only labels.</desc>
-<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>
 "##
     );
     let at = |p| frame.position(view.position(p)).map(mm);
+    let clipped = profile(&mut svg, board, at)?;
+    if !clipped {
+        writeln!(
+            svg,
+            r#"<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#
+        )?;
+    }
     let items = geometry::items(board);
     let fill = board
         .pour
@@ -129,7 +188,11 @@ pub(crate) fn save(
             let radius = mm(c.radius);
             let id = escape(&item.id);
             let color = preview::hex(preview::copper(item, side));
-            if c.a == c.b {
+            if let Some(contour) = c.contour() {
+                let mut d = String::new();
+                contour_path(&mut d, &contour, at)?;
+                writeln!(svg, r#"<path data-item="{id}" d="{d}" fill="{color}"/>"#)?;
+            } else if c.a == c.b {
                 writeln!(
                     svg,
                     r#"<circle data-item="{id}" cx="{x}" cy="{y}" r="{radius}" fill="{color}"/>"#
@@ -151,7 +214,7 @@ pub(crate) fn save(
         preview::hex(preview::DRILL)
     )?;
     for drill in drills(board, &items) {
-        let [x, y] = at(drill.at);
+        let [x, y] = at(drill.shape.a);
         let radius = mm(f64::from(drill.diameter) / 2.0);
         let id = escape(&drill.id);
         let plated = drill.plated;
@@ -163,10 +226,20 @@ pub(crate) fn save(
                 preview::hex(preview::NON_PLATED)
             )
         };
-        writeln!(
-            svg,
-            r#"<circle data-item="{id}" data-plated="{plated}" cx="{x}" cy="{y}" r="{radius}"{rim}/>"#
-        )?;
+        if drill.shape.a == drill.shape.b {
+            writeln!(
+                svg,
+                r#"<circle data-item="{id}" data-plated="{plated}" cx="{x}" cy="{y}" r="{radius}"{rim}/>"#
+            )?;
+        } else {
+            let [bx, by] = at(drill.shape.b);
+            let width = radius * 2.0;
+            let color = preview::hex(preview::DRILL);
+            writeln!(
+                svg,
+                r#"<line data-item="{id}" data-plated="{plated}" x1="{x}" y1="{y}" x2="{bx}" y2="{by}" stroke-width="{width}" stroke="{color}" stroke-linecap="round"/>"#
+            )?;
+        }
     }
     svg.push_str("</g>\n");
     let artwork = crate::silk::artwork(board);
@@ -254,6 +327,9 @@ pub(crate) fn save(
                 )?;
             }
         }
+        svg.push_str("</g>\n");
+    }
+    if clipped {
         svg.push_str("</g>\n");
     }
     svg.push_str("</svg>\n");

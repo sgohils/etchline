@@ -332,6 +332,7 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
         .iter()
         .flat_map(|path| segments(path))
         .map(|(a, b)| Copper {
+            land: None,
             a,
             b,
             side: Some(side),
@@ -372,6 +373,7 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
             check(
                 &item.id,
                 Copper {
+                    land: None,
                     b: copper.a,
                     radius: f64::from(drill) / 2.0,
                     ..copper

@@ -15,7 +15,7 @@ Set a footprint pad's defaults in its `apertures` object. Each placed pad inheri
 {"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}}
 ```
 
-Expansions are signed distances per edge in millimeters with micrometer precision. Etchline adjusts the diameter of a circle or the width of a capsule by twice the expansion and keeps its center or centerline fixed. Use `paste_enabled:false` to omit an eligible aperture deliberately. Use `mask_enabled:false` to omit a pad’s mask opening. A mask edit that collapses an enabled opening fails during apply. An invalid or unsupported enabled paste aperture fails opt-in stencil export and paste preview with the component and pad ID.
+Expansions are signed distances per edge in millimeters with micrometer precision. Etchline adjusts a circle diameter, capsule width, or rectangular aperture dimensions by twice the expansion and keeps its center or centerline fixed. Rounded corners change radius by the expansion, to a minimum of zero. Use `paste_enabled:false` to omit an eligible aperture deliberately. Use `mask_enabled:false` to omit a pad’s mask opening. A mask edit that collapses an enabled opening fails during apply. An invalid or unsupported enabled paste aperture fails opt-in stencil export and paste preview with the component and pad ID.
 
 Run `inspect PROJECT --pads` for the effective pad settings and `inspect PROJECT --assembly` for the saved population maps. MCP accepts the views `pads` and `assembly`. The `assembly` help topic also shows the edit and export arguments.
 
@@ -31,7 +31,7 @@ The matching MCP fabrication request is `{"format":"fab","revision":3,"variant":
 
 Stencil generation covers populated SMD pads on their component’s mounted side. Through-hole parts stay in the BOM for hand placement when populated. Bare lands and wire terminations stay in the board files and are excluded from assembly tables and paste. Vias and mechanical features have no automatic paste. A board with apertures on only one side has one paste Gerber. The manifest lists the source revision, selected variant, DNP references, emitted stencil layers, and pad IDs whose eligible apertures were explicitly disabled.
 
-Without `--variant`, all eligible parts are populated. Without `--stencil`, the ZIP contains the usual board and assembly files. Existing project files open directly. Stencil geometry uses Etchline’s circles and capsules. KiCad paste-layer assignments and margins are outside the import subset, and stencil export does not check stencil thickness or aperture spacing. Mask and paste review uses the dedicated SVGs. The board PNG and standard SVG show copper, and GLB uses a simplified mask material.
+Without `--variant`, all eligible parts are populated. Without `--stencil`, the ZIP contains the usual board and assembly files. Existing project files open directly. Stencil geometry supports circular, capsule, rectangular, and rounded-rectangular pads. KiCad paste-layer assignments and margins are outside the import subset, and stencil export does not check stencil thickness or aperture spacing. Mask and paste review uses the dedicated SVGs. The board PNG and standard SVG show copper, and GLB uses a simplified mask material.
 
 ## Rust verification
 

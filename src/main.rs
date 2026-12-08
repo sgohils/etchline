@@ -4,8 +4,9 @@ use etchline::{mcp, model::Result};
 use serde_json::json;
 use std::path::PathBuf;
 
-const USAGE: &str = "etchline <command> PROJECT\n\
+const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
+    library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
@@ -41,7 +42,12 @@ fn revision(value: &str) -> Result<u64> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut catalogs = Vec::new();
+    while let ["--catalog", path, ..] = args.as_slice() {
+        catalogs.push(PathBuf::from(path));
+        args.drain(..2);
+    }
     if args == ["--version"] {
         println!("etchline {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -58,7 +64,8 @@ fn run() -> Result<()> {
         if artifacts.len() > 1 {
             return Err(USAGE.into());
         }
-        let engine = Engine::new(*path, artifacts.first().map(PathBuf::from));
+        let engine =
+            Engine::new(*path, artifacts.first().map(PathBuf::from)).with_catalogs(catalogs)?;
         return mcp::serve_with_schema(
             &engine,
             std::io::stdin().lock(),
@@ -144,6 +151,7 @@ fn run() -> Result<()> {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
         ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
+        ["library", path, file] => ("library", *path, None, read_json(file)?),
         ["apply", path, rev, batch] => (
             "apply",
             *path,
@@ -235,6 +243,11 @@ fn run() -> Result<()> {
         ),
         _ => return Err(USAGE.into()),
     };
-    println!("{}", Engine::new(project, artifacts).call(tool, input)?);
+    println!(
+        "{}",
+        Engine::new(project, artifacts)
+            .with_catalogs(catalogs)?
+            .call(tool, input)?
+    );
     Ok(())
 }

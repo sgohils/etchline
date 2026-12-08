@@ -3,7 +3,7 @@ use crate::model::{Board, Point};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-type Hits = BTreeMap<i32, BTreeSet<Point>>;
+type Hits = BTreeMap<i32, BTreeSet<[Point; 2]>>;
 
 #[derive(Default)]
 pub struct Drills {
@@ -17,9 +17,17 @@ impl Drills {
         let mut drills = Self::default();
         for (reference, component) in &board.components {
             for (pin, pad) in &component.pads {
-                if let Some(diameter) = pad.drill {
+                if let Some(slot) = pad.slot {
+                    let mut ends = slot.ends();
+                    ends.sort_unstable();
+                    drills.plated.entry(slot.width).or_default().insert(ends);
+                } else if let Some(diameter) = pad.drill {
                     if pad.a == pad.b {
-                        drills.plated.entry(diameter).or_default().insert(pad.a);
+                        drills
+                            .plated
+                            .entry(diameter)
+                            .or_default()
+                            .insert([pad.a; 2]);
                     } else {
                         drills.unsupported.push(format!("{reference}.{pin}"));
                     }
@@ -27,14 +35,18 @@ impl Drills {
             }
         }
         for via in board.vias.values() {
-            drills.plated.entry(via.drill).or_default().insert(via.at);
+            drills
+                .plated
+                .entry(via.drill)
+                .or_default()
+                .insert([via.at; 2]);
         }
         for hole in board.holes.values() {
             drills
                 .non_plated
                 .entry(hole.diameter)
                 .or_default()
-                .insert(hole.at);
+                .insert([hole.at; 2]);
         }
         drills
     }
@@ -72,7 +84,12 @@ impl Drills {
     }
 }
 
-fn write(frame: Frame, hits: &[(&i32, &BTreeSet<Point>)], plating: &str, function: &str) -> String {
+fn write(
+    frame: Frame,
+    hits: &[(&i32, &BTreeSet<[Point; 2]>)],
+    plating: &str,
+    function: &str,
+) -> String {
     let mut output = format!("M48\n; #@! TF.FileFunction,{function}\nMETRIC\n");
     for (index, (diameter, _)) in hits.iter().enumerate() {
         writeln!(
@@ -86,9 +103,14 @@ fn write(frame: Frame, hits: &[(&i32, &BTreeSet<Point>)], plating: &str, functio
     output.push_str("%\nG05\n");
     for (index, &(_, points)) in hits.iter().enumerate() {
         writeln!(output, "T{:02}", index + 1).unwrap();
-        for point in points {
-            let [x, y] = frame.point(*point).map(mm);
-            writeln!(output, "X{x}Y{y}").unwrap();
+        for &[a, b] in points {
+            let [x, y] = frame.point(a).map(mm);
+            if a == b {
+                writeln!(output, "X{x}Y{y}").unwrap();
+            } else {
+                let [end_x, end_y] = frame.point(b).map(mm);
+                writeln!(output, "X{x}Y{y}G85X{end_x}Y{end_y}\nG05").unwrap();
+            }
         }
     }
     output.push_str("M30\n");
@@ -143,7 +165,7 @@ mod tests {
     fn continues_with_a_fresh_tool_table_after_tool_99() {
         let drills = Drills {
             plated: (250..351)
-                .map(|diameter| (diameter, BTreeSet::from([[diameter, 0]])))
+                .map(|diameter| (diameter, BTreeSet::from([[[diameter, 0]; 2]])))
                 .collect(),
             ..Drills::default()
         };

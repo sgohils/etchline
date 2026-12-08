@@ -43,6 +43,92 @@ fn asset(revision: u64, format: &str, path: &Path, preview: bool) -> Value {
 }
 
 #[test]
+fn imports_rotated_plated_slots_and_mirrors_their_offsets() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let fixture = Path::new("fixtures/imports/broader-connector.kicad_mod");
+    let preview = engine
+        .call("import", asset(0, "kicad", fixture, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    engine
+        .call("import", asset(0, "kicad", fixture, false))
+        .unwrap();
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[30,20]},
+        {"op":"place","id":"J","part":"BROADER-CONNECTOR","library_revision":1,"at":[5,10],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let pad = &board.components["J"].pads["1"];
+        let slot = pad.slot.unwrap();
+        assert_eq!(slot.center, [3000, 9000]);
+        assert_eq!(slot.ends(), [[2650, 9606], [3350, 8394]]);
+        assert_eq!((slot.width, slot.length), (800, 2200));
+        assert_eq!(pad.side, Side::Bottom);
+        assert_eq!([0, 1].map(|i| (pad.a[i] + pad.b[i]) / 2), [3013, 8777]);
+        assert!(etchline::geometry::check(board).is_empty());
+        Ok(())
+    })
+    .unwrap();
+    for (revision, rotation, side) in [(2, 0, "top"), (3, 90, "bottom")] {
+        engine
+            .call(
+                "apply",
+                json!({"revision":revision,"edits":[
+                    {"op":"move_component","id":"J","at":[5,10],"rotation":rotation,"side":side}
+                ]}),
+            )
+            .unwrap();
+    }
+    with_project(&project, false, |project| {
+        assert_eq!(
+            project.board(4)?.components["J"].pads,
+            project.board(2)?.components["J"].pads
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn invalid_plated_slots_leave_the_source_revision_unchanged() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,20]}
+            ]}),
+        )
+        .unwrap();
+    let original = fs::read(&project).unwrap();
+    for (width, length, center, diagnostic) in [
+        (0.2, 1.2, [0.0, 0.0], "minimum width"),
+        (0.8, 0.8, [0.0, 0.0], "end-to-end length"),
+        (0.8, 2.2, [1.0, 0.0], "annular ring"),
+    ] {
+        let mut request = json!({"revision":1,"preview":true,"footprint":{
+            "op":"footprint","id":"BAD","revision":1,"description":"Invalid slot","source":"Etchline",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5]},
+                "slot":{"center":center,"width":width,"length":length}}}
+        }});
+        let result = engine.call("import", request.clone()).unwrap();
+        assert_eq!(result["ready"], false, "{result}");
+        assert!(
+            result["preview"]["errors"].to_string().contains(diagnostic),
+            "{result}"
+        );
+        request["preview"] = json!(false);
+        assert!(engine.call("import", request).is_err());
+        assert_eq!(fs::read(&project).unwrap(), original);
+    }
+}
+
+#[test]
 fn checks_pin_assignments_and_revision_without_partial_writes() {
     let dir = Workspace::new();
     let project = dir.project();
@@ -218,15 +304,15 @@ fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
 }
 
 #[test]
-fn kicad_rejects_rectangular_pads_and_slots() {
+fn kicad_rejects_unsupported_pads_and_nonplated_slots() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);
     let path = dir.asset(
         "unsupported.kicad_mod",
         r#"
         (footprint "UNSUPPORTED"
-          (pad "1" smd rect (at 0 0) (size 2 1) (layers "F.Cu"))
-          (pad "2" thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu"))
+          (pad "1" smd trapezoid (at 0 0) (size 2 1) (layers "F.Cu"))
+          (pad "2" np_thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu"))
           (fp_circle (center 0 0) (end 1 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS")))
     "#,
     );

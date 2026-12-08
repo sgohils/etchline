@@ -1,0 +1,841 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+
+use etchline::{engine::Engine, library::Catalog, project::Project};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+const PART: &str = "etchline-ref:UART-TEST-3";
+
+struct Workspace {
+    root: PathBuf,
+    retain: bool,
+}
+
+impl Workspace {
+    fn new(retain_at: Option<PathBuf>) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let retain = retain_at.is_some();
+        let root = retain_at.unwrap_or_else(|| {
+            std::env::temp_dir().join(format!(
+                "etchline-library-{}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ))
+        });
+        fs::create_dir(&root).unwrap();
+        Self { root, retain }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if !self.retain {
+            fs::remove_dir_all(&self.root).unwrap();
+        }
+    }
+}
+
+fn fixture() -> Vec<Value> {
+    serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap()
+}
+
+fn publish() -> Value {
+    serde_json::from_str(include_str!("../fixtures/library/uart-publish.json")).unwrap()
+}
+
+fn json_at(path: &Path) -> Value {
+    serde_json::from_reader(File::open(path).unwrap()).unwrap()
+}
+
+fn read_reply_path(reply: &Value, field: &str) -> PathBuf {
+    reply[field].as_str().unwrap().into()
+}
+
+fn board_at(path: &Path) -> etchline::model::Board {
+    let project: Project = serde_json::from_reader(File::open(path).unwrap()).unwrap();
+    project.board(project.head()).unwrap().clone()
+}
+
+fn pack_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut reader = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
+    (0..reader.len())
+        .map(|index| {
+            let mut file = reader.by_index(index).unwrap();
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).unwrap();
+            (file.name().to_owned(), bytes)
+        })
+        .collect()
+}
+
+fn cli(options: &[&str], args: &[&str]) -> Value {
+    let result = Command::new(BIN).args(options).args(args).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+fn engine(project: &Path, catalogs: &[&Path]) -> Engine {
+    Engine::new(project, None)
+        .with_catalogs(catalogs.iter().map(|path| path.to_path_buf()).collect())
+        .unwrap()
+}
+
+fn seed(engine: &Engine) {
+    engine
+        .call("apply", json!({"revision":0,"edits":fixture()}))
+        .unwrap();
+}
+
+fn export_pack(catalog: usize, path: &Path) -> Value {
+    json!({"action":"export_pack","catalog":catalog,"path":path,"parts":[publish()["key"]]})
+}
+
+#[test]
+fn slotted_rectangular_lands_survive_pack_and_offline_placement() {
+    let root = Workspace::new(None);
+    let source = root.path("source.json");
+    let destination = root.path("destination.json");
+    let original = root.path("source.etch");
+    let replay = root.path("offline.etch");
+    let pack = root.path("connector.zip");
+    let importer = engine(&original, &[&source]);
+    importer
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad",
+        "path":"fixtures/imports/broader-connector.kicad_mod"}),
+        )
+        .unwrap();
+    let placement = json!({"op":"place","id":"J","part":"BROADER-CONNECTOR","library_revision":1,
+        "at":[8,13],"rotation":90,"side":"bottom"});
+    importer
+        .call("apply", json!({"revision":1,"edits":[placement]}))
+        .unwrap();
+    let key = json!({"namespace":"verify","part":"BROADER-CONNECTOR","revision":1});
+    importer
+        .call(
+            "library",
+            json!({"action":"publish","catalog":0,"revision":2,"component":"J",
+        "key":key,"metadata":{"package":"BROADER-CONNECTOR","verification":"source_checked",
+        "sources":[{"document":"fixtures/imports/broader-connector.kicad_mod"}]}}),
+        )
+        .unwrap();
+    importer
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,"path":pack,"parts":[key]}),
+        )
+        .unwrap();
+    let offline = engine(&replay, &[&destination]);
+    assert_eq!(
+        offline
+            .call(
+                "library",
+                json!({"action":"import_pack","catalog":0,"path":pack})
+            )
+            .unwrap()["added"],
+        1
+    );
+    let mut placement = placement;
+    placement["part"] = json!("verify:BROADER-CONNECTOR");
+    offline.call("apply", json!({"revision":0,"edits":[
+        {"op":"use_part","part":"verify:BROADER-CONNECTOR","library_revision":1,"catalog":0},
+        placement
+    ]})).unwrap();
+    assert_eq!(
+        board_at(&replay).components["J"].pads,
+        board_at(&original).components["J"].pads
+    );
+}
+
+#[test]
+fn uart_reference_round_trip_through_mcp() {
+    let root = Workspace::new(std::env::var_os("ETCHLINE_LIBRARY_DEMO_DIR").map(PathBuf::from));
+    let original = root.path("original.etch");
+    let replay = root.path("replay.etch");
+    let source = root.path("source.json");
+    let fresh = root.path("fresh.json");
+    let pack = root.path("uart-library.zip");
+    let original_engine = engine(&original, &[&source]);
+    seed(&original_engine);
+    original_engine
+        .call("apply", json!({"revision":1,"route":"route"}))
+        .unwrap();
+    let mut publication = publish();
+    publication["preview"] = json!(true);
+    assert_eq!(
+        original_engine.call("library", publication).unwrap()["added"],
+        1
+    );
+    assert!(!source.exists());
+    let publish_file = root.path("publish.json");
+    fs::write(&publish_file, publish().to_string()).unwrap();
+    let published = cli(
+        &["--catalog", source.to_str().unwrap()],
+        &[
+            "library",
+            original.to_str().unwrap(),
+            publish_file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(published["part"], PART);
+    assert_eq!(published["added"], 1);
+    assert_eq!(
+        original_engine.call("library", publish()).unwrap()["added"],
+        0
+    );
+    let mut export = export_pack(0, &pack);
+    export["preview"] = json!(true);
+    let preview = original_engine.call("library", export).unwrap();
+    assert!(!pack.exists());
+    let result = original_engine
+        .call("library", export_pack(0, &pack))
+        .unwrap();
+    assert_eq!(result["bytes"], preview["bytes"]);
+    let catalog_arg = ["--catalog", fresh.to_str().unwrap()];
+    let mut session = mcp::Session::spawn_with_options(
+        BIN,
+        &replay,
+        &root.path("replay-artifacts"),
+        None,
+        &catalog_arg,
+        &[],
+    );
+    let (discovery, _) = session.request("tools/list", json!({}));
+    assert!(
+        discovery["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "library")
+    );
+    let mut import = json!({"action":"import_pack","catalog":0,"path":pack,"preview":true});
+    let (preview, _) = session.tool("library", import.clone());
+    assert_eq!(preview["added"], 1);
+    assert_eq!(preview["parts"], json!([publish()["key"]]));
+    let import_file = root.path("import-preview.json");
+    fs::write(&import_file, import.to_string()).unwrap();
+    assert_eq!(
+        cli(
+            &catalog_arg,
+            &[
+                "library",
+                replay.to_str().unwrap(),
+                import_file.to_str().unwrap()
+            ],
+        ),
+        preview
+    );
+    assert!(!fresh.exists());
+    import["preview"] = json!(false);
+    assert_eq!(session.tool("library", import.clone()).0["added"], 1);
+    assert_eq!(session.tool("library", import).0["added"], 0);
+    assert_eq!(Catalog::open(&fresh).unwrap().parts().len(), 1);
+    let query = json!({"queries":["UART-TEST-3"],"exact":true,"limit":1});
+    let (found, wire) = session.tool("find", query.clone());
+    assert_eq!(
+        found["results"][0]["parts"],
+        json!([{"part":PART,"library_revision":1,"catalog":0}])
+    );
+    let query_file = root.path("find.json");
+    fs::write(&query_file, query.to_string()).unwrap();
+    assert_eq!(
+        cli(
+            &catalog_arg,
+            &[
+                "find",
+                replay.to_str().unwrap(),
+                "--batch",
+                query_file.to_str().unwrap()
+            ]
+        ),
+        found
+    );
+    let payload = serde_json::to_vec(&found).unwrap().len();
+    assert!(wire <= 256, "{wire} wire bytes");
+    println!(
+        "UART pack {} bytes, find {payload} JSON bytes and {wire} MCP wire bytes",
+        result["bytes"]
+    );
+
+    let mut edits = fixture();
+    edits[1] = json!({"op":"use_part","part":PART,"library_revision":1,"catalog":0});
+    edits[4]["part"] = json!(PART);
+    for (index, pin) in [(12, "GND"), (13, "TX"), (14, "RX")] {
+        let edit = &mut edits[index];
+        let pads = edit["pads"].take();
+        edit.as_object_mut().unwrap().remove("pads");
+        edit["pins"] = pads;
+        edit["op"] = json!("connect_pins");
+        assert!(
+            edit["pins"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!("J2.{pin}")))
+        );
+    }
+    assert_eq!(
+        session.tool("apply", json!({"revision":0,"edits":edits})).0["revision"],
+        1
+    );
+    session.close();
+
+    // Reopen the native project in a new MCP process with no catalog.
+    fs::rename(&fresh, root.path("offline-catalog.json")).unwrap();
+    let mut offline = mcp::Session::spawn(BIN, &replay, &root.path("offline-artifacts"), None);
+    assert_eq!(
+        offline
+            .tool("apply", json!({"revision":1,"route":"route"}))
+            .0["revision"],
+        2
+    );
+    let original_board = board_at(&original);
+    let replay_board = board_at(&replay);
+    assert_eq!(
+        replay_board.components["J2"].pads,
+        original_board.components["J2"].pads
+    );
+    assert_eq!(replay_board.nets, original_board.nets);
+    assert_eq!(replay_board.tracks, original_board.tracks);
+    assert_eq!(replay_board.vias, original_board.vias);
+    let schematic = json!({"view":"schematic"});
+    let before = original_engine.call("inspect", schematic.clone()).unwrap();
+    let after = offline.tool("inspect", schematic).0;
+    let before = json_at(&read_reply_path(&before, "report"));
+    let after = json_at(&read_reply_path(&after, "report"));
+    for field in ["pins", "nets", "issues"] {
+        assert_eq!(before[field], after[field], "{field}");
+    }
+    assert_eq!(after["pins"]["J2.TX"]["nets"], json!(["TXD"]));
+    assert_eq!(after["pins"]["J2.RX"]["nets"], json!(["RXD"]));
+    assert_eq!(after["pins"]["J2.GND"]["nets"], json!(["GND"]));
+
+    let fab = json!({"format":"fab"});
+    let before = original_engine.call("export", fab.clone()).unwrap();
+    let after = offline.tool("export", fab).0;
+    assert_eq!(before["check_status"], "pass");
+    assert_eq!(after["check_status"], "pass");
+    let mut before = pack_files(&read_reply_path(&before, "zip"));
+    let mut after = pack_files(&read_reply_path(&after, "zip"));
+    let bom = |bytes: Vec<u8>| {
+        let text = String::from_utf8(bytes)
+            .unwrap()
+            .replace(PART, "UART-TEST-3");
+        let mut rows: Vec<_> = text.lines().map(str::to_owned).collect();
+        rows.sort();
+        rows
+    };
+    assert_eq!(
+        bom(before.remove("bom.csv").unwrap()),
+        bom(after.remove("bom.csv").unwrap())
+    );
+    assert_eq!(
+        before, after,
+        "fabrication payload excluding qualified BOM part ID"
+    );
+    offline.close();
+}
+
+#[test]
+fn conflicting_pack_and_concurrent_writes_preserve_committed_revisions() {
+    let root = Workspace::new(None);
+    let project = root.path("board.etch");
+    let target = root.path("target.json");
+    let other = root.path("other.json");
+    let pack = root.path("conflict.zip");
+    let engine = engine(&project, &[&target, &other]);
+    seed(&engine);
+    engine.call("library", publish()).unwrap();
+    let snapshot = fs::read(&target).unwrap();
+    let mut unequal = publish();
+    unequal["metadata"]["package"] = json!("DIFFERENT");
+    let error = engine.call("library", unequal.clone()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("revision conflict for etchline-ref:UART-TEST-3@1")
+    );
+    assert_eq!(fs::read(&target).unwrap(), snapshot);
+    unequal["catalog"] = json!(1);
+    engine.call("library", unequal.clone()).unwrap();
+    let mut novel = unequal;
+    novel["key"]["namespace"] = json!("aaa");
+    engine.call("library", novel.clone()).unwrap();
+    let mut export = export_pack(1, &pack);
+    export["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(novel["key"].clone());
+    engine.call("library", export).unwrap();
+    for preview in [true, false] {
+        let error = engine
+            .call(
+                "library",
+                json!({
+                    "action":"import_pack","catalog":0,"path":pack,"preview":preview
+                }),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("revision conflict"));
+        assert_eq!(fs::read(&target).unwrap(), snapshot);
+    }
+
+    // Independent processes acquire the same catalog lock before merging.
+    let mut writers = Vec::new();
+    for revision in [2, 3, 4, 2] {
+        let mut request = publish();
+        request["key"]["revision"] = json!(revision);
+        let path = root.path(&format!("publish-{}.json", writers.len()));
+        fs::write(&path, request.to_string()).unwrap();
+        writers.push(
+            Command::new(BIN)
+                .args(["--catalog", target.to_str().unwrap(), "library"])
+                .arg(&project)
+                .arg(path)
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let added: u64 = writers
+        .into_iter()
+        .map(|child| {
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["added"]
+                .as_u64()
+                .unwrap()
+        })
+        .sum();
+    assert_eq!(added, 3);
+    let catalog = Catalog::open(&target).unwrap();
+    let revisions: Vec<_> = catalog
+        .parts()
+        .iter()
+        .map(|part| part.key.revision)
+        .collect();
+    assert_eq!(revisions, [1, 2, 3, 4]);
+}
+
+#[test]
+fn publication_validates_geometry_mapping_provenance_and_model_units() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let project = root.path("board.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut request = publish();
+    let missing = root.path("missing-model.json");
+    request["model"] = json!(missing);
+    let error = design.call("library", request.clone()).unwrap_err();
+    assert!(error.to_string().contains("cannot open model"));
+    fs::write(&missing, r#"{"units":"mm","triangles":[]}"#).unwrap();
+    let error = design.call("library", request.clone()).unwrap_err();
+    assert!(error.to_string().contains("expected `um`"));
+    request.as_object_mut().unwrap().remove("model");
+
+    request["metadata"]["sources"] = json!([]);
+    let error = design.call("library", request).unwrap_err();
+    assert!(error.to_string().contains("source_checked requires"));
+    let mut request = publish();
+    let mut revision = 1;
+    for (pads, expected) in [
+        (["ABSENT", "RX", "GND"], "missing or non-electrical pad"),
+        (["RX", "RX", "GND"], "multiple symbol pins map to pad RX"),
+        (["TX", "RX", ""], "electrical pad GND has no symbol pin"),
+    ] {
+        let pins = ["TX", "RX", "GND"].into_iter().zip(pads)
+            .filter(|(_, pad)| !pad.is_empty())
+            .enumerate().map(|(row, (pin, pad))| {
+                json!({"number":pin,"label":pin,"pad":pad,"at":[-48,row * 24],"kind":"passive"})
+            }).collect::<Vec<_>>();
+        design
+            .call(
+                "apply",
+                json!({"revision":revision,"edits":[
+                    {"op":"define_symbol","id":"J2","name":"Invalid UART symbol","pins":pins}
+                ]}),
+            )
+            .unwrap();
+        revision += 1;
+        request["revision"] = json!(revision);
+        let error = design.call("library", request.clone()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+    assert!(!catalog.exists());
+
+    let bad = root.path("bad-geometry.etch");
+    let bad = engine(&bad, &[&catalog]);
+    let mut edits = fixture();
+    edits[1]["pads"]["TX"]["drill"] = json!(2);
+    bad.call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let error = bad.call("library", publish()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("invalid footprint geometry for pad TX")
+    );
+    assert!(!catalog.exists());
+
+    let mut pins = vec![json!({"number":"NC","label":"NC","at":[48,0],"kind":"no_connect"})];
+    pins.extend(["TX", "RX", "GND"].into_iter().enumerate().map(
+        |(row, pin)| json!({"number":pin,"label":pin,"pad":pin,"at":[-48,row*24],"kind":"passive"}),
+    ));
+    design
+        .call(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"define_symbol","id":"J2","name":"UART with no-connect marker","pins":pins}
+            ]}),
+        )
+        .unwrap();
+    request["revision"] = json!(revision + 1);
+    design.call("library", request).unwrap();
+    let report = design.call("inspect", json!({"view":"schematic"})).unwrap();
+    let report = json_at(&read_reply_path(&report, "report"));
+    assert_eq!(report["issues"], json!([]));
+    assert_eq!(
+        report["pins"]["J2.NC"],
+        json!({"pad":null,"no_connect":true,"nets":[]})
+    );
+}
+
+#[test]
+fn model_pack_preserves_exact_bytes_and_falls_back_when_asset_is_missing() {
+    let root = Workspace::new(None);
+    let original = root.path("original.etch");
+    let replay = root.path("model.etch");
+    let source = root.path("source.json");
+    let fresh = root.path("fresh.json");
+    let pack = root.path("model-library.zip");
+    let design = engine(&original, &[&source]);
+    seed(&design);
+    let mut request = publish();
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    request["model"] = json!(model);
+    design.call("library", request).unwrap();
+    design.call("library", export_pack(0, &pack)).unwrap();
+    let files = pack_files(&pack);
+    let members: Vec<_> = files
+        .iter()
+        .filter(|(name, _)| name.starts_with("models/"))
+        .collect();
+    assert_eq!(members.len(), 1);
+    assert_eq!(members[0].1, &fs::read(&model).unwrap());
+
+    let client = engine(&replay, &[&fresh]);
+    let import = json!({"action":"import_pack","catalog":0,"path":pack});
+    client.call("library", import.clone()).unwrap();
+    client.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"bottom","rotation":90}
+    ]})).unwrap();
+    let query = json!({"queries":[PART],"exact":true,"assets":true});
+    let status = |client: &Engine| {
+        client.call("find", query.clone()).unwrap()["results"][0]["parts"][0]["model"]["status"]
+            .clone()
+    };
+    assert_eq!(status(&client), "available");
+    let export = |client: &Engine| client.call("export", json!({"format":"glb"})).unwrap();
+    let exact = export(&client);
+    let report = json_at(&read_reply_path(&exact, "report"));
+    assert_eq!(report["exact_component_models"], json!(["J2"]));
+    assert_eq!(report["missing_component_models"], json!([]));
+    let glb = gltf::Gltf::open(read_reply_path(&exact, "glb")).unwrap();
+    let mesh = glb
+        .nodes()
+        .find(|node| node.name() == Some("bottom/body/J2"))
+        .unwrap()
+        .mesh()
+        .unwrap();
+    let primitive = mesh.primitives().next().unwrap();
+    let positions: Vec<_> = primitive
+        .reader(|_| glb.blob.as_deref())
+        .read_positions()
+        .unwrap()
+        .collect();
+    assert_eq!(positions.len(), 12);
+    for (axis, expected) in [0.0054_f32, -0.000835, 0.0085].into_iter().enumerate() {
+        assert!(
+            (positions[0][axis] - expected).abs() < 1e-8,
+            "{positions:?}"
+        );
+    }
+
+    let mut missing = json_at(&fresh);
+    missing["catalog"]["models"] = json!({});
+    fs::write(&fresh, missing.to_string()).unwrap();
+    assert_eq!(status(&client), "missing");
+    let fallback = json_at(&read_reply_path(&export(&client), "report"));
+    assert_eq!(fallback["missing_component_models"], json!(["J2"]));
+    assert_eq!(fallback["approximate_component_bodies"], json!(["J2"]));
+    assert!(fallback.get("exact_component_models").is_none());
+    assert_eq!(client.call("library", import).unwrap()["added"], 0);
+    assert_eq!(status(&client), "available");
+    assert_eq!(status(&engine(&replay, &[])), "missing");
+}
+
+#[test]
+fn new_revision_preserves_an_existing_parts_geometry_and_symbol_mapping() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let source = engine(&root.path("original.etch"), &[&catalog]);
+    seed(&source);
+    source.call("library", publish()).unwrap();
+
+    let project = root.path("placed.etch");
+    let design = engine(&project, &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0}
+    ]})).unwrap();
+    let old = board_at(&project).components["J2"].clone();
+
+    let workshop = engine(&root.path("correction.etch"), &[&catalog]);
+    let mut edits = fixture();
+    edits[1]["pads"]["RX"]["at"] = json!([0, 2.1]);
+    edits.push(json!({"op":"define_symbol","id":"J2","name":"UART revised",
+    "pins":[
+        {"number":"TX","label":"TX","pad":"RX","at":[-48,0],"kind":"passive"},
+        {"number":"RX","label":"RX","pad":"TX","at":[-48,24],"kind":"passive"},
+        {"number":"GND","label":"GND","pad":"GND","at":[-48,48],"kind":"passive"}
+    ]}));
+    workshop
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let mut correction = publish();
+    correction["key"]["revision"] = json!(2);
+    correction["metadata"]["verification"] = json!("unverified");
+    workshop.call("library", correction).unwrap();
+
+    let edit = json!({"op":"define_symbol","id":"J2","name":"Override","pins":[]});
+    let error = design
+        .call("apply", json!({"revision":1,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("pinned to its catalog revision"));
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"use_part","part":PART,"library_revision":2},
+                {"op":"add_component","id":"J3","part":PART,"library_revision":2},
+                {"op":"connect_pins","net":"TXD","pins":["J2.TX","J3.TX"]},
+                {"op":"place_component","id":"J3","at":[15,8],"side":"top","rotation":0}
+            ]}),
+        )
+        .unwrap();
+    let board = board_at(&project);
+    assert_eq!(board.components["J2"], old);
+    assert_eq!(board.components["J3"].library_revision, 2);
+    assert_eq!(board.components["J3"].pads["RX"].a, [15_000, 10_100]);
+    assert_eq!(
+        board.nets["TXD"],
+        ["J2.TX".to_owned(), "J3.RX".to_owned()].into()
+    );
+    let report = engine(&project, &[])
+        .call("inspect", json!({"view":"schematic"}))
+        .unwrap();
+    let report = json_at(&read_reply_path(&report, "report"));
+    assert_eq!(report["pins"]["J2.TX"]["pad"], "TX");
+    assert_eq!(report["pins"]["J3.TX"]["pad"], "RX");
+}
+
+#[test]
+fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
+    let root = Workspace::new(None);
+    let first = root.path("first.json");
+    let second = root.path("second.json");
+    let project = root.path("source.etch");
+    let catalogs = [&*first, &*second];
+    let design = engine(&project, &catalogs);
+    seed(&design);
+    let mut request = publish();
+    request["metadata"]["manufacturer_part_number"] = json!("REF-UART-3");
+    design.call("library", request.clone()).unwrap();
+    request["catalog"] = json!(1);
+    request["metadata"]["package"] = json!("TERMINAL-3");
+    request["metadata"]["verification"] = json!("unverified");
+    design.call("library", request).unwrap();
+    let query = json!({"queries":["REF-UART-3"],"limit":1,"exact":true});
+    let ambiguous = design.call("find", query.clone()).unwrap();
+    assert_eq!(ambiguous["results"][0]["ambiguous"], true);
+    assert_eq!(ambiguous["results"][0]["matching_catalogs"], json!([0, 1]));
+    assert_eq!(ambiguous["results"][0]["parts"][0]["catalog"], 0);
+    assert_eq!(design.call("find", query).unwrap(), ambiguous);
+
+    let found = design
+        .call(
+            "find",
+            json!({
+                "queries":[" ref-uart-3 "],"exact":true,"limit":1,"package":"terminal-3",
+                "electrical":{"signals":"UART","pitch":"2.54 mm"},"verification":"unverified",
+                "pins":true,"source":true,"assets":true
+            }),
+        )
+        .unwrap();
+    let result = &found["results"][0];
+    assert!(result.get("ambiguous").is_none());
+    let part = &result["parts"][0];
+    assert_eq!(part["catalog"], 1);
+    assert_eq!(part["pins"][0]["pad"], "TX");
+    assert_eq!(part["metadata"]["sources"][0]["revision"], "b6a268b");
+    assert_eq!(part["model"]["status"], "none");
+    let found = design
+        .call(
+            "find",
+            json!({
+                "queries":["FT232RL","UART-TEST-3"],"exact":true,"limit":5
+            }),
+        )
+        .unwrap();
+    assert_eq!(found["results"][0]["parts"][0]["part"], "FT232RL");
+    assert_eq!(found["results"][1]["parts"][0]["part"], "UART-TEST-3");
+    assert_eq!(found["results"][1]["parts"][1]["part"], PART);
+
+    let project = root.path("blank.etch");
+    let client = engine(&project, &catalogs);
+    let mut edit = json!({"op":"use_part","part":PART,"library_revision":1});
+    let error = client
+        .call("apply", json!({"revision":0,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("ambiguous catalog part"));
+    assert!(!project.exists());
+    edit["catalog"] = json!(1);
+    client
+        .call("apply", json!({"revision":0,"edits":[edit]}))
+        .unwrap();
+    assert_eq!(
+        board_at(&project).library[PART][&1].metadata.package,
+        "TERMINAL-3"
+    );
+    edit["catalog"] = json!(0);
+    let error = client
+        .call("apply", json!({"revision":1,"edits":[edit]}))
+        .unwrap_err();
+    assert!(error.to_string().contains("project revision conflict"));
+}
+
+#[test]
+fn malformed_packs_leave_existing_catalog_untouched() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let source = engine(&root.path("board.etch"), &[&catalog]);
+    seed(&source);
+    let mut request = publish();
+    request["model"] =
+        json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json"));
+    source.call("library", request).unwrap();
+    let pack = root.path("valid.zip");
+    source.call("library", export_pack(0, &pack)).unwrap();
+    let snapshot = fs::read(&catalog).unwrap();
+    let files = pack_files(&pack);
+    let member = "parts/0000.json";
+    let model = files
+        .keys()
+        .find(|file| file.starts_with("models/"))
+        .unwrap();
+    let bad = root.path("invalid.zip");
+    let reject = |expected: &str| {
+        for preview in [false, true] {
+            let error = source
+                .call(
+                    "library",
+                    json!({"action":"import_pack","catalog":0,"path":bad,"preview":preview}),
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+            assert_eq!(fs::read(&catalog).unwrap(), snapshot);
+        }
+    };
+    let write_zip = |modified: BTreeMap<String, Vec<u8>>| {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(File::create(&bad).unwrap());
+        for (name, data) in modified {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&data).unwrap();
+        }
+        zip.finish().unwrap();
+    };
+    let mut modified = files.clone();
+    modified.get_mut(member).unwrap()[0] = b' ';
+    write_zip(modified);
+    reject("SHA-256 mismatch");
+    let mut modified = files.clone();
+    modified.remove(model);
+    write_zip(modified);
+    reject("missing or unexpected members");
+    let mut modified = files.clone();
+    let escaped = modified.remove(member).unwrap();
+    modified.insert("../outside.json".into(), escaped);
+    write_zip(modified);
+    reject("pack member parts/0000.json");
+    assert!(!root.path("outside.json").exists());
+    let mut modified = files.clone();
+    let mut manifest: Value = serde_json::from_slice(&modified["manifest.json"]).unwrap();
+    manifest["parts"][0]["key"]["revision"] = json!(99);
+    modified.insert(
+        "manifest.json".into(),
+        serde_json::to_vec(&manifest).unwrap(),
+    );
+    write_zip(modified);
+    reject("part identity differs from manifest");
+
+    let mut bytes = fs::read(&pack).unwrap();
+    let offset = {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        usize::try_from(archive.by_name(member).unwrap().header_start()).unwrap() + 30
+    };
+    assert_eq!(&bytes[offset..offset + member.len()], member.as_bytes());
+    bytes[offset..offset + member.len()].copy_from_slice(b"../outside.json");
+    fs::write(&bad, &bytes).unwrap();
+    reject("invalid local ZIP member");
+}
+
+#[test]
+fn project_and_artifact_paths_cannot_overwrite_configured_catalogs() {
+    let root = Workspace::new(None);
+    let project = root.path("board.etch");
+    let catalog = root.path("board-r1.glb");
+    let design = Engine::new(&project, Some(root.root.clone()))
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    seed(&design);
+    design.call("library", publish()).unwrap();
+    let snapshot = fs::read(&catalog).unwrap();
+    let error = design.call("export", json!({"format":"glb"})).unwrap_err();
+    assert!(error.to_string().contains("overlaps a catalog"));
+    let error = design
+        .call("library", export_pack(0, &root.path("board-r1.glb.lock")))
+        .unwrap_err();
+    assert!(error.to_string().contains("overlaps a catalog"));
+    assert_eq!(fs::read(&catalog).unwrap(), snapshot);
+    let pending = root.path("board.etch.pending");
+    assert!(
+        Engine::new(&project, None)
+            .with_catalogs(vec![pending])
+            .is_err()
+    );
+}

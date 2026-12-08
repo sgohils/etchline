@@ -73,6 +73,12 @@ fn closed(groups: &[Group<'_>]) -> Result<()> {
 }
 
 fn entity(kind: &str, groups: &[Group<'_>], segments: &mut Vec<Segment>) -> Result<()> {
+    if matches!(kind, "ARC" | "CIRCLE" | "ELLIPSE" | "SPLINE") {
+        return Err(format!(
+            "unsupported DXF outline entity {kind}: curved contours are unsupported"
+        )
+        .into());
+    }
     if !matches!(kind, "LINE" | "LWPOLYLINE") {
         return Err("unsupported DXF outline entity".into());
     }

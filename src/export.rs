@@ -44,7 +44,11 @@ impl Raster {
     }
 
     fn shape(&mut self, copper: Copper, color: [u8; 3]) {
-        self.paint(copper, color, 0.75);
+        if let Some(contour) = copper.contour() {
+            self.region(&[contour], color);
+        } else {
+            self.paint(copper, color, 0.75);
+        }
     }
 
     fn paint(&mut self, copper: Copper, color: Color, min_radius: f64) {
@@ -198,12 +202,27 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         [ax.min(bx), y0, ax.max(bx), y1]
     };
     let [x0, y0, x1, y1] = bounds(&canvas, outline);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
-            canvas.pixel(x, y, if edge { preview::EDGE } else { preview::BOARD });
+    let profile_mask = if let Some(profile) = &board.profile {
+        let contours: Vec<_> = profile.contours().map(<[Point]>::to_vec).collect();
+        canvas.region(&contours, preview::BOARD);
+        Some(
+            canvas
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&pixel| pixel == preview::BOARD)
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
+                canvas.pixel(x, y, if edge { preview::EDGE } else { preview::BOARD });
+            }
         }
-    }
+        None
+    };
     for rect in board.keepouts.values() {
         let [left, top, right, bottom] = bounds(&canvas, *rect);
         for y in top.max(y0)..=bottom.min(y1) {
@@ -233,18 +252,13 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
             canvas.shape(item.copper, preview::copper(item, side));
         }
     }
-    for item in items.iter().filter(|item| item.drill.is_some()) {
+    for (item, bore) in items.iter().filter_map(|item| Some((item, item.bore()?))) {
         canvas.shape(item.copper, preview::copper(item, Side::Top));
-        canvas.shape(
-            Copper {
-                radius: f64::from(item.drill.unwrap_or_default()) / 2.0,
-                ..item.copper
-            },
-            preview::DRILL,
-        );
+        canvas.shape(bore, preview::DRILL);
     }
     for hole in board.holes.values() {
         let bore = Copper {
+            land: None,
             a: hole.at,
             b: hole.at,
             side: None,
@@ -252,6 +266,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         };
         canvas.shape(
             Copper {
+                land: None,
                 radius: bore.radius + 1.0 / scale,
                 ..bore
             },
@@ -268,6 +283,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         for line in silk().filter(|line| line.side == side) {
             canvas.paint(
                 Copper {
+                    land: None,
                     a: line.a,
                     b: line.b,
                     radius: f64::from(line.width) / 2.0,
@@ -304,6 +320,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                 for dash in 0..span {
                     canvas.shape(
                         Copper {
+                            land: None,
                             a: interpolate(dash * 3),
                             b: interpolate(dash * 3 + 2),
                             radius: 60.0,
@@ -312,6 +329,25 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                         [240, 169, 255],
                     );
                 }
+            }
+        }
+    }
+    if let (Some(profile), Some(mask)) = (&board.profile, profile_mask) {
+        for (a, b) in profile.contours().flat_map(crate::profile::edges) {
+            canvas.shape(
+                Copper {
+                    land: None,
+                    a,
+                    b,
+                    radius: 1.5 / scale,
+                    side: None,
+                },
+                preview::EDGE,
+            );
+        }
+        for (pixel, inside) in canvas.pixels.as_chunks_mut::<3>().0.iter_mut().zip(mask) {
+            if !inside {
+                pixel.copy_from_slice(&preview::SURROUND);
             }
         }
     }

@@ -68,16 +68,14 @@ impl Variant {
 }
 
 pub(crate) fn classification<'a>(
-    board: &Board,
+    board: &'a Board,
     component: &'a Component,
 ) -> (Option<Assembly>, &'a str) {
     let part = component.part.as_str();
     let revision = component.library_revision;
-    if let Some(footprint) = board
-        .custom
-        .get(part)
-        .and_then(|revisions| revisions.get(&revision))
-    {
+    if let Some(saved) = board.library_part(part, revision) {
+        (saved.footprint.assembly, &saved.metadata.package)
+    } else if let Some(footprint) = board.local_footprint(part, revision) {
         (footprint.assembly, part)
     } else if let Some((mounting, package)) = parts::assembly(part, revision) {
         (Some(mounting), package)

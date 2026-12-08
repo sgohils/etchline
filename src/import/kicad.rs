@@ -6,6 +6,7 @@ use crate::model::{
     Assembly, Body, Footprint, FootprintGeometry, MechanicalHole, PadSpec, Rect, RectInput, Result,
     Side, SilkLine, id, point, size,
 };
+use crate::pad_geometry::{Slot, angle, rotated};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,18 +57,18 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
     let kind = atom(group, 2)?;
     let shape = atom(group, 3)?;
     let at = field(node, "at")?;
-    let center = xy(at)?;
+    let anchor = point(xy(at)?)?;
     if !(3..=4).contains(&at.len()) {
         return Err("unsupported pad position".into());
     }
+    // KiCad angles are counterclockwise in the top view; file Y increases downward.
     let rotation = if at.len() == 4 {
-        number(at, 3)?.to_radians()
+        angle(-number(at, 3)?)?
     } else {
-        0.0
+        0
     };
     let [width, height] = xy(field(node, "size")?)?;
-    size(width)?;
-    size(height)?;
+    let [width, height] = [size(width)?, size(height)?];
     let mechanical = kind == "np_thru_hole";
     let layers: Vec<_> = field(node, "layers")?[1..]
         .iter()
@@ -93,50 +94,107 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
         || node.field("padstack").is_some()
         || node.field("remove_unused_layers").is_some()
         || node.field("zone_layer_connections").is_some()
+        || node.field("chamfer").is_some()
+        || node.field("chamfer_ratio").is_some()
     {
         return Err("pad uses custom, offset, or per-layer copper geometry".into());
     }
-    match shape {
-        "circle" if width == height => {}
-        "oval" => {}
-        "roundrect" if number(field(node, "roundrect_rratio")?, 1)? == 0.5 => {}
-        _ => return Err(format!("pad shape {shape} is not a circle or exact capsule").into()),
-    }
+    let diameter = width.min(height);
+    let land = match shape {
+        "circle" if width == height => None,
+        "oval" => None,
+        "rect" | "roundrect" => {
+            let corner_radius = if shape == "roundrect" {
+                let ratio = number(field(node, "roundrect_rratio")?, 1)?;
+                if !(0.0..=0.5).contains(&ratio) {
+                    return Err(
+                        "KiCad rounded rectangle corner ratio must be between 0 and 0.5".into(),
+                    );
+                }
+                ((f64::from(diameter) * ratio).round() as i32).min(diameter / 2)
+            } else {
+                0
+            };
+            let land = crate::land::Land {
+                size: [width, height],
+                corner_radius,
+                rotation_mdeg: rotation,
+            };
+            land.validate()?;
+            Some(land)
+        }
+        _ => return Err(format!("unsupported KiCad pad shape {shape}").into()),
+    };
+    let mut slot = None;
+    let mut center = anchor;
     let drill = match (node.field("drill"), kind) {
         (None, "smd") => None,
         (Some(values), "thru_hole" | "np_thru_hole") if values.len() == 2 => {
             Some(size(number(values, 1)?)?)
         }
+        (Some(values), "thru_hole") if atom(values, 1)? == "oval" => {
+            let [dx, dy] = [size(number(values, 2)?)?, size(number(values, 3)?)?];
+            if let Some(offset) = values.get(4) {
+                if values.len() != 5 || offset.tag() != Some("offset") || offset.list()?.len() != 3
+                {
+                    return Err("unsupported KiCad oval drill parameters".into());
+                }
+                // KiCad stores a local copper offset in the drill record. The hole stays at the anchor.
+                let offset = rotated(point(xy(offset.list()?)?)?.map(f64::from), rotation);
+                center = std::array::from_fn(|i| anchor[i] + offset[i].round() as i32);
+            }
+            slot = Some(Slot {
+                center: anchor,
+                width: dx.min(dy),
+                length: dx.max(dy),
+                rotation_mdeg: (rotation + if dy > dx { 90_000 } else { 0 }).rem_euclid(360_000),
+            });
+            None
+        }
+        (Some(values), "np_thru_hole") if atom(values, 1)? == "oval" => {
+            return Err("non-plated oval drills are unsupported".into());
+        }
         _ => return Err("expected a centered circular drill on a through pad".into()),
     };
-    if drill.is_some() && width != height {
-        return Err("drilled copper pads must be circular".into());
+    if drill.is_some() && land.is_none() && width != height {
+        return Err("circular drills require a centered circular or rectangular land".into());
     }
-    let diameter = size(width.min(height))?;
-    if mechanical && drill != Some(diameter) {
+    if mechanical && (drill != Some(diameter) || land.is_some()) {
         return Err("non-plated pad opening differs from its drill".into());
     }
-    // KiCad angles are counterclockwise in the top view; file Y increases downward.
-    let (sin, cos) = rotation.sin_cos();
-    let half = (width - height).abs() / 2.0;
-    let delta = if width >= height {
-        [half * cos, -half * sin]
+    let half = if land.is_none() {
+        f64::from((width - height).abs()) / 2.0
     } else {
-        [half * sin, half * cos]
+        0.0
     };
-    let a = point([center[0] - delta[0], center[1] - delta[1]])?;
-    let b = point([center[0] + delta[0], center[1] + delta[1]])?;
-    Ok((
-        PadSpec {
-            a,
-            b,
-            diameter,
-            drill,
-            opposite,
-            apertures: Default::default(),
+    let delta = rotated(
+        if width >= height {
+            [half, 0.0]
+        } else {
+            [0.0, half]
         },
-        mechanical,
-    ))
+        rotation,
+    )
+    .map(|v| v.round() as i32);
+    let spec = PadSpec {
+        a: std::array::from_fn(|i| center[i] - delta[i]),
+        b: std::array::from_fn(|i| center[i] + delta[i]),
+        diameter,
+        drill,
+        slot,
+        shape: land,
+        opposite,
+        apertures: Default::default(),
+    };
+    if [spec.a, spec.b]
+        .into_iter()
+        .flatten()
+        .any(|coord| coord.abs() > crate::model::LIMIT)
+    {
+        return Err("pad outside native footprint coordinate range".into());
+    }
+    spec.validate_slot()?;
+    Ok((spec, mechanical))
 }
 
 fn legend(node: &Expr, side: Side) -> Result<Vec<SilkLine>> {
@@ -305,7 +363,7 @@ pub(super) fn parse(
                 if let Some(pin) = mapping {
                     Some(pin.as_str())
                 } else {
-                    if spec.drill.is_none() {
+                    if spec.drill.is_none() && spec.slot.is_none() {
                         preview.errors.push(format!(
                             "pad {selector} needs a plated drill to be mechanical"
                         ));

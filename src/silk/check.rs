@@ -9,6 +9,7 @@ const MASK_GAP: f64 = 100.0;
 
 pub(super) fn extent(line: &SilkLine) -> Copper {
     Copper {
+        land: None,
         a: line.a,
         b: line.b,
         radius: f64::from(line.width) / 2.0,
@@ -26,16 +27,14 @@ fn beyond_edge(line: &SilkLine, outline: Rect) -> Option<Point> {
 }
 
 fn near_opening(line: Copper, opening: &Opening) -> bool {
-    let mut area = opening.shape;
-    if let Some(drill) = opening.drill {
-        // An exposed drill bore can extend beyond the drawn mask aperture.
-        area.radius = area.radius.max(f64::from(drill) / 2.0);
-    }
-    line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7
+    std::iter::once(opening.shape)
+        .chain(opening.bore)
+        .any(|area| line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7)
 }
 
 pub(super) struct Rules {
     outline: Option<Rect>,
+    profile: Option<crate::profile::Profile>,
     top: Vec<Opening>,
     bottom: Vec<Opening>,
 }
@@ -44,9 +43,19 @@ impl Rules {
     pub(super) fn new(board: &Board) -> Self {
         Self {
             outline: board.outline,
+            profile: board.profile.clone(),
             top: mask(board, Side::Top).collect(),
             bottom: mask(board, Side::Bottom).collect(),
         }
+    }
+
+    fn edge_issue(&self, line: &SilkLine, outline: Rect) -> Option<Point> {
+        beyond_edge(line, outline).or_else(|| {
+            self.profile
+                .as_ref()
+                .filter(|profile| !crate::geometry::clear_profile(extent(line), profile, EDGE_GAP))
+                .map(|_| line.a)
+        })
     }
 
     fn openings(&self, side: Side) -> &[Opening] {
@@ -58,7 +67,7 @@ impl Rules {
 
     pub(super) fn allows(&self, line: &SilkLine) -> bool {
         self.outline
-            .is_some_and(|outline| beyond_edge(line, outline).is_none())
+            .is_some_and(|outline| self.edge_issue(line, outline).is_none())
             && self
                 .openings(line.side)
                 .iter()
@@ -106,7 +115,7 @@ pub(crate) fn issues(board: &Board, artwork: &[Marking<'_>]) -> Vec<Issue> {
             && let Some(at) = mark
                 .lines
                 .iter()
-                .find_map(|line| beyond_edge(line, outline))
+                .find_map(|line| rules.edge_issue(line, outline))
         {
             add("silk_board_edge", at, None);
         }

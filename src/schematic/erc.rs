@@ -46,10 +46,14 @@ pub(super) fn report(
                 unknown.push(endpoint.clone());
             }
             let Some(pad) = symbol.mapped_pad(pin) else {
-                issues.push(issue("invalid_pin_mapping", &endpoint));
+                let unmapped_no_connect =
+                    pin.pad.is_none() && pin.kind == Kind::NoConnect && !pin.required;
+                if !unmapped_no_connect {
+                    issues.push(issue("invalid_pin_mapping", &endpoint));
+                }
                 pins.insert(
                     endpoint,
-                    json!({"pad":pin.pad,"no_connect":marked,"nets":[]}),
+                    json!({"pad":pin.pad,"no_connect":marked || unmapped_no_connect,"nets":[]}),
                 );
                 continue;
             };

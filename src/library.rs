@@ -1,0 +1,96 @@
+use crate::model::{Footprint, Result, id};
+use crate::schematic::Definition;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+
+mod catalog;
+pub use catalog::Catalog;
+mod model;
+pub use model::{Model, ModelFormat};
+mod pack;
+mod project;
+pub(crate) mod validate;
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Key {
+    pub namespace: String,
+    pub part: String,
+    pub revision: u32,
+}
+
+impl Key {
+    pub fn validate(&self) -> Result<()> {
+        id(&self.namespace)?;
+        id(&self.part)?;
+        if self.revision == 0 {
+            return Err("library revision must be positive".into());
+        }
+        Ok(())
+    }
+
+    pub fn qualified(&self) -> String {
+        format!("{}:{}", self.namespace, self.part)
+    }
+
+    pub fn parse(part: &str, revision: u32) -> Result<Self> {
+        let (namespace, part) = part.split_once(':').ok_or("use NAMESPACE:PART")?;
+        let key = Self {
+            namespace: namespace.into(),
+            part: part.into(),
+            revision,
+        };
+        key.validate()?;
+        Ok(key)
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}:{}@{}", self.namespace, self.part, self.revision)
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verification {
+    #[default]
+    Unverified,
+    SourceChecked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub document: String,
+    pub revision: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Metadata {
+    pub manufacturer_part_number: Option<String>,
+    pub package: String,
+    pub electrical: BTreeMap<String, String>,
+    pub verification: Verification,
+    pub sources: Vec<Source>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub key: Key,
+    pub footprint_units: FootprintUnits,
+    pub footprint: Footprint,
+    pub(crate) symbol: Definition,
+    pub metadata: Metadata,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Model>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum FootprintUnits {
+    #[serde(rename = "um")]
+    Micrometers,
+}

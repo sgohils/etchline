@@ -30,7 +30,19 @@ impl Session {
         transcript: Option<File>,
         args: &[&str],
     ) -> Self {
+        Self::spawn_with_options(bin, project, artifacts, transcript, &[], args)
+    }
+
+    pub fn spawn_with_options(
+        bin: impl AsRef<OsStr>,
+        project: &Path,
+        artifacts: &Path,
+        transcript: Option<File>,
+        options: &[&str],
+        args: &[&str],
+    ) -> Self {
         let mut process = Command::new(bin)
+            .args(options)
             .arg("mcp")
             .arg(project)
             .arg(artifacts)

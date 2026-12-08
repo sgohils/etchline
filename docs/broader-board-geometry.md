@@ -1,0 +1,51 @@
+# Polygonal boards and plated slots
+
+The verification fixture imports a concave outline with two cutouts and a connector with two plated slots. The connector sits on the bottom face at a 90° component rotation. Its copper uses a rotated rectangle and a rotated rounded rectangle. The router connects both pins to a resistor on the far side of the larger cutout.
+
+## Replay the fixture
+
+Run the Rust test from the repository root. The test launches MCP over stdio, imports the SVG and the KiCad footprint, places and routes the board, and inspects and exports the selected revision. It repeats the workflow through the CLI with the equivalent DXF outline.
+
+```powershell
+New-Item -ItemType Directory -Force .dev/priority5 | Out-Null
+$env:ETCHLINE_BROADER_DEMO_DIR = Join-Path .dev/priority5 ("replay-" + [guid]::NewGuid())
+cargo test --locked --test broader_geometry broader_geometry_workflow -- --nocapture
+Remove-Item Env:ETCHLINE_BROADER_DEMO_DIR
+```
+
+Input files are the [SVG profile](../fixtures/imports/broader-board.svg), [DXF profile](../fixtures/imports/broader-board.dxf), [KiCad connector](../fixtures/imports/broader-connector.kicad_mod), and [placement and nets](../fixtures/imports/broader-board-placement.json).
+
+The output contains the MCP request and response transcript `mcp.jsonl` and separate `mcp` and `cli` artifact directories. In the MCP outputs, `board-r4.etch` is the routed native snapshot, `board-r4-fab.zip` holds the production files, and `board-r4.png`, `board-r4.svg`, `board-r4.glb`, and `board-r4-bare.stl` show the same revision. Revision 5 adds a bottom copper pour and has its own SVG and fabrication ZIP. The test also writes bare OBJ, 3MF, and experimental BLEND meshes.
+
+## Format limits
+
+| Format | Supported geometry |
+| --- | --- |
+| Native apply, SVG import, DXF import | One simple polygonal outer contour and separated polygonal cutouts. Native input repeats each first vertex to close its contour. SVG and DXF can join straight segments. Curved outline entities block import and receive a diagnostic. |
+| KiCad footprint and native offline parts | Circular, oval, rectangular, and rounded-rectangular copper. Plated slots have straight centerlines, round ends, and may be offset relative to the copper. Custom and per-layer copper, non-plated slots, and offset circular drills are outside this subset. |
+| Gerber X2 and Excellon | Polygonal profile centerlines, rectangular and rounded-rectangular copper and apertures, and plated straight slots as `G85` cycles. The fabrication origin is the lower-left corner of the outline bounding box. All layers and drill files share the top-view frame. |
+| PNG, SVG previews | Outlines and cutout openings, shaped lands, round drills, and slots. The bottom view mirrors the display. |
+| GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight plated slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
+| Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, plated slots, or assembly. |
+
+The Gerber, PNG, SVG, and mesh writers share the rounded-rectangle contour at micrometer resolution. Router and DRC distance checks use the analytic shape. Ask `inspect PROJECT --help-topic board_profile` or `inspect PROJECT --help-topic pad_geometry` for examples. MCP `inspect` views `profile` and `pads` write reports with native coordinates, placed land geometry, and slot centerline endpoints.
+
+## Verification
+
+- The independent Rust Gerber reader matches 14 profile edges and both shaped lands on both copper and mask faces. A separate Excellon reader verifies both plated slots against the native centers, widths, and endpoints in the shared fabrication frame.
+- PNG samples and parsed SVG paths match the cutouts and slots. Independent GLB and STL readers check for openings on both faces. The OBJ, 3MF, and BLEND writers successfully export the same substrate.
+- Routing and pours clear both cutouts and the concave edge. The check report identifies a deliberately crossed cutout and a track through a plated slot. The test checks atomic failure, undo, historical export, and byte-identical fabrication, SVG, and GLB with the CLI replay.
+- The offline library test publishes the connector, imports its pack into a fresh catalog, and checks the placed lands and slots after an offline replay.
+
+The retained run is in `.dev/priority5/review`. Revision 4 has two routed nets, ten tracks, and zero DRC issues. Revision 5 also has zero issues. Revision 6 deliberately crosses a cutout and the first slot. DRC reports `board_edge` and `slot_track_overlap` for that track.
+
+| Plated slot | Center in fabrication mm | Tool-center endpoints in fabrication mm | Tool width |
+| --- | --- | --- | --- |
+| J1.1 | (6.000, 15.000) | (5.650, 14.394) to (6.350, 15.606) | 0.800 mm |
+| J1.2 | (6.000, 20.000) | (5.700, 20.520) to (6.300, 19.480) | 0.900 mm |
+
+Re-run the compatibility baseline with `cargo test --locked --test mcp fabrication_reference_workflow -- --nocapture`. The revision 2 USB-to-UART fabrication ZIP matches checkpoint `3860a33673835631889d5a668fe2a6c6754ae69e` byte for byte. Its SHA-256 is `bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245`.
+
+Re-exporting the saved checkpoint project at revision 2 with the new release executable produced the same archive. The stripped Windows GNU binary grew from 5,483,520 to 5,683,712 bytes, an increase of 200,192 bytes (3.65%). Both measurements used Rust 1.100.1 and `cargo rustc --locked --release --bin etchline -- -C strip=symbols`.
+
+`cargo fmt --all -- --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` passed. The test suite ran 97 tests and skipped 12 existing opt-in tests.

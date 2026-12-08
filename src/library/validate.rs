@@ -1,0 +1,168 @@
+use super::{Metadata, Part, Verification};
+use crate::model::{Footprint, LIMIT, Point, Rect, Result, id};
+use std::collections::BTreeSet;
+
+impl Part {
+    pub fn validate(&self) -> Result<()> {
+        self.key.validate()?;
+        if self.footprint.id != self.key.part || self.footprint.revision != self.key.revision {
+            return Err(format!("footprint identity differs from {}", self.key).into());
+        }
+        geometry(&self.footprint)?;
+        self.symbol.validate_mapping(&self.footprint)?;
+        self.metadata.validate()?;
+        if let Some(model) = &self.model {
+            model.validate()?;
+            if self.footprint.geometry.body.is_none() {
+                return Err("model-bearing parts require a fallback body envelope".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Metadata {
+    fn validate(&self) -> Result<()> {
+        printable(&self.package, 80)?;
+        if let Some(number) = &self.manufacturer_part_number {
+            printable(number, 100)?;
+        }
+        for (key, value) in &self.electrical {
+            id(key)?;
+            if key != &key.to_ascii_lowercase() {
+                return Err("electrical attribute keys must be lowercase".into());
+            }
+            printable(value, 100)?;
+        }
+        if self.electrical.len() > 32 || self.sources.len() > 32 {
+            return Err("a part supports at most 32 attributes and 32 source references".into());
+        }
+        for source in &self.sources {
+            printable(&source.document, 1000)?;
+            if let Some(revision) = &source.revision {
+                printable(revision, 100)?;
+            }
+        }
+        if self.verification == Verification::SourceChecked && self.sources.is_empty() {
+            return Err("source_checked requires at least one source reference".into());
+        }
+        Ok(())
+    }
+}
+
+fn printable(value: &str, limit: usize) -> Result<()> {
+    if value.trim().is_empty() || value.len() > limit || value.chars().any(char::is_control) {
+        return Err(format!("expected 1 to {limit} bytes of printable text").into());
+    }
+    Ok(())
+}
+
+fn position(at: Point) -> bool {
+    at.into_iter().all(|v| (-LIMIT..=LIMIT).contains(&v))
+}
+
+fn dimension(value: i32) -> bool {
+    (1..=LIMIT).contains(&value)
+}
+
+fn rectangle(rect: Rect) -> bool {
+    position(rect.min)
+        && position(rect.max)
+        && rect.min.into_iter().zip(rect.max).all(|(a, b)| a < b)
+}
+
+fn geometry(footprint: &Footprint) -> Result<()> {
+    printable(&footprint.description, 500)?;
+    printable(&footprint.source, 1000)?;
+    let shape = &footprint.geometry;
+    if (footprint.pads.is_empty() && shape.holes.is_empty())
+        || footprint.pads.len() > 512
+        || shape.holes.len() > 512
+        || shape.silk.len() > 4096
+    {
+        return Err("missing footprint geometry or geometry exceeds supported counts".into());
+    }
+    if shape.hole_numbers.len() != shape.holes.len() && !shape.hole_numbers.is_empty() {
+        return Err("footprint hole numbers do not match holes".into());
+    }
+    for (key, pad) in &footprint.pads {
+        if !shape.mechanical_pads.contains(key) {
+            id(key)?;
+        }
+        if !position(pad.a)
+            || !position(pad.b)
+            || !dimension(pad.diameter)
+            || pad.drill.is_some_and(|drill| {
+                !dimension(drill)
+                    || drill >= pad.diameter
+                    || pad.a != pad.b
+                    || pad.opposite == Some(true)
+            })
+        {
+            return Err(
+                format!("invalid footprint geometry for pad {key} (integer micrometers)").into(),
+            );
+        }
+        pad.apertures.validate_library(pad.diameter, key)?;
+        if let Some(shape) = pad.shape {
+            shape.validate()?;
+            if pad.a != pad.b || pad.diameter != shape.width() {
+                return Err(format!("inconsistent rectangular land geometry for pad {key}").into());
+            }
+        }
+        pad.validate_slot()?;
+    }
+    if shape.mechanical_pads.iter().any(|key| {
+        !footprint
+            .pads
+            .get(key)
+            .is_some_and(|pad| pad.drill.is_some() || pad.slot.is_some())
+            || key.len() > 64
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    }) || shape
+        .pad_numbers
+        .keys()
+        .any(|key| !footprint.pads.contains_key(key))
+    {
+        return Err("footprint metadata references an invalid or missing pad".into());
+    }
+    if shape
+        .holes
+        .iter()
+        .any(|hole| !position(hole.at) || !dimension(hole.diameter))
+        || shape.silk.iter().any(|line| {
+            !position(line.a) || !position(line.b) || line.a == line.b || !dimension(line.width)
+        })
+        || shape.courtyard.is_some_and(|rect| !rectangle(rect))
+        || shape
+            .body
+            .as_ref()
+            .is_some_and(|body| !rectangle(body.profile) || !dimension(body.height))
+    {
+        return Err("invalid footprint hole, silkscreen, courtyard or body dimensions (integer micrometers)".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_mapping<'a>(
+    footprint: &'a Footprint,
+    mapped: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    let mut pads = BTreeSet::new();
+    for pad in mapped {
+        if !footprint.pads.contains_key(pad) || footprint.geometry.mechanical_pads.contains(pad) {
+            return Err(format!("symbol maps to missing or non-electrical pad {pad}").into());
+        }
+        if !pads.insert(pad) {
+            return Err(format!("multiple symbol pins map to pad {pad}").into());
+        }
+    }
+    for pad in footprint.pads.keys() {
+        if !footprint.geometry.mechanical_pads.contains(pad) && !pads.contains(pad.as_str()) {
+            return Err(format!("electrical pad {pad} has no symbol pin").into());
+        }
+    }
+    Ok(())
+}

@@ -1,25 +1,47 @@
 use super::{BOARD_HALF, COPPER, Frame, Scene, metres, rectangle, volume};
-use crate::model::{Board, Result, Side, placed_point};
+use crate::library::Catalog;
+use crate::model::{Board, Component, Result, Side, placed_point};
 use crate::parts;
 
 pub(super) fn add(
     scene: &mut Scene,
     board: &Board,
     frame: &Frame,
-) -> Result<(Vec<String>, Vec<String>)> {
+    catalogs: &[Catalog],
+) -> Result<()> {
     let material = scene.material("Component body", [0.08, 0.085, 0.10, 1.0], 0.0);
     let marker = scene.material("Body orientation", [0.8, 0.78, 0.65, 1.0], 0.0);
-    let mut approximate = Vec::new();
-    let mut missing = Vec::new();
     for (reference, component) in &board.components {
+        let side = match component.side {
+            Side::Top => "top",
+            Side::Bottom => "bottom",
+        };
+        let saved = board.library_part(&component.part, component.library_revision);
+        if let Some(part) = saved.filter(|part| part.model.is_some()) {
+            let mesh = catalogs.iter().find_map(|catalog| {
+                (catalog.get(&part.key) == Some(part))
+                    .then(|| catalog.model(part))
+                    .flatten()
+            });
+            if let Some(mesh) = mesh {
+                let triangles = mesh
+                    .into_iter()
+                    .map(|[a, b, c]| [a, c, b].map(|vertex| model_vertex(vertex, component, frame)))
+                    .collect();
+                scene.mesh(&format!("{side}/body/{reference}"), material, triangles);
+                scene.exact.push(reference.clone());
+                continue;
+            }
+            scene.missing.push(reference.clone());
+        }
         let model = board
-            .custom
-            .get(&component.part)
-            .and_then(|versions| versions.get(&component.library_revision))
+            .local_footprint(&component.part, component.library_revision)
             .and_then(|footprint| footprint.geometry.body.clone())
             .or_else(|| parts::body(&component.part, component.library_revision));
         let Some(body) = model else {
-            missing.push(reference.clone());
+            if saved.is_none_or(|part| part.model.is_none()) {
+                scene.missing.push(reference.clone());
+            }
             continue;
         };
         let surface = BOARD_HALF + COPPER;
@@ -41,16 +63,14 @@ pub(super) fn add(
                 })
                 .collect()
         };
-        let (side, low, high, marker_low, marker_high) = match component.side {
+        let (low, high, marker_low, marker_high) = match component.side {
             Side::Top => (
-                "top",
                 surface,
                 surface + height,
                 surface + height,
                 surface + height + 0.00001,
             ),
             Side::Bottom => (
-                "bottom",
                 -surface - height,
                 -surface,
                 -surface - height - 0.00001,
@@ -83,7 +103,25 @@ pub(super) fn add(
                 )?,
             );
         }
-        approximate.push(reference.clone());
+        scene.approximate.push(reference.clone());
     }
-    Ok((approximate, missing))
+    Ok(())
+}
+
+fn model_vertex([x, y, height]: [i32; 3], component: &Component, frame: &Frame) -> [f32; 3] {
+    let [x, z] = frame
+        .position(placed_point(
+            [x, y],
+            component.at,
+            component.rotation,
+            component.side,
+        ))
+        .map(metres);
+    let above = BOARD_HALF + COPPER + metres(f64::from(height));
+    let y = if component.side == Side::Top {
+        above
+    } else {
+        -above
+    };
+    [x as f32, y as f32, z as f32]
 }

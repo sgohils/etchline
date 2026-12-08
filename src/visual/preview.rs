@@ -51,7 +51,7 @@ pub(crate) fn copper(item: &Item<'_>, side: Side) -> Color {
     match (side, item.id.split_once('/').map(|(kind, _)| kind)) {
         (_, Some("via")) => VIA,
         (Side::Bottom, Some("track")) => BOTTOM,
-        (Side::Bottom, _) if item.drill.is_none() => [163, 212, 241],
+        (Side::Bottom, _) if item.drill.is_none() && item.slot.is_none() => [163, 212, 241],
         (Side::Top, Some("track")) => TOP,
         _ => PAD,
     }
@@ -84,9 +84,10 @@ fn overlaps(a: Rect, b: Rect) -> bool {
 
 fn extent(copper: Copper, margin: i32) -> Rect {
     let radius = copper.radius.ceil() as i32 + margin;
+    let (min, max) = copper.core_bounds();
     Rect {
-        min: std::array::from_fn(|i| copper.a[i].min(copper.b[i]) - radius),
-        max: std::array::from_fn(|i| copper.a[i].max(copper.b[i]) + radius),
+        min: min.map(|v| v.floor() as i32 - radius),
+        max: max.map(|v| v.ceil() as i32 + radius),
     }
 }
 
@@ -112,6 +113,7 @@ pub(crate) fn references<'a>(
     {
         obstacles.push(extent(
             Copper {
+                land: None,
                 a: line.a,
                 b: line.b,
                 radius: f64::from(line.width) / 2.0,
@@ -123,6 +125,7 @@ pub(crate) fn references<'a>(
     for hole in board.holes.values() {
         obstacles.push(extent(
             Copper {
+                land: None,
                 a: hole.at,
                 b: hole.at,
                 radius: f64::from(hole.diameter) / 2.0,
@@ -141,15 +144,7 @@ pub(crate) fn references<'a>(
             max: component.at,
         };
         for pad in component.pads.values() {
-            let bounds = extent(
-                Copper {
-                    a: pad.a,
-                    b: pad.b,
-                    radius: f64::from(pad.diameter) / 2.0,
-                    side: Some(pad.side),
-                },
-                0,
-            );
+            let bounds = extent(crate::geometry::pad_copper(pad), 0);
             for i in 0..2 {
                 area.min[i] = area.min[i].min(bounds.min[i]);
                 area.max[i] = area.max[i].max(bounds.max[i]);

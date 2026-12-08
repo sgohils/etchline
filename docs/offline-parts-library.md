@@ -1,0 +1,116 @@
+# Offline parts library
+
+Pass one or more `--catalog PATH.json` options before the Etchline subcommand or `mcp`. A path names a local catalog file. Its parent directory must exist, and the first successful write creates the file. Catalog indices start at zero in configuration order. Etchline uses built-in and project-local parts even when you configure no catalog.
+
+```powershell
+etchline --catalog libraries/lab.json find board.etch --batch find.json
+etchline --catalog libraries/lab.json mcp board.etch artifacts
+etchline inspect board.etch --help-topic library
+```
+
+The MCP `library` tool appears when a catalog is configured. Pass the same request object to that tool or save it in a JSON file for `etchline --catalog PATH.json library PROJECT REQUEST.json`. The MCP `inspect` tool returns the examples and request schema with `{"topic":"library"}`.
+
+## Publish and place a revision
+
+Create or import a project-local footprint, then add or place a component that uses it. If the default symbol needs changes, apply `define_symbol` to that component. Publish from the selected project revision and component reference. [UART publish request](../fixtures/library/uart-publish.json)
+
+```json
+{
+  "action": "publish",
+  "catalog": 0,
+  "revision": 1,
+  "component": "J2",
+  "key": {"namespace": "etchline-ref", "part": "UART-TEST-3", "revision": 1},
+  "metadata": {
+    "package": "UART-TEST-3",
+    "electrical": {"signals": "uart", "pitch": "2.54 mm"},
+    "verification": "source_checked",
+    "sources": [{"document": "fixtures/usb-uart.json", "revision": "b6a268b"}]
+  }
+}
+```
+
+Use your own namespace when you publish a part. A name such as `etchline-ref:UART-TEST-3` and a positive library revision identify one immutable record. The revision inside `key` is independent of the source project revision. Publish a new library revision for a correction. Repeating identical content returns `added: 0`. An existing key with different content produces a revision-conflict error.
+
+The footprint supplies the mounting classification. Supply the package identifier, manufacturer part number, electrical attributes, and source document or library revision where available. Etchline validates the symbol, pad mapping, and geometry when you publish or import. A `source_checked` label records the publisher's comparison to a cited source. Use `unverified` when that comparison is pending. The UART part is a wire termination with a fixture reference and no manufacturer part number.
+
+| Symbol pin | Footprint pad | Local center (mm) | Reference-board net |
+| --- | --- | --- | --- |
+| TX | TX | (0, 0) | TXD |
+| RX | RX | (0, 2.54) | RXD |
+| GND | GND | (0, 5.08) | GND |
+
+All three pads have 1.6 mm copper diameters and 0.9 mm plated drills. The TX and RX labels refer to the signals at the FT232RL. [Reference board](../fixtures/usb-uart.json)
+
+Pass the qualified part and exact library revision to `use_part` before `place` or `add_component`. You can combine these edits in one project transaction. Omit `catalog` to resolve the key across configured catalogs, or provide the catalog index returned by search. Multiple matches for the same key require the index.
+
+```json
+{
+  "revision": 0,
+  "edits": [
+    {"op": "outline", "min": [0, 0], "max": [38, 27]},
+    {"op": "use_part", "part": "etchline-ref:UART-TEST-3", "library_revision": 1, "catalog": 0},
+    {"op": "place", "id": "J2", "part": "etchline-ref:UART-TEST-3", "library_revision": 1,
+     "at": [5, 8], "side": "top", "rotation": 0}
+  ]
+}
+```
+
+An embedded revision carries its footprint, symbol, pin mapping, and assembly metadata into the project. You can place that saved revision again after removing the catalog. Existing components keep their revision when you publish or bring in a newer one.
+
+## Find parts
+
+Use `{"queries":["FT232RL","UART-TEST-3"],"limit":2}` for compact results. Each batch accepts up to eight queries and five results per query. Exact matches to an available manufacturer part number or part ID rank first. Ties sort by part ID, then newest revision within an ID, then catalog index. If an exact query matches several configured catalogs, the result reports `ambiguous` and `matching_catalogs` even when `limit` is one.
+
+Add `exact: true` for exact matching. Use `package`, `electrical`, and `verification` to narrow results. Electrical filters match stored string values, such as `{"pitch":"2.54 mm"}`. Set `pins`, `source`, or `assets` to include pin mappings, provenance, or model availability. The single `query` request and positional CLI query still return the legacy detailed result.
+
+## Share a versioned pack
+
+Export selected keys from one catalog. Set `preview: true` to validate the selection and calculate the pack size. Omit it or set it to false to write the ZIP.
+
+```json
+{"action":"export_pack","catalog":0,"path":"uart-library.zip","preview":true,
+ "parts":[{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1}]}
+```
+
+Configure a destination catalog and send the import request. Preview checks the complete ZIP and reports how many revisions would be added. It lists up to 20 keys. A commit checks again under the destination's file lock and publishes one atomic catalog snapshot.
+
+```json
+{"action":"import_pack","catalog":0,"path":"uart-library.zip","preview":true}
+```
+
+Pack version 1 uses a single-disk ZIP with stored entries. Its manifest records each part key and each member's byte length and SHA-256. Model member names use the model digest. Etchline reads the ZIP in memory and accepts only manifest-listed parts and model members. Each catalog supports up to 4,096 revisions and each catalog or pack is limited to 64 MiB.
+
+To carry an exact model, supply `model` with a local Etchline mesh JSON path when publishing. The mesh uses `"units":"um"` and triangles of integer `[x,y,height]` vertices relative to the footprint anchor. The file may hold up to 20,000 triangles or 2 MiB. The pack carries the original mesh bytes. Import the pack into a catalog and configure that catalog to render the exact model. If Etchline cannot load the saved model, the export identifies the affected component and renders its saved body envelope. [Example mesh](../fixtures/library/uart-wire-model.json)
+
+Supplier lookup, pricing, and direct STEP, OBJ, or GLB **model import** are outside this checkpoint. Electrical filters compare saved attributes as text. Source verification remains a publisher declaration.
+
+## Reproduce the UART verification
+
+Run from the repository root with the Rust toolchain from `rust-toolchain.toml`. The replay uses a new directory each time and keeps both projects, the pack, and the exports.
+
+```powershell
+$env:CARGO_NET_OFFLINE = 'true'
+New-Item -ItemType Directory -Force .dev | Out-Null
+$env:ETCHLINE_LIBRARY_DEMO_DIR = Join-Path (Resolve-Path .dev).Path ("offline-library-" + [guid]::NewGuid())
+cargo test --locked --test offline_library uart_reference_round_trip_through_mcp -- --nocapture
+Join-Path $env:ETCHLINE_LIBRARY_DEMO_DIR 'uart-library.zip'
+Remove-Item Env:ETCHLINE_LIBRARY_DEMO_DIR
+cargo test --locked --test offline_library
+cargo rustc --locked --release --bin etchline -- -C strip=symbols
+(Get-Item target/release/etchline.exe).Length
+```
+
+The replay publishes J2 from the original UART fixture, previews and exports the pack, and imports it into a fresh catalog over MCP. A second blank project embeds the part, places it, and connects the schematic pins through MCP. A new process opens that project after the catalog is moved, routes it, and exports fabrication. Pad geometry, nets, tracks, vias, schematic pin connections and issues, and fabrication archive members matched the original. The BOM matches after normalizing the qualified part ID. Both fabrication checks passed.
+
+| Measurement | Result |
+| --- | ---: |
+| Stripped Windows x86-64 GNU release executable | 5,483,520 bytes |
+| One exact UART search, compact result JSON | 116 bytes |
+| Same result over MCP, including JSON-RPC and newline | 206 bytes |
+| Compact MCP tool discovery with no catalog configured | 2,843 bytes |
+| UART library pack | 1,657 bytes |
+
+The retained sample pack is at `.dev/offline-parts-library-final/uart-library.zip`. Its SHA-256 is `06d770e4cc5206aed82a230aabe93abbe26bffc998d828fac1c774304e4d1f3b`.
+
+The Rust suite covers CLI/MCP search and preview parity, repeated imports, rollback on conflicts and malformed packs, concurrent writers, mapping and geometry validation, pinned revisions, and model integrity and fallback. The model fixture replay checks the exact packed bytes and transformed mesh coordinates.

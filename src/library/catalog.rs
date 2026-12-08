@@ -1,0 +1,198 @@
+use super::model::{MAX_MODEL_BYTES, ModelTriangle};
+use super::{Key, Part};
+use crate::model::Result;
+use crate::project::publish_atomic;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, OpenOptions};
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+pub(super) const MAX_ENTRIES: usize = 4096;
+pub(super) const MAX_BYTES: usize = 64 * 1024 * 1024;
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalog {
+    pub(super) parts: Vec<Part>,
+    pub(super) models: BTreeMap<String, String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Snapshot {
+    version: u32,
+    catalog: Catalog,
+}
+
+impl Catalog {
+    pub fn open(path: &Path) -> Result<Self> {
+        let file = match File::open(path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(error) => return Err(error.into()),
+        };
+        let snapshot: Snapshot = serde_json::from_slice(&read_limited(file, MAX_BYTES)?)?;
+        if snapshot.version != 1 {
+            return Err("unsupported catalog version".into());
+        }
+        let catalog = snapshot.catalog;
+        catalog.validate(false)?;
+        Ok(catalog)
+    }
+
+    pub fn parts(&self) -> &[Part] {
+        &self.parts
+    }
+
+    pub fn get(&self, key: &Key) -> Option<&Part> {
+        self.parts
+            .binary_search_by(|part| part.key.cmp(key))
+            .ok()
+            .map(|index| &self.parts[index])
+    }
+
+    pub fn commit(path: &Path, incoming: Self) -> Result<usize> {
+        Self::update(path, incoming, false)
+    }
+
+    pub fn preview(path: &Path, incoming: Self) -> Result<usize> {
+        Self::update(path, incoming, true)
+    }
+
+    fn update(path: &Path, incoming: Self, preview: bool) -> Result<usize> {
+        incoming.validate(true)?;
+        let _lock = if preview {
+            None
+        } else {
+            let mut lock_path = path.as_os_str().to_owned();
+            lock_path.push(".lock");
+            let file = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .read(true)
+                .write(true)
+                .open(lock_path)?;
+            file.lock()?;
+            Some(file)
+        };
+        let mut catalog = Self::open(path)?;
+        let existing = catalog.parts.len();
+        let existing_models = catalog.models.len();
+        catalog.merge(incoming)?;
+        let inserted = catalog.parts.len() - existing;
+        if inserted > 0 || catalog.models.len() > existing_models {
+            let data = serde_json::to_vec(&Snapshot {
+                version: 1,
+                catalog,
+            })?;
+            if data.len() > MAX_BYTES {
+                return Err("catalog exceeds 64 MiB".into());
+            }
+            if !preview {
+                publish_atomic(path, |out| {
+                    out.write_all(&data)?;
+                    Ok(())
+                })?;
+            }
+        }
+        Ok(inserted)
+    }
+
+    fn merge(&mut self, incoming: Self) -> Result<()> {
+        for part in incoming.parts {
+            match self.parts.binary_search_by(|p| p.key.cmp(&part.key)) {
+                Ok(index) if self.parts[index] != part => {
+                    return Err(format!("revision conflict for {}", part.key).into());
+                }
+                Ok(_) => {}
+                Err(index) => self.parts.insert(index, part),
+            }
+        }
+        for (digest, text) in incoming.models {
+            if self
+                .models
+                .get(&digest)
+                .is_some_and(|existing| existing != &text)
+            {
+                return Err(format!("model content conflict for SHA-256 {digest}").into());
+            }
+            self.models.insert(digest, text);
+        }
+        self.validate(true)
+    }
+
+    pub(super) fn validate(&self, require_models: bool) -> Result<()> {
+        if self.parts.len() > MAX_ENTRIES {
+            return Err("catalog exceeds 4,096 revisions".into());
+        }
+        if self.parts.windows(2).any(|pair| pair[0].key >= pair[1].key) {
+            return Err("catalog part revisions must be unique and sorted".into());
+        }
+        let mut referenced = BTreeSet::new();
+        for part in &self.parts {
+            part.validate()?;
+            if let Some(model) = &part.model {
+                if let Some(text) = self.models.get(&model.sha256) {
+                    if require_models {
+                        model.decode(text)?;
+                    } else if text.len() > MAX_MODEL_BYTES {
+                        return Err("catalog model exceeds 2 MiB".into());
+                    }
+                } else if require_models {
+                    return Err(format!("missing model for {} ({})", part.key, model.sha256).into());
+                }
+                referenced.insert(&model.sha256);
+            }
+        }
+        if self
+            .models
+            .keys()
+            .any(|digest| !referenced.contains(digest))
+        {
+            return Err("catalog has an unreferenced model".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn model(&self, part: &Part) -> Option<Vec<ModelTriangle>> {
+        let model = part.model.as_ref()?;
+        model.decode(self.models.get(&model.sha256)?).ok()
+    }
+
+    pub(crate) fn model_available(&self, part: &Part) -> bool {
+        self.model(part).is_some()
+    }
+
+    pub(super) fn select(&self, keys: &[Key]) -> Result<Self> {
+        let mut parts = Vec::new();
+        let mut models = BTreeMap::new();
+        let mut unique = BTreeSet::new();
+        for key in keys {
+            key.validate()?;
+            if !unique.insert(key) {
+                return Err(format!("duplicate pack part {key}").into());
+            }
+            let part = self.get(key).ok_or_else(|| format!("unknown part {key}"))?;
+            if let Some(model) = &part.model {
+                let asset = self
+                    .models
+                    .get(&model.sha256)
+                    .ok_or_else(|| format!("missing model for {} ({})", part.key, model.sha256))?;
+                models.insert(model.sha256.clone(), asset.clone());
+            }
+            parts.push(part.clone());
+        }
+        parts.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(Self { parts, models })
+    }
+}
+
+pub(super) fn read_limited(reader: impl Read, limit: usize) -> Result<Vec<u8>> {
+    let mut data = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut data)?;
+    if data.len() > limit {
+        return Err(format!("file exceeds the {limit}-byte limit").into());
+    }
+    Ok(data)
+}

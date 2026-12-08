@@ -61,6 +61,25 @@ pub(crate) fn candidate(
         pad.a = transform(pad.a);
         pad.b = transform(pad.b);
         pad.side = transform_side(pad.side);
+        if let Some(slot) = &mut pad.slot {
+            slot.center = transform(slot.center);
+            slot.rotation_mdeg = crate::pad_geometry::moved_angle(
+                slot.rotation_mdeg,
+                old.rotation,
+                old.side,
+                rotation,
+                side,
+            );
+        }
+        if let Some(shape) = &mut pad.shape {
+            shape.rotation_mdeg = crate::pad_geometry::moved_angle(
+                shape.rotation_mdeg,
+                old.rotation,
+                old.side,
+                rotation,
+                side,
+            );
+        }
     }
     let hole_prefix = format!("{}.hole.", movement.id);
     for (id, hole) in &mut after.holes {
@@ -132,11 +151,26 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
             continue;
         };
         let rect = transform_rect(rect, component);
+        let outside_profile = board.profile.as_ref().is_some_and(|profile| {
+            let [x, y] = rect.min;
+            let [right, bottom] = rect.max;
+            let corners = [rect.min, [right, y], rect.max, [x, bottom]];
+            !profile.contains(rect.min)
+                || profile
+                    .contours()
+                    .flat_map(crate::profile::edges)
+                    .any(|(a, b)| {
+                        (0..2).all(|i| (rect.min[i]..=rect.max[i]).contains(&a[i]))
+                            || crate::profile::edges(&corners)
+                                .any(|(c, d)| crate::profile::intersects(a, b, c, d))
+                    })
+        });
         if board.outline.is_some_and(|outline| {
             (0..2).any(|axis| {
                 rect.min[axis] < outline.min[axis] || rect.max[axis] > outline.max[axis]
             })
-        }) {
+        }) || outside_profile
+        {
             result.issues.push(issue(
                 "courtyard_board_edge",
                 vec![id.clone()],

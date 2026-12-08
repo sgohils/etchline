@@ -100,6 +100,10 @@ pub struct Pad {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::pad_geometry::Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<crate::land::Land>,
     pub side: Side,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub aperture_defaults: crate::apertures::Settings,
@@ -113,6 +117,10 @@ pub struct PadSpec {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::pad_geometry::Slot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<crate::land::Land>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite: Option<bool>,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
@@ -233,8 +241,12 @@ pub struct MechanicalHole {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     pub outline: Option<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::profile::Profile>,
     pub keepouts: BTreeMap<String, Rect>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub library: BTreeMap<String, BTreeMap<u32, crate::library::Part>>,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
@@ -286,8 +298,10 @@ impl Board {
 pub struct PadInput {
     at: [f64; 2],
     end: Option<[f64; 2]>,
-    diameter: f64,
+    diameter: Option<f64>,
     drill: Option<f64>,
+    slot: Option<crate::pad_geometry::SlotInput>,
+    shape: Option<crate::land::LandInput>,
     #[serde(default)]
     apertures: crate::apertures::Input,
 }
@@ -298,6 +312,11 @@ pub enum Edit {
     Outline {
         min: [f64; 2],
         max: [f64; 2],
+    },
+    BoardProfile {
+        outer: Vec<[f64; 2]>,
+        #[serde(default)]
+        cutouts: Vec<Vec<[f64; 2]>>,
     },
     Keepout {
         id: String,
@@ -446,15 +465,37 @@ fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<(
 }
 
 impl Board {
+    pub(crate) fn library_part(&self, part: &str, revision: u32) -> Option<&crate::library::Part> {
+        self.library.get(part)?.get(&revision)
+    }
+
+    pub(crate) fn local_footprint(&self, part: &str, revision: u32) -> Option<&Footprint> {
+        self.library_part(part, revision)
+            .map(|part| &part.footprint)
+            .or_else(|| self.custom.get(part)?.get(&revision))
+    }
+
+    pub(crate) fn embed_library_part(&mut self, part: crate::library::Part) -> Result<()> {
+        let name = part.key.qualified();
+        let revision = part.key.revision;
+        if let Some(existing) = self.library_part(&name, revision) {
+            if existing != &part {
+                return Err(format!("project revision conflict for {}", part.key).into());
+            }
+            return Ok(());
+        }
+        part.validate()?;
+        self.library.entry(name).or_default().insert(revision, part);
+        Ok(())
+    }
+
     pub(crate) fn footprint(
         &self,
         part: &str,
         revision: u32,
         catalog: fn(&str, u32) -> Option<Footprint>,
     ) -> Result<Footprint> {
-        self.custom
-            .get(part)
-            .and_then(|revs| revs.get(&revision))
+        self.local_footprint(part, revision)
             .cloned()
             .or_else(|| catalog(part, revision))
             .ok_or_else(|| format!("unknown footprint {part}@{revision}").into())
@@ -574,7 +615,15 @@ pub(crate) fn edit_with_report(
             let pads = crate::schematic::pad_endpoints(board, pins)?;
             return edit_with_report(board, Edit::Disconnect { net, pads }, catalog);
         }
-        Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
+        Edit::Outline { min, max } => {
+            board.outline = Some(Rect::from_mm(min, max)?);
+            board.profile = None;
+        }
+        Edit::BoardProfile { outer, cutouts } => {
+            let profile = crate::profile::Profile::from_mm(outer, cutouts)?;
+            board.outline = Some(profile.bounds());
+            board.profile = (!profile.rectangle()).then_some(profile);
+        }
         Edit::Hole { id, at, diameter } => unique(
             &mut board.holes,
             id,
@@ -621,33 +670,46 @@ pub(crate) fn edit_with_report(
             assembly,
             courtyard,
         } => {
-            let pads = pads
-                .into_iter()
-                .map(|(pin, pad)| {
-                    id(&pin)?;
-                    let a = point(pad.at)?;
-                    let b = pad.end.map(point).transpose()?.unwrap_or(a);
-                    let drill = pad.drill.map(size).transpose()?;
-                    if drill.is_some() && a != b {
-                        return Err("drilled pads must be circular".into());
-                    }
-                    let diameter = size(pad.diameter)?;
-                    let pad_id = format!("{name}.{pin}");
-                    let apertures = pad.apertures.resolve(&pad_id)?;
-                    apertures.validate_mask(diameter, &pad_id)?;
-                    Ok((
-                        pin,
-                        PadSpec {
+            let pads =
+                pads.into_iter()
+                    .map(|(pin, pad)| {
+                        id(&pin)?;
+                        let a = point(pad.at)?;
+                        let b = pad.end.map(point).transpose()?.unwrap_or(a);
+                        let drill = pad.drill.map(size).transpose()?;
+                        if drill.is_some() && a != b {
+                            return Err("drilled pads must be circular".into());
+                        }
+                        let shape = pad.shape.map(crate::land::LandInput::resolve).transpose()?;
+                        let diameter =
+                            match (shape, pad.diameter, pad.end) {
+                                (Some(shape), None, None) => shape.width(),
+                                (None, Some(diameter), _) => size(diameter)?,
+                                _ => return Err(
+                                    "use either shape or diameter with an optional end for a pad"
+                                        .into(),
+                                ),
+                            };
+                        let pad_id = format!("{name}.{pin}");
+                        let apertures = pad.apertures.resolve(&pad_id)?;
+                        apertures.validate_mask(diameter, &pad_id)?;
+                        let spec = PadSpec {
                             a,
                             b,
                             diameter,
                             drill,
+                            shape,
+                            slot: pad
+                                .slot
+                                .map(crate::pad_geometry::SlotInput::resolve)
+                                .transpose()?,
                             opposite: None,
                             apertures,
-                        },
-                    ))
-                })
-                .collect::<Result<_>>()?;
+                        };
+                        spec.validate_slot()?;
+                        Ok((pin, spec))
+                    })
+                    .collect::<Result<_>>()?;
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -739,6 +801,23 @@ pub(crate) fn edit_with_report(
                             b: transform(p.b),
                             diameter: p.diameter,
                             drill: p.drill,
+                            slot: p.slot.map(|mut slot| {
+                                slot.center = transform(slot.center);
+                                slot.rotation_mdeg = crate::pad_geometry::placed_angle(
+                                    slot.rotation_mdeg,
+                                    rotation,
+                                    side,
+                                );
+                                slot
+                            }),
+                            shape: p.shape.map(|mut shape| {
+                                shape.rotation_mdeg = crate::pad_geometry::placed_angle(
+                                    shape.rotation_mdeg,
+                                    rotation,
+                                    side,
+                                );
+                                shape
+                            }),
                             aperture_defaults: p.apertures,
                             aperture_overrides: Default::default(),
                             side: if p.opposite == Some(true) {

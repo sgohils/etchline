@@ -117,7 +117,12 @@ impl Bundle {
             &mut files,
             &mut omitted,
             "outline.gbr",
-            board.outline.map(|outline| gerber::profile(outline, frame)),
+            board.outline.map(|outline| {
+                board.profile.as_ref().map_or_else(
+                    || gerber::profile(outline, frame),
+                    |profile| gerber::polygonal_profile(profile, frame),
+                )
+            }),
             "missing_board_outline",
         );
 

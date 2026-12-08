@@ -11,9 +11,12 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod library;
+
 pub struct Engine {
     project: PathBuf,
     artifacts: PathBuf,
+    catalogs: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +95,7 @@ enum InspectView {
     Compare,
     Copper,
     Pads,
+    Profile,
     Assembly,
 }
 
@@ -198,7 +202,48 @@ impl Engine {
             path.push(".artifacts");
             PathBuf::from(path)
         });
-        Self { project, artifacts }
+        Self {
+            project,
+            artifacts,
+            catalogs: Vec::new(),
+        }
+    }
+
+    pub fn with_catalogs(mut self, catalogs: Vec<PathBuf>) -> Result<Self> {
+        self.catalogs.clear();
+        if catalogs.is_empty() {
+            return Ok(self);
+        }
+        if catalogs.len() > 16 {
+            return Err("configure at most 16 catalogs".into());
+        }
+        let mut reserved = file_and_lock(&self.project)?.to_vec();
+        reserved.push(resolve_suffix(&self.project, ".pending")?);
+        for catalog in catalogs {
+            let path = resolve_destination(&std::path::absolute(&catalog)?)?;
+            let [_, lock] = file_and_lock(&path)?;
+            if path.is_dir() {
+                return Err(format!("catalog path {} must be a file", catalog.display()).into());
+            }
+            if overlaps(&path, &lock)
+                || reserved
+                    .iter()
+                    .any(|other| overlaps(other, &path) || overlaps(other, &lock))
+            {
+                return Err(format!(
+                    "catalog path {} overlaps the project or another catalog",
+                    catalog.display()
+                )
+                .into());
+            }
+            self.catalogs.push(path.clone());
+            reserved.extend([path, lock]);
+        }
+        Ok(self)
+    }
+
+    pub(crate) fn has_catalogs(&self) -> bool {
+        !self.catalogs.is_empty()
     }
 
     fn output_path(&self, name: &str) -> Result<PathBuf> {
@@ -212,6 +257,9 @@ impl Engine {
                 .is_ok_and(|output| is_at_or_under(&output, &project))
         {
             return Err("artifact path overlaps the active project".into());
+        }
+        if !self.catalogs.is_empty() {
+            self.check_catalog_output(&resolve_destination(&output)?)?;
         }
         std::fs::create_dir_all(&resolved_directory)?;
         Ok(if directory.is_dir() {
@@ -234,14 +282,23 @@ impl Engine {
 
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
+            "library" => self.library(args(input)?),
             "find" => {
+                let catalogs = self.open_catalogs()?;
                 if input.get("queries").is_some() {
                     let batch: parts::Batch = args(input)?;
-                    with_project(&self.project, false, |p| batch.search(p.board(p.head())?))
+                    with_project(&self.project, false, |p| {
+                        batch.search(p.board(p.head())?, &catalogs)
+                    })
                 } else {
                     let Find { query } = args(input)?;
                     with_project(&self.project, false, |p| {
-                        Ok(json!({"parts": parts::find(p.board(p.head())?, &query)}))
+                        let board = p.board(p.head())?;
+                        if catalogs.is_empty() && board.library.is_empty() {
+                            Ok(json!({"parts": parts::find(board, &query)}))
+                        } else {
+                            parts::Batch::legacy(board, &catalogs, query)
+                        }
                     })
                 }
             }
@@ -354,6 +411,19 @@ impl Engine {
                                 )?,
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
+                        }
+                        Some(InspectView::Profile) => {
+                            let report = self.write_report(
+                                "profile",
+                                revision,
+                                &serde_json::to_vec_pretty(&json!({
+                                    "revision":revision,
+                                    "bounds_um":board.outline,
+                                    "profile_um":board.profile,
+                                }))?,
+                            )?;
+                            return Ok(json!({"revision":revision,"report":report,
+                                "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())}));
                         }
                         Some(InspectView::Assembly) => {
                             return Ok(
@@ -492,7 +562,13 @@ impl Engine {
                     }
                     if let Some(solid) = solid {
                         let path = self.output_path(&solid.filename(revision, board_only))?;
-                        return solid.save(project.board(revision)?, revision, board_only, &path);
+                        let board = project.board(revision)?;
+                        let catalogs = if board_only {
+                            Vec::new()
+                        } else {
+                            self.model_catalogs(board)
+                        };
+                        return solid.save(board, revision, board_only, &path, &catalogs);
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
@@ -504,7 +580,13 @@ impl Engine {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}.glb"))?;
                         let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
-                        crate::visual::glb::save(board, revision, &path, &report)?;
+                        crate::visual::glb::save(
+                            board,
+                            revision,
+                            &path,
+                            &report,
+                            &self.model_catalogs(board),
+                        )?;
                         return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
                     let png = self.output_path(&format!("board-r{revision}{suffix}.png"))?;
@@ -777,18 +859,23 @@ impl Engine {
                 let mut references = None;
                 let mut clears = Vec::new();
                 for (index, change) in edits.into_iter().enumerate() {
-                    let report = args(change)
-                        .and_then(|change| edit_with_report(board, change, parts::get))
-                        .map_err(|cause| {
-                            let mut error = CallError::new("invalid_edit", &cause)
-                                .at("edits")
-                                .at_revision(revision);
-                            error.edit_index = Some(index);
-                            if let Some(locked) = cause.downcast_ref::<LockedMove>() {
-                                error.details = Some(json!({"locked_pad_conflicts":locked.0}));
-                            }
-                            error
-                        })?;
+                    let report = if change["op"] == "use_part" {
+                        args(change)
+                            .and_then(|request| self.use_part(board, request))
+                            .map(|()| Default::default())
+                    } else {
+                        args(change).and_then(|change| edit_with_report(board, change, parts::get))
+                    }
+                    .map_err(|cause| {
+                        let mut error = CallError::new("invalid_edit", &cause)
+                            .at("edits")
+                            .at_revision(revision);
+                        error.edit_index = Some(index);
+                        if let Some(locked) = cause.downcast_ref::<LockedMove>() {
+                            error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                        }
+                        error
+                    })?;
                     if report.references.is_some() {
                         references = report.references;
                     }
@@ -861,6 +948,25 @@ impl Engine {
             Ok(result)
         })
     }
+}
+
+fn file_and_lock(path: &Path) -> Result<[PathBuf; 2]> {
+    Ok([
+        resolve_destination(&std::path::absolute(path)?)?,
+        resolve_suffix(path, ".lock")?,
+    ])
+}
+
+fn resolve_suffix(path: &Path, suffix: &str) -> Result<PathBuf> {
+    let mut sibling = path.as_os_str().to_owned();
+    sibling.push(suffix);
+    Ok(resolve_destination(&std::path::absolute(PathBuf::from(
+        sibling,
+    ))?)?)
+}
+
+fn overlaps(a: &Path, b: &Path) -> bool {
+    is_at_or_under(a, b) || is_at_or_under(b, a)
 }
 
 fn placement_summary(

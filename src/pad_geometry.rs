@@ -1,0 +1,202 @@
+use crate::geometry::Copper;
+use crate::model::{ANNULUS, LIMIT, MIN_DRILL, PadSpec, Point, Result, Side, point, size};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    pub center: Point,
+    pub width: i32,
+    pub length: i32,
+    pub rotation_mdeg: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotInput {
+    pub center: [f64; 2],
+    pub width: f64,
+    pub length: f64,
+    #[serde(default)]
+    pub rotation: f64,
+}
+
+pub(crate) fn angle(degrees: f64) -> Result<i32> {
+    if !degrees.is_finite() {
+        return Err("pad geometry rotation must be finite".into());
+    }
+    let scaled = degrees.rem_euclid(360.0) * 1000.0;
+    if (scaled - scaled.round()).abs() > 1e-6 {
+        return Err("pad geometry rotation requires millidegree precision".into());
+    }
+    Ok((scaled.round() as i32).rem_euclid(360_000))
+}
+
+pub(crate) fn rotated([x, y]: [f64; 2], rotation_mdeg: i32) -> [f64; 2] {
+    // Use the same magnitudes in every quadrant so rounding to the native
+    // grid commutes with quarter turns and placement mirrors.
+    let angle = rotation_mdeg.rem_euclid(360_000);
+    let remainder = angle % 90_000;
+    let first_octant = remainder.min(90_000 - remainder);
+    let (sin, cos) = if first_octant == 45_000 {
+        let diagonal = std::f64::consts::FRAC_1_SQRT_2;
+        (diagonal, diagonal)
+    } else {
+        (f64::from(first_octant) / 1000.0).to_radians().sin_cos()
+    };
+    let (sin, cos) = if remainder > 45_000 {
+        (cos, sin)
+    } else {
+        (sin, cos)
+    };
+    let [x, y] = [x * cos - y * sin, x * sin + y * cos];
+    match angle / 90_000 {
+        0 => [x, y],
+        1 => [-y, x],
+        2 => [-x, -y],
+        _ => [y, -x],
+    }
+}
+
+pub(crate) fn placed_angle(angle: i32, rotation: i16, side: Side) -> i32 {
+    let angle = if side == Side::Bottom {
+        180_000 - angle
+    } else {
+        angle
+    };
+    (angle + i32::from(rotation) * 1000).rem_euclid(360_000)
+}
+
+pub(crate) fn moved_angle(angle: i32, old: i16, old_side: Side, new: i16, new_side: Side) -> i32 {
+    let local = placed_angle(
+        (angle - i32::from(old) * 1000).rem_euclid(360_000),
+        0,
+        old_side,
+    );
+    placed_angle(local, new, new_side)
+}
+
+impl SlotInput {
+    pub(crate) fn resolve(self) -> Result<Slot> {
+        let slot = Slot {
+            center: point(self.center)?,
+            width: size(self.width)?,
+            length: size(self.length)?,
+            rotation_mdeg: angle(self.rotation)?,
+        };
+        slot.validate()?;
+        Ok(slot)
+    }
+}
+
+impl Slot {
+    pub(crate) fn validate(self) -> Result<()> {
+        if self.width < MIN_DRILL || self.length <= self.width || self.length > LIMIT {
+            return Err(
+                "plated slot requires a minimum width of 0.25 mm and a greater end-to-end length"
+                    .into(),
+            );
+        }
+        if !self
+            .center
+            .into_iter()
+            .all(|v| (-LIMIT..=LIMIT).contains(&v))
+            || !(0..360_000).contains(&self.rotation_mdeg)
+            || self
+                .ends()
+                .into_iter()
+                .flatten()
+                .any(|v| !(-LIMIT..=LIMIT).contains(&v))
+        {
+            return Err("plated slot outside footprint coordinate or rotation range".into());
+        }
+        if self.ends()[0] == self.ends()[1] {
+            return Err("plated slot endpoints must be distinct at micrometer precision".into());
+        }
+        Ok(())
+    }
+
+    pub fn ends(self) -> [Point; 2] {
+        let half = (f64::from(self.length) - f64::from(self.width)) / 2.0;
+        let delta = rotated([half, 0.0], self.rotation_mdeg).map(|v| v.round() as i32);
+        [
+            std::array::from_fn(|i| self.center[i] - delta[i]),
+            std::array::from_fn(|i| self.center[i] + delta[i]),
+        ]
+    }
+
+    pub(crate) fn bore(self) -> Copper {
+        let [a, b] = self.ends();
+        Copper {
+            land: None,
+            a,
+            b,
+            radius: f64::from(self.width) / 2.0,
+            side: None,
+        }
+    }
+}
+
+impl PadSpec {
+    pub(crate) fn validate_slot(&self) -> Result<()> {
+        if let Some(slot) = self.slot {
+            slot.validate()?;
+            let land = Copper {
+                land: self.shape,
+                a: self.a,
+                b: self.b,
+                radius: self.shape.map_or(f64::from(self.diameter) / 2.0, |land| {
+                    f64::from(land.corner_radius)
+                }),
+                side: None,
+            };
+            if self.drill.is_some() || self.opposite == Some(true) || !slot_surrounded(slot, land) {
+                return Err(
+                    "plated slot requires its own copper land with at least 0.125 mm annular ring"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn slot_surrounded(slot: Slot, land: Copper) -> bool {
+    slot.ends()
+        .into_iter()
+        .all(|p| land.signed_distance(p) + f64::from(ANNULUS) + f64::from(slot.width) / 2.0 <= 1e-7)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::placed_point;
+
+    #[test]
+    fn slots_keep_their_grid_endpoints_through_quarter_turns_and_mirrors() {
+        let at = [3000, 8000];
+        for rotation_mdeg in [0, 30_000, 45_000, 60_000, 123_456, 270_000] {
+            let slot = Slot {
+                center: [1, 7],
+                width: 900,
+                length: 2110,
+                rotation_mdeg,
+            };
+            for side in [Side::Top, Side::Bottom] {
+                for rotation in [0, 90, 180, 270] {
+                    let transform = |p| placed_point(p, at, rotation, side);
+                    let placed = Slot {
+                        center: transform(slot.center),
+                        rotation_mdeg: placed_angle(rotation_mdeg, rotation, side),
+                        ..slot
+                    };
+                    let mut expected = slot.ends().map(transform);
+                    let mut got = placed.ends();
+                    expected.sort_unstable();
+                    got.sort_unstable();
+                    assert_eq!(got, expected);
+                }
+            }
+        }
+    }
+}
