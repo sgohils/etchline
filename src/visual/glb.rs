@@ -1,4 +1,5 @@
 mod container;
+pub(crate) mod studio;
 
 use super::{
     mesh::Vertex,
