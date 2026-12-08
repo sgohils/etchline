@@ -211,7 +211,9 @@ fn routed(board: &mut Board, nets: &Nets, node: &Expr, index: usize) -> Result<(
         )
     };
     edit(board, edit_request, parts::get)?;
-    if node.field("locked").is_some()
+    if node
+        .field("locked")
+        .is_some_and(|values| atom(values, 1).ok() != Some("no"))
         || node
             .list()?
             .iter()

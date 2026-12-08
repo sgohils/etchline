@@ -142,7 +142,14 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
                     return Err("unsupported KiCad oval drill parameters".into());
                 }
                 // KiCad stores a local copper offset in the drill record. The hole stays at the anchor.
-                let offset = rotated(point(xy(offset.list()?)?)?.map(f64::from), rotation);
+                let offset = xy(offset.list()?)?.map(|value| value * 1000.0);
+                if offset
+                    .into_iter()
+                    .any(|value| value.abs() > f64::from(crate::model::LIMIT))
+                {
+                    return Err("drill offset outside native coordinate range".into());
+                }
+                let offset = rotated(offset, rotation);
                 center = std::array::from_fn(|i| anchor[i] + offset[i].round() as i32);
             }
             slot = Some(Slot {
