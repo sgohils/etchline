@@ -82,13 +82,23 @@ fn svg_resolves_viewport_alignment_mixed_units_and_transform_order() {
 }
 
 #[test]
-fn svg_rejects_open_curved_nonrectangular_and_multiple_contours() {
+fn svg_rejects_open_curved_crossing_and_touching_contours() {
     let cases = Cases::new("svg-reject");
     for (body, reason) in [
         (r#"<path d="M0 0 H38 V27 H0"/>"#, "open"),
         (r#"<path d="M0 0 Q10 0 38 0 V27 H0 Z"/>"#, "curved"),
-        (r#"<path d="M0 0 H38 V27 H10 V20 H0 Z"/>"#, "nonrectangular"),
-        (r#"<path d="M0 0 H38 V27 H0 Z M5 5 h5 v5 h-5z"/>"#, "cutout"),
+        (
+            r#"<path d="M0 0 L38 27 L0 27 L38 0 Z"/>"#,
+            "self-intersecting",
+        ),
+        (
+            r#"<path d="M0 0 H38 V27 H0 Z M0 5 h5 v5 h-5z"/>"#,
+            "touching",
+        ),
+        (
+            r#"<path d="M0 0 H38 V27 H0 Z M5 5 h5 v5 h-5z M10 7 h4 v5 h-4z"/>"#,
+            "touch",
+        ),
         (r#"<rect width="38" height="27" rx="1"/>"#, "rounded"),
         (
             r#"<defs><style>rect{width:1px}</style></defs><rect width="38" height="27"/>"#,
@@ -187,4 +197,34 @@ fn dxf_legacy_polyline_requires_planar_vertices_and_a_terminator() {
         &dxf("4", &poly.replace("20\n-27\n", "20\n-27\n30\n1\n")),
         "elevated",
     );
+}
+
+#[test]
+fn svg_and_dxf_import_the_same_profile_with_two_cutouts() {
+    let svg = Cases::new("profile-svg");
+    let dxf = Cases::new("profile-dxf");
+    let mut profiles = Vec::new();
+    for (cases, format) in [(&svg, "svg"), (&dxf, "dxf")] {
+        let path = Path::new("fixtures/imports").join(format!("broader-board.{format}"));
+        let preview = cases.preview(format, &fs::read_to_string(&path).unwrap());
+        assert_eq!(preview["ready"], true, "{preview}");
+        let geometry = &preview["preview"]["objects"][0];
+        assert_eq!(geometry["outer_mm"].as_array().unwrap().len(), 7);
+        assert_eq!(geometry["cutouts_mm"].as_array().unwrap().len(), 2);
+        profiles.push(geometry.clone());
+        cases
+            .engine
+            .call("import", json!({"revision":0,"format":format,"path":path}))
+            .unwrap();
+        let project: Value =
+            serde_json::from_slice(&fs::read(cases.dir.join("board.etch")).unwrap()).unwrap();
+        assert_eq!(
+            project["revisions"][1]["board"]["profile"]["cutouts"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+    assert_eq!(profiles[0], profiles[1]);
 }

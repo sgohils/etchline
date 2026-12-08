@@ -198,12 +198,27 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         [ax.min(bx), y0, ax.max(bx), y1]
     };
     let [x0, y0, x1, y1] = bounds(&canvas, outline);
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
-            canvas.pixel(x, y, if edge { preview::EDGE } else { preview::BOARD });
+    let profile_mask = if let Some(profile) = &board.profile {
+        let contours: Vec<_> = profile.contours().map(<[Point]>::to_vec).collect();
+        canvas.region(&contours, preview::BOARD);
+        Some(
+            canvas
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|&pixel| pixel == preview::BOARD)
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let edge = x - x0 < 2 || x1 - x < 2 || y - y0 < 2 || y1 - y < 2;
+                canvas.pixel(x, y, if edge { preview::EDGE } else { preview::BOARD });
+            }
         }
-    }
+        None
+    };
     for rect in board.keepouts.values() {
         let [left, top, right, bottom] = bounds(&canvas, *rect);
         for y in top.max(y0)..=bottom.min(y1) {
@@ -312,6 +327,24 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                         [240, 169, 255],
                     );
                 }
+            }
+        }
+    }
+    if let (Some(profile), Some(mask)) = (&board.profile, profile_mask) {
+        for (a, b) in profile.contours().flat_map(crate::profile::edges) {
+            canvas.shape(
+                Copper {
+                    a,
+                    b,
+                    radius: 1.5 / scale,
+                    side: None,
+                },
+                preview::EDGE,
+            );
+        }
+        for (pixel, inside) in canvas.pixels.as_chunks_mut::<3>().0.iter_mut().zip(mask) {
+            if !inside {
+                pixel.copy_from_slice(&preview::SURROUND);
             }
         }
     }

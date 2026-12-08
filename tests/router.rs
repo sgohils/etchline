@@ -46,6 +46,46 @@ fn change(board: &mut Board, edit_json: &str) {
 }
 
 #[test]
+fn polygonal_profile_routes_and_pours_around_cutouts() {
+    let mut board = board(
+        r#"[
+      {"op":"board_profile","outer":[[0,0],[38,0],[38,17],[29,17],[29,27],[0,27],[0,0]],
+        "cutouts":[[[12,7],[17,7],[17,14],[12,14],[12,7]],[[21,18],[25,18],[25,22],[21,22],[21,18]]]},
+      {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,10],"rotation":0,"side":"top"},
+      {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[22,10],"rotation":0,"side":"top"},
+      {"op":"connect","net":"GND","pads":["R1.2","R2.1"]}
+    ]"#,
+    );
+    assert!(router::route(&mut board, "route").unwrap().is_empty());
+    assert!(board.tracks.values().any(|track| {
+        [track.a, track.b]
+            .iter()
+            .any(|p| p[1] < 7000 || p[1] > 14000)
+    }));
+    change(
+        &mut board,
+        r#"{"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[38,27],"connection":"solid"}"#,
+    );
+    let fill = etchline::pour::fill(&board).unwrap();
+    assert_eq!(fill.failure, None);
+    assert!(
+        fill.regions
+            .iter()
+            .any(|region| region.contours_um.len() >= 3)
+    );
+    assert!(geometry::check(&board).is_empty());
+    change(
+        &mut board,
+        r#"{"op":"track","id":"invalid","net":"GND","side":"top","from":[5,10],"to":[22,10],"width":0.2}"#,
+    );
+    assert!(
+        geometry::check(&board)
+            .iter()
+            .any(|issue| issue.code == "board_edge" && issue.items == ["track/invalid"])
+    );
+}
+
+#[test]
 fn reports_a_blocked_net_without_removing_copper() {
     let mut board = board(TEST_BOARD);
     change(

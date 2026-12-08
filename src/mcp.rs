@@ -76,8 +76,10 @@ fn full_tools() -> Value {
         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],
     );
+    let contour = json!({"type":"array","minItems":4,"items":point});
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
+        edit("board_profile",json!({"outer":contour,"cutouts":{"type":"array","items":contour}}), &["outer"]),
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
@@ -340,6 +342,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                     "height":1.05,"width":0.15,"align":"center"},
                 {"op":"silk_line","id":"pin-1-mark","side":"top","from":[31,12],"to":[31,12],"width":0.35}
             ]}
+        }),
+        "board_profile" => json!({
+            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",
+            "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
         }),
         "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
             "lookup":{"topic":"import:kicad"},

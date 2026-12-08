@@ -1,6 +1,6 @@
 use super::{Frame, drills, preview, publish};
 use crate::geometry;
-use crate::model::{Board, Result, Side};
+use crate::model::{Board, Point, Result, Side};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -12,6 +12,33 @@ fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('"', "&quot;")
+}
+
+fn profile(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<bool> {
+    let Some(profile) = &board.profile else {
+        return Ok(false);
+    };
+    let mut path = String::new();
+    for contour in profile.contours() {
+        for (i, &p) in contour.iter().enumerate() {
+            let [x, y] = at(p);
+            let verb = if i == 0 { 'M' } else { 'L' };
+            write!(path, "{verb} {x} {y} ")?;
+        }
+        path.push_str("Z ");
+    }
+    let background = preview::hex(preview::BOARD);
+    let edge = preview::hex(preview::EDGE);
+    writeln!(
+        svg,
+        r#"<path id="outline" d="{path}" fill="{background}" fill-rule="evenodd" stroke="{edge}" stroke-width="0.24"/>"#
+    )?;
+    writeln!(
+        svg,
+        r##"<defs><clipPath id="board-clip"><path d="{path}" clip-rule="evenodd"/></clipPath></defs>
+<g clip-path="url(#board-clip)">"##
+    )?;
+    Ok(true)
 }
 
 pub(crate) fn save_apertures(
@@ -35,10 +62,19 @@ pub(crate) fn save_apertures(
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
 <title>Etchline {face} solder {layer} apertures</title>
-<rect width="{width}" height="{height}" fill="#1a3433" stroke="#6f968c" stroke-width="0.24"/>
-<g id="{layer}-{face}" fill="#f7d897" stroke-linecap="round">
 "##
     );
+    let clipped = profile(&mut svg, board, at)?;
+    if !clipped {
+        writeln!(
+            svg,
+            r##"<rect width="{width}" height="{height}" fill="#1a3433" stroke="#6f968c" stroke-width="0.24"/>"##
+        )?;
+    }
+    writeln!(
+        svg,
+        r##"<g id="{layer}-{face}" fill="#f7d897" stroke-linecap="round">"##
+    )?;
     for opening in openings {
         let id = escape(&opening.id);
         let shape = opening.shape;
@@ -58,7 +94,11 @@ pub(crate) fn save_apertures(
             )?;
         }
     }
-    svg.push_str("</g>\n</svg>\n");
+    svg.push_str("</g>\n");
+    if clipped {
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("</svg>\n");
     publish(path, svg.as_bytes())
 }
 
@@ -86,10 +126,16 @@ pub(crate) fn save(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
 <title>Etchline board {face} view</title>
 <desc>Top copper is amber and bottom copper is blue. Silkscreen is stroke artwork. The separate references group contains screen-only labels.</desc>
-<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>
 "##
     );
     let at = |p| frame.position(view.position(p)).map(mm);
+    let clipped = profile(&mut svg, board, at)?;
+    if !clipped {
+        writeln!(
+            svg,
+            r#"<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#
+        )?;
+    }
     let items = geometry::items(board);
     let fill = board
         .pour
@@ -254,6 +300,9 @@ pub(crate) fn save(
                 )?;
             }
         }
+        svg.push_str("</g>\n");
+    }
+    if clipped {
         svg.push_str("</g>\n");
     }
     svg.push_str("</svg>\n");

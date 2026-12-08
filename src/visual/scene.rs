@@ -81,6 +81,18 @@ pub(super) fn build(
             || z - r <= 0.0
             || x + r >= width
             || z + r >= depth
+            || board.profile.as_ref().is_some_and(|profile| {
+                !geometry::clear_profile(
+                    geometry::Copper {
+                        a: drill.at,
+                        b: drill.at,
+                        radius: f64::from(drill.diameter) / 2.0,
+                        side: None,
+                    },
+                    profile,
+                    0.001,
+                )
+            })
             || accepted
                 .iter()
                 .any(|([ax, az], ar)| (x - ax).hypot(z - az) <= r + ar)
@@ -90,15 +102,26 @@ pub(super) fn build(
         }
         accepted.push((center, r));
     }
+    let mut cutouts: Vec<_> = board
+        .profile
+        .iter()
+        .flat_map(|profile| &profile.cutouts)
+        .map(|contour| contour.iter().copied().map(at).collect())
+        .collect();
+    cutouts.extend(
+        accepted
+            .iter()
+            .map(|&(center, r)| capsule(center, center, r)),
+    );
     scene.mesh(
         "Board",
         substrate,
         volume(
-            rectangle([0.0, 0.0], [width, depth]),
-            accepted
-                .iter()
-                .map(|&(center, r)| capsule(center, center, r))
-                .collect(),
+            board.profile.as_ref().map_or_else(
+                || rectangle([0.0, 0.0], [width, depth]),
+                |profile| profile.outer.iter().copied().map(at).collect(),
+            ),
+            cutouts,
             -BOARD_HALF,
             BOARD_HALF,
         )?,

@@ -84,6 +84,15 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
     write(frame, "Profile,NP", "Positive", &edges)
 }
 
+pub(super) fn polygonal_profile(profile: &crate::profile::Profile, frame: Frame) -> String {
+    let edges: Vec<_> = profile
+        .contours()
+        .flat_map(crate::profile::edges)
+        .map(|(a, b)| Stroke { a, b, width: 100 })
+        .collect();
+    write(frame, "Profile,NP", "Positive", &edges)
+}
+
 pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
     let function = match side {
         Side::Top => "Soldermask,Top",

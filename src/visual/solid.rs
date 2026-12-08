@@ -51,6 +51,9 @@ impl Format {
         if matches!(self, Self::Step) && !board_only {
             return Err("experimental STEP requires board-only output".into());
         }
+        if matches!(self, Self::Step) && board.profile.is_some() {
+            return Err("experimental STEP requires a rectangular profile without cutouts".into());
+        }
         let (mut scene, frame) = scene::build(board, board_only, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         for mesh in &mut scene.meshes {

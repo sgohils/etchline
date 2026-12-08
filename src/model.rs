@@ -233,6 +233,8 @@ pub struct MechanicalHole {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     pub outline: Option<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<crate::profile::Profile>,
     pub keepouts: BTreeMap<String, Rect>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -300,6 +302,11 @@ pub enum Edit {
     Outline {
         min: [f64; 2],
         max: [f64; 2],
+    },
+    BoardProfile {
+        outer: Vec<[f64; 2]>,
+        #[serde(default)]
+        cutouts: Vec<Vec<[f64; 2]>>,
     },
     Keepout {
         id: String,
@@ -598,7 +605,15 @@ pub(crate) fn edit_with_report(
             let pads = crate::schematic::pad_endpoints(board, pins)?;
             return edit_with_report(board, Edit::Disconnect { net, pads }, catalog);
         }
-        Edit::Outline { min, max } => board.outline = Some(Rect::from_mm(min, max)?),
+        Edit::Outline { min, max } => {
+            board.outline = Some(Rect::from_mm(min, max)?);
+            board.profile = None;
+        }
+        Edit::BoardProfile { outer, cutouts } => {
+            let profile = crate::profile::Profile::from_mm(outer, cutouts)?;
+            board.outline = Some(profile.bounds());
+            board.profile = (!profile.rectangle()).then_some(profile);
+        }
         Edit::Hole { id, at, diameter } => unique(
             &mut board.holes,
             id,

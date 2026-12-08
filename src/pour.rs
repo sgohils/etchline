@@ -283,6 +283,16 @@ fn compute(
     let area = clipped_bounds(config, board)?;
     let thermal = config.dimensions(board)?;
     let domain = corners(area).to_vec();
+    let profile_paths = board.profile.as_ref().map(|profile| {
+        let mut paths = vec![profile.outer.clone()];
+        paths.extend(
+            profile
+                .cutouts
+                .iter()
+                .map(|cutout| cutout.iter().rev().copied().collect()),
+        );
+        paths
+    });
     let keepouts = board.keepouts.values().map(|rect| {
         corners(Rect {
             min: rect.min.map(|v| v - CLEARANCE as i32),
@@ -313,6 +323,22 @@ fn compute(
     hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
         bore(item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
+    if let Some(profile) = &board.profile {
+        hard.extend(
+            profile
+                .contours()
+                .flat_map(crate::profile::edges)
+                .map(|(a, b)| {
+                    let edge = Copper {
+                        a,
+                        b,
+                        radius: 0.0,
+                        side: None,
+                    };
+                    (None, Obstacle::new(obstacle(edge, EDGE)))
+                }),
+        );
+    }
     let reliefs: Vec<_> = if let Some([gap, _]) = thermal {
         items
             .iter()
@@ -338,6 +364,11 @@ fn compute(
         )
     } else {
         base
+    };
+    let shapes = if let Some(paths) = &profile_paths {
+        boolean(shapes.iter().flatten(), paths, OverlayRule::Intersect)
+    } else {
+        shapes
     };
     let mut connectivity = Connectivity::new(items);
     let mut candidates = Vec::new();

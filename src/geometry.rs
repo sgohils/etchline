@@ -98,26 +98,34 @@ pub fn point_distance(p: Point, a: Point, b: Point) -> f64 {
     (u - t * x).hypot(v - t * y)
 }
 
-fn cross(a: Point, b: Point, c: Point) -> i64 {
-    i64::from(b[0] - a[0]) * i64::from(c[1] - a[1])
-        - i64::from(b[1] - a[1]) * i64::from(c[0] - a[0])
-}
-
-fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
-    let abc = cross(a, b, c);
-    let abd = cross(a, b, d);
-    let cda = cross(c, d, a);
-    let cdb = cross(c, d, b);
-    if abc.signum() * abd.signum() <= 0
-        && cda.signum() * cdb.signum() <= 0
-        && (0..2).all(|i| a[i].min(b[i]) <= c[i].max(d[i]) && c[i].min(d[i]) <= a[i].max(b[i]))
-    {
+pub(crate) fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
+    if crate::profile::intersects(a, b, c, d) {
         return 0.0;
     }
     point_distance(a, c, d)
         .min(point_distance(b, c, d))
         .min(point_distance(c, a, b))
         .min(point_distance(d, a, b))
+}
+
+pub(crate) fn within_profile(
+    copper: Copper,
+    bounds: Rect,
+    profile: Option<&crate::profile::Profile>,
+) -> bool {
+    within(copper, bounds) && profile.is_none_or(|profile| clear_profile(copper, profile, EDGE))
+}
+
+pub(crate) fn clear_profile(
+    copper: Copper,
+    profile: &crate::profile::Profile,
+    clearance: f64,
+) -> bool {
+    profile.contains(copper.a)
+        && profile
+            .contours()
+            .flat_map(crate::profile::edges)
+            .all(|(a, b)| segment_distance(copper.a, copper.b, a, b) >= copper.radius + clearance)
 }
 
 pub fn within(copper: Copper, rect: Rect) -> bool {
@@ -286,7 +294,10 @@ pub(crate) fn check_snapshot(
     for (name, hole) in &board.holes {
         let id = format!("hole/{name}");
         let extent = hole_extent(hole);
-        if board.outline.is_some_and(|rect| !within(extent, rect)) {
+        if board
+            .outline
+            .is_some_and(|rect| !within_profile(extent, rect, board.profile.as_ref()))
+        {
             add("board_edge", None, vec![id.clone()]);
         }
         if hole.diameter < MIN_DRILL {
@@ -318,7 +329,10 @@ pub(crate) fn check_snapshot(
     }
     for (i, first) in items.iter().enumerate() {
         let copper = first.copper;
-        if board.outline.is_some_and(|rect| !within(copper, rect)) {
+        if board
+            .outline
+            .is_some_and(|rect| !within_profile(copper, rect, board.profile.as_ref()))
+        {
             add("board_edge", first.net, vec![first.id.clone()]);
         }
         for (name, rect) in &board.keepouts {

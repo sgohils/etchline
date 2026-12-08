@@ -1,5 +1,5 @@
 use crate::geometry::{
-    Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within,
+    Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within_profile,
 };
 use crate::model::{
     Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
@@ -46,6 +46,7 @@ pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
 
 struct Space<'a> {
     outline: Rect,
+    profile: Option<&'a crate::profile::Profile>,
     keepouts: &'a BTreeMap<String, Rect>,
     holes: &'a BTreeMap<String, MechanicalHole>,
     items: Vec<(Item<'a>, f64)>,
@@ -56,7 +57,7 @@ struct Space<'a> {
 
 impl Space<'_> {
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
-        within(copper, self.outline)
+        within_profile(copper, self.outline, self.profile)
             && !self
                 .keepouts
                 .values()
@@ -411,6 +412,7 @@ fn route_net(
         pairs.sort_unstable();
         let space = Space {
             outline,
+            profile: board.profile.as_ref(),
             keepouts: &board.keepouts,
             holes: &board.holes,
             items: copper

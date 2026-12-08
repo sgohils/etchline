@@ -43,7 +43,9 @@ Net names and component and pin identifiers use letters, digits, underscores, an
 
 ## Board outlines
 
-A profile must be one closed, axis-aligned rectangular perimeter at native micrometer resolution. Etchline checks the entire connected contour, including subdivided edges. Curves, open segments, extra contours, cuts, and nonrectangular profiles fail validation.
+A profile has one closed, simple polygonal outer perimeter and may have multiple internal cutouts. Cutouts must lie fully inside the outer edge and must be separated from each other. Curves, open segments, intersecting contours, and disconnected outer boundaries block preview and application. Coordinates resolve to native integer micrometers.
+
+Use `inspect PROJECT --help-topic board_profile` for a native `apply` example. Repeat the first vertex at the end of each contour. The `outline` rectangle edit is still available as a shortcut.
 
 - SVG supports rectangles with square corners, lines, polygons, polylines, and paths using M/L/H/V/Z and their relative forms. Root width and height must be explicit absolute lengths. Supported units are mm, cm, in, px or unitless CSS pixels at 96 dpi, pt, pc, and Q. Etchline applies the root `viewBox` mapping with `preserveAspectRatio`, then group and element affine transforms in SVG order. The viewport's upper-left is native zero. Profile coordinates outside the viewport, CSS geometry, clipping, nested viewports, and references to other elements are unsupported.
 - ASCII DXF supports LINE, closed LWPOLYLINE, and closed planar POLYLINE with VERTEX/SEQEND in the ENTITIES section. Set header `$INSUNITS` to 1 (in), 2 (ft), 4 (mm), 5 (cm), 6 (m), or 13 (µm). Etchline preserves the drawing's absolute coordinates while converting from Y-up to native Y-down. Bulges, wide polylines, off-plane entities, blocks and inserts, and nonstandard extrusion are unsupported.
