@@ -283,3 +283,84 @@ fn uart_reference_round_trip_through_mcp() {
     );
     offline.close();
 }
+
+#[test]
+fn conflicting_pack_and_concurrent_writes_preserve_committed_revisions() {
+    let root = Workspace::new(None);
+    let project = root.path("board.etch");
+    let target = root.path("target.json");
+    let other = root.path("other.json");
+    let pack = root.path("conflict.zip");
+    let engine = engine(&project, &[&target, &other]);
+    seed(&engine);
+    engine.call("library", publish()).unwrap();
+    let snapshot = fs::read(&target).unwrap();
+    let mut unequal = publish();
+    unequal["metadata"]["package"] = json!("DIFFERENT");
+    let error = engine.call("library", unequal.clone()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("revision conflict for etchline-ref:UART-TEST-3@1")
+    );
+    assert_eq!(fs::read(&target).unwrap(), snapshot);
+    unequal["catalog"] = json!(1);
+    engine.call("library", unequal.clone()).unwrap();
+    let mut novel = unequal;
+    novel["key"]["namespace"] = json!("aaa");
+    engine.call("library", novel.clone()).unwrap();
+    let mut export = export_pack(1, &pack);
+    export["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push(novel["key"].clone());
+    engine.call("library", export).unwrap();
+    for preview in [true, false] {
+        let error = engine
+            .call(
+                "library",
+                json!({
+                    "action":"import_pack","catalog":0,"path":pack,"preview":preview
+                }),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("revision conflict"));
+        assert_eq!(fs::read(&target).unwrap(), snapshot);
+    }
+
+    // Independent processes acquire the same catalog lock before merging.
+    let mut writers = Vec::new();
+    for revision in [2, 3, 4, 2] {
+        let mut request = publish();
+        request["key"]["revision"] = json!(revision);
+        let path = root.path(&format!("publish-{}.json", writers.len()));
+        fs::write(&path, request.to_string()).unwrap();
+        writers.push(
+            Command::new(BIN)
+                .args(["--catalog", target.to_str().unwrap(), "library"])
+                .arg(&project)
+                .arg(path)
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    let added: u64 = writers
+        .into_iter()
+        .map(|child| {
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["added"]
+                .as_u64()
+                .unwrap()
+        })
+        .sum();
+    assert_eq!(added, 3);
+    let catalog = Catalog::open(&target).unwrap();
+    let revisions: Vec<_> = catalog
+        .parts()
+        .iter()
+        .map(|part| part.key.revision)
+        .collect();
+    assert_eq!(revisions, [1, 2, 3, 4]);
+}
