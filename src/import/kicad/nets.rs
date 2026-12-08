@@ -48,27 +48,7 @@ impl Nets {
             }
         }
         names.remove("");
-        let mut aliases = BTreeMap::new();
-        let mut used: BTreeSet<_> = names
-            .iter()
-            .filter(|name| id(name).is_ok())
-            .cloned()
-            .collect();
-        let mut next = 1;
-        for name in names {
-            let alias = if id(&name).is_ok() {
-                name.clone()
-            } else {
-                loop {
-                    let candidate = format!("KiCadNet{next}");
-                    next += 1;
-                    if used.insert(candidate.clone()) {
-                        break candidate;
-                    }
-                }
-            };
-            aliases.insert(name, alias);
-        }
+        let aliases = native_names(names);
         Ok(Self { ids, aliases })
     }
 
@@ -115,4 +95,29 @@ impl Nets {
             .iter()
             .map(|(name, alias)| (name.as_str(), alias.as_str()))
     }
+}
+
+pub(super) fn native_names(names: BTreeSet<String>) -> BTreeMap<String, String> {
+    let mut aliases = BTreeMap::new();
+    let mut used: BTreeSet<_> = names
+        .iter()
+        .filter(|name| id(name).is_ok())
+        .cloned()
+        .collect();
+    let mut next = 1;
+    for name in names {
+        let alias = if id(&name).is_ok() {
+            name.clone()
+        } else {
+            loop {
+                let candidate = format!("KiCadNet{next}");
+                next += 1;
+                if used.insert(candidate.clone()) {
+                    break candidate;
+                }
+            }
+        };
+        aliases.insert(name, alias);
+    }
+    aliases
 }

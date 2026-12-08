@@ -1,4 +1,5 @@
 pub(super) mod board;
+pub(super) mod netlist;
 mod nets;
 use super::{
     Plan, Preview,

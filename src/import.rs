@@ -14,6 +14,7 @@ pub(crate) enum Format {
     Netlist,
     Kicad,
     KicadPcb,
+    KicadNetlist,
     Dxf,
     Svg,
 }
@@ -23,6 +24,7 @@ impl Format {
         let text = std::fs::read_to_string(path)?;
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
+            Self::KicadNetlist if options.is_none() => kicad::netlist::parse(&text),
             Self::KicadPcb if options.is_none() => kicad::board::parse(&text, path),
             Self::Kicad
                 if options.is_none()
