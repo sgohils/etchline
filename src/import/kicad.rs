@@ -217,6 +217,21 @@ fn legend(node: &Expr, side: Side) -> Result<Vec<SilkLine>> {
         }
         None => size(number(field(node, "width")?, 1)?)?,
     };
+    if tag == "fp_circle" {
+        let at = xy(field(node, "center")?)?;
+        let end = xy(field(node, "end")?)?;
+        let diameter = 2.0 * (at[0] - end[0]).hypot(at[1] - end[1]);
+        if (diameter * 1000.0 - f64::from(width)).abs() > 0.001 {
+            return Err("only circular legend dots with a solid stroke are supported".into());
+        }
+        let at = point(at)?;
+        return Ok(vec![SilkLine {
+            a: at,
+            b: at,
+            side,
+            width,
+        }]);
+    }
     if let Some(fill) = node.field("fill")
         && atom(fill, 1)? != "none"
     {
@@ -442,7 +457,7 @@ fn parse_footprint(
             "B.SilkS" => Side::Bottom,
             _ => continue,
         };
-        if matches!(tag, "fp_line" | "fp_rect" | "fp_poly") {
+        if matches!(tag, "fp_line" | "fp_rect" | "fp_poly" | "fp_circle") {
             match legend(node, side) {
                 Ok(strokes) => footprint.geometry.silk.extend(strokes),
                 Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),

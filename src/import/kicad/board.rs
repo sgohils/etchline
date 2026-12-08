@@ -84,7 +84,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
             (_, Some(layer)) if layer.ends_with(".Cu") => {
                 Err(format!("{tag} copper artwork on {layer} cannot be represented").into())
             }
-            ("gr_line" | "gr_rect" | "gr_poly", Some("F.SilkS" | "B.SilkS")) => {
+            ("gr_line" | "gr_rect" | "gr_poly" | "gr_circle", Some("F.SilkS" | "B.SilkS")) => {
                 let side = if layer == Some("F.SilkS") {
                     Side::Top
                 } else {
@@ -94,6 +94,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 let alias = match tag {
                     "gr_rect" => "fp_rect",
                     "gr_poly" => "fp_poly",
+                    "gr_circle" => "fp_circle",
                     _ => "fp_line",
                 };
                 let mut values = node.list()?.to_vec();
