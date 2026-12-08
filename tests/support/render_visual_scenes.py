@@ -258,17 +258,20 @@ def render(source, output, args, camera_override=None):
         camera.data.dof.focus_distance = distance
         camera.data.dof.aperture_fstop = 16
 
-    try:
-        bpy.ops.render.render(write_still=True)
-    except RuntimeError:
-        if used_device == "CPU":
-            raise
-        used_device = "CPU"
-        scene.cycles.device = used_device
-        bpy.ops.render.render(write_still=True)
+    if args.blend:
+        bpy.ops.wm.save_as_mainfile(filepath=str(args.blend.resolve()))
+    if not args.scene_only:
+        try:
+            bpy.ops.render.render(write_still=True)
+        except RuntimeError:
+            if used_device == "CPU":
+                raise
+            used_device = "CPU"
+            scene.cycles.device = used_device
+            bpy.ops.render.render(write_still=True)
     print("VISUAL " + json.dumps({
-        "source": str(source), "output": str(output),
-        "camera": name,
+        "source": str(source), "output": str(output) if not args.scene_only else None,
+        "blend": str(args.blend.resolve()) if args.blend else None, "camera": name,
         "width": width, "height": height, "samples": samples, "device": used_device,
         "denoising": scene.cycles.use_denoising, "seconds": round(time.perf_counter() - started, 2),
     }), flush=True)
@@ -299,8 +302,12 @@ def main():
     parser.add_argument("--format", choices=["PNG", "OPEN_EXR", "JPEG"], default="PNG")
     parser.add_argument("--hdri", type=Path)
     parser.add_argument("--depth-of-field", action="store_true")
+    parser.add_argument("--blend", type=Path)
+    parser.add_argument("--scene-only", action="store_true")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     source = args.source.resolve()
+    if args.scene_only and not args.blend:
+        parser.error("--scene-only requires --blend")
     if args.transparent and args.format == "JPEG":
         parser.error("JPEG does not support transparency")
     extension = {"PNG": "png", "OPEN_EXR": "exr", "JPEG": "jpg"}[args.format]
@@ -308,8 +315,8 @@ def main():
         output = args.output.resolve() if args.output else source.with_suffix(f".{extension}")
         render(source, output, args)
     else:
-        if args.output:
-            parser.error("--output requires one GLB input")
+        if args.blend or args.output:
+            parser.error("--blend and --output require one GLB input")
         for build in args.builds:
             for glb in sorted((source / build).glob("*/*.glb")):
                 render(glb, glb.with_name(f"assembled.{extension}"), args)
