@@ -43,3 +43,19 @@ The board export writes `board-r2.kicad_pcb` with the selected revision's copper
 The footprint export writes `footprints-r2-kicad.zip` containing an `Etchline.pretty` directory. Extract that directory and add it to KiCad's footprint library table. It contains one `.kicad_mod` per used or saved footprint revision. Native pin aliases retain their saved KiCad pad numbers. External model assets stay with their existing catalogs or libraries.
 
 MCP uses `format:"kicad_pcb"`, `format:"kicad_netlist"`, or `format:"kicad_footprints"` as applicable. The `kicad` inspect topic has request examples.
+
+## Verification and executable size
+
+Both unstripped Linux x86-64 executables were built with Rust 1.100.1 and `cargo build --locked --release`. The executable grew from **6,465,184 to 6,726,112 bytes**, an increase of **260,928 bytes (4.0%)**. The baseline was `5af9b28903aae5197fcf0ef7d2062b50fbcb313b`. The dependency list and lockfile are unchanged.
+
+The Rust suite passed 107 tests with 13 opt-in tests skipped by default. We separately ran the KiCad CLI verifier using KiCad 9.0.2. It compared front and back copper pad flashes and the plated and non-plated drill data before and after an Etchline round trip. The fixture includes a rotated back-side footprint, an offset plated slot, and an internal cutout. KiCad also opened and upgraded all four generated footprint files.
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo test --locked --test imports kicad_cli_reads -- --ignored
+cargo build --locked --release
+```
+
+The reference USB-to-UART board opened in KiCad and produced copper plots and drill files. KiCad reported zero unconnected pads and 13 clearance violations under its default 0.2 mm rule. The native fabrication ZIPs for USB-to-UART and LED at revision 2 were byte-identical across the baseline and updated executables.
