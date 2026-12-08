@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Cursor, Write};
 use std::path::Path;
-use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const MANIFEST: &str = "manifest.json";
 const MANIFEST_LIMIT: usize = 4 * 1024 * 1024;
@@ -82,7 +82,7 @@ impl Catalog {
     pub fn read_pack(path: &Path) -> Result<Self> {
         let bytes = read_limited(File::open(path)?, MAX_BYTES)?;
         let mut zip = ZipArchive::new(Cursor::new(bytes.as_slice()))?;
-        check_directory(&bytes, &zip)?;
+        check_directory(&bytes, &mut zip)?;
         let manifest: Manifest =
             serde_json::from_slice(&member(&mut zip, MANIFEST, MANIFEST_LIMIT)?)?;
         if manifest.format != "etchline-library-pack" || manifest.version != 1 {
@@ -202,7 +202,7 @@ fn valid_digest(value: &str) -> bool {
 
 // Version 1 uses a regular single-disk ZIP. Compare its declared entry count
 // with the archive index, which otherwise collapses repeated filenames.
-fn check_directory(bytes: &[u8], zip: &ZipArchive<Cursor<&[u8]>>) -> Result<()> {
+fn check_directory(bytes: &[u8], zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<()> {
     let footer = bytes
         .get(bytes.len().saturating_sub(22)..)
         .ok_or("invalid ZIP footer")?;
@@ -214,6 +214,49 @@ fn check_directory(bytes: &[u8], zip: &ZipArchive<Cursor<&[u8]>>) -> Result<()> 
         || zip.offset() != 0
     {
         return Err("invalid library pack ZIP directory or duplicate members".into());
+    }
+    let directory_size = u32::from_le_bytes(footer[12..16].try_into()?);
+    let directory_start = zip.central_directory_start();
+    if directory_start + u64::from(directory_size) != (bytes.len() - footer.len()) as u64
+        || zip.len() > 1 + 2 * MAX_ENTRIES
+    {
+        return Err("invalid library pack ZIP directory bounds".into());
+    }
+    let mut ranges = Vec::new();
+    for index in 0..zip.len() {
+        let file = zip.by_index_raw(index)?;
+        let header = usize::try_from(file.header_start())?;
+        let data = usize::try_from(file.data_start())?;
+        let name_start = header.checked_add(30).ok_or("invalid ZIP header")?;
+        let name_end = name_start
+            .checked_add(file.name_raw().len())
+            .ok_or("invalid ZIP name")?;
+        let end = data
+            .checked_add(usize::try_from(file.compressed_size())?)
+            .ok_or("invalid ZIP size")?;
+        let local_name_len = bytes
+            .get(header + 26..name_start - 2)
+            .and_then(|size| size.try_into().ok())
+            .map(u16::from_le_bytes);
+        if file.compression() != CompressionMethod::Stored
+            || file.size() != file.compressed_size()
+            || local_name_len.map(usize::from) != Some(file.name_raw().len())
+            || bytes.get(name_start..name_end) != Some(file.name_raw())
+            || name_end > data
+            || end as u64 > directory_start
+        {
+            return Err(format!("invalid local ZIP member {:?}", file.name()).into());
+        }
+        ranges.push((header, end));
+    }
+    ranges.sort_unstable();
+    let end = ranges.into_iter().try_fold(0, |offset, (start, end)| {
+        (offset == start)
+            .then_some(end)
+            .ok_or("unexpected data between ZIP members")
+    })?;
+    if end as u64 != directory_start {
+        return Err("unexpected data before ZIP directory".into());
     }
     Ok(())
 }

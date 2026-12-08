@@ -665,3 +665,79 @@ fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
         .unwrap_err();
     assert!(error.to_string().contains("project revision conflict"));
 }
+
+#[test]
+fn malformed_packs_leave_existing_catalog_untouched() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let source = engine(&root.path("board.etch"), &[&catalog]);
+    seed(&source);
+    let mut request = publish();
+    request["model"] =
+        json!(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json"));
+    source.call("library", request).unwrap();
+    let pack = root.path("valid.zip");
+    source.call("library", export_pack(0, &pack)).unwrap();
+    let snapshot = fs::read(&catalog).unwrap();
+    let files = pack_files(&pack);
+    let member = "parts/0000.json";
+    let model = files
+        .keys()
+        .find(|file| file.starts_with("models/"))
+        .unwrap();
+    let bad = root.path("invalid.zip");
+    let reject = |expected: &str| {
+        for preview in [false, true] {
+            let error = source
+                .call(
+                    "library",
+                    json!({"action":"import_pack","catalog":0,"path":bad,"preview":preview}),
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+            assert_eq!(fs::read(&catalog).unwrap(), snapshot);
+        }
+    };
+    let write_zip = |modified: BTreeMap<String, Vec<u8>>| {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(File::create(&bad).unwrap());
+        for (name, data) in modified {
+            zip.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&data).unwrap();
+        }
+        zip.finish().unwrap();
+    };
+    let mut modified = files.clone();
+    modified.get_mut(member).unwrap()[0] = b' ';
+    write_zip(modified);
+    reject("SHA-256 mismatch");
+    let mut modified = files.clone();
+    modified.remove(model);
+    write_zip(modified);
+    reject("missing or unexpected members");
+    let mut modified = files.clone();
+    let escaped = modified.remove(member).unwrap();
+    modified.insert("../outside.json".into(), escaped);
+    write_zip(modified);
+    reject("pack member parts/0000.json");
+    assert!(!root.path("outside.json").exists());
+    let mut modified = files.clone();
+    let mut manifest: Value = serde_json::from_slice(&modified["manifest.json"]).unwrap();
+    manifest["parts"][0]["key"]["revision"] = json!(99);
+    modified.insert(
+        "manifest.json".into(),
+        serde_json::to_vec(&manifest).unwrap(),
+    );
+    write_zip(modified);
+    reject("part identity differs from manifest");
+
+    let mut bytes = fs::read(&pack).unwrap();
+    let offset = bytes
+        .windows(member.len())
+        .position(|window| window == member.as_bytes())
+        .unwrap();
+    bytes[offset..offset + member.len()].copy_from_slice(b"../outside.json");
+    fs::write(&bad, &bytes).unwrap();
+    reject("invalid local ZIP member");
+}
