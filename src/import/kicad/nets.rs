@@ -1,0 +1,97 @@
+use super::{Expr, atom};
+use crate::model::{Result, id};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Nets {
+    ids: BTreeMap<u32, String>,
+    aliases: BTreeMap<String, String>,
+}
+
+impl Nets {
+    pub(crate) fn read(nodes: &[Expr]) -> Result<Self> {
+        let mut ids = BTreeMap::new();
+        let mut names = BTreeSet::new();
+        for node in nodes {
+            if node.tag() == Some("net") {
+                let entry = node.list()?;
+                let number = atom(entry, 1)?.parse::<u32>()?;
+                let name = atom(entry, 2)?;
+                if number != 0 && name.is_empty() || number == 0 && !name.is_empty() {
+                    return Err("invalid KiCad net declaration".into());
+                }
+                if ids.insert(number, name.into()).is_some() {
+                    return Err(format!("duplicate KiCad net number {number}").into());
+                }
+                if !name.is_empty() {
+                    names.insert(name.to_owned());
+                }
+            }
+            let objects: Vec<_> = if node.tag() == Some("footprint") {
+                node.list()?.iter().filter(|child| child.tag() == Some("pad")).collect()
+            } else {
+                vec![node]
+            };
+            for object in objects {
+                if let Some(entry) = object.field("net") {
+                    if let Some(name) = entry.get(2) {
+                        names.insert(name.atom()?.to_owned());
+                    } else if let Some(name) = entry.get(1).map(Expr::atom).transpose()?
+                        && name.parse::<u32>().is_err()
+                        && !name.is_empty()
+                    {
+                        names.insert(name.to_owned());
+                    }
+                }
+            }
+        }
+        names.remove("");
+        let mut aliases = BTreeMap::new();
+        let mut used: BTreeSet<_> = names.iter().filter(|name| id(name).is_ok()).cloned().collect();
+        let mut next = 1;
+        for name in names {
+            let alias = if id(&name).is_ok() {
+                name.clone()
+            } else {
+                loop {
+                    let candidate = format!("KiCadNet{next}");
+                    next += 1;
+                    if used.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                }
+            };
+            aliases.insert(name, alias);
+        }
+        Ok(Self { ids, aliases })
+    }
+
+    pub(super) fn get(&self, node: &Expr) -> Result<Option<&str>> {
+        let Some(entry) = node.field("net") else {
+            return Ok(None);
+        };
+        let value = atom(entry, 1)?;
+        let name = if let Ok(index) = value.parse::<u32>() {
+            if index == 0 {
+                if entry.get(2).is_some_and(|name| name.atom().ok() != Some("")) {
+                    return Err("unassigned KiCad pad has a net name".into());
+                }
+                return Ok(None);
+            }
+            let declared = self.ids.get(&index).ok_or_else(|| format!("undeclared KiCad net {index}"))?;
+            if entry.get(2).is_some_and(|name| name.atom().ok() != Some(declared)) {
+                return Err(format!("KiCad net {index} conflicts with its declaration").into());
+            }
+            declared
+        } else {
+            value
+        };
+        if name.is_empty() {
+            return Ok(None);
+        }
+        self.aliases.get(name).map(|value| Some(value.as_str())).ok_or_else(|| format!("undeclared KiCad net {name}").into())
+    }
+
+    pub(super) fn mapping(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.aliases.iter().map(|(name, alias)| (name.as_str(), alias.as_str()))
+    }
+}
