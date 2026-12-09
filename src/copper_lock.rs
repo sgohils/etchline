@@ -57,10 +57,15 @@ pub(crate) fn delete(board: &mut Board, id: &str) -> Result<()> {
     } else if let Some(via) = id.strip_prefix("via/") {
         board.vias.remove(via);
     }
+    board.automatic_copper.remove(id);
     Ok(())
 }
 
 pub(crate) fn clear(board: &mut Board, net: String) -> Result<ClearReport> {
+    clear_for_route(board, net, true)
+}
+
+pub(crate) fn clear_for_route(board: &mut Board, net: String, manual: bool) -> Result<ClearReport> {
     if !board.stale_routes.contains(&net) {
         board.require_net(&net)?;
     }
@@ -70,10 +75,13 @@ pub(crate) fn clear(board: &mut Board, net: String) -> Result<ClearReport> {
             return true;
         }
         let object = format!("{kind}/{id}");
-        if board.locked_copper.contains(&object) {
+        if board.locked_copper.contains(&object)
+            || (!manual && !board.automatic_copper.contains(&object))
+        {
             retained.push(object);
             return true;
         }
+        board.automatic_copper.remove(&object);
         false
     };
     board

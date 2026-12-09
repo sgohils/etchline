@@ -123,12 +123,13 @@ fn reports_a_blocked_net_without_removing_copper() {
     );
     let before = board.clone();
     let unresolved = router::route(&mut board, "route SDA").unwrap();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0].net, "SDA");
+    assert_eq!(unresolved[0].reason, "keepout");
+    assert_eq!(unresolved[0].connections[0].groups, [["R1.2"], ["R2.1"]]);
     assert_eq!(
-        unresolved,
-        vec![router::Unresolved {
-            net: "SDA".into(),
-            reason: "no_path"
-        }]
+        unresolved[0].connections[0].nearby_objects,
+        ["keepout/wall"]
     );
     assert_eq!(board, before);
 }
@@ -205,4 +206,128 @@ fn honors_waypoints_and_reports_manual_rule_violations() {
     for code in ["short", "trace_width", "drill_rule", "clearance"] {
         assert!(issues.iter().any(|issue| issue.code == code), "{issues:?}");
     }
+}
+
+const CROSSING: &str = r#"[
+  {"op":"outline","min":[0,0],"max":[20,10]},
+  {"op":"footprint","id":"TH","revision":1,"description":"Through land","source":"test",
+    "pads":{"1":{"at":[0,0],"diameter":1,"drill":0.5}}},
+  {"op":"footprint","id":"SM","revision":1,"description":"Surface land","source":"test",
+    "pads":{"1":{"at":[0,0],"diameter":1}}},
+  {"op":"place","id":"A1","part":"TH","library_revision":1,"at":[10,0.8],"rotation":0,"side":"top"},
+  {"op":"place","id":"A2","part":"TH","library_revision":1,"at":[10,9.2],"rotation":0,"side":"top"},
+  {"op":"place","id":"B1","part":"SM","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+  {"op":"place","id":"B2","part":"SM","library_revision":1,"at":[17,5],"rotation":0,"side":"top"},
+  {"op":"connect","net":"A","pads":["A1.1","A2.1"]},
+  {"op":"connect","net":"B","pads":["B1.1","B2.1"]},
+  {"op":"net_class","name":"wide-via","revision":1,"trace_width":0.2,"clearance":0.15,
+    "via_land":10,"via_drill":0.3},
+  {"op":"assign_net_class","net":"B","class":"wide-via"},
+  {"op":"place","id":"F1","part":"TH","library_revision":1,"at":[2,2],"rotation":0,"side":"bottom"},
+  {"op":"connect","net":"FIXED","pads":["F1.1"]},
+  {"op":"track","id":"fixed","net":"FIXED","side":"bottom","from":[2,2],"to":[4,2],"width":0.2},
+  {"op":"via","id":"fixed","net":"FIXED","at":[4,2],"diameter":0.6,"drill":0.3},
+  {"op":"lock_copper","objects":["track/fixed","via/fixed"]}
+]"#;
+
+#[test]
+fn ripup_connects_a_crossing_and_keeps_completed_and_locked_copper() {
+    let mut original = board(CROSSING);
+    assert!(router::route(&mut original, "route A").unwrap().is_empty());
+    assert!(
+        original
+            .tracks
+            .values()
+            .any(|track| track.net == "A" && track.side == Side::Top)
+    );
+    let mut trial = original.clone();
+    assert_eq!(
+        router::route(&mut trial, "route B --no-retry")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(trial, original);
+    assert!(router::route(&mut trial, "route B").unwrap().is_empty());
+    assert!(
+        trial
+            .tracks
+            .values()
+            .any(|track| track.net == "A" && track.side == Side::Bottom)
+    );
+    assert_eq!(trial.tracks["fixed"], original.tracks["fixed"]);
+    assert_eq!(trial.vias["fixed"], original.vias["fixed"]);
+    assert!(geometry::check(&trial).is_empty());
+    let mut repeat = original;
+    assert!(router::route(&mut repeat, "route B").unwrap().is_empty());
+    assert_eq!(repeat, trial);
+}
+
+#[test]
+fn manual_copper_requires_opt_in_even_with_an_automatic_style_id() {
+    let mut original = board(CROSSING);
+    change(
+        &mut original,
+        r#"{"op":"track","id":"auto-1","net":"A","side":"top","from":[10,0.8],"to":[10,9.2],"width":0.2}"#,
+    );
+    let mut candidate = original.clone();
+    assert_eq!(router::route(&mut candidate, "route B").unwrap().len(), 1);
+    assert_eq!(candidate, original);
+    assert!(
+        router::route(&mut candidate, "route B --allow-manual")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(geometry::check(&candidate).is_empty());
+}
+
+#[test]
+fn failed_ripup_rolls_back_and_a_low_search_limit_is_reported() {
+    let mut original = board(CROSSING);
+    assert!(router::route(&mut original, "route A").unwrap().is_empty());
+    change(
+        &mut original,
+        r#"{"op":"move_component","id":"B1","at":[0.8,5],"rotation":0,"side":"top"}"#,
+    );
+    change(
+        &mut original,
+        r#"{"op":"move_component","id":"B2","at":[19.2,5],"rotation":0,"side":"top"}"#,
+    );
+    change(
+        &mut original,
+        r#"{"op":"track","id":"bottom-wall","net":"FIXED","side":"bottom","from":[0.35,5],"to":[19.65,5],"width":0.2}"#,
+    );
+    change(
+        &mut original,
+        r#"{"op":"lock_copper","objects":["track/bottom-wall"]}"#,
+    );
+    let before = original.clone();
+    assert_eq!(router::route(&mut original, "route B").unwrap().len(), 1);
+    assert_eq!(original, before);
+
+    let mut limited = board(CROSSING);
+    assert!(router::route(&mut limited, "route A").unwrap().is_empty());
+    let before = limited.clone();
+    assert_eq!(
+        router::route(&mut limited, "route B --search-nodes 1 --no-retry").unwrap()[0].reason,
+        "search_limit"
+    );
+    assert_eq!(limited, before);
+}
+
+#[test]
+fn identifies_locked_copper_at_a_blocked_pad() {
+    let mut board = board(CROSSING);
+    change(
+        &mut board,
+        r#"{"op":"track","id":"over-pad","net":"FIXED","side":"top","from":[2,5],"to":[4,5],"width":0.2}"#,
+    );
+    change(
+        &mut board,
+        r#"{"op":"lock_copper","objects":["track/over-pad"]}"#,
+    );
+    let failed = router::route(&mut board, "route B").unwrap();
+    let link = &failed[0].connections[0];
+    assert_eq!(link.reason, "locked_copper");
+    assert!(link.nearby_objects.iter().any(|id| id == "track/over-pad"));
 }

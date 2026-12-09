@@ -95,7 +95,7 @@ impl Profile {
 }
 
 /// Contours include their closing vertex when supplied by callers.
-fn validate(mut contour: Vec<Point>) -> Result<Vec<Point>> {
+pub(crate) fn validate(mut contour: Vec<Point>) -> Result<Vec<Point>> {
     if contour.len() < 4 || contour.first() != contour.last() {
         return Err("profile contour must be closed with at least three vertices".into());
     }
@@ -162,7 +162,7 @@ fn touches(first: &[Point], second: &[Point]) -> bool {
     edges(first).any(|(a, b)| edges(second).any(|(c, d)| intersects(a, b, c, d)))
 }
 
-fn contains(contour: &[Point], point: Point) -> bool {
+pub(crate) fn contains(contour: &[Point], point: Point) -> bool {
     edges(contour).fold(false, |inside, (a, b)| {
         if (a[1] > point[1]) != (b[1] > point[1]) {
             inside ^ (cross(a, b, point).signum() == i64::from(b[1] - a[1]).signum())

@@ -76,3 +76,23 @@ fn trials_report_added_copper_separately_from_preconnected_nets() {
     assert_eq!(trial["after"]["remaining"]["connections"], 0);
     session.close();
 }
+
+#[test]
+fn move_preview_routes_both_positions_under_the_requested_limit() {
+    let demo = Demo::new("move-trial-budget", None);
+    let mut session = demo.fixture();
+    let bytes = demo.bytes();
+    let request = json!({"view":"placement","revision":1,"trial_route":true,"search_nodes":1,
+        "movement":movement("U", [10.0,9.0], 0, "top")});
+    let first = session.tool("inspect", request.clone()).0;
+    let second = session.tool("inspect", request).0;
+    assert_eq!(first, second);
+    assert_eq!(demo.bytes(), bytes);
+    let report = report::read(first);
+    assert_eq!(report["trial"]["search_budget"]["nodes_per_search"], 1);
+    assert_eq!(report["remaining"]["before"]["connections"], 2);
+    assert_eq!(report["net_changes"]["SIGNAL"]["connections_delta"], 0);
+    assert!(report["trial"]["before"]["remaining"]["connections"].is_number());
+    assert!(report["trial"]["after"]["physical_drc_count"].is_number());
+    session.close();
+}

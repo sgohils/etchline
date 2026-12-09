@@ -350,9 +350,11 @@ fn long_route_diagnostics_are_available_at_the_report_path() {
     assert_eq!(route["unresolved_count"], 20);
     let details = report::read(route);
     assert_eq!(details["unresolved"].as_array().unwrap().len(), 20);
+    assert_eq!(details["unresolved"][0]["net"], "N0");
+    assert_eq!(details["unresolved"][0]["reason"], "missing_board_pad");
     assert_eq!(
-        details["unresolved"][0],
-        json!({"net":"N0","reason":"missing_board_pad"})
+        details["unresolved"][0]["connections"][0]["groups"],
+        json!([["R0.1"], []])
     );
     session.close();
     std::fs::remove_dir_all(dir).unwrap();

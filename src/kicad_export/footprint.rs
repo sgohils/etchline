@@ -213,6 +213,44 @@ pub(super) fn pad(
     Ok(())
 }
 
+pub(super) fn courtyards(out: &mut String, footprint: &Footprint, side: Side) -> Result<()> {
+    let mut contours = footprint.geometry.courtyards.clone();
+    if let Some(rect) = footprint.geometry.courtyard {
+        contours
+            .entry(Side::Top)
+            .or_insert_with(|| vec![crate::pour::polygon::corners(rect).to_vec()]);
+    }
+    for (face, paths) in contours {
+        let layer = match (face, side) {
+            (Side::Top, Side::Top) | (Side::Bottom, Side::Bottom) => "F.CrtYd",
+            _ => "B.CrtYd",
+        };
+        for contour in paths {
+            for (a, b) in crate::profile::edges(&contour) {
+                let local = |[x, y]: Point| {
+                    if side == Side::Bottom {
+                        [-x, y]
+                    } else {
+                        [x, y]
+                    }
+                };
+                artwork(
+                    out,
+                    "fp_line",
+                    layer,
+                    &SilkLine {
+                        a: local(a),
+                        b: local(b),
+                        width: 50,
+                        side,
+                    },
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
     let mut out = format!(
         "(footprint {} (version 20240108) (generator \"etchline\") (layer \"F.Cu\")\n",
@@ -237,14 +275,7 @@ pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
     for line in &footprint.geometry.silk {
         artwork(&mut out, "fp_line", silk(line.side), line)?;
     }
-    if let Some(rect) = &footprint.geometry.courtyard {
-        writeln!(
-            out,
-            "    (fp_rect (start {}) (end {}) (stroke (width 0.05) (type solid)) (fill none) (layer \"F.CrtYd\"))",
-            coordinates(rect.min),
-            coordinates(rect.max)
-        )?;
-    }
+    courtyards(&mut out, footprint, Side::Top)?;
     out.push_str(")\n");
     Ok(out)
 }

@@ -19,7 +19,7 @@ pub(super) fn edges(vertices: &[[f64; 2]], closed: bool, segments: &mut Vec<Segm
     }
 }
 
-pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
+pub(super) fn contours(segments: Vec<Segment>) -> Result<Vec<Vec<Point>>> {
     let mut links = BTreeMap::<Point, Vec<Point>>::new();
     let mut unique = BTreeSet::new();
     for [a, b] in segments {
@@ -59,6 +59,11 @@ pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
         contour.push(start);
         contours.push(contour);
     }
+    Ok(contours)
+}
+
+pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
+    let mut contours = contours(segments)?;
     // A single enclosing contour necessarily has greater area than any cutout.
     let index = (0..contours.len())
         .max_by_key(|&i| area2(&contours[i]).abs())

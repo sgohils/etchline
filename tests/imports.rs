@@ -386,7 +386,12 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
     let mut request = asset(0, "kicad", &path, false);
     request["options"] = json!({"pin_map":{"#1":null}});
     let imported = engine.call("import", request).unwrap();
-    assert_eq!(imported["omissions"].as_array().unwrap().len(), 1);
+    assert!(
+        imported["omissions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("no footprint courtyard data"))
+    );
     engine
         .call(
             "apply",
@@ -411,6 +416,32 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
 }
 #[path = "support/report.rs"]
 mod report;
+
+#[test]
+fn unsupported_curved_courtyard_is_reported_in_import_preview() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let path = dir.asset(
+        "curved.kicad_mod",
+        r#"
+        (footprint "CURVED" (layer "F.Cu")
+          (fp_circle (center 0 0) (end 2 0) (layer "B.CrtYd"))
+          (pad "1" smd circle (at 0 0) (size 1 1) (layers "F.Cu")))
+    "#,
+    );
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad", &path, true))
+            .unwrap(),
+    );
+    assert!(
+        preview["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry.as_str().unwrap().contains("fp_circle on B.CrtYd"))
+    );
+}
 
 #[test]
 fn imports_kicad_board_geometry_and_reports_net_aliases() {
@@ -620,6 +651,20 @@ fn kicad_exports_are_repeatable_and_round_trip_board_geometry() {
                 assert_eq!(cmp.at, imported.at);
                 assert_eq!(cmp.pads, imported.pads);
             }
+            let bottom = &a.components["U1"];
+            let read_courtyards = |board: &etchline::model::Board| {
+                let component = &board.components["U1"];
+                board.custom[&component.part][&component.library_revision]
+                    .geometry
+                    .courtyards
+                    .clone()
+            };
+            assert_eq!(bottom.side, etchline::model::Side::Bottom);
+            let courtyards = read_courtyards(a);
+            assert_eq!(courtyards[&etchline::model::Side::Top][0].len(), 6);
+            assert!(courtyards[&etchline::model::Side::Top][0].contains(&[-5000, -1000]));
+            assert_eq!(courtyards[&etchline::model::Side::Bottom][0].len(), 4);
+            assert_eq!(courtyards, read_courtyards(b));
             Ok(())
         })
     })

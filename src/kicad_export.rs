@@ -27,7 +27,8 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     (34 \"B.Paste\" user) (35 \"F.Paste\" user)
     (36 \"B.SilkS\" user \"B.Silkscreen\") (37 \"F.SilkS\" user \"F.Silkscreen\")
     (38 \"B.Mask\" user) (39 \"F.Mask\" user)
-    (44 \"Edge.Cuts\" user) (48 \"B.Fab\" user) (49 \"F.Fab\" user))
+    (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user \"B.Courtyard\") (47 \"F.CrtYd\" user \"F.Courtyard\")
+    (48 \"B.Fab\" user) (49 \"F.Fab\" user))
   (setup (pad_to_mask_clearance 0))
   (net 0 \"\")
 ",
@@ -74,6 +75,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         footprint::reference(&mut out, reference, component.side)?;
         let (assembly, _) = crate::fab::assembly::classification(board, component);
         footprint::attr(&mut out, assembly)?;
+        footprint::courtyards(&mut out, &source, component.side)?;
         for (pin, pad) in &component.pads {
             let label = source.geometry.pad_numbers.get(pin).unwrap_or(pin);
             let spec = PadSpec {

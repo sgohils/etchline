@@ -136,6 +136,16 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             !position(line.a) || !position(line.b) || line.a == line.b || !dimension(line.width)
         })
         || shape.courtyard.is_some_and(|rect| !rectangle(rect))
+        || shape.courtyards.values().any(|contours| {
+            contours.is_empty()
+                || contours.iter().any(|contour| {
+                    !contour.iter().copied().all(position)
+                        || crate::profile::validate(
+                            contour.iter().chain(contour.first()).copied().collect(),
+                        )
+                        .is_err()
+                })
+        })
         || shape
             .body
             .as_ref()

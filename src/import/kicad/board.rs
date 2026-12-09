@@ -383,6 +383,25 @@ fn component(
             line.b = mirror(line.b);
             line.side = line.side.other();
         }
+        footprint.geometry.courtyards = std::mem::take(&mut footprint.geometry.courtyards)
+            .into_iter()
+            .map(|(face, contours)| {
+                let contours = contours
+                    .into_iter()
+                    .map(|contour| {
+                        crate::profile::validate(
+                            contour
+                                .iter()
+                                .chain(contour.first())
+                                .copied()
+                                .map(mirror)
+                                .collect(),
+                        )
+                    })
+                    .collect::<Result<_>>()?;
+                Ok((face.other(), contours))
+            })
+            .collect::<Result<_>>()?;
     }
     point(xy(at)?)?;
     board.add_footprint(footprint, parts::get)?;

@@ -1,5 +1,7 @@
 # Placement and routing verification
 
+The full-board release benchmark and later sensor replay are in [Dense-board routing verification](dense-board-routing-verification.md).
+
 The Rust MCP walkthrough used the editable eight-port sensor logger at revision 32. It copied the source to a new directory and compared the original bytes at the end of the run.
 
 ```powershell

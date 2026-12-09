@@ -10,7 +10,7 @@ use i_overlay::i_float::int::point::IntPoint;
 pub(crate) type Path = Vec<Point>;
 pub(crate) type Shape = Vec<Path>;
 
-pub(super) fn corners(rect: Rect) -> [Point; 4] {
+pub(crate) fn corners(rect: Rect) -> [Point; 4] {
     [
         rect.min,
         [rect.max[0], rect.min[1]],
@@ -19,7 +19,7 @@ pub(super) fn corners(rect: Rect) -> [Point; 4] {
     ]
 }
 
-pub(super) fn bounds(points: &[Point]) -> Rect {
+pub(crate) fn bounds(points: &[Point]) -> Rect {
     let mut rect = Rect {
         min: points[0],
         max: points[0],
@@ -33,7 +33,7 @@ pub(super) fn bounds(points: &[Point]) -> Rect {
     rect
 }
 
-pub(super) fn overlaps(a: Rect, b: Rect) -> bool {
+pub(crate) fn overlaps(a: Rect, b: Rect) -> bool {
     (0..2).all(|i| a.min[i] < b.max[i] && b.min[i] < a.max[i])
 }
 

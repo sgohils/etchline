@@ -127,83 +127,119 @@ pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<()> {
 #[derive(Serialize)]
 pub(crate) struct Courtyards<'a> {
     pub bounds: BTreeMap<&'a str, Rect>,
+    pub outlines: BTreeMap<&'a str, BTreeMap<Side, Vec<Vec<Point>>>>,
     pub missing: Vec<&'a str>,
     pub issues: Vec<Issue>,
 }
 
 pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
+    use crate::pour::polygon::{boolean, bounds, corners, overlaps};
+    use crate::profile::{contains, edges};
+    use i_overlay::core::overlay_rule::OverlayRule;
+
     let mut result = Courtyards {
         bounds: BTreeMap::new(),
+        outlines: BTreeMap::new(),
         missing: Vec::new(),
         issues: Vec::new(),
     };
+    let boundary = board.outline.map(|outline| {
+        board
+            .profile
+            .clone()
+            .unwrap_or_else(|| crate::profile::Profile {
+                outer: corners(outline).to_vec(),
+                cutouts: Vec::new(),
+            })
+    });
     for (id, component) in &board.components {
-        let rect = board
-            .footprint(
-                &component.part,
-                component.library_revision,
-                crate::parts::get,
-            )
-            .ok()
-            .and_then(|part| part.geometry.courtyard);
-        let Some(rect) = rect else {
+        let Ok(part) = board.footprint(
+            &component.part,
+            component.library_revision,
+            crate::parts::get,
+        ) else {
             result.missing.push(id);
             continue;
         };
-        let rect = transform_rect(rect, component);
-        let outside_profile = board.profile.as_ref().is_some_and(|profile| {
-            let [x, y] = rect.min;
-            let [right, bottom] = rect.max;
-            let corners = [rect.min, [right, y], rect.max, [x, bottom]];
-            !profile.contains(rect.min)
-                || profile
-                    .contours()
-                    .flat_map(crate::profile::edges)
-                    .any(|(a, b)| {
-                        (0..2).all(|i| (rect.min[i]..=rect.max[i]).contains(&a[i]))
-                            || crate::profile::edges(&corners)
-                                .any(|(c, d)| crate::profile::intersects(a, b, c, d))
-                    })
-        });
-        if board.outline.is_some_and(|outline| {
-            (0..2).any(|axis| {
-                rect.min[axis] < outline.min[axis] || rect.max[axis] > outline.max[axis]
-            })
-        }) || outside_profile
-        {
-            result.issues.push(issue(
-                "courtyard_board_edge",
-                vec![id.clone()],
-                component.side,
-            ));
+        let mut local = part.geometry.courtyards;
+        if let Some(rect) = part.geometry.courtyard {
+            local
+                .entry(Side::Top)
+                .or_insert_with(|| vec![corners(rect).to_vec()]);
         }
-        for (&other, previous) in &result.bounds {
-            if board.components[other].side == component.side
-                && (0..2).all(|axis| {
-                    rect.min[axis] < previous.max[axis] && previous.min[axis] < rect.max[axis]
+        if local.is_empty() {
+            result.missing.push(id);
+            continue;
+        }
+        let mut placed = BTreeMap::new();
+        for (face, contours) in local {
+            let face = if component.side == Side::Top {
+                face
+            } else {
+                face.other()
+            };
+            let contours: Vec<Vec<Point>> = contours
+                .into_iter()
+                .map(|contour| {
+                    contour
+                        .into_iter()
+                        .map(|p| placed_point(p, component.at, component.rotation, component.side))
+                        .collect()
                 })
-            {
-                result.issues.push(issue(
-                    "courtyard_overlap",
-                    vec![other.into(), id.clone()],
-                    component.side,
-                ));
+                .collect();
+            if let Some(profile) = &boundary {
+                let near = |first: &[Point], second: &[Point]| {
+                    edges(first).any(|(a, b)| {
+                        edges(second).any(|(c, d)| {
+                            crate::geometry::segment_distance(a, b, c, d) < crate::model::EDGE
+                        })
+                    })
+                };
+                if contours.iter().any(|contour| {
+                    !contains(&profile.outer, contour[0]) || near(contour, &profile.outer)
+                }) {
+                    result
+                        .issues
+                        .push(issue("courtyard_board_edge", vec![id.clone()], face));
+                }
+                for (index, cutout) in profile.cutouts.iter().enumerate() {
+                    if contours.iter().any(|contour| {
+                        contains(cutout, contour[0])
+                            || contains(contour, cutout[0])
+                            || near(contour, cutout)
+                    }) {
+                        result.issues.push(issue(
+                            "courtyard_cutout",
+                            vec![id.clone(), format!("cutout/{}", index + 1)],
+                            face,
+                        ));
+                    }
+                }
             }
+            for (&other, previous) in &result.outlines {
+                if let Some(previous) = previous.get(&face)
+                    && contours.iter().any(|a| {
+                        previous.iter().any(|b| {
+                            overlaps(bounds(a), bounds(b))
+                                && !boolean([a], [b], OverlayRule::Intersect).is_empty()
+                        })
+                    })
+                {
+                    result.issues.push(issue(
+                        "courtyard_overlap",
+                        vec![other.into(), id.clone()],
+                        face,
+                    ));
+                }
+            }
+            placed.insert(face, contours);
         }
-        result.bounds.insert(id, rect);
+        let points: Vec<_> = placed.values().flatten().flatten().copied().collect();
+        result.bounds.insert(id, bounds(&points));
+        result.outlines.insert(id, placed);
     }
     result
 }
-
-fn transform_rect(rect: Rect, component: &Component) -> Rect {
-    let transform = |p| placed_point(p, component.at, component.rotation, component.side);
-    let (a, b) = (transform(rect.min), transform(rect.max));
-    Rect {
-        min: std::array::from_fn(|axis| a[axis].min(b[axis])),
-        max: std::array::from_fn(|axis| a[axis].max(b[axis])),
-    }
-}
-
 fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
     Issue {
         code,
@@ -280,6 +316,7 @@ pub(crate) fn estimate_delta(
                 id.into(),
                 serde_json::json!({
                     "before":summary(old),"after":summary(new),
+                    "connections_delta":delta(|net| net.links.len() as u64),
                     "placement_delta_um":delta(|net| net.estimated_placement_um),
                     "remaining_delta_um":delta(|net| net.estimated_remaining_um)
                 }),
@@ -288,22 +325,19 @@ pub(crate) fn estimate_delta(
         .collect()
 }
 
-pub(crate) fn trial(board: &Board) -> Result<serde_json::Value> {
+pub(crate) fn trial(board: &Board, options: crate::router::Options) -> Result<serde_json::Value> {
     let mut copy = board.clone();
-    let nets: BTreeSet<_> = copy.nets.keys().cloned().collect();
-    let (unresolved, _) = crate::router::reroute(&mut copy, nets)?;
+    let (unresolved, _, retry) = crate::router::run(&mut copy, "reroute --all", options)?;
     let remaining = crate::ratsnest::Ratsnest::new(&copy);
     let net_details = remaining.nets();
     let mut added = BTreeMap::<&str, (usize, usize)>::new();
     for (id, track) in &copy.tracks {
-        if !copy.locked_copper.contains(&format!("track/{id}"))
-            && copy.nets.contains_key(&track.net)
-        {
+        if board.tracks.get(id) != Some(track) && copy.nets.contains_key(&track.net) {
             added.entry(&track.net).or_default().0 += 1;
         }
     }
     for (id, via) in &copy.vias {
-        if !copy.locked_copper.contains(&format!("via/{id}")) && copy.nets.contains_key(&via.net) {
+        if board.vias.get(id) != Some(via) && copy.nets.contains_key(&via.net) {
             added.entry(&via.net).or_default().1 += 1;
         }
     }
@@ -315,8 +349,14 @@ pub(crate) fn trial(board: &Board) -> Result<serde_json::Value> {
         })
         .collect();
     let via_count: usize = added.values().map(|(_, vias)| vias).sum();
+    let physical_findings: Vec<_> = crate::geometry::check(&copy)
+        .into_iter()
+        .filter(|issue| issue.code != "unconnected")
+        .collect();
     Ok(serde_json::json!({
-        "routed_nets":routed,"added_vias":via_count,"unresolved":unresolved,
+        "routed_nets":routed,"added_vias":via_count,"unresolved":unresolved,"retry":retry,
+        "retry_trials":retry.trials,
+        "physical_drc_count":physical_findings.len(),"physical_drc":physical_findings,
         "remaining":crate::ratsnest::metrics(&net_details),
         "added_by_net":added.into_iter().map(|(id,(tracks,vias))|
             (id,serde_json::json!({"tracks":tracks,"vias":vias}))).collect::<BTreeMap<_,_>>()

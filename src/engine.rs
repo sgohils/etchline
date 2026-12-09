@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
-use crate::model::{Board, Result, Side, edit_with_report, id};
+use crate::model::{Board, Result, Side, edit_with_report};
 use crate::placement::{LockedMove, Move};
 use crate::project::{publish_atomic, read_snapshot, with_project};
 use crate::{parts, placement, router};
@@ -79,6 +79,7 @@ struct Selected {
     against: Option<u64>,
     #[serde(default)]
     trial_route: bool,
+    search_nodes: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -345,6 +346,7 @@ impl Engine {
                     movement,
                     against,
                     trial_route,
+                    search_nodes,
                 } = args(input)?;
                 if let Some(topic) = topic {
                     if revision.is_some()
@@ -353,6 +355,7 @@ impl Engine {
                         || movement.is_some()
                         || against.is_some()
                         || trial_route
+                        || search_nodes.is_some()
                     {
                         return Err("topic must be used on its own".into());
                     }
@@ -361,11 +364,24 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
-                    || ((against.is_some() || trial_route)
-                        && !matches!(view, Some(InspectView::Compare)))
+                    || (against.is_some() && !matches!(view, Some(InspectView::Compare)))
+                    || ((trial_route || search_nodes.is_some())
+                        && !matches!(view, Some(InspectView::Compare))
+                        && movement.is_none())
+                    || (search_nodes.is_some() && !trial_route)
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
+                let trial = if trial_route {
+                    Some(match search_nodes {
+                        Some(nodes) => {
+                            router::Options::parse(&format!("--search-nodes {nodes}"))?.1
+                        }
+                        None => router::Options::default(),
+                    })
+                } else {
+                    None
+                };
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
                     let board = project.board(revision)?;
@@ -391,7 +407,7 @@ impl Engine {
                             return self.ratsnest(board, revision, net.as_deref());
                         }
                         Some(InspectView::Placement) => {
-                            return self.placement(board, revision, movement.as_ref());
+                            return self.placement(board, revision, movement.as_ref(), trial);
                         }
                         Some(InspectView::Compare) => {
                             let against = against.ok_or("compare requires an against revision")?;
@@ -400,7 +416,7 @@ impl Engine {
                                 against,
                                 board,
                                 revision,
-                                trial_route,
+                                trial,
                             );
                         }
                         Some(InspectView::Copper) => {
@@ -654,7 +670,13 @@ impl Engine {
         Ok(summary)
     }
 
-    fn placement(&self, board: &Board, revision: u64, movement: Option<&Move>) -> Result<Value> {
+    fn placement(
+        &self,
+        board: &Board,
+        revision: u64,
+        movement: Option<&Move>,
+        trial: Option<router::Options>,
+    ) -> Result<Value> {
         let Some(movement) = movement else {
             let courtyards = placement::courtyards(board);
             let report = self.write_report(
@@ -668,6 +690,7 @@ impl Engine {
             );
         };
         let (after, mut affected, detached) = placement::candidate(board, movement)?;
+        let old_courtyards = placement::courtyards(board);
         let courtyards = placement::courtyards(&after);
         let before_ratsnest = crate::ratsnest::Ratsnest::new(board);
         let after_ratsnest = crate::ratsnest::Ratsnest::new(&after);
@@ -698,20 +721,35 @@ impl Engine {
             })
             .collect();
         let moves = placement::moves(board, &after);
-        let report = self.write_report(
-            "move",
-            revision,
-            &serde_json::to_vec(&json!({
-                "revision":revision,"component":movement.id,"moves":moves,"courtyards":courtyards,
-                "net_changes":placement::estimate_delta(&before,&next),
-                "copper_edge":copper_edge,"locked_pad_conflicts":detached
-            }))?,
-        )?;
+        let mut detail = json!({
+            "revision":revision,"component":movement.id,"moves":moves,"courtyards":courtyards,
+            "before_courtyards":old_courtyards,
+            "net_changes":placement::estimate_delta(&before,&next),
+            "remaining":{"before":crate::ratsnest::metrics(&before_ratsnest.nets()),
+                "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
+            "copper_edge":copper_edge,"locked_pad_conflicts":detached
+        });
+        if let Some(options) = trial {
+            detail["trial"] = json!({"before":placement::trial(board, options)?,
+                "after":placement::trial(&after, options)?, "search_budget":options.limits()});
+        }
+        let report = self.write_report("move", revision, &serde_json::to_vec(&detail)?)?;
         let mut summary = json!({"revision":revision,"component":movement.id,
             "affected_nets":affected,"issue_count":courtyards.issues.len(),
             "copper_edge_issues":copper_edge.len(),"missing_courtyards":courtyards.missing,
             "outline_present":board.outline.is_some(),
             "lock_conflicts":detached.len(),"report":report});
+        summary["remaining_connections_delta"] = json!(
+            detail["remaining"]["after"]["connections"]
+                .as_i64()
+                .unwrap_or(0)
+                - detail["remaining"]["before"]["connections"]
+                    .as_i64()
+                    .unwrap_or(0)
+        );
+        if trial.is_some() {
+            summary["trial"] = trial_summary(&detail["trial"]["before"], &detail["trial"]["after"]);
+        }
         if after.outline.is_some() {
             let name = report
                 .file_stem()
@@ -730,7 +768,7 @@ impl Engine {
         against: u64,
         after: &Board,
         revision: u64,
-        trial: bool,
+        trial: Option<router::Options>,
     ) -> Result<Value> {
         let old_courtyards = placement::courtyards(before);
         let new_courtyards = placement::courtyards(after);
@@ -738,23 +776,22 @@ impl Engine {
         let new_ratsnest = crate::ratsnest::Ratsnest::new(after);
         let old_nets = old_ratsnest.nets();
         let new_nets = new_ratsnest.nets();
+        let old_count = crate::ratsnest::metrics(&old_nets).connections;
+        let new_count = crate::ratsnest::metrics(&new_nets).connections;
         let moves = placement::moves(before, after);
         let mut summary = json!({"revision":revision,"against":against,"changed_footprints":moves.len(),
+            "remaining_connections_delta":new_count as i64 - old_count as i64,
             "before":placement_summary(&old_nets,&old_courtyards,before),
             "after":placement_summary(&new_nets,&new_courtyards,after)});
         let mut report = json!({"summary":summary,"moves":moves,
             "courtyards":{"before":old_courtyards,"after":new_courtyards},
             "nets":placement::estimate_delta(&old_nets,&new_nets)});
-        if trial {
-            let before = placement::trial(before)?;
-            let after = placement::trial(after)?;
+        if let Some(options) = trial {
+            let before = placement::trial(before, options)?;
+            let after = placement::trial(after, options)?;
             report["trial"] = json!({"before":before,"after":after,
-                "search_budget":{"nodes_per_search":router::SEARCH_LIMIT,
-                    "searched_pairs_per_connection":router::SEARCH_PAIRS}});
-            summary["trial"] = json!({
-                "before":{"routed_nets":before["routed_nets"],"added_vias":before["added_vias"]},
-                "after":{"routed_nets":after["routed_nets"],"added_vias":after["added_vias"]}
-            });
+                "search_budget":options.limits()});
+            summary["trial"] = trial_summary(&before, &after);
         }
         summary["report"] =
             json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);
@@ -921,23 +958,10 @@ impl Engine {
                     }
                 }
                 let mut run = |cmd: &str| -> Result<_> {
-                    let mut words = cmd.split_whitespace();
-                    if words.next() == Some("reroute") {
-                        let nets = words
-                            .map(|net| {
-                                id(net)?;
-                                Ok(net.to_owned())
-                            })
-                            .collect::<Result<std::collections::BTreeSet<_>>>()?;
-                        if nets.is_empty() {
-                            return Err("expected reroute NET [NET ...]".into());
-                        }
-                        let (unresolved, cleared) = router::reroute(board, nets)?;
-                        clears.extend(cleared);
-                        Ok(unresolved)
-                    } else {
-                        router::route(board, cmd)
-                    }
+                    let (cmd, options) = router::Options::parse(cmd)?;
+                    let (unresolved, cleared, retry) = router::run(board, &cmd, options)?;
+                    clears.extend(cleared);
+                    Ok((unresolved, retry, options.limits()))
                 };
                 let unresolved = command
                     .as_deref()
@@ -948,14 +972,30 @@ impl Engine {
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});
-            if let Some(unresolved) = unresolved {
-                let report = json!({"revision":revision,"unresolved":unresolved});
-                let bytes = serde_json::to_vec(&report)?;
-                if bytes.len() > INLINE_REPORT_BYTES {
-                    result["unresolved_count"] = json!(unresolved.len());
+            if let Some((unresolved, retry, budget)) = unresolved {
+                if retry.attempted > 0 || !unresolved.is_empty() {
+                    result["retry"] = json!(retry);
+                    result["search_budget"] = budget;
+                }
+                let summary: Vec<_> = unresolved
+                    .iter()
+                    .map(|item| {
+                        json!({
+                            "net":item.net,"reason":item.reason
+                        })
+                    })
+                    .collect();
+                if serde_json::to_vec(&summary)?.len() <= INLINE_REPORT_BYTES {
+                    result["unresolved"] = json!(summary);
+                }
+                if !unresolved.is_empty() {
+                    result["unresolved_count"] = json!(summary.len());
+                }
+                if !unresolved.is_empty() || retry.attempted > 0 {
+                    let bytes =
+                        serde_json::to_vec(&json!({"revision":revision,"unresolved":unresolved,
+                        "retry_trials":retry.trials}))?;
                     result["report"] = json!(self.write_report("route", revision, &bytes)?);
-                } else {
-                    result = report;
                 }
             }
             if let Some(references) = references {
@@ -1004,6 +1044,15 @@ fn resolve_suffix(path: &Path, suffix: &str) -> Result<PathBuf> {
 
 fn overlaps(a: &Path, b: &Path) -> bool {
     is_at_or_under(a, b) || is_at_or_under(b, a)
+}
+
+fn trial_summary(before: &Value, after: &Value) -> Value {
+    let side = |trial: &Value| {
+        json!({"routed_nets":trial["routed_nets"],"added_vias":trial["added_vias"],
+        "remaining_connections":trial["remaining"]["connections"],"retry":trial["retry"],
+        "physical_drc_count":trial["physical_drc_count"]})
+    };
+    json!({"before":side(before),"after":side(after)})
 }
 
 fn placement_summary(

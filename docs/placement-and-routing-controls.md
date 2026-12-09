@@ -14,7 +14,9 @@ etchline export $project 2 --side bottom --ratsnest
 
 ## Review or move a component
 
-Add `"courtyard":{"min":[-1,-1],"max":[3,1]}` to a native `footprint` edit or to KiCad import options to record an explicit rectangular courtyard. These are footprint-local millimeters. The board transforms the rectangle by mirroring local X on the bottom side, then applying clockwise rotation and translation. Positive-area overlaps on the same face and excursions outside the rectangular outline appear in placement reports and board DRC. Touching courtyard boundaries are allowed. Inspect reports which placed components lack courtyard data.
+KiCad footprint import preserves closed line loops, rectangles, and straight-sided polygons on `F.CrtYd` and `B.CrtYd`. Import preview identifies open contours and unsupported primitives such as arcs and circles. For an explicit rectangular courtyard, set `courtyard` in footprint-local millimeters on a native footprint or in KiCad import options.
+
+Placing a part on the bottom mirrors local X and swaps the courtyard faces. Rotation and translation then position each contour on the board. Placement reports and DRC flag positive-area overlaps on a face and enforce 0.25 mm from the board edge and each cutout. Courtyards may touch each other. The placement report lists components with missing courtyard data.
 
 Call `inspect` with `{"view":"placement"}` for the current board. To preview a move without saving, send this request.
 
@@ -30,7 +32,7 @@ Call `inspect` with `{"view":"compare","against":1,"revision":2}`. The reply des
 
 The placement estimate is the minimum spanning tree of placed pad centers. The remaining estimate uses the same algorithm with each electrically connected group contracted to one node. An edge between groups uses their closest pair of pad centers under the integer octile distance `max(dx,dy) + floor(414 * min(dx,dy) / 1000)`, measured in micrometers. Equal-length candidates are ordered by pad ID, with the first group chosen by pad ID. Both estimates omit missing pads, obstacles, layer changes, and via costs.
 
-Add `"trial_route":true` to reroute a disposable copy of each board using that revision's rules and locks. Both copies get the same fixed limits of 12 searched pairs per connection and 12,000 visited nodes per A* search, in addition to direct attempts. The report names nets that gained explicit copper and ended electrically complete, counts new vias including those on partially routed nets, and lists unresolved nets and remaining connections. Copper already joined by locks or a valid pour can be complete without adding copper. The trials need outlines.
+Both move previews and revision comparisons can route disposable copies of the before and after boards under the same search limits. The report gives connection counts, added copper, physical DRC findings, unresolved endpoint groups, and retry outcomes for each side. Use the `placement` or `compare` help topic for trial options.
 
 The CLI accepts the same JSON inspect requests through `etchline inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]`. For syntax at the tool, use `inspect` with a help topic such as `ratsnest`, `placement`, or `compare`. The CLI form is `etchline inspect PROJECT --help-topic compare`.
 
@@ -44,6 +46,8 @@ Call `inspect` with `{"view":"copper","net":"3V3"}` to find stable IDs and lock 
 
 `clear_route` removes only unlocked tracks and vias on the specified net. The reply's `cleared_routes` lists retained IDs per net, with large reports returned by path. To replace locked copper, put `unlock_copper`, `delete_copper`, and the new track or via edit in order in one batch. A move that electrically detaches a pad from locked copper rejects the batch and returns component, pad, net, and locked object IDs under `details.locked_pad_conflicts`.
 
-To clear and reroute selected nets in one operation, call `apply` with `{"revision":3,"route":"reroute SDA SCL"}` or run `etchline reroute PROJECT 3 SDA SCL`. Nets are deduplicated and routed in ID order. Existing copper on unselected nets and all locked copper stay fixed. For each selected net the router uses its effective trace, clearance, and via rules and can connect to reachable locked copper already attached to its pads. The copper pour is recalculated around the explicit route. If a later route splits a pour connection on a selected net, the reply reports the newly unresolved net. Review DRC after routing.
+Use `reroute` to repair selected nets or the full board. On crowded boards the router starts with distribution nets, then gives tighter pad access priority. A bounded recovery pass can remove nearby autorouted copper in a copy and try the unresolved net before rebuilding the affected nets. The copy replaces the current result when it reduces remaining connections, preserves complete nets, and adds no physical DRC findings. Locked tracks and vias are retained. Hand-routed copper and copper from older projects require explicit opt-in to rip-up. See the `route` help topic for syntax and limits.
+
+An unresolved route returns a short summary and a report with each remaining connection's endpoint groups, reason, and nearby IDs. The report records which nets each retry tried and why it was accepted or rolled back. Nearby objects help locate congestion even when the search stopped at its node limit.
 
 [Verification and eight-port sensor walkthrough](placement-controls-verification.md)
