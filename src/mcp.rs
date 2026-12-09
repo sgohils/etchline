@@ -161,7 +161,7 @@ fn full_tools() -> Value {
         {"name":"import", "description":"Preview or import local assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
-                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_pcb","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
@@ -177,8 +177,13 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
-                "variant":name,"stencil":boolean}), &[])},
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"ratsnest":boolean,
+                "variant":name,"stencil":boolean,
+                "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
+                    "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
+                    "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
+                    "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
+                    "additionalProperties":false}}), &[])},
         {"name":"library", "description":"Publish a part or preview, import and export local packs. See inspect topic library.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
@@ -207,6 +212,11 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
             match tool["name"].as_str() {
                 Some("apply") => {
                     tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
+                    tool["inputSchema"]["properties"]["route"] = json!({"type":"string"});
+                }
+                Some("export") => {
+                    tool["inputSchema"]["properties"]["render"] =
+                        json!({"type":"object","description":"See inspect topic rendering."});
                 }
                 Some("inspect") => {
                     tool["inputSchema"]["properties"]["movement"] = json!({"type":"object"});
@@ -216,7 +226,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                     *schema = object(
                         json!({"revision":schema["oneOf"][0]["properties"]["revision"],
                             "preview":{"type":"boolean"}, "footprint":{"type":"object"},
-                            "format":{"enum":["kicad","netlist","dxf","svg"]},
+                            "format":{"enum":["kicad","netlist","dxf","svg","kicad_pcb","kicad_netlist"]},
                             "path":{"type":"string"},"options":{"type":"object"}}),
                         &["revision"],
                     );
@@ -260,7 +270,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","rendering","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -273,6 +283,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "full_board":{"revision":4,"route":"reroute --all"},
             "options":"Append --search-nodes N (1–12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up.",
             "diagnostics":"Open the route report for endpoint groups and nearby object IDs for each remaining connection. Nearby copper is a candidate obstruction. The reason identifies a proven barrier or the stage that stopped the search."}),
+        "rendering" => json!({
+            "schema":schema("export")["properties"]["render"],
+            "example":{"format":"glb","revision":2,"render":{"preset":"high","view":"isometric","solder_mask":"matte_black","surface_finish":"enig","transparent":true,"width":3840,"height":2160}},
+            "details":"Render writes GLB and a scene settings report. Blender is optional for stills and render-ready scenes."
+        }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},
@@ -369,9 +384,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"profile"},
             "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
         }),
-        "import" => json!({"formats":["native","kicad","netlist","dxf","svg"],
+        "kicad" => json!({
+            "import":[{"revision":0,"format":"kicad_pcb","path":"board.kicad_pcb","preview":true},{"revision":1,"format":"kicad_netlist","path":"board.net","preview":true}],
+            "export":[{"format":"kicad_pcb"},{"format":"kicad_footprints"}],
+            "details":"See docs/asset-imports.md for supported geometry and migration diagnostics."
+        }),
+        "import" => {
+            json!({"formats":["native","kicad","netlist","dxf","svg","kicad_pcb","kicad_netlist"],
             "lookup":{"topic":"import:kicad"},
-            "example":{"revision":0,"format":"svg","path":"outline.svg","preview":true}}),
+            "example":{"revision":0,"format":"svg","path":"outline.svg","preview":true}})
+        }
         _ => {
             let selected = if let Some(op) = topic.strip_prefix("edit:") {
                 operations

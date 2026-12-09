@@ -1,6 +1,6 @@
 use crate::model::Result;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum Expr {
     Atom(String),
     List(Vec<Self>),
@@ -82,7 +82,7 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
         stack.last_mut().expect("root list").push(value);
     }
     if stack.len() != 1 || stack[0].len() != 1 {
-        return Err("expected one complete KiCad footprint".into());
+        return Err("expected one complete KiCad expression".into());
     }
     Ok(stack[0].pop().expect("one expression"))
 }

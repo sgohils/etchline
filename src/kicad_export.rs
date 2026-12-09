@@ -1,0 +1,254 @@
+mod footprint;
+
+use crate::model::{Assembly, Board, Footprint, PadSpec, Result, Side, SilkLine};
+use crate::parts;
+use crate::project::publish_atomic;
+use footprint::{Frame, artwork, coordinates, copper, mm, quoted, silk};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::io::{Cursor, Write as _};
+use std::path::Path;
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    if board.pour.is_some() {
+        return Err("KiCad board export cannot preserve Etchline's copper pour and fill".into());
+    }
+    if !board.stale_routes.is_empty() {
+        return Err("resolve stale routes before exporting a KiCad board".into());
+    }
+    let rect = board.outline.ok_or("KiCad export requires an outline")?;
+    let mut out = String::from(
+        "(kicad_pcb (version 20240108) (generator \"etchline\")
+  (general (thickness 1.6))
+  (paper \"A4\")
+  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)
+    (34 \"B.Paste\" user) (35 \"F.Paste\" user)
+    (36 \"B.SilkS\" user \"B.Silkscreen\") (37 \"F.SilkS\" user \"F.Silkscreen\")
+    (38 \"B.Mask\" user) (39 \"F.Mask\" user)
+    (44 \"Edge.Cuts\" user) (46 \"B.CrtYd\" user \"B.Courtyard\") (47 \"F.CrtYd\" user \"F.Courtyard\")
+    (48 \"B.Fab\" user) (49 \"F.Fab\" user))
+  (setup (pad_to_mask_clearance 0))
+  (net 0 \"\")
+",
+    );
+    let nets: BTreeMap<_, _> = board
+        .nets
+        .keys()
+        .enumerate()
+        .map(|(index, name)| (name.as_str(), index + 1))
+        .collect();
+    let endpoints: BTreeMap<_, _> = board
+        .nets
+        .iter()
+        .flat_map(|(name, endpoints)| {
+            let net = (nets[name.as_str()], name.as_str());
+            endpoints
+                .iter()
+                .map(move |endpoint| (endpoint.as_str(), net))
+        })
+        .collect();
+    for (name, index) in &nets {
+        writeln!(out, "  (net {index} {})", quoted(name))?;
+    }
+    let mut consumed_holes = BTreeSet::new();
+    for (reference, component) in &board.components {
+        let frame = Frame {
+            at: component.at,
+            rotation: component.rotation,
+        };
+        let source = board.footprint(&component.part, component.library_revision, parts::get)?;
+        let name = source
+            .geometry
+            .kicad_name
+            .as_deref()
+            .unwrap_or(&component.part);
+        let layer = copper(component.side);
+        let at = coordinates(component.at);
+        writeln!(
+            out,
+            "  (footprint {} (layer \"{layer}\") (at {at} {})",
+            quoted(name),
+            -component.rotation
+        )?;
+        footprint::reference(&mut out, reference, component.side)?;
+        let (assembly, _) = crate::fab::assembly::classification(board, component);
+        footprint::attr(&mut out, assembly)?;
+        footprint::courtyards(&mut out, &source, component.side)?;
+        for (pin, pad) in &component.pads {
+            let label = source.geometry.pad_numbers.get(pin).unwrap_or(pin);
+            let spec = PadSpec {
+                a: pad.a,
+                b: pad.b,
+                diameter: pad.diameter,
+                drill: pad.drill,
+                slot: pad.slot,
+                shape: pad.shape,
+                opposite: None,
+                apertures: pad.aperture_overrides.over(pad.aperture_defaults),
+            };
+            let endpoint = format!("{reference}.{pin}");
+            let to_paste =
+                assembly == Some(Assembly::Smd) && !component.mechanical_pads.contains(pin);
+            footprint::pad(
+                &mut out,
+                label,
+                &spec,
+                frame,
+                pad.side,
+                to_paste,
+                endpoints.get(endpoint.as_str()).copied(),
+            )
+            .map_err(|error| format!("{endpoint}: {error}"))?;
+        }
+        let prefix = format!("{reference}.hole.");
+        for (name, hole) in board
+            .holes
+            .range(prefix.clone()..)
+            .take_while(|(name, _)| name.starts_with(&prefix))
+        {
+            footprint::hole(&mut out, hole, frame)?;
+            consumed_holes.insert(name.as_str());
+        }
+        out.push_str("  )\n");
+    }
+    if consumed_holes.len() != board.holes.len() {
+        out.push_str("  (footprint \"Etchline:BoardHoles\" (layer \"F.Cu\") (at 0 0)\n");
+        let mut name = "EtchlineHoles".to_owned();
+        while board.components.contains_key(&name) {
+            name.push('_');
+        }
+        footprint::reference(&mut out, &name, Side::Top)?;
+        for (name, hole) in &board.holes {
+            if !consumed_holes.contains(name.as_str()) {
+                footprint::hole(&mut out, hole, Frame::default())?;
+            }
+        }
+        out.push_str("  )\n");
+    }
+    for (name, track) in &board.tracks {
+        let layer = copper(track.side);
+        let net = nets
+            .get(track.net.as_str())
+            .ok_or("track net is not declared")?;
+        let a = coordinates(track.a);
+        let b = coordinates(track.b);
+        let width = mm(track.width);
+        let locked = if board.locked_copper.contains(&format!("track/{name}")) {
+            " (locked yes)"
+        } else {
+            ""
+        };
+        writeln!(
+            out,
+            "  (segment (start {a}) (end {b}) (width {width}) (layer \"{layer}\") (net {net}){locked})"
+        )?;
+    }
+    for (name, via) in &board.vias {
+        let net = nets
+            .get(via.net.as_str())
+            .ok_or("via net is not declared")?;
+        let at = coordinates(via.at);
+        let size = mm(via.diameter);
+        let drill = mm(via.drill);
+        let locked = if board.locked_copper.contains(&format!("via/{name}")) {
+            " (locked yes)"
+        } else {
+            ""
+        };
+        writeln!(
+            out,
+            "  (via (at {at}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"B.Cu\") (net {net}) (tenting front back){locked})"
+        )?;
+    }
+    let [[x, y], [u, v]] = [rect.min, rect.max];
+    let rectangle = [[x, y], [u, y], [u, v], [x, v]];
+    let contours: Vec<_> = board.profile.as_ref().map_or_else(
+        || vec![rectangle.as_slice()],
+        |profile| profile.contours().collect(),
+    );
+    for contour in contours {
+        for (a, b) in crate::profile::edges(contour) {
+            artwork(
+                &mut out,
+                "gr_line",
+                "Edge.Cuts",
+                &SilkLine {
+                    a,
+                    b,
+                    width: 50,
+                    side: Side::Top,
+                },
+            )?;
+        }
+    }
+    for marking in crate::silk::artwork(board) {
+        for line in marking.lines {
+            artwork(&mut out, "gr_line", silk(line.side), &line)?;
+        }
+    }
+    out.push_str(")\n");
+    publish_atomic(path, |writer| Ok(writer.write_all(out.as_bytes())?))?;
+    let mut omissions = vec![
+        "Native schematics, routing rules, and assembly variants are outside KiCad board export.",
+    ];
+    if !board.keepouts.is_empty() {
+        omissions.push("Etchline routing keepouts are absent from the KiCad board.");
+    }
+    Ok(json!({"revision":revision,"kicad_pcb":path,"omissions":omissions}))
+}
+
+pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    let mut footprints: BTreeMap<(&str, u32), Footprint> = BTreeMap::new();
+    for item in board
+        .components
+        .values()
+        .map(|c| (c.part.as_str(), c.library_revision))
+        .chain(
+            board
+                .unplaced
+                .values()
+                .map(|c| (c.part.as_str(), c.library_revision)),
+        )
+    {
+        if let std::collections::btree_map::Entry::Vacant(slot) = footprints.entry(item) {
+            slot.insert(board.footprint(item.0, item.1, parts::get)?);
+        }
+    }
+    for (part, revisions) in &board.custom {
+        for (rev, footprint) in revisions {
+            footprints
+                .entry((part, *rev))
+                .or_insert_with(|| footprint.clone());
+        }
+    }
+    for (part, revisions) in &board.library {
+        for (rev, record) in revisions {
+            footprints
+                .entry((part, *rev))
+                .or_insert_with(|| record.footprint.clone());
+        }
+    }
+    if footprints.is_empty() {
+        return Err("the selected revision contains no footprints".into());
+    }
+    let mut used = BTreeSet::new();
+    let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+    for ((part, rev), asset) in &footprints {
+        let mut name = format!("{}-r{rev}", part.replace(':', "__"));
+        while !used.insert(name.to_ascii_lowercase()) {
+            name.push('_');
+        }
+        let data =
+            footprint::library(asset, &name).map_err(|error| format!("{part}@{rev}: {error}"))?;
+        archive.start_file(
+            format!("Etchline.pretty/{name}.kicad_mod"),
+            SimpleFileOptions::default(),
+        )?;
+        archive.write_all(data.as_bytes())?;
+    }
+    let contents = archive.finish()?.into_inner();
+    publish_atomic(path, |out| Ok(out.write_all(&contents)?))?;
+    Ok(json!({"revision":revision,"zip":path,"footprint_count":footprints.len()}))
+}

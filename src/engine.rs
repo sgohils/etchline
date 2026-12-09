@@ -116,6 +116,10 @@ enum ExportFormat {
     ThreeMf,
     Step,
     Blend,
+    #[serde(rename = "kicad_pcb", alias = "kicad")]
+    KicadPcb,
+    #[serde(rename = "kicad_footprints")]
+    KicadFootprints,
 }
 
 #[derive(Deserialize)]
@@ -133,6 +137,7 @@ struct Export {
     variant: Option<String>,
     #[serde(default)]
     stencil: bool,
+    render: Option<crate::visual::glb::studio::Settings>,
 }
 
 #[derive(Deserialize)]
@@ -496,7 +501,11 @@ impl Engine {
                     ratsnest,
                     variant,
                     stencil,
+                    render,
                 } = args(input)?;
+                if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
+                    return Err("render settings require GLB output".into());
+                }
                 let board_preview = matches!(
                     format,
                     None | Some(ExportFormat::Preview | ExportFormat::Svg)
@@ -554,6 +563,20 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(
+                        format,
+                        Some(ExportFormat::KicadPcb | ExportFormat::KicadFootprints)
+                    ) {
+                        let board = project.board(revision)?;
+                        return if matches!(format, Some(ExportFormat::KicadPcb)) {
+                            let path = self.output_path(&format!("board-r{revision}.kicad_pcb"))?;
+                            crate::kicad_export::board(board, revision, &path)
+                        } else {
+                            let path =
+                                self.output_path(&format!("footprints-r{revision}-kicad.zip"))?;
+                            crate::kicad_export::library(board, revision, &path)
+                        };
+                    }
                     if let (true, Some(side)) = (aperture_preview, side) {
                         let board = project.board(revision)?;
                         let (layer, openings) = if matches!(format, Some(ExportFormat::Paste)) {
@@ -596,6 +619,20 @@ impl Engine {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}.glb"))?;
                         let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
+                        if let Some(settings) = render {
+                            let path =
+                                self.output_path(&format!("board-r{revision}-render.glb"))?;
+                            let report =
+                                self.output_path(&format!("board-r{revision}-render.json"))?;
+                            return crate::visual::glb::studio::save(
+                                board,
+                                revision,
+                                &path,
+                                &report,
+                                &self.model_catalogs(board),
+                                &settings,
+                            );
+                        }
                         crate::visual::glb::save(
                             board,
                             revision,

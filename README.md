@@ -2,9 +2,9 @@
 
 Etchline is an offline-first PCB design tool written in Rust. A person can use its command-line interface, and an agent can use the same operations through a local MCP server. Start with a circuit schematic or an existing board, route the PCB, check it against design rules, and export files for review or fabrication. Projects are stored locally as editable `.etch` files.
 
-![3D render of the USB-to-UART PCB showing the FT232RL package, three capacitors, and solder-wire pads](docs/images/usb-uart-assembled.png)
+![Studio render of the USB-to-UART PCB showing the FT232RL leads, three capacitors, and printed legend](docs/images/usb-uart-studio.webp)
 
-*3D render of the 38 × 27 mm USB-to-UART reference design, made from Etchline’s GLB export. The component bodies are simplified package envelopes.*
+*Studio render of the 38 × 27 mm USB-to-UART reference design with the saved Rev A legend. The FT232RL and capacitors use procedural models. The USB and UART wire terminations appear as plated solder lands.*
 
 ## What Etchline does
 
@@ -13,14 +13,14 @@ Etchline is an offline-first PCB design tool written in Rust. A person can use i
 - **Lay out and route a two-layer PCB.** Place parts on either side, set keepouts, and add tracks and vias manually or run the autorouter. When a connectivity edit makes copper stale, the board checks identify the affected nets before fabrication can pass.
 - **Control copper by net.** Assign trace, clearance, and via rules to power and signal nets. Add a solid or thermal copper pour on either face and inspect its filled geometry before fabrication. [Net classes and copper pours](docs/copper-pours.md)
 - **Review placement and protect hand routing.** Inspect unfinished connections or overlay them on the board preview. Preview component moves, compare revisions, and lock tracks and vias before rerouting selected nets. [Placement and routing controls](docs/placement-and-routing-controls.md)
-- **Reuse designs and export their results.** Import supported KiCad footprints, polygonal DXF or SVG outlines with cutouts, and Etchline JSON netlists. Export schematics and PCB top views, 3D models, or a fabrication ZIP with a check report. [Asset imports](docs/asset-imports.md)
+- **Reuse designs and export their results.** Import supported KiCad boards, footprints, and netlists, or bring in DXF and SVG outlines. Export editable KiCad boards and footprint libraries, schematics, 3D scenes, and fabrication ZIPs. [KiCad interoperability](docs/kicad-interop.md) · [Asset imports](docs/asset-imports.md)
 - **Share custom parts offline.** Publish a symbol, footprint, mapping, and optional model to a local catalog. Move exact part revisions between projects with library packs. [Offline parts library](docs/offline-parts-library.md)
 
 Each successful edit batch creates a revision. The caller supplies the revision it expects to update, so parallel edits based on an older snapshot are rejected. Checkpoint a design before trying a routing change, undo an edit, or export a specific revision for review.
 
 ## Gallery
 
-The gallery shows three reference designs. The renderer comparison replays them at the same source revisions and includes normal-size and thumbnail captures, export timings, and byte-identical fabrication ZIP checks. [Reproduce the renderer comparison](docs/design-visual-verification.md)
+The studio gallery and performance report compare six repeatable layouts. The USB-to-UART and LED comparisons also verify byte-identical fabrication ZIPs. The original four-port hub images come from an earlier gallery capture. [Studio rendering verification](docs/rendering-verification.md)
 
 ### Four-port I²C sensor hub
 
@@ -124,6 +124,8 @@ cargo run --locked -- export $led 2 --glb
 ```
 
 ### Visual exports
+
+Use `etchline render PROJECT [REVISION [ARTIFACT_DIR]] --preset high --view isometric` for an indexed PCB scene with detailed components, saved legend, and fitted cameras. The command writes GLB and a JSON report offline. Use the optional Blender runner for still images and editable studio scenes. [Render options](docs/visual-exports.md#product-scenes-and-copper-inspection)
 
 | Export | What you can inspect |
 | --- | --- |

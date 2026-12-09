@@ -10,18 +10,21 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     apply PROJECT REVISION BATCH.json\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
+    import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     reroute PROJECT REVISION NET [NET ...]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
+    render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -73,80 +76,138 @@ fn run() -> Result<()> {
             full_schema,
         );
     }
-    let (args, option, board_only, experimental, side, ratsnest, variant, stencil) =
-        match args.as_slice() {
-            [
-                "inspect",
-                _,
-                ..,
-                option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
-                | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"),
-            ] => (
-                &args[..args.len() - 1],
-                Some(&option[2..]),
-                false,
-                false,
-                None,
-                false,
-                None,
-                false,
-            ),
-            ["export", _, tail @ ..] => {
-                let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
-                let (mut format, mut board_only, mut experimental, mut side) =
-                    (None, false, false, None);
-                let mut ratsnest = false;
-                let mut variant = None;
-                let mut stencil = false;
-                let mut options = tail[positional_count..].iter().copied();
-                while let Some(option) = options.next() {
-                    match option {
-                        "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
-                        | "--blend" | "--schematic" | "--mask" | "--paste"
-                            if format.is_none() =>
-                        {
-                            format = Some(&option[2..])
-                        }
-                        "--board-only" if !board_only => board_only = true,
-                        "--experimental" if !experimental => experimental = true,
-                        "--ratsnest" if !ratsnest => ratsnest = true,
-                        "--stencil" if !stencil => stencil = true,
-                        "--variant" if variant.is_none() => {
-                            variant = Some(options.next().ok_or(USAGE)?);
-                        }
-                        "--side" if side.is_none() => {
-                            side = Some(
-                                options
-                                    .next()
-                                    .filter(|side| matches!(*side, "top" | "bottom"))
-                                    .ok_or(USAGE)?,
-                            );
-                        }
-                        _ => return Err(USAGE.into()),
+    if let ["render", project, tail @ ..] = args.as_slice() {
+        let split = tail
+            .iter()
+            .position(|value| value.starts_with("--"))
+            .unwrap_or(tail.len());
+        let (selection, options) = tail.split_at(split);
+        if selection.len() > 2 {
+            return Err(USAGE.into());
+        }
+        let mut options = options.iter().copied();
+        let mut settings = serde_json::Map::new();
+        while let Some(option) = options.next() {
+            let (key, value) = match option {
+                "--preset" => ("preset", json!(options.next().ok_or(USAGE)?)),
+                "--view" => ("view", json!(options.next().ok_or(USAGE)?)),
+                "--solder-mask" => ("solder_mask", json!(options.next().ok_or(USAGE)?)),
+                "--surface-finish" => ("surface_finish", json!(options.next().ok_or(USAGE)?)),
+                "--board-thickness-mm" => (
+                    "board_thickness_mm",
+                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                ),
+                "--copper-thickness-um" => (
+                    "copper_thickness_um",
+                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                ),
+                "--resolution" => {
+                    let (width, height) = options
+                        .next()
+                        .and_then(|value| value.split_once('x'))
+                        .ok_or(USAGE)?;
+                    if settings
+                        .insert("height".into(), json!(height.parse::<u32>()?))
+                        .is_some()
+                    {
+                        return Err("duplicate render resolution".into());
                     }
+                    ("width", json!(width.parse::<u32>()?))
                 }
-                (
-                    &args[..2 + positional_count],
-                    format,
-                    board_only,
-                    experimental,
-                    side,
-                    ratsnest,
-                    variant,
-                    stencil,
-                )
+                "--transparent" => ("transparent", json!(true)),
+                _ => return Err(USAGE.into()),
+            };
+            if settings.insert(key.to_owned(), value).is_some() {
+                return Err(format!("duplicate render option {option}").into());
             }
-            _ => (
-                args.as_slice(),
-                None,
-                false,
-                false,
-                None,
-                false,
-                None,
-                false,
-            ),
-        };
+        }
+        let rev = selection.first().map(|value| revision(value)).transpose()?;
+        let input = json!({"format":"glb","revision":rev,"render":settings});
+        println!(
+            "{}",
+            Engine::new(*project, selection.get(1).map(PathBuf::from))
+                .with_catalogs(catalogs)?
+                .call("export", input)?
+        );
+        return Ok(());
+    }
+    let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
+        .as_slice()
+    {
+        [
+            "inspect",
+            _,
+            ..,
+            option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
+            | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"),
+        ] => (
+            &args[..args.len() - 1],
+            Some(&option[2..]),
+            false,
+            false,
+            None,
+            false,
+            None,
+            false,
+        ),
+        ["export", _, tail @ ..] => {
+            let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
+            let (mut format, mut board_only, mut experimental, mut side) =
+                (None, false, false, None);
+            let mut ratsnest = false;
+            let mut variant = None;
+            let mut stencil = false;
+            let mut options = tail[positional_count..].iter().copied();
+            while let Some(option) = options.next() {
+                match option {
+                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
+                    | "--blend" | "--schematic" | "--mask" | "--paste"
+                        if format.is_none() =>
+                    {
+                        format = Some(&option[2..])
+                    }
+                    "--kicad" | "--kicad-pcb" if format.is_none() => format = Some("kicad_pcb"),
+                    "--kicad-footprints" if format.is_none() => format = Some("kicad_footprints"),
+                    "--board-only" if !board_only => board_only = true,
+                    "--experimental" if !experimental => experimental = true,
+                    "--ratsnest" if !ratsnest => ratsnest = true,
+                    "--stencil" if !stencil => stencil = true,
+                    "--variant" if variant.is_none() => {
+                        variant = Some(options.next().ok_or(USAGE)?);
+                    }
+                    "--side" if side.is_none() => {
+                        side = Some(
+                            options
+                                .next()
+                                .filter(|side| matches!(*side, "top" | "bottom"))
+                                .ok_or(USAGE)?,
+                        );
+                    }
+                    _ => return Err(USAGE.into()),
+                }
+            }
+            (
+                &args[..2 + positional_count],
+                format,
+                board_only,
+                experimental,
+                side,
+                ratsnest,
+                variant,
+                stencil,
+            )
+        }
+        _ => (
+            args.as_slice(),
+            None,
+            false,
+            false,
+            None,
+            false,
+            None,
+            false,
+        ),
+    };
     let (tool, project, artifacts, input) = match args {
         ["find", path] => ("find", *path, None, json!({})),
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
@@ -169,14 +230,14 @@ fn run() -> Result<()> {
             "import",
             path,
             rev,
-            format @ ("netlist" | "dxf" | "svg"),
+            format @ ("netlist" | "dxf" | "svg" | "kicad-pcb" | "kicad-netlist"),
             file,
             tail @ ..,
         ] if matches!(tail, [] | ["--preview"]) => (
             "import",
             *path,
             None,
-            json!({"revision":revision(rev)?,"format":format,"path":file,"preview":!tail.is_empty()}),
+            json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":!tail.is_empty()}),
         ),
         ["import", path, rev, "kicad", file, tail @ ..] => {
             let (preview, tail) = match tail.strip_suffix(&["--preview"]) {

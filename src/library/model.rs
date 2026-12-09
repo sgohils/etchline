@@ -17,6 +17,7 @@ pub struct Model {
 #[serde(rename_all = "snake_case")]
 pub enum ModelFormat {
     EtchlineMeshV1,
+    EtchlineMeshV2,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +25,36 @@ pub enum ModelFormat {
 struct Mesh {
     units: Units,
     triangles: Vec<ModelTriangle>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RenderModel {
+    version: u32,
+    units: Units,
+    pub source: String,
+    pub license: String,
+    origin_um: [i32; 3],
+    rotation_deg: [f32; 3],
+    pub materials: Vec<ModelMaterial>,
+    pub faces: Vec<Face>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModelMaterial {
+    pub name: String,
+    pub color: [f32; 4],
+    pub metallic: f32,
+    pub roughness: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Face {
+    pub points: ModelTriangle,
+    pub material: usize,
+    pub normals: Option<[[f32; 3]; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -38,7 +69,19 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 
 impl Model {
     pub(super) fn from_text(text: &str) -> Result<(Self, Body)> {
-        let mesh = triangles(text.as_bytes())?;
+        let format = if serde_json::from_str::<Version>(text)?.version.is_some() {
+            ModelFormat::EtchlineMeshV2
+        } else {
+            ModelFormat::EtchlineMeshV1
+        };
+        let mesh = match format {
+            ModelFormat::EtchlineMeshV1 => triangles(text.as_bytes())?,
+            ModelFormat::EtchlineMeshV2 => rendered(text.as_bytes())?
+                .faces
+                .into_iter()
+                .map(|face| face.points)
+                .collect(),
+        };
         let (mut min, mut max) = ([LIMIT; 2], [-LIMIT; 2]);
         let mut height = 1;
         for &[x, y, z] in mesh.iter().flatten() {
@@ -57,7 +100,7 @@ impl Model {
         let model = Self {
             sha256: digest(text.as_bytes()),
             bytes: text.len(),
-            format: ModelFormat::EtchlineMeshV1,
+            format,
         };
         Ok((
             model,
@@ -85,7 +128,24 @@ impl Model {
         if text.len() != self.bytes || digest(text.as_bytes()) != self.sha256 {
             return Err("model size or SHA-256 does not match revision metadata".into());
         }
-        triangles(text.as_bytes())
+        match self.format {
+            ModelFormat::EtchlineMeshV1 => triangles(text.as_bytes()),
+            ModelFormat::EtchlineMeshV2 => Ok(rendered(text.as_bytes())?
+                .faces
+                .into_iter()
+                .map(|face| face.points)
+                .collect()),
+        }
+    }
+
+    pub(super) fn render_model(&self, text: &str) -> Result<RenderModel> {
+        if self.format != ModelFormat::EtchlineMeshV2
+            || text.len() != self.bytes
+            || digest(text.as_bytes()) != self.sha256
+        {
+            return Err("invalid render model metadata or SHA-256".into());
+        }
+        rendered(text.as_bytes())
     }
 }
 
@@ -97,10 +157,86 @@ fn triangles(bytes: &[u8]) -> Result<Vec<ModelTriangle>> {
         units: Units::Micrometers,
         triangles,
     } = serde_json::from_slice(bytes)?;
-    if !(1..=20_000).contains(&triangles.len()) {
+    validate_faces(triangles.len(), triangles.iter().copied())?;
+    Ok(triangles)
+}
+
+#[derive(Deserialize)]
+struct Version {
+    version: Option<u32>,
+}
+
+fn rendered(bytes: &[u8]) -> Result<RenderModel> {
+    if bytes.len() > MAX_MODEL_BYTES {
+        return Err("model exceeds 2 MiB".into());
+    }
+    let model: RenderModel = serde_json::from_slice(bytes)?;
+    let Units::Micrometers = model.units;
+    if model.version != 2
+        || model.source.trim().is_empty()
+        || model.source.len() > 1024
+        || model.license.trim().is_empty()
+        || model.license.len() > 256
+        || model
+            .origin_um
+            .into_iter()
+            .any(|v| !(-LIMIT..=LIMIT).contains(&v))
+        || model
+            .rotation_deg
+            .into_iter()
+            .any(|v| !(-360.0..=360.0).contains(&v))
+        || !(1..=32).contains(&model.materials.len())
+    {
+        return Err("invalid V2 model version, provenance, transform, or material count".into());
+    }
+    for material in &model.materials {
+        if material.name.trim().is_empty()
+            || material.name.len() > 80
+            || material
+                .color
+                .into_iter()
+                .chain([material.metallic, material.roughness])
+                .any(|v| !(0.0..=1.0).contains(&v))
+        {
+            return Err("invalid V2 model material".into());
+        }
+    }
+    validate_faces(
+        model.faces.len(),
+        model.faces.iter().map(|face| face.points),
+    )?;
+    for face in &model.faces {
+        if face.material >= model.materials.len() {
+            return Err("invalid V2 model material index".into());
+        }
+        if let Some(normals) = face.normals {
+            let [a, b, c] = face.points.map(|point| point.map(f64::from));
+            let u: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+            let v: [f64; 3] = std::array::from_fn(|i| c[i] - a[i]);
+            let winding: [f64; 3] = std::array::from_fn(|i| {
+                u[(i + 1) % 3] * v[(i + 2) % 3] - v[(i + 1) % 3] * u[(i + 2) % 3]
+            });
+            if normals.into_iter().any(|n| {
+                let squared = n.iter().map(|v| v * v).sum::<f32>();
+                !(0.998..=1.002).contains(&squared)
+                    || n.into_iter()
+                        .zip(winding)
+                        .map(|(a, b)| f64::from(a) * b)
+                        .sum::<f64>()
+                        <= 0.0
+            }) {
+                return Err("invalid V2 model corner normal".into());
+            }
+        }
+    }
+    Ok(model)
+}
+
+fn validate_faces(len: usize, triangles: impl IntoIterator<Item = ModelTriangle>) -> Result<()> {
+    if !(1..=20_000).contains(&len) {
         return Err("model requires 1 to 20,000 triangles".into());
     }
-    for &[a, b, c] in &triangles {
+    for [a, b, c] in triangles {
         if [a, b, c].into_iter().any(|[x, y, height]| {
             !(-LIMIT..=LIMIT).contains(&x)
                 || !(-LIMIT..=LIMIT).contains(&y)
@@ -118,5 +254,40 @@ fn triangles(bytes: &[u8]) -> Result<Vec<ModelTriangle>> {
             return Err("model contains a degenerate triangle".into());
         }
     }
-    Ok(triangles)
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn v2_requires_provenance_and_validates_normals_and_integrity() {
+        let manifest = json!({
+            "version":2,"units":"um","source":"Locally drawn verification fixture","license":"CC0-1.0",
+            "origin_um":[0,0,0],"rotation_deg":[0,0,0],
+            "materials":[{"name":"Tin","color":[0.6,0.6,0.6,1],"metallic":1,"roughness":0.4}],
+            "faces":[{"points":[[0,0,0],[1000,0,0],[0,1000,0]],"material":0,
+                      "normals":[[0,0,1],[0,0,1],[0,0,1]]}]
+        });
+        let text = manifest.to_string();
+        let (record, bounds) = Model::from_text(&text).unwrap();
+        assert_eq!(record.format, ModelFormat::EtchlineMeshV2);
+        assert_eq!(bounds.profile.max, [1000, 1000]);
+        assert_eq!(record.render_model(&text).unwrap().materials[0].name, "Tin");
+        assert!(record.render_model(&text.replace("Tin", "Gold")).is_err());
+        for (field, bad) in [
+            ("material", json!(1)),
+            ("normals", json!([[0, 0, -1], [0, 0, 1], [0, 0, 1]])),
+            ("points", json!([[0, 0, 0], [0, 0, 0], [0, 1000, 0]])),
+        ] {
+            let mut invalid = manifest.clone();
+            invalid["faces"][0][field] = bad;
+            assert!(Model::from_text(&invalid.to_string()).is_err());
+        }
+        let mut invalid = manifest;
+        invalid["license"] = json!(" ");
+        assert!(Model::from_text(&invalid.to_string()).is_err());
+    }
 }

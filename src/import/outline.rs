@@ -62,7 +62,7 @@ pub(super) fn contours(segments: Vec<Segment>) -> Result<Vec<Vec<Point>>> {
     Ok(contours)
 }
 
-fn profile(segments: Vec<Segment>) -> Result<Profile> {
+pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
     let mut contours = contours(segments)?;
     // A single enclosing contour necessarily has greater area than any cutout.
     let index = (0..contours.len())

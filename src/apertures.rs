@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    mask_expansion: Option<i32>,
+    pub(crate) mask_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    paste_expansion: Option<i32>,
+    pub(crate) paste_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    mask_enabled: Option<bool>,
+    pub(crate) mask_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    paste_enabled: Option<bool>,
+    pub(crate) paste_enabled: Option<bool>,
 }
 
 impl Settings {
@@ -22,7 +22,7 @@ impl Settings {
         *self == Self::default()
     }
 
-    fn over(self, defaults: Self) -> Self {
+    pub(crate) fn over(self, defaults: Self) -> Self {
         Self {
             mask_expansion: self.mask_expansion.or(defaults.mask_expansion),
             paste_expansion: self.paste_expansion.or(defaults.paste_expansion),
@@ -63,10 +63,10 @@ fn adjusted(width: i32, expansion: Option<i32>) -> Option<i32> {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
-    mask_expansion: Option<f64>,
-    paste_expansion: Option<f64>,
-    mask_enabled: Option<bool>,
-    paste_enabled: Option<bool>,
+    pub(crate) mask_expansion: Option<f64>,
+    pub(crate) paste_expansion: Option<f64>,
+    pub(crate) mask_enabled: Option<bool>,
+    pub(crate) paste_enabled: Option<bool>,
 }
 
 impl Input {

@@ -1,3 +1,6 @@
+pub(super) mod board;
+pub(super) mod netlist;
+mod nets;
 use super::{
     Plan, Preview,
     sexpr::{self, Expr},
@@ -76,7 +79,7 @@ fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     }
 }
 
-fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
+fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
     let group = node.list()?;
     let kind = atom(group, 2)?;
     let shape = atom(group, 3)?;
@@ -87,7 +90,7 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
     }
     // KiCad angles are counterclockwise in the top view; file Y increases downward.
     let rotation = if at.len() == 4 {
-        angle(-number(at, 3)?)?
+        angle(placement_angle - number(at, 3)?)?
     } else {
         0
     };
@@ -164,7 +167,14 @@ fn pad(node: &Expr) -> Result<(PadSpec, bool)> {
                     return Err("unsupported KiCad oval drill parameters".into());
                 }
                 // KiCad stores a local copper offset in the drill record. The hole stays at the anchor.
-                let offset = rotated(point(xy(offset.list()?)?)?.map(f64::from), rotation);
+                let offset = xy(offset.list()?)?.map(|value| value * 1000.0);
+                if offset
+                    .into_iter()
+                    .any(|value| value.abs() > f64::from(crate::model::LIMIT))
+                {
+                    return Err("drill offset outside native coordinate range".into());
+                }
+                let offset = rotated(offset, rotation);
                 center = std::array::from_fn(|i| anchor[i] + offset[i].round() as i32);
             }
             slot = Some(Slot {
@@ -239,6 +249,21 @@ fn legend(node: &Expr, side: Side) -> Result<Vec<SilkLine>> {
         }
         None => size(number(field(node, "width")?, 1)?)?,
     };
+    if tag == "fp_circle" {
+        let at = xy(field(node, "center")?)?;
+        let end = xy(field(node, "end")?)?;
+        let diameter = 2.0 * (at[0] - end[0]).hypot(at[1] - end[1]);
+        if (diameter * 1000.0 - f64::from(width)).abs() > 0.001 {
+            return Err("only circular legend dots with a solid stroke are supported".into());
+        }
+        let at = point(at)?;
+        return Ok(vec![SilkLine {
+            a: at,
+            b: at,
+            side,
+            width,
+        }]);
+    }
     if let Some(fill) = node.field("fill")
         && atom(fill, 1)? != "none"
     {
@@ -288,18 +313,28 @@ pub(super) fn parse(
     path: &std::path::Path,
     options: Option<serde_json::Value>,
 ) -> Result<Plan> {
-    let options: Options = options
-        .map(serde_json::from_value)
-        .transpose()?
-        .unwrap_or_default();
     let root = sexpr::parse(text)?;
-    if !matches!(root.tag(), Some("footprint" | "module")) {
-        return Err("expected a KiCad footprint or module".into());
-    }
     if let Some(layer) = root.field("layer")
         && atom(layer, 1)? != "F.Cu"
     {
         return Err("import the library footprint in its front-side coordinate frame".into());
+    }
+    let options = options
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    parse_footprint(&root, path, options, 0.0, None)
+}
+
+fn parse_footprint(
+    root: &Expr,
+    path: &std::path::Path,
+    options: Options,
+    placement_angle: f64,
+    board_apertures: Option<crate::apertures::Settings>,
+) -> Result<Plan> {
+    if !matches!(root.tag(), Some("footprint" | "module")) {
+        return Err("expected a KiCad footprint or module".into());
     }
     let nodes = root.list()?;
     let name = atom(nodes, 1)?;
@@ -358,7 +393,7 @@ pub(super) fn parse(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
-        let (spec, mechanical) = match pad(node) {
+        let (mut spec, mechanical) = match pad(node, placement_angle) {
             Ok(value) => value,
             Err(error) => {
                 preview
@@ -375,6 +410,17 @@ pub(super) fn parse(
             });
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":spec.a,"drill_um":spec.diameter}));
             continue;
+        }
+        if let Some(defaults) = board_apertures {
+            match placed_apertures(node, root, defaults, &selector) {
+                Ok(settings) => spec.apertures = settings,
+                Err(error) => {
+                    preview
+                        .unsupported_geometry
+                        .push(format!("pad {selector}: {error}"));
+                    continue;
+                }
+            }
         }
         let key = if options.pin_map.contains_key(&selector) {
             selector.as_str()
@@ -431,6 +477,7 @@ pub(super) fn parse(
         preview.errors.push(format!("unused pin mapping {key:?}"));
     }
     let mut courtyard_segments = BTreeMap::new();
+    let mut courtyard_errors = BTreeMap::<Side, Vec<String>>::new();
     for node in nodes {
         let Some(tag) = node.tag() else { continue };
         if !(tag.starts_with("fp_") || tag == "property") {
@@ -451,11 +498,12 @@ pub(super) fn parse(
                     Ok(vertices) if tag == "fp_line" || vertices.len() >= 3 => {
                         super::outline::edges(&vertices, tag != "fp_line", segments)
                     }
-                    Ok(_) => preview.unsupported_geometry.push(format!(
+                    Ok(_) => courtyard_errors.entry(side).or_default().push(format!(
                         "{tag} on {face}: polygon requires at least three vertices"
                     )),
-                    Err(error) => preview
-                        .unsupported_geometry
+                    Err(error) => courtyard_errors
+                        .entry(side)
+                        .or_default()
                         .push(format!("{tag} on {face}: {error}")),
                 }
                 continue;
@@ -464,7 +512,7 @@ pub(super) fn parse(
             "B.SilkS" => Side::Bottom,
             _ => continue,
         };
-        if matches!(tag, "fp_line" | "fp_rect" | "fp_poly") {
+        if matches!(tag, "fp_line" | "fp_rect" | "fp_poly" | "fp_circle") {
             match legend(node, side) {
                 Ok(strokes) => footprint.geometry.silk.extend(strokes),
                 Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),
@@ -481,6 +529,9 @@ pub(super) fn parse(
         }
     }
     for (side, segments) in courtyard_segments {
+        if courtyard_errors.contains_key(&side) {
+            continue;
+        }
         match super::outline::contours(segments).and_then(|contours| {
             contours
                 .into_iter()
@@ -490,11 +541,18 @@ pub(super) fn parse(
             Ok(contours) => {
                 footprint.geometry.courtyards.insert(side, contours);
             }
-            Err(error) => preview
-                .unsupported_geometry
+            Err(error) => courtyard_errors
+                .entry(side)
+                .or_default()
                 .push(format!("{side:?} courtyard: {error}")),
         }
     }
+    let notices = if board_apertures.is_some() {
+        &mut preview.omissions
+    } else {
+        &mut preview.unsupported_geometry
+    };
+    notices.extend(courtyard_errors.into_values().flatten());
     let mut review = json!({"kind":"footprint","id":footprint.id,"library_revision":footprint.revision,
         "source":footprint.source,"legend_segments":footprint.geometry.silk.len(),"body":footprint.geometry.body});
     if let Some(courtyard) = footprint.geometry.courtyard {
@@ -511,4 +569,73 @@ pub(super) fn parse(
         footprint: Some(footprint),
         ..Plan::default()
     })
+}
+
+fn aperture_margins(node: &Expr) -> Result<crate::apertures::Settings> {
+    use crate::apertures::Input;
+    let margin = |key| node.field(key).map(|field| number(field, 1)).transpose();
+    if margin("solder_paste_margin_ratio")?.is_some_and(|ratio| ratio != 0.0) {
+        return Err("relative solder-paste margins are unsupported".into());
+    }
+    Input {
+        mask_expansion: margin("solder_mask_margin")?,
+        paste_expansion: margin("solder_paste_margin")?,
+        ..Input::default()
+    }
+    .resolve("KiCad")
+}
+
+fn placed_apertures(
+    node: &Expr,
+    footprint: &Expr,
+    defaults: crate::apertures::Settings,
+    id: &str,
+) -> Result<crate::apertures::Settings> {
+    let layers = field(node, "layers")?[1..]
+        .iter()
+        .map(Expr::atom)
+        .collect::<Result<Vec<_>>>()?;
+    let kind = atom(node.list()?, 2)?;
+    let mask_layers = layers
+        .iter()
+        .filter(|layer| layer.ends_with(".Mask"))
+        .count();
+    let through = kind == "thru_hole";
+    if through
+        && mask_layers > 0
+        && !layers.contains(&"*.Mask")
+        && !(layers.contains(&"F.Mask") && layers.contains(&"B.Mask"))
+    {
+        return Err("side-specific through-hole mask openings are unsupported".into());
+    }
+    if through && layers.iter().any(|layer| layer.ends_with(".Paste")) {
+        return Err("through-hole paste apertures are unsupported".into());
+    }
+    if !through {
+        let expected_mask = if layers.contains(&"B.Cu") {
+            "B.Mask"
+        } else {
+            "F.Mask"
+        };
+        let expected_paste = if layers.contains(&"B.Cu") {
+            "B.Paste"
+        } else {
+            "F.Paste"
+        };
+        if layers.iter().any(|layer| {
+            layer.ends_with(".Mask") && *layer != expected_mask
+                || layer.ends_with(".Paste") && *layer != expected_paste
+        }) {
+            return Err("mask or paste on a different layer from SMD copper is unsupported".into());
+        }
+    }
+    let settings = aperture_margins(node)?.over(aperture_margins(footprint)?.over(defaults));
+    let settings = crate::apertures::Settings {
+        mask_enabled: (mask_layers == 0).then_some(false),
+        paste_enabled: (!through).then_some(layers.iter().any(|layer| layer.ends_with(".Paste"))),
+        ..settings
+    };
+    let [x, y] = xy(field(node, "size")?)?;
+    settings.validate_library(size(x.min(y))?, id)?;
+    Ok(settings)
 }

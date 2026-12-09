@@ -98,20 +98,46 @@ impl Raster {
                 (low.min(y), high.max(y))
             });
         let mut crossings = Vec::new();
-        for y in low.ceil() as i32..high.ceil() as i32 {
-            let row = f64::from(y);
-            crossings.clear();
-            for path in &paths {
-                for (&[ax, ay], &[bx, by]) in path.iter().zip(path.iter().cycle().skip(1)) {
-                    if (ay > row) != (by > row) {
-                        crossings.push(ax + (row - ay) * (bx - ax) / (by - ay));
+        let mut coverage = vec![0.0_f32; self.width as usize];
+        for y in ((low - 0.5).floor() as i32).max(0)
+            ..((high + 0.5).ceil() as i32).min(self.height as i32)
+        {
+            coverage.fill(0.0);
+            let mut painted = self.width as usize..self.width as usize;
+            for offset in [-0.375, -0.125, 0.125, 0.375] {
+                let row = f64::from(y) + offset;
+                crossings.clear();
+                for path in &paths {
+                    for (&[ax, ay], &[bx, by]) in path.iter().zip(path.iter().cycle().skip(1)) {
+                        if (ay > row) != (by > row) {
+                            crossings.push(ax + (row - ay) * (bx - ax) / (by - ay));
+                        }
+                    }
+                }
+                crossings.sort_unstable_by(f64::total_cmp);
+                for &[left, right] in crossings.as_chunks::<2>().0 {
+                    let start = ((left + 0.5).floor() as i32).clamp(0, self.width as i32) as usize;
+                    let end = ((right + 0.5).ceil() as i32).clamp(0, self.width as i32) as usize;
+                    if painted.is_empty() {
+                        painted = start..end;
+                    } else {
+                        painted.start = painted.start.min(start);
+                        painted.end = painted.end.max(end);
+                    }
+                    for (x, pixel) in coverage.iter_mut().enumerate().take(end).skip(start) {
+                        let centre = x as f64;
+                        *pixel += (right.min(centre + 0.5) - left.max(centre - 0.5)).clamp(0.0, 1.0)
+                            as f32
+                            * 0.25;
                     }
                 }
             }
-            crossings.sort_unstable_by(f64::total_cmp);
-            for ends in crossings.as_chunks::<2>().0 {
-                for x in ends[0].ceil() as i32..ends[1].ceil() as i32 {
-                    self.pixel(x, y, color);
+            for x in painted {
+                let alpha = coverage[x];
+                let index = (y as usize * self.width as usize + x) * 3;
+                for (old, new) in self.pixels[index..index + 3].iter_mut().zip(color) {
+                    *old = (f32::from(*old) + (f32::from(new) - f32::from(*old)) * alpha).round()
+                        as u8;
                 }
             }
         }
@@ -211,7 +237,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                 .as_chunks::<3>()
                 .0
                 .iter()
-                .map(|&pixel| pixel == preview::BOARD)
+                .map(|&pixel| pixel != preview::SURROUND)
                 .collect::<Vec<_>>(),
         )
     } else {
