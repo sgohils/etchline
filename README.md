@@ -4,7 +4,7 @@
 
 Etchline is a local-first EDA tool written in Rust. Design a circuit, route a board, check the result, and export the files for review or fabrication. Engineers use the CLI, and agents use a local Model Context Protocol (MCP) server. Both work on the same revisioned `.etch` project.
 
-[Quickstart](#quickstart) · [Connect an MCP client](#connect-an-mcp-client) · [Routing results](#routing-and-placement) · [Documentation](#documentation)
+[Quickstart](#quickstart) · [Connect an MCP client](#connect-an-mcp-client) · [Board gallery](#board-gallery) · [Routing results](#routing-and-placement) · [Documentation](#documentation)
 
 ![Studio render of the Etchline USB-to-UART reference board showing the FT232RL, three capacitors, and labeled solder lands](docs/images/usb-uart-studio.webp)
 
@@ -18,7 +18,7 @@ Every edit batch targets an expected project revision. A valid batch commits as 
 
 ## Quickstart
 
-Clone the repository and build with [rustup](https://rust-lang.org/tools/install/). The checkout pins the Rust toolchain. Windows developers using MSVC also need the Visual Studio C++ build tools. The initial build may download dependencies. The built executable runs offline.
+Install Rust with [rustup](https://rust-lang.org/tools/install/), then clone and build. The checkout pins the Rust toolchain. On Windows with MSVC, install the Visual Studio C++ build tools as well. The first build may download dependencies. The built executable runs offline.
 
 ```sh
 git clone https://github.com/sgohils/etchline.git
@@ -26,36 +26,75 @@ cd etchline
 cargo build --locked --bin etchline
 ```
 
-From the repository root, use a fresh `usb-uart.etch` path. The commands work in a POSIX shell or PowerShell.
+### Route your first board
+
+Run this from the repository root in a POSIX shell or PowerShell. Use a fresh project path each time you replay the example. The [USB-to-UART fixture](fixtures/usb-uart.json) places six components and connects seven nets.
 
 ```sh
-cargo run --locked -- apply usb-uart.etch 0 fixtures/usb-uart.json
-cargo run --locked -- route usb-uart.etch 1
-cargo run --locked -- inspect usb-uart.etch 2 artifacts
-cargo run --locked -- export usb-uart.etch 2 artifacts
-cargo run --locked -- export usb-uart.etch 2 artifacts --fab
+mkdir etchline-demo
+cargo run --locked -- apply etchline-demo/usb-uart.etch 0 fixtures/usb-uart.json
+cargo run --locked -- route etchline-demo/usb-uart.etch 1
+cargo run --locked -- inspect etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
+cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
+cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --fab
 ```
 
-The [USB-to-UART fixture](fixtures/usb-uart.json) places six components and connects seven nets at revision 1. Routing produces revision 2. Expect an empty `unresolved` list and a passing board check. The exports write `board-r2.png`, a native snapshot `board-r2.etch`, and `board-r2-fab.zip` under `artifacts/`. The [fabrication test](tests/mcp.rs) checks that the CLI and MCP ZIPs match byte for byte.
+`apply` creates revision 1. `route` creates revision 2 and should report `"unresolved":[]`. Look for `"ok":true` in the board check and `"check_status":"pass"` in the fabrication reply. The fabrication test compares the CLI and MCP ZIPs byte for byte. [Integration test](tests/mcp.rs)
+
+| Open in `etchline-demo/artifacts/` | What to review |
+| --- | --- |
+| `board-r2.png` | Top and bottom copper, pads, and vias |
+| `drc-r2.json` | Full design-rule check report |
+| `board-r2.etch` | Editable snapshot of revision 2 |
+| `board-r2-fab.zip` | Fabrication files and `manifest.json` with the export checks |
 
 | Schematic | Routed copper |
 | --- | --- |
 | ![USB-to-UART schematic with FT232RL pin labels, named nets, and intentional no-connect markers](docs/images/usb-uart-schematic.png) | ![USB-to-UART layout with amber top copper and blue bottom copper](docs/images/usb-uart-copper.png) |
 
-Export a schematic SVG with `export usb-uart.etch 2 artifacts --schematic`, or write a studio GLB and scene report with `render usb-uart.etch 2 artifacts --preset high --view isometric`. Use the same `cargo run --locked --` prefix. [Schematic workflow](docs/schematics.md) · [Visual export options](docs/visual-exports.md)
+Export the schematic and studio scene from the same revision.
+
+```sh
+cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --schematic
+cargo run --locked -- render etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --preset high --view isometric
+```
+
+Open `schematic-r2.svg` in a browser and `board-r2-render.glb` in a glTF viewer. [Schematic workflow](docs/schematics.md) · [Visual export options](docs/visual-exports.md)
+
+### Start your own project
+
+Save this edit batch as `etchline-demo/outline.json`. It defines a 40 × 25 mm outline.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[40,25]}
+]
+```
+
+```sh
+cargo run --locked -- apply etchline-demo/my-board.etch 0 etchline-demo/outline.json
+cargo run --locked -- find etchline-demo/my-board.etch C-0805
+cargo run --locked -- inspect etchline-demo/my-board.etch --help-topic edit:place
+```
+
+Use the part ID and library revision from `find` in your next edit batch. Use `tx PROJECT status` to look up the expected revision before editing an existing project. To start from KiCad, preview the board import into a fresh project and read the migration report before applying it. [KiCad import commands](docs/kicad-interop.md#import-an-editable-board)
 
 ## Connect an MCP client
 
-Register the built executable with a client that supports local stdio servers. Use absolute paths and a writable project location with an existing parent directory. A missing project starts at revision 0.
+Register the built executable with a client that supports local stdio servers. To inspect the board you just routed, use the absolute paths to `target/debug/etchline` and the project and artifact directory under `etchline-demo/`.
 
 ```json
 {
-  "command": "/absolute/path/to/etchline",
-  "args": ["mcp", "/writable/path/board.etch", "/writable/path/artifacts"]
+  "command": "/path/to/etchline/target/debug/etchline",
+  "args": [
+    "mcp",
+    "/path/to/etchline/etchline-demo/usb-uart.etch",
+    "/path/to/etchline/etchline-demo/artifacts"
+  ]
 }
 ```
 
-On Windows, point the launch command to `target/debug/etchline.exe` and escape backslashes in JSON. See the [client setup guide](docs/release-clients.md) for client-specific configuration.
+On Windows, use `etchline.exe` and forward slashes or escaped backslashes in JSON. Once connected, call `inspect` with `{"revision":2,"view":"board"}` and open the returned report path. To begin a new design, point the server at a fresh `.etch` path in an existing writable directory. That project starts at revision 0. [Setup for Codex, Claude Code, Cursor, Copilot, and Gemini](docs/release-clients.md)
 
 | Tool | Role in the design loop |
 | --- | --- |
@@ -77,6 +116,32 @@ cargo test --locked --test mcp five_call_reference_workflow -- --nocapture
 
 [Tool discovery, error handling, and wire-size measurements](docs/agent-efficiency.md)
 
+## Board gallery
+
+### Two-layer LED board
+
+The smallest checked-in example has three parts and three nets. The LED and power pads are on the top face, with the series resistor on the bottom. Replay the CLI quickstart with a fresh project path and `fixtures/led.json`. [LED fixture](fixtures/led.json)
+
+| Circuit | Routed board |
+| --- | --- |
+| ![LED schematic with power terminals, an LED, and a series resistor](docs/images/led-schematic.svg) | ![LED board preview showing the two copper layers](docs/images/led-copper.png) |
+
+### Four-port I²C sensor hub
+
+This earlier design capture shows a TCA9548A multiplexer, four sensor ports, and four mounting holes. The checked-in files below are review images. The editable hub was a separate project. [Capture and verification](docs/design-visual-verification.md)
+
+| Assembly view | Routed copper |
+| --- | --- |
+| ![Four-port sensor hub render with multiplexer, passives, and corner mounting holes](docs/images/i2c-hub-assembled.png) | ![Four-port sensor hub copper with the host connection at the top and four sensor ports along the bottom](docs/images/i2c-hub-copper.png) |
+
+[Open the full sensor hub schematic](docs/images/i2c-hub-schematic.svg) to inspect the port labels and pull-up footprints.
+
+### USB-to-UART drilled substrate
+
+![USB-to-UART board-only mesh showing the cable termination holes and routing via bores](docs/images/usb-uart-substrate.png)
+
+To review board geometry in a mechanical viewer, run `cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --stl --board-only`. Open `board-r2-bare.stl`. [Mesh formats and coordinate conventions](docs/mesh-exports.md)
+
 ## Routing and placement
 
 Route an entire board or selected nets using net classes and keepouts. Inspect the ratsnest to locate disconnected pad groups, or overlay it on a board preview. Move previews and revision comparisons can trial-route copies with the same search budget. The router reports unresolved endpoints, reasons, nearby objects, and the outcome of recovery trials. Bounded rip-up can retry congested routes while preserving locked copper. Manual and legacy copper are protected by default. [Placement and routing controls](docs/placement-and-routing-controls.md)
@@ -89,7 +154,7 @@ The recorded eight-port sensor logger replay started with **158 open ratsnest li
 | --- | --- |
 | Schematic capture | Add symbols before placing footprints, connect pins, mark intentional no-connects, and run electrical rule checks (ERC). The schematic and PCB share connectivity. [Schematics](docs/schematics.md) |
 | Two-layer PCB layout | Place parts on both faces, route manually or automatically, assign per-net trace/clearance/via rules, and add solid or thermal pours. Use polygonal profiles, cutouts, plated slots, and saved silkscreen. [Copper and rules](docs/copper-pours.md) · [Board geometry](docs/broader-board-geometry.md) · [Silkscreen](docs/silkscreen.md) |
-| KiCad interchange | Preview and import supported two-layer boards, footprints, and S-expression netlists. Export editable boards and footprint libraries. Migration has format limits, including KiCad zone import and native copper-pour export to KiCad. [KiCad format coverage](docs/kicad-interop.md) |
+| KiCad interchange | Preview and import supported two-layer boards, footprints, and S-expression netlists. Export editable boards and footprint libraries. KiCad zones block import, and native copper pours block KiCad board export. [KiCad format coverage](docs/kicad-interop.md) |
 | Design review | Export schematic SVG, side-specific copper views, indexed studio GLB, or mechanical meshes. Use Blender optionally for stills and editable studio scenes. [Visual exports](docs/visual-exports.md) · [Mesh exports](docs/mesh-exports.md) |
 | Fabrication and assembly | Export Gerber X2, Excellon drills, a BOM, SMD placement CSV, and a manifest in a deterministic ZIP. Failed board checks produce a draft ZIP. Named assembly variants and paste stencil layers are supported. [Fabrication verification](docs/fabrication-verification.md) · [Assembly and stencils](docs/assembly-and-stencils.md) |
 | Part reuse | Publish a symbol, footprint, pin mapping, and optional model to a local catalog. Share exact part revisions in library packs. [Offline parts library](docs/offline-parts-library.md) |
