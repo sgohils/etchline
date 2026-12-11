@@ -45,5 +45,5 @@ Configure a stdio server with the absolute launch command and three arguments.
 ```
 
 Point to the unpacked `etchline.exe` on Windows and escape backslashes in JSON.
-See [client setup](https://github.com/sgohils/etchline/blob/milestone/04-3d-exports-and-releases/docs/release-clients.md)
+See [client setup](https://github.com/sgohils/etchline/blob/main/docs/release-clients.md)
 for Codex, Claude Code, Cursor, GitHub Copilot and Gemini CLI.
