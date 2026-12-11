@@ -144,7 +144,13 @@ cargo test --locked --test mcp five_call_reference_workflow -- --nocapture
 
 ### Two-layer LED board
 
-The smallest checked-in example has three parts and three nets. The LED and power pads are on the top face, with the series resistor on the bottom. Replay the CLI quickstart with a fresh project path and `fixtures/led.json`. [LED fixture](fixtures/led.json)
+The LED and power pads are on the top face, with the series resistor on the bottom. From the quickstart shell, build and route this three-part fixture into its own artifact directory. [LED fixture](fixtures/led.json)
+
+```sh
+etchline apply etchline-demo/led.etch 0 fixtures/led.json
+etchline route etchline-demo/led.etch 1
+etchline export etchline-demo/led.etch 2 etchline-demo/led-artifacts
+```
 
 | Circuit | Routed board |
 | --- | --- |
