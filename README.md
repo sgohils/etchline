@@ -201,7 +201,7 @@ Etchline is early-stage. The reference builds verify digital artifacts and the c
 | Bring in an existing design | [Supported asset imports](docs/asset-imports.md) · [USB-to-UART import replay](docs/import-verification.md) |
 | Reproduce visual outputs | [Studio gallery and benchmarks](docs/rendering-verification.md) · [Design visual verification](docs/design-visual-verification.md) · [LED fixture](fixtures/led.json) |
 
-GitHub Actions packages smoke-tested archive builds for Windows x86-64, macOS ARM64 and x86-64, and Linux x86-64. The archive workflow publishes run artifacts. Build from source to use the current `main`.
+To try the current `main`, use the source quickstart. The archive workflow builds and smoke-tests Windows x86-64, macOS ARM64 and x86-64, and Linux x86-64 packages. Its run artifacts expire after 30 days. [Build archive workflow](https://github.com/sgohils/etchline/actions/workflows/release.yml)
 
 ## Development
 
