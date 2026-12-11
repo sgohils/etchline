@@ -1,6 +1,6 @@
 # Dense-board routing verification
 
-The eight-port sensor logger replay uses revision 32 of `C:\Users\gohil\Projects\8_port_sensor_logger\sensor-logger.etch`. The Rust harness saves a copy for every run, checks the source SHA-256 before and after, and retains the MCP requests and reports. The full-board baseline is the broader-geometry checkpoint at `071293d`.
+The full eight-port sensor logger replay requires the original editable project at revision 32. Set `ETCHLINE_SENSOR_PROJECT` to your local copy. For portable checks of route retries, fresh placement trials, and locked copper, run `cargo test --locked --test router --test placement_controls`. The Rust harness saves a copy for every run, checks the source SHA-256 before and after, and retains the MCP requests and reports. The full-board baseline is the broader-geometry checkpoint at `071293d`.
 
 Run from the repository root in PowerShell with Cargo on `PATH`.
 
