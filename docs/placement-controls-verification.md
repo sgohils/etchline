@@ -42,6 +42,7 @@ The compact fixture covers courtyard dimensions on both faces, a deliberate same
 To retain the USB-to-UART fabrication replay, use a fresh output directory.
 
 ```powershell
+New-Item -ItemType Directory -Force .dev/placement-and-routing-controls | Out-Null
 $env:ETCHLINE_CONTROLS_USB_DEMO = ".dev/placement-and-routing-controls/usb-$([guid]::NewGuid())"
 cargo test --locked --test placement_controls usb_uart_fabrication_is_byte_identical_after_inspection -- --nocapture
 ```
