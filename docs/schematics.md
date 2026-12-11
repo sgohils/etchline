@@ -18,7 +18,7 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `move_symbol` | `id` and at least one of `at` or `rotation`. Rotation is an absolute clockwise angle in 90° increments. |
 | `move_label` | `pin` and an absolute `at` position. Omit `at` or use `null` to return the label to the pin. |
 | `no_connect` | `pin` and `marked` (boolean). Marks an intentional open pin. Connecting it while marked produces an ERC issue. |
-| `clear_route` | `net`. Removes all existing tracks and vias for that net so it can be routed again. |
+| `clear_route` | `net`. Removes unlocked tracks and vias on that net so it can be routed again. Locked copper is retained. [Copper controls](placement-and-routing-controls.md#keep-hand-routed-copper-fixed) |
 
 Schematic positions use integer SVG units with positive X to the right and positive Y down. For an older project, inspect or export can preview automatic layout without writing the project file. Apply `[{"op":"generate_schematic"}]` to store the layout as a new revision.
 
