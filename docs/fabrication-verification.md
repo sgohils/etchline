@@ -29,6 +29,8 @@ The retained USB-to-UART run from December 5, 2026 is at `.dev/fab-usb-uart-fina
 
 ## Open and compare the fabrication data
 
+The export reply identifies the selected revision, `check_status`, and issue count. For `check_status: "fail"`, open `manifest.json` inside `board-rN-fab-draft.zip` and use its `checks.issues` entries to find the affected geometry or nets. Apply the corrections and export the new revision.
+
 ```powershell
 py -m venv .dev/fab-verify
 .dev/fab-verify/Scripts/python -m pip install gerbonara==1.6.3 shapely==2.1.2
