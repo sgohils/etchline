@@ -41,6 +41,8 @@ etchline export layout.etch 2 artifacts --kicad-footprints
 
 The board export writes `board-r2.kicad_pcb` with the selected revision's copper, native net names, pads, holes, outline, and silkscreen strokes. Etchline text is emitted as strokes. The writer uses the KiCad 8 board header and nominal 1.6 mm thickness. It blocks revisions with copper pours, stale routes, or slot geometry that a KiCad pad cannot describe. The reply lists metadata outside the export, including routing rules and assembly variants. Review the board with its intended KiCad project rules before fabrication.
 
+After opening the board in KiCad, apply the project's intended design rules before running its DRC. An Etchline DRC result describes the checks and rule values used in Etchline. The reference readback below shows how a different clearance threshold affects the result.
+
 The footprint export writes `footprints-r2-kicad.zip` containing an `Etchline.pretty` directory. Extract that directory and add it to KiCad's footprint library table. It contains one `.kicad_mod` per used or saved footprint revision. Native pin aliases retain their saved KiCad pad numbers. External model assets stay with their existing catalogs or libraries.
 
 MCP uses `format:"kicad_pcb"`, `format:"kicad_netlist"`, or `format:"kicad_footprints"` as applicable. The `kicad` inspect topic has request examples.
