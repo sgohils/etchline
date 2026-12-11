@@ -57,6 +57,8 @@ etchline export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --fab
 
 `apply` creates revision 1. `route` creates revision 2 and should report `"unresolved":[]`. Look for `"ok":true` in the board check and `"check_status":"pass"` in the fabrication reply. The fabrication test compares the CLI and MCP ZIPs byte for byte. [Integration test](tests/mcp.rs)
 
+If you already ran the example, pick a new `.etch` filename and artifact directory before starting again at revision 0. To continue editing the existing board, run `etchline tx etchline-demo/usb-uart.etch status` and use the current revision.
+
 | Open in `etchline-demo/artifacts/` | What to review |
 | --- | --- |
 | `board-r2.png` | Top and bottom copper, pads, and vias |
