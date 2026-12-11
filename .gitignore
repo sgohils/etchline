@@ -1,4 +1,5 @@
 /target/
+/etchline-demo/
 /.dev/
 /.env
 /.env.*
