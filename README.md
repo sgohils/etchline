@@ -118,6 +118,8 @@ Register the built executable with a client that supports local stdio servers. T
 
 On Windows, use `etchline.exe` and forward slashes or escaped backslashes in JSON. Once connected, call `inspect` with `{"revision":2,"view":"board"}` and open the returned report path. To begin a new design, point the server at a fresh `.etch` path in an existing writable directory. That project starts at revision 0. [Setup for Codex, Claude Code, Cursor, Copilot, and Gemini](docs/release-clients.md)
 
+To verify that the client can also write an artifact, call `export` with `{"revision":2,"format":"svg"}` and open the SVG at the returned path. The CLI and server can use the same `.etch` file. Each writer must supply the revision it read.
+
 | Tool | Role in the design loop |
 | --- | --- |
 | `find` | Search for parts in batches and resolve stable part IDs and library revisions. |
