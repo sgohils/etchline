@@ -8,7 +8,7 @@ Define a named class with `net_class` and assign it to an existing net with `ass
 
 The default preserves the 0.20 mm minimum track width, 0.15 mm copper clearance, and 0.25 mm minimum drill. Its minimum via land is 0.50 mm, and the 0.125 mm annular ring applies for the actual drill size. The default router still uses a 0.60 mm land and 0.30 mm drill. A custom class supplies the router's trace width and via dimensions. Between different nets, copper uses the greater of the two clearances. Board-edge setbacks, keepouts, mechanical-hole clearance, drill spacing, and annular rings retain their board-wide rules.
 
-Run `inspect PROJECT [REVISION] --rules` or use the MCP `rules` view to review the effective dimensions in micrometers and read violations by copper item ID. Explicit copper remains editable after a class changes. Clear and reroute the affected net or replace its manual copper, then inspect again. Fabrication checks use the same rules.
+Run `inspect PROJECT [REVISION] --rules` or use the MCP `rules` view to review the effective dimensions in micrometers and read violations by copper item ID. Explicit copper remains editable after a class changes. Clear and reroute the affected net or replace its manual copper, then inspect again. A route clear retains locked copper. If a lock prevents a clearance correction, inspect the copper IDs and use an explicit unlock and replacement batch. [Copper controls](placement-and-routing-controls.md#keep-hand-routed-copper-fixed) Fabrication checks use the same rules.
 
 ## Pour and review
 
