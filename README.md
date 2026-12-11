@@ -26,17 +26,33 @@ cd etchline
 cargo build --locked --bin etchline
 ```
 
+In the same shell, point `etchline` at the binary you just built.
+
+**Bash or Zsh**
+
+```sh
+etchline() { ./target/debug/etchline "$@"; }
+```
+
+**PowerShell**
+
+```powershell
+Set-Alias -Name etchline -Value (Resolve-Path ./target/debug/etchline.exe).Path
+```
+
+Run the examples from the repository root. Rerun `cargo build --locked --bin etchline` after changing or updating the source.
+
 ### Route your first board
 
 Run this from the repository root in a POSIX shell or PowerShell. Use a fresh project path each time you replay the example. The [USB-to-UART fixture](fixtures/usb-uart.json) places six components and connects seven nets.
 
 ```sh
 mkdir etchline-demo
-cargo run --locked -- apply etchline-demo/usb-uart.etch 0 fixtures/usb-uart.json
-cargo run --locked -- route etchline-demo/usb-uart.etch 1
-cargo run --locked -- inspect etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
-cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
-cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --fab
+etchline apply etchline-demo/usb-uart.etch 0 fixtures/usb-uart.json
+etchline route etchline-demo/usb-uart.etch 1
+etchline inspect etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
+etchline export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts
+etchline export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --fab
 ```
 
 `apply` creates revision 1. `route` creates revision 2 and should report `"unresolved":[]`. Look for `"ok":true` in the board check and `"check_status":"pass"` in the fabrication reply. The fabrication test compares the CLI and MCP ZIPs byte for byte. [Integration test](tests/mcp.rs)
@@ -55,8 +71,8 @@ cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifac
 Export the schematic and studio scene from the same revision.
 
 ```sh
-cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --schematic
-cargo run --locked -- render etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --preset high --view isometric
+etchline export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --schematic
+etchline render etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --preset high --view isometric
 ```
 
 Open `schematic-r2.svg` in a browser and `board-r2-render.glb` in a glTF viewer. [Schematic workflow](docs/schematics.md) · [Visual export options](docs/visual-exports.md)
@@ -72,9 +88,9 @@ Save this edit batch as `etchline-demo/outline.json`. It defines a 40 × 25 mm o
 ```
 
 ```sh
-cargo run --locked -- apply etchline-demo/my-board.etch 0 etchline-demo/outline.json
-cargo run --locked -- find etchline-demo/my-board.etch C-0805
-cargo run --locked -- inspect etchline-demo/my-board.etch --help-topic edit:place
+etchline apply etchline-demo/my-board.etch 0 etchline-demo/outline.json
+etchline find etchline-demo/my-board.etch C-0805
+etchline inspect etchline-demo/my-board.etch --help-topic edit:place
 ```
 
 Use the part ID and library revision from `find` in your next edit batch. Use `tx PROJECT status` to look up the expected revision before editing an existing project. To start from KiCad, preview the board import into a fresh project and read the migration report before applying it. [KiCad import commands](docs/kicad-interop.md#import-an-editable-board)
@@ -140,7 +156,7 @@ This earlier design capture shows a TCA9548A multiplexer, four sensor ports, and
 
 ![USB-to-UART board-only mesh showing the cable termination holes and routing via bores](docs/images/usb-uart-substrate.png)
 
-To review board geometry in a mechanical viewer, run `cargo run --locked -- export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --stl --board-only`. Open `board-r2-bare.stl`. [Mesh formats and coordinate conventions](docs/mesh-exports.md)
+To review board geometry in a mechanical viewer, run `etchline export etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --stl --board-only`. Open `board-r2-bare.stl`. [Mesh formats and coordinate conventions](docs/mesh-exports.md)
 
 ## Routing and placement
 
