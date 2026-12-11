@@ -55,6 +55,13 @@ ERC detects required pins without another endpoint on the net, missing or duplic
 
 Adding or removing pads on a routed net marks the previous copper stale. `apply` reports affected net counts and up to eight names per category. Board `inspect` gives the complete DRC report including stale nets and nets with missing board pads. Place pending components, clear affected routes, and reroute before fabrication can pass. ERC and fabrication DRC report different checks. The latter also checks board geometry and actual copper connectivity.
 
+Review an existing routed project with the following commands. Open the returned ERC report for electrical issues and the SVG for the sheet.
+
+```sh
+etchline inspect board.etch --erc
+etchline export board.etch --schematic
+```
+
 ## Reproduce USB-to-UART verification
 
 Run from the repository root in PowerShell. The source board path is optional. When omitted, the test recreates the PCB-only native project from `fixtures/usb-uart.json` using the original board commands.
