@@ -164,7 +164,9 @@ This earlier design capture shows a TCA9548A multiplexer, four sensor ports, and
 | --- | --- |
 | ![Four-port sensor hub render with multiplexer, passives, and corner mounting holes](docs/images/i2c-hub-assembled.png) | ![Four-port sensor hub copper with the host connection at the top and four sensor ports along the bottom](docs/images/i2c-hub-copper.png) |
 
-[Open the full sensor hub schematic](docs/images/i2c-hub-schematic.svg) to inspect the port labels and pull-up footprints.
+[![Four-port sensor hub schematic with host and sensor connections, pull-up pairs, and test pads](docs/images/i2c-hub-schematic.svg)](docs/images/i2c-hub-schematic.svg)
+
+Open the schematic at full size to inspect port labels and pull-up footprints.
 
 ### USB-to-UART drilled substrate
 
