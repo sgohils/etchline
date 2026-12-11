@@ -38,6 +38,7 @@ Without `--variant`, all eligible parts are populated. Without `--stencil`, the 
 Run from the repository root with the pinned Rust toolchain. The test uses a fresh output directory and retains both USB-to-UART variants, the bottom-side fixture, the previews, and the MCP request transcript.
 
 ```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
 $env:ETCHLINE_ASSEMBLY_DEMO_DIR = ".dev/assembly-and-stencils-$([guid]::NewGuid())"
 cargo test --locked --test assembly_stencils -- --nocapture
 Remove-Item Env:ETCHLINE_ASSEMBLY_DEMO_DIR
