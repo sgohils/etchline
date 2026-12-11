@@ -4,6 +4,8 @@ Extract the archive, then substitute the absolute executable, project, and artif
 
 The server advertises six compact tool schemas by default. Call `inspect` with `{"topic":"quickstart"}` to get started or look up a schema such as `{"topic":"edit:place"}`. Append `--full-schema` to the server arguments if your client needs the nested apply and import schemas in `tools/list`.
 
+If discovery works but a board request fails, check the server's absolute project path and call `tx` with `{"action":"status"}`. Use its revision in your inspect or export request. A missing project reports revision 0.
+
 ## Codex CLI
 
 ```sh
