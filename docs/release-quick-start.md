@@ -33,6 +33,8 @@ executable if it is elsewhere.
 Use `--stl` or `--obj` for the other mesh formats. On Windows replace
 `./etchline` with `.\etchline.exe`. All exports run offline.
 
+Open `artifacts/board-r1-bare.3mf` in a viewer to see the 20 × 12 mm profile and drilled hole. The 3MF explicitly declares millimeters. Pick a new project filename if you repeat the `apply` command at revision 0.
+
 ## Connect a local MCP client
 
 Configure a stdio server with the absolute launch command and three arguments.
