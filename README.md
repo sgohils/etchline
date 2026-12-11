@@ -99,6 +99,8 @@ etchline inspect etchline-demo/my-board.etch --help-topic edit:place
 
 Use the part ID and library revision from `find` in your next edit batch. Use `tx PROJECT status` to look up the expected revision before editing an existing project. To start from KiCad, preview the board import into a fresh project and read the migration report before applying it. [KiCad import commands](docs/kicad-interop.md#import-an-editable-board)
 
+A rejected edit leaves the project unchanged. For `invalid_edit`, use the zero-based `edit_index` to locate the failed operation in the JSON array. For `stale_revision`, read the current revision and review intervening changes before resubmitting.
+
 ## Connect an MCP client
 
 Register the built executable with a client that supports local stdio servers. To inspect the board you just routed, use the absolute paths to `target/debug/etchline` and the project and artifact directory under `etchline-demo/`.
