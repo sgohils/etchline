@@ -54,6 +54,61 @@ fn fabrication_reference_workflow() {
     reference_workflow(true, "ETCHLINE_FAB_DEMO_DIR");
 }
 
+#[test]
+fn cli_quickstart_writes_the_documented_artifacts() {
+    let dir = temporary("cli-quickstart");
+    std::fs::create_dir(dir.join("etchline-demo")).unwrap();
+    let run = |args: &[&str]| -> Value {
+        let output = Command::new(BIN)
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let project = "etchline-demo/usb-uart.etch";
+    let artifacts = "etchline-demo/artifacts";
+    let fixture = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    assert_eq!(run(&["apply", project, "0", fixture])["revision"], 1);
+    assert_eq!(
+        run(&["route", project, "1"]),
+        json!({"revision":2,"unresolved":[]})
+    );
+    assert_eq!(run(&["inspect", project, "2", artifacts])["ok"], true);
+    run(&["export", project, "2", artifacts]);
+    assert_eq!(
+        run(&["export", project, "2", artifacts, "--fab"])["check_status"],
+        "pass"
+    );
+    run(&["export", project, "2", artifacts, "--schematic"]);
+    run(&[
+        "render",
+        project,
+        "2",
+        artifacts,
+        "--preset",
+        "high",
+        "--view",
+        "isometric",
+    ]);
+    for file in [
+        "drc-r2.json",
+        "board-r2.png",
+        "board-r2.etch",
+        "board-r2-fab.zip",
+        "schematic-r2.svg",
+        "board-r2-render.glb",
+    ] {
+        assert!(dir.join(artifacts).join(file).is_file(), "missing {file}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 fn reference_workflow(fab: bool, retain_env: &str) {
     let retained = std::env::var_os(retain_env).map(PathBuf::from);
     let dir = if let Some(path) = &retained {
