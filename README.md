@@ -79,6 +79,8 @@ etchline render etchline-demo/usb-uart.etch 2 etchline-demo/artifacts --preset h
 
 Open `schematic-r2.svg` in a browser and `board-r2-render.glb` in a glTF viewer. [Schematic workflow](docs/schematics.md) · [Visual export options](docs/visual-exports.md)
 
+On your own board, open the `report` path returned by `route` when present. To locate open connections on the board, use `etchline inspect PROJECT --ratsnest` and `etchline export PROJECT --svg --ratsnest`. Replace `PROJECT` with your `.etch` path. [Routing diagnostics](docs/placement-and-routing-controls.md)
+
 ### Start your own project
 
 Save this edit batch as `etchline-demo/outline.json`. It defines a 40 × 25 mm outline.
