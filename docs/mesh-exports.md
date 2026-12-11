@@ -1,6 +1,6 @@
 # Mesh exports
 
-Use one format flag with `export PROJECT [REVISION [ARTIFACT_DIR]]`. The default revision is head. Omit `--board-only` to include copper, schematic component envelopes, and orientation marks.
+Use one format flag with `export PROJECT [REVISION [ARTIFACT_DIR]]`. The default revision is head. Omit `--board-only` to include copper, placed component envelopes, and orientation marks.
 
 ```sh
 etchline export usb-uart.etch 2 artifacts --stl
