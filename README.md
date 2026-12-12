@@ -142,6 +142,14 @@ cargo test --locked --test mcp five_call_reference_workflow -- --nocapture
 
 ## Board gallery
 
+### MechCore X1 FPGA robotics motherboard
+
+![MechCore X1 with a waving robot and rocket flanking the FPGA, two DDR4 banks, six camera connectors and eight motor-control ports](docs/images/mechcore-x1-hero.png)
+
+This 170 × 170 mm robotics layout pairs a Zynq UltraScale+ SoC with eight DDR4 packages, six camera inputs and eight channels for external motor controllers. Etchline imported the outline, footprints, outer copper, through vias and silkscreen from a two-layer projection of the 12-layer KiCad board. Blender added package details and rendered the still.
+
+[MechCore X1 source and routing detail](https://github.com/sgohils/mechcore-x1) (private repository)
+
 ### Two-layer LED board
 
 The LED and power pads are on the top face, with the series resistor on the bottom. From the quickstart shell, build and route this three-part fixture into its own artifact directory. [LED fixture](fixtures/led.json)
