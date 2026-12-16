@@ -223,6 +223,10 @@ cargo test --locked
 
 See [AGENTS.md](AGENTS.md) for the commit convention. [Rust checks](https://github.com/sgohils/etchline/actions/workflows/checks.yml)
 
+## AI disclosure
+
+AI tools assist with Etchline's development. AI-generated changes are reviewed by the project maintainer and validated with the checks above. Etchline also lets AI agents operate on local projects through MCP; review agent changes and verify design and fabrication outputs before relying on them.
+
 ## License
 
 Licensing terms have yet to be published.
