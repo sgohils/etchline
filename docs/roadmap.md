@@ -97,7 +97,7 @@ KiCad keepout zones are currently rejected because Etchline keepouts do not repr
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
 | 179 | `feat(model): add scoped keepout restrictions` | Existing polygonal keepouts | Decomposed into steps 188–190. Keepout data, copper DRC/routing, pour filling, and placement use separate code paths; expose no restriction until its consumer enforces it. |
-| 180 | `feat(kicad): import supported keepout zones` | 188–190 | Import polygonal KiCad copper keepouts into supported Etchline restrictions and report unsupported layer-scoped or placement semantics. Test preview/apply, topology rejection, and no partial writes. |
+| 180 | `feat(kicad): import supported keepout zones` | 188–190 | **Complete in this commit.** Combine matching polygonal keepout zones with identical restrictions across every copper layer into one global Etchline keepout; map supported track, via, pad, pour, and footprint restrictions. Reject layer-scoped zones, malformed outlines, and holes with explicit preview diagnostics. Test deterministic preview/apply, reversed contour normalization, topology rejection, and no partial writes. |
 | 181 | `feat(kicad): export scoped keepout zones` | 188–190 | Export supported restrictions with deterministic zone identities and explicit omissions for behavior KiCad cannot represent. Test supported flag mappings and unchanged board export without keepouts. |
 | 182 | `test(kicad): verify keepout interchange and diagnostics` | 180,181 | Round-trip imported keepouts and assert restriction behavior in routing, DRC, pours, and CLI/MCP reports. Test unsupported combinations and atomic failure. |
 

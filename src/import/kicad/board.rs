@@ -7,6 +7,13 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+struct ImportedKeepout {
+    source_index: usize,
+    layers: BTreeSet<String>,
+    polygon: crate::model::Polygon,
+    restrictions: crate::model::KeepoutRestrictions,
+}
+
 pub(in crate::import) fn parse(text: &str, path: &Path) -> Result<Plan> {
     let root = sexpr::parse(text)?;
     if root.tag() != Some("kicad_pcb") {
@@ -115,6 +122,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
     }
     let mut edges = Vec::new();
     let mut arcs = Vec::new();
+    let mut imported_keepouts = Vec::new();
     let mut copper_objects = 0;
     let mut markings = 0;
     for (index, node) in nodes.iter().enumerate().skip(1) {
@@ -137,7 +145,14 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 copper_objects += 1;
                 routed(&mut board, &nets, node, copper_objects, board_tenting)
             }
-            ("zone", _) => zone(&mut board, &mut preview, &nets, node, index),
+            ("zone", _) => zone(
+                &mut board,
+                &mut preview,
+                &nets,
+                node,
+                index,
+                &mut imported_keepouts,
+            ),
             ("gr_line" | "gr_rect" | "gr_poly", Some("Edge.Cuts")) => edge(node, &mut edges),
             ("gr_arc", Some("Edge.Cuts")) => outline_arc(node).map(|arc| arcs.push(arc)),
             (_, Some("Edge.Cuts")) => {
@@ -225,6 +240,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 .push(format!("{tag} object {index}: {error}"));
         }
     }
+    finalize_keepouts(&mut board, &mut preview, imported_keepouts);
     for [a, b] in edges {
         arcs.push(crate::profile::Segment::Line {
             start: point(a)?,
@@ -278,7 +294,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
     }
     let mut board_object = json!({"kind":"board","bounds_um":board.outline,
         "components":board.components.len(),"nets":board.nets.len(),"tracks":board.tracks.len(),
-        "vias":board.vias.len(),"pours":board.pours.len(),"holes":board.holes.len(),
+        "vias":board.vias.len(),"pours":board.pours.len(),"keepouts":board.keepouts.len(),"holes":board.holes.len(),
         "legend_strokes":board.silk.len()});
     if !board.silk_text.is_empty() {
         board_object["legend_text"] = json!(board.silk_text.len());
@@ -541,15 +557,183 @@ fn circle(start: Point, mid: Point, end: Point) -> Option<([f64; 2], f64)> {
     Some((center, radius))
 }
 
+fn keepout_zone(
+    board: &Board,
+    nets: &Nets,
+    node: &Expr,
+    index: usize,
+    imported_keepouts: &mut Vec<ImportedKeepout>,
+) -> Result<()> {
+    if node.field("net").is_none() || nets.get(node)?.is_some() {
+        return Err("KiCad keepout zones must be unassigned to a net".into());
+    }
+    if node
+        .field("net_name")
+        .is_some_and(|name| atom(name, 1).ok() != Some(""))
+    {
+        return Err("KiCad keepout zones must have an empty net name".into());
+    }
+    let layer_names: Vec<_> = if let Some(layer) = node.field("layer") {
+        vec![atom(layer, 1)?]
+    } else {
+        field(node, "layers")?[1..]
+            .iter()
+            .map(Expr::atom)
+            .collect::<Result<_>>()?
+    };
+    if layer_names.is_empty() {
+        return Err("KiCad keepout zone has no copper layers".into());
+    }
+    let mut layers = BTreeSet::new();
+    for name in layer_names {
+        let key = match name {
+            "F.Cu" => "Top".to_owned(),
+            "B.Cu" => "Bottom".to_owned(),
+            other => native_inner_layer(other, &board.inner_copper_layers)?,
+        };
+        layers.insert(key);
+    }
+    let settings = field(node, "keepout")?;
+    let restriction = |name: &str| -> Result<bool> {
+        let entry = settings
+            .iter()
+            .find(|entry| entry.tag() == Some(name))
+            .ok_or_else(|| format!("KiCad keepout is missing {name}"))?;
+        match atom(entry.list()?, 1)? {
+            "allowed" => Ok(false),
+            "not_allowed" => Ok(true),
+            value => Err(format!("KiCad keepout {name} value {value} is unsupported").into()),
+        }
+    };
+    let restrictions = crate::model::KeepoutRestrictions {
+        tracks: restriction("tracks")?,
+        vias: restriction("vias")?,
+        pads: restriction("pads")?,
+        pours: restriction("copperpour")?,
+        components: restriction("footprints")?,
+    };
+    let contours: Vec<_> = node
+        .list()?
+        .iter()
+        .filter(|entry| entry.tag() == Some("polygon"))
+        .collect();
+    if contours.len() != 1 {
+        return Err(
+            "KiCad keepout requires exactly one polygon outline; holes are unsupported".into(),
+        );
+    }
+    let points = field(contours[0], "pts")?[1..]
+        .iter()
+        .map(|entry| point(xy(entry.list()?)?))
+        .collect::<Result<Vec<_>>>()?;
+    let polygon = crate::model::Polygon::new(points)?;
+    imported_keepouts.push(ImportedKeepout {
+        source_index: index,
+        layers,
+        polygon,
+        restrictions,
+    });
+    Ok(())
+}
+
+fn finalize_keepouts(board: &mut Board, preview: &mut Preview, imported: Vec<ImportedKeepout>) {
+    let mut all_layers = BTreeSet::from(["Top".to_owned(), "Bottom".to_owned()]);
+    all_layers.extend(board.inner_copper_layers.iter().cloned());
+    let mut groups = BTreeMap::<
+        (Vec<Point>, [bool; 5]),
+        (
+            BTreeSet<String>,
+            Vec<usize>,
+            crate::model::KeepoutRestrictions,
+        ),
+    >::new();
+    for keepout in imported {
+        let restrictions = keepout.restrictions;
+        let flags = [
+            restrictions.tracks,
+            restrictions.vias,
+            restrictions.pads,
+            restrictions.pours,
+            restrictions.components,
+        ];
+        let group = groups
+            .entry((canonical_polygon(keepout.polygon.points()), flags))
+            .or_insert_with(|| (BTreeSet::new(), Vec::new(), restrictions));
+        group.0.extend(keepout.layers);
+        group.1.push(keepout.source_index);
+    }
+    for ((points, _), (layers, mut source_indices, restrictions)) in groups {
+        source_indices.sort_unstable();
+        let first = source_indices[0];
+        if layers != all_layers {
+            let listed = layers.iter().cloned().collect::<Vec<_>>();
+            let message = format!(
+                "KiCad keepout zone {first} is scoped to layers {listed:?}; Etchline keepouts apply to every copper layer"
+            );
+            preview.unsupported_geometry.push(message.clone());
+            preview.fallback(
+                format!("KiCadKeepout{first}"),
+                "copper_keepout",
+                "unsupported",
+                message,
+            );
+            continue;
+        }
+        let id = format!("kicad-keepout-{first}");
+        let polygon = match crate::model::Polygon::new(points) {
+            Ok(polygon) => polygon,
+            Err(error) => {
+                preview
+                    .unsupported_geometry
+                    .push(format!("KiCad keepout zone {first}: {error}"));
+                continue;
+            }
+        };
+        board.keepouts.insert(
+            id.clone(),
+            crate::model::Keepout::RestrictedPolygon {
+                polygon: polygon.clone(),
+                restrictions: restrictions.clone(),
+            },
+        );
+        preview.objects.push(json!({
+            "kind":"copper_keepout", "id":id, "source_indices":source_indices,
+            "layers":layers, "polygon_um":polygon.points(), "restrictions":restrictions
+        }));
+    }
+}
+
+fn canonical_polygon(points: &[Point]) -> Vec<Point> {
+    let open = if points.first() == points.last() {
+        &points[..points.len() - 1]
+    } else {
+        points
+    };
+    let mut candidates = Vec::with_capacity(open.len() * 2);
+    for sequence in [open.to_vec(), open.iter().rev().copied().collect()] {
+        for offset in 0..sequence.len() {
+            candidates.push(
+                sequence[offset..]
+                    .iter()
+                    .chain(&sequence[..offset])
+                    .copied()
+                    .collect::<Vec<_>>(),
+            );
+        }
+    }
+    candidates.into_iter().min().unwrap_or_default()
+}
+
 fn zone(
     board: &mut Board,
     preview: &mut Preview,
     nets: &Nets,
     node: &Expr,
     index: usize,
+    imported_keepouts: &mut Vec<ImportedKeepout>,
 ) -> Result<()> {
     if node.field("keepout").is_some() {
-        return Err("KiCad keepout zones are not copper pours".into());
+        return keepout_zone(board, nets, node, index, imported_keepouts);
     }
     let net = nets
         .get(node)?

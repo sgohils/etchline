@@ -1589,6 +1589,135 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
 }
 
 #[test]
+fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let base = fixture.trim_end().strip_suffix(')').unwrap();
+    let zone = |layer: &str, uuid: &str| {
+        format!(
+            "(zone (net 0) (net_name \"\") (layer \"{layer}\") (uuid {uuid})\n\
+                (keepout (tracks not_allowed) (vias not_allowed) (pads allowed)\n\
+                    (copperpour not_allowed) (footprints allowed))\n\
+                (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14))))"
+        )
+    };
+    let top_zone = zone("F.Cu", "11111111-1111-4111-8111-111111111111");
+    let bottom_zone = zone("B.Cu", "22222222-2222-4222-8222-222222222222").replace(
+        "(xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14)",
+        "(xy 10 10) (xy 10 14) (xy 14 14) (xy 14 10)",
+    );
+    let source = format!("{}{}{})", base, top_zone, bottom_zone);
+    let input = dir.asset("global-keepout.kicad_pcb", &source);
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &input, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    let report: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["preview"]["objects"][0]["keepouts"], 1);
+    let imported = report["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| {
+        object["kind"] == "copper_keepout"
+            && object["layers"] == json!(["Bottom", "Top"])
+            && object["restrictions"]
+                == json!({"tracks":true,"vias":true,"pads":false,"pours":true,"components":false})
+        })
+        .expect("global copper keepout preview");
+    let keepout_id = imported["id"].as_str().unwrap().to_owned();
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.keepouts.len(), 1);
+        match &board.keepouts[&keepout_id] {
+            etchline::model::Keepout::RestrictedPolygon {
+                polygon,
+                restrictions,
+            } => {
+                assert_eq!(
+                    polygon.points(),
+                    &[
+                        [10_000, 10_000],
+                        [14_000, 10_000],
+                        [14_000, 14_000],
+                        [10_000, 14_000]
+                    ]
+                );
+                assert!(restrictions.tracks && restrictions.vias && restrictions.pours);
+                assert!(!restrictions.pads && !restrictions.components);
+            }
+            other => panic!("unexpected imported keepout: {other:?}"),
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let top_only = dir.asset(
+        "scoped-keepout.kicad_pcb",
+        &format!(
+            "{}{})",
+            base,
+            zone("F.Cu", "33333333-3333-4333-8333-333333333333")
+        ),
+    );
+    let scoped = engine
+        .call("import", asset(1, "kicad_pcb", &top_only, true))
+        .unwrap();
+    assert_eq!(scoped["ready"], false, "{scoped}");
+    let scoped_report: Value =
+        serde_json::from_slice(&fs::read(scoped["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        scoped_report["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message
+                .as_str()
+                .unwrap()
+                .contains("apply to every copper layer"))
+    );
+
+    let malformed_zone = zone("F.Cu", "44444444-4444-4444-8444-444444444444").replace(
+        "(xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14)",
+        "(xy 10 10) (xy 14 14) (xy 10 14) (xy 14 10)",
+    );
+    let malformed = dir.asset(
+        "malformed-keepout.kicad_pcb",
+        &format!("{}{})", base, malformed_zone),
+    );
+    let invalid = engine
+        .call("import", asset(1, "kicad_pcb", &malformed, true))
+        .unwrap();
+    assert_eq!(invalid["ready"], false, "{invalid}");
+    let invalid_report: Value =
+        serde_json::from_slice(&fs::read(invalid["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        invalid_report["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|message| message.as_str().unwrap().contains("self-intersecting"))
+    );
+    assert!(
+        engine
+            .call("import", asset(1, "kicad_pcb", &malformed, false))
+            .is_err()
+    );
+    with_project(&project, false, |project| {
+        assert_eq!(project.head(), 1);
+        assert_eq!(project.board(1)?.keepouts.len(), 1);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn kicad_zone_cutouts_round_trip_as_polygon_pour_holes() {
     let dir = Workspace::new();
     let source = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
