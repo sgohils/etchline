@@ -87,3 +87,7 @@ cargo rustc --locked --release --manifest-path .dev/fab-baseline/Cargo.toml --bi
 cargo rustc --locked --release --bin etchline -- -C strip=symbols
 Get-Item .dev/fab-baseline/target/release/etchline.exe, target/release/etchline.exe | Select-Object FullName, Length
 ```
+
+### Blind and buried via drill programs
+
+Fabrication separates partial-depth plated vias by their inclusive copper-layer span. For example, `plated-L1-L2.drl` carries `Plated,1,2,Blind` in its file-function comment. The `partial_drills` manifest entries identify the file, layer ordinals, and via kind. Through-plated and non-plated programs retain their existing names and payload structure. The exports describe hole geometry and spans. A fabricator must evaluate the applicable drill and lamination processes. [Ucamco file-function specification](https://www.ucamco.com/files/downloads/file_en/456/gerber-layer-format-specification-revision-2024-05_en.pdf#page=131)

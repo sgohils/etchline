@@ -709,7 +709,7 @@ fn partial_vias_connect_and_project_only_their_declared_layers() {
         assert_eq!(svg.contains(r#"data-item="via/blind""#), has_blind);
         assert_eq!(svg.contains(r#"data-item="via/buried""#), has_buried);
     }
-    for format in ["fab", "glb"] {
+    for format in ["glb", "stl"] {
         let (reply, _) = session.request(
             "tools/call",
             json!({
@@ -748,5 +748,75 @@ fn partial_vias_connect_and_project_only_their_declared_layers() {
     );
     assert_eq!(inspect(&mut session, 2)["connections"], 0);
     assert_eq!(inspect(&mut session, 1)["connections"], 1);
+    let (reply, _) = session.tool("export", json!({"revision":2,"format":"fab"}));
+    let archive_path = reply["zip"].as_str().unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(archive_path).unwrap()).unwrap();
+    let manifest: Value =
+        serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(
+        manifest["partial_drills"],
+        json!([
+            {"file":"plated-L1-L2.drl","layers":[1,2],"kind":"Blind"},
+            {"file":"plated-L2-L3.drl","layers":[2,3],"kind":"Buried"},
+            {"file":"plated-L3-L4.drl","layers":[3,4],"kind":"Blind"}
+        ])
+    );
+    assert!(archive.by_name("plated.drl").is_err());
+    for (name, span, x) in [
+        ("plated-L1-L2.drl", "1,2,Blind", "8.000"),
+        ("plated-L2-L3.drl", "2,3,Buried", "12.000"),
+        ("plated-L3-L4.drl", "3,4,Blind", "16.000"),
+    ] {
+        let mut program = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut program)
+            .unwrap();
+        assert_eq!(
+            program,
+            format!(
+                "M48\n; #@! TF.FileFunction,Plated,{span}\nMETRIC\n;TYPE=PLATED\nT01C0.300\n%\nG05\nT01\nX{x}Y9.000\nM30\n"
+            )
+        );
+    }
+    for (name, lands) in [
+        ("copper-top.gbr", [true, false, false]),
+        ("copper-L2.gbr", [true, true, false]),
+        ("copper-L3.gbr", [false, true, true]),
+        ("copper-bottom.gbr", [false, false, true]),
+    ] {
+        let mut copper = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut copper)
+            .unwrap();
+        for (x, expected) in [8000000, 12000000, 16000000].into_iter().zip(lands) {
+            assert_eq!(
+                copper.contains(&format!("X{x}Y9000000D03*")),
+                expected,
+                "{name}"
+            );
+        }
+    }
+    let cli_output = Command::new(bin)
+        .arg("export")
+        .arg(&project)
+        .arg("2")
+        .arg(directory.join("cli"))
+        .arg("--fab")
+        .output()
+        .unwrap();
+    assert!(
+        cli_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_output.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli_output.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(cli_reply["zip"].as_str().unwrap()).unwrap(),
+        std::fs::read(archive_path).unwrap()
+    );
     std::fs::remove_dir_all(directory).unwrap();
 }

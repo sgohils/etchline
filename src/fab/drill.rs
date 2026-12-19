@@ -5,10 +5,18 @@ use std::fmt::Write;
 
 type Hits = BTreeMap<i32, BTreeSet<[Point; 2]>>;
 
+pub(super) struct PartialProgram {
+    pub layers: [usize; 2],
+    pub kind: &'static str,
+    pub filename: String,
+    pub contents: String,
+}
+
 #[derive(Default)]
 pub struct Drills {
     plated: Hits,
     non_plated: Hits,
+    partial: BTreeMap<(usize, usize), Hits>,
     pub unsupported: Vec<String>,
 }
 
@@ -35,11 +43,15 @@ impl Drills {
             }
         }
         for via in board.vias.values() {
-            drills
-                .plated
-                .entry(via.drill)
-                .or_default()
-                .insert([via.at; 2]);
+            let hits = if let Some(span) = &via.span {
+                let (from, to) = span
+                    .indices(&board.inner_copper_layers)
+                    .expect("validated via span");
+                drills.partial.entry((from + 1, to + 1)).or_default()
+            } else {
+                &mut drills.plated
+            };
+            hits.entry(via.drill).or_default().insert([via.at; 2]);
         }
         for hole in board.holes.values() {
             let mut ends = hole.slot.map_or([hole.at; 2], |slot| slot.ends());
@@ -74,22 +86,55 @@ impl Drills {
         ]
         .into_iter()
         .map(move |(name, hits, plating, function)| {
-            let tools: Vec<_> = hits.iter().collect();
-            let programs = tools
-                .chunks(99)
-                .enumerate()
-                .map(|(index, batch)| {
-                    let filename = if index == 0 {
-                        format!("{name}.drl")
-                    } else {
-                        format!("{name}-{}.drl", index + 1)
-                    };
-                    (filename, write(frame, batch, plating, &function))
-                })
-                .collect();
-            (name, programs)
+            (name, programs(frame, name, hits, plating, &function))
         })
     }
+
+    pub(super) fn partial_programs(
+        &self,
+        frame: Frame,
+        copper_layers: usize,
+    ) -> impl Iterator<Item = PartialProgram> {
+        self.partial.iter().flat_map(move |(&(from, to), hits)| {
+            let kind = if from == 1 || to == copper_layers {
+                "Blind"
+            } else {
+                "Buried"
+            };
+            let name = format!("plated-L{from}-L{to}");
+            let function = format!("Plated,{from},{to},{kind}");
+            programs(frame, &name, hits, "PLATED", &function)
+                .into_iter()
+                .map(move |(filename, contents)| PartialProgram {
+                    layers: [from, to],
+                    kind,
+                    filename,
+                    contents,
+                })
+        })
+    }
+}
+
+fn programs(
+    frame: Frame,
+    name: &str,
+    hits: &Hits,
+    plating: &str,
+    function: &str,
+) -> Vec<(String, String)> {
+    let tools: Vec<_> = hits.iter().collect();
+    tools
+        .chunks(99)
+        .enumerate()
+        .map(|(index, batch)| {
+            let filename = if index == 0 {
+                format!("{name}.drl")
+            } else {
+                format!("{name}-{}.drl", index + 1)
+            };
+            (filename, write(frame, batch, plating, function))
+        })
+        .collect()
 }
 
 fn write(

@@ -76,9 +76,6 @@ impl Bundle {
 
     pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
-        if board.vias.values().any(|via| via.span.is_some()) {
-            return Err("fabrication export does not yet support blind or buried vias".into());
-        }
         let variant = assembly::Variant::select(board, options.variant)?;
         let stencil = options
             .stencil
@@ -162,6 +159,12 @@ impl Bundle {
             }
             files.extend(programs);
         }
+        let mut partial_drills = Vec::new();
+        for program in drills.partial_programs(frame, layer_count) {
+            partial_drills
+                .push(json!({"file":program.filename,"layers":program.layers,"kind":program.kind}));
+            files.insert(program.filename, program.contents);
+        }
         let unsupported = drills.unsupported;
         issues.extend(unsupported.iter().map(|id| Issue {
             code: "unsupported_drill_slot",
@@ -238,6 +241,9 @@ impl Bundle {
         });
         if layer_count > 2 {
             manifest["copper_layers"] = json!(copper_layers);
+        }
+        if !partial_drills.is_empty() {
+            manifest["partial_drills"] = json!(partial_drills);
         }
         if fill.is_some() {
             manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
