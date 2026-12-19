@@ -902,6 +902,10 @@ pub enum Edit {
         id: String,
         name: String,
     },
+    SetSchematicSheetParent {
+        id: String,
+        parent: String,
+    },
     DeleteSchematicSheet {
         id: String,
     },
@@ -1304,6 +1308,9 @@ pub(crate) fn edit_with_report(
         Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
         Edit::RenameSchematicSheet { id, name } => {
             crate::schematic::rename_sheet(board, &id, name)?
+        }
+        Edit::SetSchematicSheetParent { id, parent } => {
+            crate::schematic::set_sheet_parent(board, &id, &parent)?
         }
         Edit::DeleteSchematicSheet { id } => crate::schematic::delete_sheet(board, &id)?,
         Edit::AssignSymbolSheet { id, sheet } => {

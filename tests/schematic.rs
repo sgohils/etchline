@@ -1057,6 +1057,58 @@ fn sheet_ports_report_net_and_direction_mismatches() {
 }
 
 #[test]
+fn schematic_sheet_hierarchy_rejects_cycles_and_parent_removal() {
+    let run = Run::new("sheet-hierarchy", false);
+    let project = run.root.join("hierarchy.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"add_schematic_sheet","id":"regulator","name":"Regulator"},
+            {"op":"set_schematic_sheet_parent","id":"regulator","parent":"power"}
+        ]),
+    );
+    let hierarchy_report = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(hierarchy_report["sheets"]["parents"]["regulator"], "power");
+
+    let before = fs::read(&project).unwrap();
+    for edit in [
+        json!({"op":"set_schematic_sheet_parent","id":"power","parent":"regulator"}),
+        json!({"op":"delete_schematic_sheet","id":"power"}),
+        json!({"op":"set_schematic_sheet_parent","id":"regulator","parent":"missing"}),
+    ] {
+        assert!(
+            engine
+                .call("apply", json!({"revision":1,"edits":[edit]}))
+                .is_err()
+        );
+        assert_eq!(fs::read(&project).unwrap(), before);
+    }
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"set_schematic_sheet_parent","id":"regulator","parent":"root"},
+            {"op":"delete_schematic_sheet","id":"power"}
+        ]),
+    );
+    assert_eq!(
+        report(
+            &engine
+                .call("inspect", json!({"revision":2,"view":"schematic"}))
+                .unwrap()
+        )["sheets"]["saved"],
+        json!({"regulator":"Regulator"})
+    );
+}
+
+#[test]
 fn changed_assignments_require_route_resolution() {
     let run = Run::new("stale", false);
     let file = run.root.join("stale.etch");

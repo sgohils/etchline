@@ -16,6 +16,7 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `generate_schematic` | Saves deterministic positions for symbols without saved poses. Existing poses, labels, and no-connect markers are preserved. |
 | `relayout_schematic` | Regenerates all symbol poses and clears saved net-label positions. Custom symbols, no-connect markers, and electrical and PCB data are preserved. |
 | `add_schematic_sheet`, `rename_schematic_sheet`, `delete_schematic_sheet` | Manage named sheet IDs in the revision history. The legacy root sheet is implicit and cannot be renamed or deleted. A sheet cannot be deleted while symbols are assigned to it. |
+| `set_schematic_sheet_parent` | Sets a named sheet's parent to `root` or another named sheet. The hierarchy must remain a rooted acyclic tree; a sheet with children cannot be deleted. |
 | `assign_symbol_sheet` | Assigns a component symbol to a saved sheet ID or `root`. Existing projects and unassigned symbols remain on root. |
 | `schematic_port` | Saves a named `input`, `output`, or `bidirectional` port on a sheet. `net` must name an existing board net. Repeated names across sheets must use the same net and compatible directions. |
 | `delete_schematic_port` | Removes a port by `sheet` and `name`. |
@@ -30,7 +31,7 @@ Automatic placement groups components using their nets and puts supply-only capa
 
 Select a sheet with `inspect PROJECT REVISION --schematic --sheet power` or `export PROJECT REVISION --schematic --sheet power`. MCP accepts `sheet` with schematic/ERC inspect and schematic export. The implicit root is selected when no sheet is supplied; unassigned symbols remain there. Ports declare an existing board net on a sheet. Matching names across sheets are checked for net and direction mismatches. Ports do not create connectivity or hierarchical parent-child bindings.
 
-The schematic JSON report includes named sheets, symbol ownership, and `layout_diagnostics` with an overlap count and up to 64 examples. Layout warnings are independent of electrical issues. Existing overrides are used as saved; move the indicated symbol or label, or apply `[{"op":"relayout_schematic"}]` to clear the overrides and arrange the entire sheet.
+The schematic JSON report includes named sheets, parent relationships, symbol ownership, and `layout_diagnostics` with an overlap count and up to 64 examples. Layout warnings are independent of electrical issues. Existing overrides are used as saved; move the indicated symbol or label, or apply `[{"op":"relayout_schematic"}]` to clear the overrides and arrange the entire sheet.
 
 ## Symbols and electrical checks
 

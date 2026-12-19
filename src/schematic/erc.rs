@@ -179,6 +179,7 @@ pub(super) fn report(
         result["sheets"] = json!({
             "root":{"name":"Root"},
             "saved":sheet.data.sheets,
+            "parents":sheet.data.sheet_parents,
             "symbol_ownership":sheet.data.symbol_sheets
         });
         result["ports"] = if sheet.id == "all" {

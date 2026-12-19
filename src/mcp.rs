@@ -217,6 +217,7 @@ fn full_tools() -> Value {
         edit("relayout_schematic",json!({}), &[]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
+        edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),
         edit("delete_schematic_sheet",json!({"id":name}), &["id"]),
         edit("assign_symbol_sheet",json!({"id":name,"sheet":name}), &["id","sheet"]),
         edit("schematic_port",json!({"sheet":name,"name":name,"net":name,
@@ -425,12 +426,13 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "schematics" => json!({
             "examples":[
                 {"op":"add_schematic_sheet","id":"power","name":"Power"},
+                {"op":"set_schematic_sheet_parent","id":"power","parent":"root"},
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"power"},
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"root"},
                 {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
                 {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"}
             ],
-            "details":"Sheet IDs, symbol ownership, and typed ports are revisioned. Ports bind an existing board net by name and direction. Repeated port names across sheets must use the same net and compatible directions (input/output pair or all bidirectional). Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity or hierarchical parent-child bindings."
+            "details":"Sheet IDs, parent relationships, symbol ownership, and typed ports are revisioned. Named sheets form a checked tree under root. Ports bind an existing board net by name and direction. Repeated port names across sheets must use the same net and compatible directions (input/output pair or all bidirectional). Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},

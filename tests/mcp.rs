@@ -315,6 +315,7 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
     for operation in [
         "add_schematic_sheet",
         "rename_schematic_sheet",
+        "set_schematic_sheet_parent",
         "delete_schematic_sheet",
         "assign_symbol_sheet",
         "schematic_port",

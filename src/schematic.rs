@@ -20,6 +20,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sheets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sheet_parents: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     symbol_sheets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     ports: BTreeMap<String, BTreeMap<String, Port>>,
@@ -210,6 +212,24 @@ impl Schematic {
                 return Err("duplicate or reserved schematic sheet in saved project".into());
             }
         }
+        for (sheet, parent) in &self.sheet_parents {
+            if !self.sheets.contains_key(sheet)
+                || (parent != "root" && !self.sheets.contains_key(parent))
+            {
+                return Err(format!("unknown schematic sheet parent {parent:?}").into());
+            }
+            let mut ancestor = parent.as_str();
+            let mut seen = BTreeSet::from([sheet.as_str()]);
+            while ancestor != "root" {
+                if !seen.insert(ancestor) {
+                    return Err("schematic sheet hierarchy contains a cycle".into());
+                }
+                ancestor = self
+                    .sheet_parents
+                    .get(ancestor)
+                    .map_or("root", String::as_str);
+            }
+        }
         for (reference, sheet) in &self.symbol_sheets {
             symbols::get(board, reference)?;
             if sheet == "root" || !self.sheets.contains_key(sheet) {
@@ -268,6 +288,36 @@ pub(crate) fn rename_sheet(board: &mut Board, id: &str, name: String) -> Result<
     Ok(())
 }
 
+pub(crate) fn set_sheet_parent(board: &mut Board, id: &str, parent: &str) -> Result<()> {
+    if id == "root" || !board.schematic.sheets.contains_key(id) {
+        return Err(format!("unknown or reserved schematic sheet {id:?}").into());
+    }
+    if parent != "root" && !board.schematic.sheets.contains_key(parent) {
+        return Err(format!("unknown schematic sheet parent {parent:?}").into());
+    }
+    let mut ancestor = parent;
+    let mut seen = BTreeSet::from([id]);
+    while ancestor != "root" {
+        if !seen.insert(ancestor) {
+            return Err("schematic sheet hierarchy would contain a cycle".into());
+        }
+        ancestor = board
+            .schematic
+            .sheet_parents
+            .get(ancestor)
+            .map_or("root", String::as_str);
+    }
+    if parent == "root" {
+        board.schematic.sheet_parents.remove(id);
+    } else {
+        board
+            .schematic
+            .sheet_parents
+            .insert(id.into(), parent.into());
+    }
+    Ok(())
+}
+
 pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
     if id == "root" {
         return Err("the root schematic sheet cannot be deleted".into());
@@ -282,6 +332,14 @@ pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
         .any(|sheet| sheet == id)
     {
         return Err(format!("schematic sheet {id:?} still owns symbols").into());
+    }
+    if board
+        .schematic
+        .sheet_parents
+        .values()
+        .any(|parent| parent == id)
+    {
+        return Err(format!("schematic sheet {id:?} still has child sheets").into());
     }
     board.schematic.sheets.remove(id);
     Ok(())
