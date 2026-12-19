@@ -147,6 +147,10 @@ pub(crate) fn drc_issues(
         }
         let mut lengths = [0.0f64; 2];
         let mut tracks = [Vec::new(), Vec::new()];
+        let mut endpoint_degrees = [
+            std::collections::BTreeMap::new(),
+            std::collections::BTreeMap::new(),
+        ];
         let mut complete = true;
         for (leg, net) in pair.nets.iter().enumerate() {
             let Some(pads) = board.nets.get(net) else {
@@ -160,6 +164,15 @@ pub(crate) fn drc_issues(
                 break;
             }
             for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
+                let layer = match &track.layer {
+                    crate::model::TrackLayer::Outer { side } => format!("{side:?}"),
+                    crate::model::TrackLayer::Inner { layer } => layer.clone(),
+                };
+                for point in [track.a, track.b] {
+                    *endpoint_degrees[leg]
+                        .entry((layer.clone(), point))
+                        .or_insert(0usize) += 1;
+                }
                 let length = track.arc.as_ref().map_or_else(
                     || f64::from(track.a[0] - track.b[0]).hypot(f64::from(track.a[1] - track.b[1])),
                     |arc| {
@@ -174,6 +187,30 @@ pub(crate) fn drc_issues(
                 complete = false;
                 break;
             }
+        }
+        let ambiguous: Vec<_> = pair
+            .nets
+            .iter()
+            .enumerate()
+            .filter(|(leg, _)| endpoint_degrees[*leg].values().any(|degree| *degree > 2))
+            .collect();
+        if !ambiguous.is_empty() {
+            for (leg, net) in ambiguous {
+                issues.push(crate::geometry::Issue {
+                    code: "differential_pair_route_ambiguous",
+                    net: Some(net.clone()),
+                    items: std::iter::once(format!("pair/{id}"))
+                        .chain(tracks[leg].iter().cloned())
+                        .collect(),
+                    at_um: None,
+                    side: None,
+                    layer: None,
+                    reason: Some("branched_track_graph"),
+                    actual_um: None,
+                    limit_um: None,
+                });
+            }
+            continue;
         }
         if !complete {
             continue;

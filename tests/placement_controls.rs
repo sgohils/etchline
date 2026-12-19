@@ -892,6 +892,72 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
 }
 
 #[test]
+fn differential_pair_ambiguous_branch_skips_length_checks_but_keeps_spacing_drc() {
+    let demo = Demo::new("pair-ambiguous-length", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[10,9],"width":0.32},
+            {"op":"track","id":"sig-a-next","net":"SIGNAL","side":"top","from":[10,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b","net":"SIGNAL","side":"bottom","from":[13,9],"to":[24,9],"width":0.32},
+            {"op":"track","id":"sig-branch","net":"SIGNAL","side":"top","from":[10,9],"to":[10,11],"width":0.32}
+        ]),
+    );
+    let cli_issues =
+        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(cli_issues, mcp_issues);
+    let issues = cli_issues.as_array().unwrap();
+    assert!(
+        issues.iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["net"] == "SIGNAL"
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("pair/BUS"))
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/sig-a"))
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/sig-branch"))
+        }),
+        "{issues:?}"
+    );
+    assert!(
+        !issues.iter().any(|issue| {
+            issue["code"] == "differential_pair_max_length"
+                || issue["code"] == "differential_pair_skew"
+        }),
+        "{issues:?}"
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue["code"] == "differential_pair_spacing"),
+        "{issues:?}"
+    );
+    session.close();
+}
+
+#[test]
 fn coupled_differential_pair_route_commits_both_legs_on_a_shared_layer() {
     let demo = Demo::new("pair-routing", None);
     let mut session = demo.fixture();
