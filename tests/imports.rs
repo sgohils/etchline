@@ -582,6 +582,30 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .len(),
         2
     );
+    let solid_source = source
+        .replace(
+            "(connect_pads (clearance 0.25))",
+            "(connect_pads yes (clearance 0.25))",
+        )
+        .replace(
+            "(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.25))",
+            "(fill yes)",
+        );
+    let solid_project = dir.0.join("solid.etch");
+    let solid_engine = Engine::new(&solid_project, None);
+    let solid_input = dir.asset("solid-zone.kicad_pcb", &solid_source);
+    solid_engine
+        .call("import", asset(0, "kicad_pcb", &solid_input, false))
+        .unwrap();
+    with_project(&solid_project, false, |project| {
+        let board = project.board(1)?;
+        let pour = board.pours.values().next().unwrap();
+        assert_eq!(pour.connection, etchline::pour::Connection::Solid);
+        assert_eq!(pour.thermal_gap, None);
+        assert_eq!(pour.spoke_width, None);
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]

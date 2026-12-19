@@ -299,16 +299,17 @@ fn zone(
                 .and_then(|items| items.first()?.atom().ok())
         })
     });
-    match connection_mode {
+    let connection = match connection_mode {
         Some("no") => return Err("KiCad zone disables pad connections".into()),
         Some("thru_hole_only") => {
             return Err("KiCad mixed through-hole/SMD zone connections are unsupported".into());
         }
-        Some("full" | "clearance") | None => {}
+        Some("yes" | "full") => Connection::Solid,
+        Some("clearance") | None => Connection::Thermal,
         Some(other) => {
             return Err(format!("KiCad pad connection mode {other} is unsupported").into());
         }
-    }
+    };
     let fill = field(node, "fill")?;
     if fill.get(1).and_then(|entry| entry.atom().ok()) == Some("no") {
         return Err("unfilled KiCad zones are unsupported".into());
@@ -320,8 +321,14 @@ fn zone(
             .ok_or_else(|| format!("KiCad thermal zone requires {name}"))?;
         size(number(value.list()?, 1)?)
     };
-    let thermal_gap = dimensions("thermal_gap")?;
-    let spoke_width = dimensions("thermal_bridge_width")?;
+    let (thermal_gap, spoke_width) = if connection == Connection::Thermal {
+        (
+            Some(dimensions("thermal_gap")?),
+            Some(dimensions("thermal_bridge_width")?),
+        )
+    } else {
+        (None, None)
+    };
     let clearance_um = connections
         .iter()
         .find(|entry| entry.tag() == Some("clearance"))
@@ -347,9 +354,9 @@ fn zone(
                 polygon: Some(polygon.points().to_vec()),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
-                connection: Connection::Thermal,
-                thermal_gap: Some(thermal_gap),
-                spoke_width: Some(spoke_width),
+                connection,
+                thermal_gap,
+                spoke_width,
                 thermal_spokes: None,
             },
         );
