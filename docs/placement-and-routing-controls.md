@@ -32,7 +32,7 @@ Use `apply` with a `keepout` edit to reserve routing and copper space. The origi
 {"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
 ```
 
-Optional `restrictions` fields default to `true`. Set `tracks`, `vias`, or `pads` to `false` to let that copper class cross or occupy the keepout; DRC, routing, and via stitching honor these settings. `pours` and `components` must remain `true` until their checks support scoped restrictions. Unsupported values reject the full edit atomically. Existing `.etch` keepouts retain their prior behavior.
+Optional `restrictions` fields default to `true`. Set `tracks`, `vias`, or `pads` to `false` to let that copper class cross or occupy the keepout; DRC, routing, and via stitching honor these settings. Set `pours:false` to let copper pours fill through the shape. Set `components:false` to exclude the keepout from full-courtyard placement checks. Existing `.etch` keepouts retain their prior behavior.
 
 Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{"topic":"keepout"}` for the edit schema and examples. PNG previews hatch keepouts. SVG previews hatch polygonal keepouts; legacy rectangle-only SVG exports stay byte-identical.
 

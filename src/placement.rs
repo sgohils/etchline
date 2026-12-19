@@ -395,7 +395,17 @@ pub(crate) fn apply(board: &mut Board, movement: &Move) -> Result<()> {
     if !detached.is_empty() {
         return Err(LockedMove(detached).into());
     }
+    validate_keepout_placement(&after, &movement.id)?;
     *board = after;
+    Ok(())
+}
+
+pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> {
+    if courtyards(board).issues.iter().any(|issue| {
+        issue.code == "courtyard_keepout" && issue.items.first().is_some_and(|item| item == id)
+    }) {
+        return Err(format!("component {id} courtyard intersects a restricted keepout").into());
+    }
     Ok(())
 }
 
@@ -506,6 +516,9 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 }
             }
             for (name, keepout) in &board.keepouts {
+                if !keepout.restrictions().components {
+                    continue;
+                }
                 let keepout_contours = keepout.contours();
                 let intersects = |first: &[Point], second: &[Point]| {
                     crate::profile::contains(first, second[0])

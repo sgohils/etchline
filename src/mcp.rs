@@ -125,8 +125,8 @@ fn full_tools() -> Value {
         "tracks":{"type":"boolean","default":true},
         "vias":{"type":"boolean","default":true},
         "pads":{"type":"boolean","default":true},
-        "pours":{"type":"boolean","default":true,"description":"Must remain true until pour restrictions are supported."},
-        "components":{"type":"boolean","default":true,"description":"Must remain true until component restrictions are supported."}
+        "pours":{"type":"boolean","default":true,"description":"When false, ignore this keepout during copper pour filling."},
+        "components":{"type":"boolean","default":true,"description":"When false, ignore this keepout for component courtyard placement checks."}
     }});
     let mut keepout = edit(
         "keepout",
@@ -605,8 +605,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "rectangle":{"revision":1,"edits":[{"op":"keepout","id":"wall","min":[4,4],"max":[6,6]}]},
             "polygon":{"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]},
             "scoped":{"revision":2,"edits":[{"op":"keepout","id":"tracks-only","min":[4,4],"max":[6,6],"restrictions":{"tracks":true,"vias":false,"pads":false}}]},
-            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range. restrictions defaults every class to true. tracks, vias, and pads can be disabled. pours and components must remain true until their consumers support scoped restrictions.",
-            "geometry":"Enabled track, via, and pad restrictions apply in DRC and routing with the 0.15 mm copper clearance. Via stitching respects via restrictions. Pour and component restrictions are not supported yet. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
+            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range. restrictions defaults every class to true. Set tracks, vias, pads, pours, or components false to exempt that class.",
+            "geometry":"Track, via, and pad restrictions apply in DRC and routing with the 0.15 mm copper clearance. Via stitching respects via restrictions. Pour fill and full-courtyard placement checks honor their matching restrictions. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({

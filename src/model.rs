@@ -1788,9 +1788,6 @@ pub(crate) fn edit_with_report(
             polygon,
             restrictions,
         } => {
-            if !restrictions.pours || !restrictions.components {
-                return Err("pour and component keepout restrictions are not supported yet; keep pours and components true".into());
-            }
             let keepout = match (min, max, polygon) {
                 (Some(min), Some(max), None) => {
                     let rect = Rect::from_mm(min, max)?;
@@ -2200,6 +2197,7 @@ pub(crate) fn edit_with_report(
             board.holes.extend(holes);
             board.silk.extend(silk);
             board.silk_text.extend(silk_text);
+            crate::placement::validate_keepout_placement(board, &id)?;
         }
         Edit::Connect { net, pads } => {
             id(&net)?;

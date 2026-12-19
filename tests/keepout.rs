@@ -206,7 +206,7 @@ fn keepout_deserialization_rejects_null_mixed_and_unknown_fields() {
 }
 
 #[test]
-fn keepout_edit_enforces_supported_restriction_classes_only() {
+fn keepout_edit_accepts_all_restriction_classes_and_enforces_drc_classes() {
     let mut board = board(
         r#"[
             {"op":"outline","min":[0,0],"max":[10,10]},
@@ -281,12 +281,17 @@ fn keepout_edit_enforces_supported_restriction_classes_only() {
 
     for restrictions in [json!({"pours":false}), json!({"components":false})] {
         let input = json!({"op":"keepout","id":"unsupported","min":[1,1],"max":[2,2],"restrictions":restrictions});
-        let result = serde_json::from_value::<Edit>(input).unwrap();
-        let mut empty = Board::default();
-        let error = edit(&mut empty, result, parts::get)
-            .unwrap_err()
-            .to_string();
-        assert!(error.contains("pour and component keepout restrictions are not supported yet"));
+        let result = serde_json::from_value::<Edit>(input.clone()).unwrap();
+        let mut board = Board::default();
+        edit(&mut board, result, parts::get).unwrap();
+        assert_eq!(
+            board.keepouts["unsupported"].restrictions().pours,
+            restrictions["pours"].as_bool().unwrap_or(true)
+        );
+        assert_eq!(
+            board.keepouts["unsupported"].restrictions().components,
+            restrictions["components"].as_bool().unwrap_or(true)
+        );
     }
     for malformed in [
         json!({"op":"keepout","id":"x","min":[1,1],"max":[2,2],"restrictions":null}),
@@ -462,6 +467,26 @@ fn polygon_keepout_clips_pours_and_keeps_concave_opening_filled() {
     assert!(!contains_region(&fill.regions, [3000, 3000]));
     assert!(!contains_region(&fill.regions, [4050, 5000]));
     assert!(!contains_region(&fill.regions, [1900, 3000]));
+
+    let mut through = board.clone();
+    through.keepouts.insert(
+        "notch".into(),
+        serde_json::from_value(json!({
+            "polygon":[[2000,2000],[6000,2000],[6000,4000],[4000,4000],[4000,6000],[2000,6000]],
+            "restrictions":{"pours":false}
+        }))
+        .unwrap(),
+    );
+    let through_fill = pour::fill(&through).unwrap();
+    let repeat_fill = pour::fill(&through).unwrap();
+    assert!(through_fill.failure.is_none(), "{:?}", through_fill.failure);
+    assert!(contains_region(&through_fill.regions, [3000, 3000]));
+    assert!(contains_region(&through_fill.regions, [4050, 5000]));
+    assert_eq!(
+        serde_json::to_value(&through_fill.regions).unwrap(),
+        serde_json::to_value(&repeat_fill.regions).unwrap()
+    );
+
     let issues = geometry::check(&board);
     assert!(issues.is_empty(), "{issues:?}");
 }
@@ -544,19 +569,14 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
     let saved: Project = serde_json::from_slice(&fs::read(&project_path).unwrap()).unwrap();
     assert!(!saved.board(1).unwrap().keepouts.contains_key("ok"));
 
-    let (unsupported, _) = session.request(
+    let (malformed_restriction, _) = session.request(
         "tools/call",
         json!({"name":"apply","arguments":{"revision":1,"edits":[{
             "op":"keepout","id":"unsupported","min":[1,1],"max":[2,2],
-            "restrictions":{"pours":false}
+            "restrictions":{"components":"false"}
         }]}}),
     );
-    assert_eq!(unsupported["isError"], true);
-    assert!(
-        unsupported
-            .to_string()
-            .contains("pour and component keepout restrictions are not supported yet")
-    );
+    assert_eq!(malformed_restriction["isError"], true);
     assert_eq!(fs::read(&project_path).unwrap(), before);
 
     let input = directory.join("valid.json");
@@ -609,7 +629,7 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
     let unsupported_file = directory.join("unsupported.json");
     fs::write(
         &unsupported_file,
-        br#"[{"op":"keepout","id":"bad","min":[1,1],"max":[2,2],"restrictions":{"components":false}}]"#,
+        br#"[{"op":"keepout","id":"bad","min":[1,1],"max":[2,2],"restrictions":{"components":"false"}}]"#,
     )
     .unwrap();
     let output = Command::new(BIN)
@@ -622,10 +642,6 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("pour and component keepout restrictions are not supported yet")
-    );
     assert_eq!(fs::read(&project_path).unwrap(), after);
     let (status, _) = session.tool("tx", json!({"action":"status"}));
     assert_eq!(status["revision"], 2);
@@ -645,4 +661,163 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
     assert!(pixels.as_chunks::<3>().0.contains(&[149, 100, 101]));
     session.close();
     fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn component_restriction_controls_courtyard_drc_and_initial_placement() {
+    for components_restricted in [true, false] {
+        let label = format!("components-{components_restricted}");
+        let mcp_dir = temporary(&format!("{label}-mcp"));
+        let cli_dir = temporary(&format!("{label}-cli"));
+        let mcp_project = mcp_dir.join("board.etch");
+        let cli_project = cli_dir.join("board.etch");
+        let mcp_artifacts = mcp_dir.join("artifacts");
+        let cli_artifacts = cli_dir.join("artifacts");
+        fs::create_dir(&mcp_artifacts).unwrap();
+        fs::create_dir(&cli_artifacts).unwrap();
+        let edits = json!([
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"footprint","id":"courtyard-part","revision":1,"description":"keepout courtyard fixture","source":"Etchline tests","courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.2}}},
+            {"op":"place","id":"C","part":"courtyard-part","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+            {"op":"add_component","id":"D","part":"courtyard-part","library_revision":1},
+            {"op":"keepout","id":"all-board","min":[0,0],"max":[20,20],"restrictions":{"tracks":false,"vias":false,"pads":false,"pours":false,"components":components_restricted}}
+        ]);
+        let mut session = mcp::Session::spawn(BIN, &mcp_project, &mcp_artifacts, None);
+        let applied = session.tool("apply", json!({"revision":0,"edits":edits})).0;
+        assert_eq!(applied["revision"], 1);
+        let bytes_before_bad_edit = fs::read(&mcp_project).unwrap();
+        let (bad_edit, _) = session.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":1,"edits":[{
+                "op":"keepout","id":"bad","min":[1,1],"max":[2,2],
+                "restrictions":{"components":"false"}
+            }]}}),
+        );
+        assert_eq!(bad_edit["isError"], true);
+        assert_eq!(fs::read(&mcp_project).unwrap(), bytes_before_bad_edit);
+
+        let mcp_drc = session.tool("inspect", json!({})).0;
+        let drc_report: Value =
+            serde_json::from_slice(&fs::read(mcp_drc["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        let has_courtyard_issue = drc_report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "courtyard_keepout"
+                    && issue["items"] == json!(["C", "keepout/all-board"])
+            });
+        assert_eq!(has_courtyard_issue, components_restricted);
+        let preview = session
+            .tool(
+                "inspect",
+                json!({"view":"auto_place","max_placements":1,"sides":["top"],"rotations":[0]}),
+            )
+            .0;
+        assert_eq!(
+            preview["placements"].as_array().unwrap().is_empty(),
+            components_restricted
+        );
+        assert_eq!(
+            preview["unsatisfied_restrictions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("D")),
+            components_restricted
+        );
+
+        let manual_place =
+            json!([{"op":"place_component","id":"D","at":[5,5],"rotation":0,"side":"top"}]);
+        let bytes_before_place = fs::read(&mcp_project).unwrap();
+        if components_restricted {
+            let (rejected, _) = session.request(
+                "tools/call",
+                json!({"name":"apply","arguments":{"revision":1,"edits":manual_place}}),
+            );
+            assert_eq!(rejected["isError"], true);
+            assert!(
+                rejected
+                    .to_string()
+                    .contains("courtyard intersects a restricted keepout")
+            );
+            assert_eq!(fs::read(&mcp_project).unwrap(), bytes_before_place);
+        } else {
+            assert_eq!(
+                session
+                    .tool("apply", json!({"revision":1,"edits":manual_place}))
+                    .0["revision"],
+                2
+            );
+        }
+
+        let edits_path = mcp_dir.join("edits.json");
+        fs::write(&edits_path, serde_json::to_vec(&edits).unwrap()).unwrap();
+        let cli_apply = Command::new(BIN)
+            .args([
+                "apply",
+                cli_project.to_str().unwrap(),
+                "0",
+                edits_path.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            cli_apply.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cli_apply.stderr)
+        );
+        assert_eq!(fs::read(&cli_project).unwrap(), bytes_before_bad_edit);
+
+        let request_path = cli_dir.join("inspect.json");
+        let request =
+            json!({"view":"auto_place","max_placements":1,"sides":["top"],"rotations":[0]});
+        fs::write(&request_path, serde_json::to_vec(&request).unwrap()).unwrap();
+        let cli_preview = Command::new(BIN)
+            .args([
+                "inspect",
+                cli_project.to_str().unwrap(),
+                "--request",
+                request_path.to_str().unwrap(),
+                cli_artifacts.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            cli_preview.status.success(),
+            "{}",
+            String::from_utf8_lossy(&cli_preview.stderr)
+        );
+        let cli_preview: Value = serde_json::from_slice(&cli_preview.stdout).unwrap();
+        assert_eq!(cli_preview, preview);
+
+        let manual_path = cli_dir.join("manual-place.json");
+        fs::write(&manual_path, serde_json::to_vec(&manual_place).unwrap()).unwrap();
+        let cli_place = Command::new(BIN)
+            .args([
+                "apply",
+                cli_project.to_str().unwrap(),
+                "1",
+                manual_path.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(cli_place.status.success(), !components_restricted);
+        if components_restricted {
+            assert!(
+                String::from_utf8_lossy(&cli_place.stderr)
+                    .contains("courtyard intersects a restricted keepout")
+            );
+            assert_eq!(fs::read(&cli_project).unwrap(), bytes_before_place);
+        } else {
+            assert_eq!(
+                fs::read(&cli_project).unwrap(),
+                fs::read(&mcp_project).unwrap()
+            );
+        }
+
+        session.close();
+        fs::remove_dir_all(mcp_dir).unwrap();
+        fs::remove_dir_all(cli_dir).unwrap();
+    }
 }

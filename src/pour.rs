@@ -843,7 +843,11 @@ fn compute(
         );
         paths
     });
-    let keepouts = board.keepouts.values().flat_map(keepout_paths);
+    let keepouts = board
+        .keepouts
+        .values()
+        .filter(|keepout| keepout.restrictions().pours)
+        .flat_map(keepout_paths);
     let mut hard: Vec<_> = keepouts
         .chain(
             board
