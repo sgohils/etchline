@@ -220,7 +220,7 @@ fn usb_uart_silkscreen_round_trip() {
     let artifacts = demo.root.join("artifacts");
     let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
     let (tools, bytes) = session.request("tools/list", json!({}));
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 7);
     let tokenizer = tiktoken_rs::cl100k_base_singleton();
     let tokens = tokenizer.encode_ordinary(&tools.to_string()).len();
     assert!(bytes < 3000, "{bytes} bytes of discovery");

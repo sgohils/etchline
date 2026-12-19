@@ -172,7 +172,7 @@ fn compare_reference_workflow_overhead() {
                 (result, reply.len(), reply_tokens, elapsed)
             };
             let (discovery, bytes, tokens, _) = exchange("tools/list", "tools/list", json!({}));
-            assert_eq!(discovery["tools"].as_array().unwrap().len(), 6);
+            assert_eq!(discovery["tools"].as_array().unwrap().len(), 7);
             discovery_bytes[index] = bytes;
             if index == 1 {
                 assert!(tokens < 1000, "{tokens} discovery tokens");

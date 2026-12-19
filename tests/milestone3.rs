@@ -59,7 +59,7 @@ fn replay_imports(bin: &OsStr, dir: &Path) -> Vec<u8> {
     let mut session = mcp::Session::spawn(bin, &project, &artifacts, Some(transcript));
     let (discovery, bytes) = session.request("tools/list", json!({}));
     println!("tools/list {bytes} bytes");
-    assert_eq!(discovery["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(discovery["tools"].as_array().unwrap().len(), 7);
     let mut call = |tool: &str, args: Value| {
         println!("> {tool} {args}");
         let (reply, size) = session.tool(tool, args);
