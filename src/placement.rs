@@ -143,10 +143,33 @@ fn local_geometry(
             },
         );
     }
+    let text_prefix = format!("{reference}.text.");
+    let mut local_text = BTreeMap::new();
+    for (id, text) in board
+        .silk_text
+        .iter()
+        .filter(|(id, _)| id.starts_with(&text_prefix))
+    {
+        let mut text = text.clone();
+        text.at = transform.local_point(text.at)?;
+        text.side = if text.side == component.side {
+            Side::Top
+        } else {
+            Side::Bottom
+        };
+        let angle = transform.local_angle(
+            text.rotation_mdeg
+                .unwrap_or(i32::from(text.rotation) * 1000),
+        );
+        text.rotation = (angle / 1000) as i16;
+        text.rotation_mdeg = (angle % 90_000 != 0).then_some(angle);
+        local_text.insert(id.clone(), text);
+    }
     Ok(ComponentLocalGeometry {
         pads,
         holes: local_holes,
         silk: local_silk,
+        silk_text: local_text,
     })
 }
 
@@ -209,6 +232,29 @@ pub(crate) fn candidate(
                     ..line.clone()
                 },
             );
+        }
+    }
+    let text_prefix = format!("{}.text.", movement.id);
+    for (id, text) in board
+        .silk_text
+        .iter()
+        .filter(|(id, _)| id.starts_with(&text_prefix))
+    {
+        if !local.silk_text.contains_key(id) {
+            let mut text = text.clone();
+            text.at = from.local_point(text.at)?;
+            text.side = if text.side == old.side {
+                Side::Top
+            } else {
+                Side::Bottom
+            };
+            let angle = from.local_angle(
+                text.rotation_mdeg
+                    .unwrap_or(i32::from(text.rotation) * 1000),
+            );
+            text.rotation = (angle / 1000) as i16;
+            text.rotation_mdeg = (angle % 90_000 != 0).then_some(angle);
+            local.silk_text.insert(id.clone(), text);
         }
     }
     for (pin, local_pad) in &mut local.pads {
@@ -277,6 +323,26 @@ pub(crate) fn candidate(
                 ..source.clone()
             },
         );
+    }
+    for id in local.silk_text.keys() {
+        after.silk_text.remove(id);
+    }
+    for (id, source) in &local.silk_text {
+        let mut text = source.clone();
+        text.at = to.checked_point(source.at)?;
+        text.side = if source.side == Side::Top {
+            side
+        } else {
+            side.other()
+        };
+        let angle = to.placed_angle(
+            source
+                .rotation_mdeg
+                .unwrap_or(i32::from(source.rotation) * 1000),
+        );
+        text.rotation = (angle / 1000) as i16;
+        text.rotation_mdeg = (angle % 90_000 != 0).then_some(angle);
+        after.silk_text.insert(id.clone(), text);
     }
     let affected: BTreeSet<_> = board
         .nets

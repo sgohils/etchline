@@ -527,9 +527,32 @@ fn parse_footprint(
                 Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),
             }
         } else if matches!(tag, "fp_text" | "property") {
-            preview
-                .omissions
-                .push(format!("{tag} on {} omitted from legend", atom(layer, 1)?));
+            let fields = node.list()?;
+            let kind = atom(fields, 1)?;
+            let value = atom(fields, 2)?;
+            if node.field("effects").is_none() {
+                preview.omissions.push(format!(
+                    "{tag} on {} omitted from legend: missing text effects",
+                    atom(layer, 1)?
+                ));
+                continue;
+            }
+            match board::silk_text(node, side, value) {
+                Ok(Some(text)) => footprint
+                    .geometry
+                    .silk_text
+                    .push(crate::silk::FootprintText {
+                        text,
+                        reference: kind.eq_ignore_ascii_case("reference"),
+                    }),
+                Ok(None) => preview.omissions.push(format!(
+                    "hidden {tag} on {} omitted from legend",
+                    atom(layer, 1)?
+                )),
+                Err(error) => preview
+                    .unsupported_geometry
+                    .push(format!("{tag} on {}: {error}", atom(layer, 1)?)),
+            }
         } else {
             preview.unsupported_geometry.push(format!(
                 "{tag} on {} is not a supported legend stroke",

@@ -256,6 +256,8 @@ pub struct FootprintGeometry {
     pub holes: Vec<MechanicalHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub silk: Vec<SilkLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub silk_text: Vec<crate::silk::FootprintText>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Body>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,6 +274,7 @@ impl FootprintGeometry {
             && self.pad_numbers.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
+            && self.silk_text.is_empty()
             && self.body.is_none()
             && self.courtyard.is_none()
             && self.courtyards.is_empty()
@@ -404,6 +407,8 @@ pub struct ComponentLocalGeometry {
     pub pads: BTreeMap<String, Pad>,
     pub holes: BTreeMap<String, MechanicalHole>,
     pub silk: BTreeMap<String, SilkLine>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub silk_text: BTreeMap<String, crate::silk::Text>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1644,6 +1649,20 @@ pub(crate) fn edit_with_report(
                     .enumerate()
                     .map(|(index, line)| (format!("{id}.silk.{}", index + 1), line.clone()))
                     .collect(),
+                silk_text: footprint
+                    .geometry
+                    .silk_text
+                    .iter()
+                    .enumerate()
+                    .map(|(index, template)| {
+                        let mut text = template.text.clone();
+                        if template.reference {
+                            text.text = id.clone();
+                            text.reference = Some(id.clone());
+                        }
+                        (format!("{id}.text.{}", index + 1), text)
+                    })
+                    .collect(),
             });
             let pads = footprint
                 .pads
@@ -1720,6 +1739,32 @@ pub(crate) fn edit_with_report(
                     ))
                 })
                 .collect::<Result<Vec<_>>>()?;
+            let silk_text = footprint
+                .geometry
+                .silk_text
+                .iter()
+                .enumerate()
+                .map(|(index, template)| {
+                    let mut text = template.text.clone();
+                    text.at = transform.checked_point(text.at)?;
+                    text.side = if text.side == Side::Top {
+                        side
+                    } else {
+                        side.other()
+                    };
+                    let angle = transform.placed_angle(
+                        text.rotation_mdeg
+                            .unwrap_or(i32::from(text.rotation) * 1000),
+                    );
+                    text.rotation = (angle / 1000) as i16;
+                    text.rotation_mdeg = (angle % 90_000 != 0).then_some(angle);
+                    if template.reference {
+                        text.text = id.clone();
+                        text.reference = Some(id.clone());
+                    }
+                    Ok((format!("{id}.text.{}", index + 1), text))
+                })
+                .collect::<Result<Vec<_>>>()?;
             unique(
                 &mut board.components,
                 id.clone(),
@@ -1746,6 +1791,7 @@ pub(crate) fn edit_with_report(
             board.unplaced.remove(&id);
             board.holes.extend(holes);
             board.silk.extend(silk);
+            board.silk_text.extend(silk_text);
         }
         Edit::Connect { net, pads } => {
             id(&net)?;

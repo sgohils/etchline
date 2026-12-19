@@ -636,6 +636,73 @@ fn imports_supported_kicad_silkscreen_text_through_cli_and_mcp() {
 }
 
 #[test]
+fn imported_footprint_text_is_revisioned_and_follows_placement_and_moves() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let footprint = dir.asset(
+        "textual.kicad_mod",
+        r#"
+        (footprint "TEXTUAL" (layer "F.Cu")
+          (fp_text reference "REF**" (at 1 2 90) (layer "F.SilkS")
+            (effects (font (size 1 1) (thickness 0.15)) (justify left top)))
+          (fp_text value "VALUE" (at 1 4) (layer "F.SilkS")
+            (effects (font (size 1 1) (thickness 0.15)) (justify center top)))
+          (fp_text user "LOCAL" (at -1 3) (layer "B.SilkS")
+            (effects (font (size 1 1) (thickness 0.15)) (justify right top)))
+          (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))
+        "#,
+    );
+    let engine = Engine::new(&project, None);
+    engine
+        .call("import", asset(0, "kicad", &footprint, false))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"place","id":"U1","part":"TEXTUAL",
+                "library_revision":1,"at":[10,20],"rotation":90,"side":"top"}]}),
+        )
+        .unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let reference = board.silk_text.get("U1.text.1").unwrap();
+        assert_eq!(
+            (reference.text.as_str(), reference.reference.as_deref()),
+            ("U1", Some("U1"))
+        );
+        assert_eq!(
+            (reference.at, reference.side, reference.rotation),
+            ([8000, 21000], Side::Top, 180)
+        );
+        let value = board.silk_text.get("U1.text.2").unwrap();
+        assert_eq!((value.text.as_str(), value.at), ("VALUE", [6000, 21000]));
+        let local = board.silk_text.get("U1.text.3").unwrap();
+        assert_eq!(
+            (local.text.as_str(), local.side, local.at),
+            ("LOCAL", Side::Bottom, [7000, 19000])
+        );
+        Ok(())
+    })
+    .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{"op":"move_component","id":"U1",
+                "at":[30,40],"rotation":180,"side":"bottom"}]}),
+        )
+        .unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(3)?;
+        assert_eq!(board.silk_text["U1.text.1"].at, [31000, 38000]);
+        assert_eq!(board.silk_text["U1.text.1"].side, Side::Bottom);
+        assert_eq!(board.silk_text["U1.text.2"].at, [31000, 36000]);
+        assert_eq!(board.silk_text["U1.text.3"].side, Side::Top);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn native_import_preview_preserves_the_legacy_request_and_projects() {
     let dir = Workspace::new();
     let project = dir.project();

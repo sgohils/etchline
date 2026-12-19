@@ -174,7 +174,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 } else {
                     Side::Bottom
                 };
-                match silk_text(node, side) {
+                match silk_text(node, side, atom(node.list()?, 1)?) {
                     Ok(Some(text)) => {
                         let id = format!("KiCadText{index}");
                         preview.objects.push(json!({
@@ -252,8 +252,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
     })
 }
 
-fn silk_text(node: &Expr, side: Side) -> Result<Option<crate::silk::Text>> {
-    let value = atom(node.list()?, 1)?;
+pub(super) fn silk_text(node: &Expr, side: Side, value: &str) -> Result<Option<crate::silk::Text>> {
     let effects = field(node, "effects")?;
     if effects
         .iter()
@@ -882,6 +881,19 @@ fn component(
             line.a = mirror(line.a);
             line.b = mirror(line.b);
             line.side = line.side.other();
+        }
+        for text in &mut footprint.geometry.silk_text {
+            text.text.at = mirror(text.text.at);
+            text.text.side = text.text.side.other();
+            let angle = pad_geometry::placed_angle(
+                text.text
+                    .rotation_mdeg
+                    .unwrap_or(i32::from(text.text.rotation) * 1000),
+                0,
+                side,
+            );
+            text.text.rotation = (angle / 1000) as i16;
+            text.text.rotation_mdeg = (angle % 90_000 != 0).then_some(angle);
         }
         footprint.geometry.courtyards = std::mem::take(&mut footprint.geometry.courtyards)
             .into_iter()
