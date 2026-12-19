@@ -113,3 +113,67 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     assert_eq!(inspected["preset"], mcp_report["preset"]);
     assert_eq!(inspected["rules_um"], mcp_report["rules_um"]);
 }
+
+#[test]
+fn dfm_findings_match_across_mcp_and_cli() {
+    let workspace = Workspace::new();
+    let profile_edits = json!([
+        {"op":"outline","min":[0,0],"max":[10,10]},
+        {"op":"dfm_preset","preset":"jlcpcb_standard"},
+        {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.1}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[1,0.2],"rotation":0,"side":"top"},
+        {"op":"place","id":"D","part":"LAND","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"A","pads":["A.1"]},
+        {"op":"connect","net":"B","pads":["B.1"]},
+        {"op":"connect","net":"C","pads":["C.1"]},
+        {"op":"connect","net":"D","pads":["D.1"]},
+        {"op":"track","id":"thin-a","net":"A","side":"top","from":[1,1],"to":[9,1],"width":0.1},
+        {"op":"track","id":"thin-b","net":"B","side":"top","from":[1,1.1],"to":[9,1.1],"width":0.1},
+        {"op":"track","id":"edge","net":"C","side":"top","from":[1,0.2],"to":[9,0.2],"width":0.1},
+        {"op":"via","id":"small-ring","net":"D","at":[5,5],"diameter":0.3,"drill":0.15},
+        {"op":"hole","id":"small-drill","at":[7,7],"diameter":0.1}
+    ]);
+
+    let mcp_project = workspace.path("mcp-findings.etch");
+    let mut session = mcp::Session::spawn(
+        BIN,
+        &mcp_project,
+        &workspace.path("mcp-findings-artifacts"),
+        None,
+    );
+    session.tool("apply", json!({"revision":0,"edits":profile_edits}));
+    let mcp_report = session
+        .tool("inspect", json!({"revision":1,"view":"dfm"}))
+        .0;
+    session.close();
+
+    let cli_project = workspace.path("cli-findings.etch");
+    let edit_file = workspace.path("findings.json");
+    fs::write(&edit_file, serde_json::to_vec(&profile_edits).unwrap()).unwrap();
+    cli(&[
+        "apply",
+        cli_project.to_str().unwrap(),
+        "0",
+        edit_file.to_str().unwrap(),
+    ]);
+    let cli_report = cli(&["inspect", cli_project.to_str().unwrap(), "1", "--dfm"]);
+
+    assert_eq!(cli_report["issues"], mcp_report["issues"]);
+    let codes: Vec<_> = cli_report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["code"].as_str().unwrap())
+        .collect();
+    for expected in [
+        "trace_width",
+        "trace_spacing",
+        "copper_to_edge",
+        "annular_ring",
+        "drill_size",
+    ] {
+        assert!(codes.contains(&expected), "missing {expected}: {codes:?}");
+    }
+}
