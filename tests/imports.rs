@@ -344,6 +344,129 @@ fn kicad_offset_circular_drills_round_trip_through_placement_and_export() {
 }
 
 #[test]
+fn kicad_offset_nonplated_drills_preserve_center_and_fabrication_hits() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, Some(dir.0.join("exports")));
+    let kicad = dir.asset(
+        "np-offset.kicad_mod",
+        r#"(footprint "NP-OFFSET" (layer "F.Cu")
+            (pad "1" np_thru_hole circle (at 0 0) (size 1 1) (drill 1 (offset 0.2 -0.1)) (layers "*.Cu" "*.Mask")))"#,
+    );
+    engine
+        .call("import", asset(0, "kicad", &kicad, false))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"place","id":"H1","part":"NP-OFFSET","library_revision":1,"at":[10,10],"rotation":90,"side":"bottom"}
+            ]}),
+        )
+        .unwrap();
+    with_project(&project, false, |stored| {
+        let hole = &stored.board(2)?.holes["H1.hole.1"];
+        assert_eq!(hole.at, [10000, 10000]);
+        assert_eq!(hole.drill_offset, Some([100, -200]));
+        Ok(())
+    })
+    .unwrap();
+    let board = engine
+        .call("export", json!({"revision":2,"format":"kicad_pcb"}))
+        .unwrap();
+    let text = fs::read_to_string(board["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(
+        text.contains("(drill 1 (offset -0.200000 -0.100000))"),
+        "{text}"
+    );
+    let bundle = engine
+        .call("export", json!({"revision":2,"format":"fab"}))
+        .unwrap();
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(bundle["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let mut drill = String::new();
+    use std::io::Read;
+    archive
+        .by_name("non-plated.drl")
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert!(drill.contains("X10.100Y10.200"), "{drill}");
+    let round_trip = dir.0.join("round-trip.etch");
+    Engine::new(&round_trip, None)
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":board["kicad_pcb"],"preview":false}),
+        )
+        .unwrap();
+    with_project(&round_trip, false, |stored| {
+        let board = stored.board(1)?;
+        assert!(
+            board.holes.values().any(|hole| {
+                let offset = hole.drill_offset.unwrap_or([0, 0]);
+                [hole.at[0] + offset[0], hole.at[1] + offset[1]] == [10100, 9800]
+            }),
+            "{:?}",
+            board.holes
+        );
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn offset_mechanical_holes_apply_through_cli_and_mcp_and_reject_overflow() {
+    let dir = Workspace::new();
+    let cli_project = dir.project();
+    let edits = dir.asset(
+        "holes.json",
+        r#"[{"op":"outline","min":[0,0],"max":[20,20]},{"op":"hole","id":"H","at":[10,10],"diameter":1,"drill_offset":[0.2,-0.1]}]"#,
+    );
+    let applied = Command::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "0",
+            edits.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    with_project(&cli_project, false, |saved| {
+        let hole = &saved.board(1)?.holes["H"];
+        assert_eq!(hole.at, [10000, 10000]);
+        assert_eq!(hole.drill_offset, Some([200, -100]));
+        Ok(())
+    })
+    .unwrap();
+
+    let mcp_project = dir.0.join("mcp-hole.etch");
+    let mut server =
+        mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("mcp-hole-artifacts"), None);
+    server.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"hole","id":"H","at":[10,10],"diameter":1,"drill_offset":[0.2,-0.1]}
+        ]}),
+    );
+    let before = fs::read(&mcp_project).unwrap();
+    let (error, _) = server.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"hole","id":"overflow","at":[200,200],"diameter":1,"drill_offset":[1,0]}
+        ]}}),
+    );
+    assert_eq!(error["isError"], true, "{error}");
+    assert_eq!(fs::read(&mcp_project).unwrap(), before);
+}
+
+#[test]
 fn kicad_rejects_unsupported_pad_geometry() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);

@@ -897,6 +897,7 @@ fn component(
         }
         for hole in &mut footprint.geometry.holes {
             hole.at = mirror(hole.at);
+            hole.drill_offset = hole.drill_offset.map(mirror);
             if let Some(slot) = &mut hole.slot {
                 slot.center = hole.at;
                 slot.rotation_mdeg = pad_geometry::placed_angle(slot.rotation_mdeg, 0, side);

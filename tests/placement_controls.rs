@@ -673,6 +673,7 @@ fn placement_coordinate_checks_reject_edits_atomically() {
     saved.geometry.holes.push(MechanicalHole {
         at: [i32::MAX, 0],
         diameter: 1000,
+        drill_offset: None,
         slot: None,
     });
     saved.geometry.silk.push(SilkLine {

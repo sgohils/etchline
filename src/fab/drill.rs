@@ -54,7 +54,7 @@ impl Drills {
             hits.entry(via.drill).or_default().insert([via.at; 2]);
         }
         for hole in board.holes.values() {
-            let mut ends = hole.slot.map_or([hole.at; 2], |slot| slot.ends());
+            let mut ends = hole.slot.map_or([hole.center(); 2], |slot| slot.ends());
             ends.sort_unstable();
             drills
                 .non_plated

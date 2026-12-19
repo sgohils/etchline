@@ -48,6 +48,10 @@ impl Frame {
         )
     }
 
+    fn local_vector(self, p: [i32; 2]) -> [f64; 2] {
+        rotated(p.map(f64::from), (-self.rotation_mdeg).rem_euclid(360_000))
+    }
+
     pub(super) fn rounds_position(self, p: [f64; 2]) -> bool {
         self.local_um(p)
             .into_iter()
@@ -91,9 +95,21 @@ pub(super) fn hole(out: &mut String, hole: &MechanicalHole, frame: Frame) -> Res
     }
     let at = frame.position(hole.at.map(f64::from));
     let drill = mm(hole.diameter);
+    let offset = hole
+        .drill_offset
+        .map_or([0.0; 2], |offset| frame.local_vector(offset));
+    let suffix = if offset == [0.0; 2] {
+        String::new()
+    } else {
+        format!(
+            " (offset {:.6} {:.6})",
+            offset[0] / 1000.0,
+            offset[1] / 1000.0
+        )
+    };
     writeln!(
         out,
-        "    (pad \"\" np_thru_hole circle (at {at}) (size {drill} {drill}) (drill {drill}) (layers \"*.Cu\" \"*.Mask\"))"
+        "    (pad \"\" np_thru_hole circle (at {at}) (size {drill} {drill}) (drill {drill}{suffix}) (layers \"*.Cu\" \"*.Mask\"))"
     )?;
     Ok(())
 }
@@ -181,7 +197,7 @@ pub(super) fn pad(
     } else if let Some(diameter) = spec.drill {
         let offset = spec
             .drill_offset
-            .map_or([0.0; 2], |offset| rotated(offset.map(f64::from), -angle));
+            .map_or([0.0; 2], |offset| frame.local_vector(offset));
         let suffix = if offset == [0.0; 2] {
             String::new()
         } else {

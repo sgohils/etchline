@@ -443,8 +443,8 @@ pub fn hole_extent(hole: &MechanicalHole) -> Copper {
     }
     Copper {
         land: None,
-        a: hole.at,
-        b: hole.at,
+        a: hole.center(),
+        b: hole.center(),
         radius: f64::from(hole.diameter) / 2.0,
         layers: LayerSet::All,
     }

@@ -252,7 +252,7 @@ fn full_tools() -> Value {
         edit("generate_silk_refs",json!({}), &[]),
         edit("add_rounded_cutout",json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}), &["center","width"]),
         edit("board_slot",json!({"id":name,"slot":slot}), &["id","slot"]),
-        edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
+        edit("hole",json!({"id":name,"at":point,"diameter":dimension,"drill_offset":point}), &["id","at","diameter"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension,
             "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
             &["id","net","at","diameter","drill"])

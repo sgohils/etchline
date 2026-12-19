@@ -17,7 +17,7 @@ Save the following as `board.json` in a writable directory.
 ```json
 [
   {"op":"outline","min":[0,0],"max":[20,12]},
-  {"op":"hole","id":"H1","at":[3,4],"diameter":1}
+  {"op":"hole","id":"H1","at":[3,4],"diameter":1,"drill_offset":[0.2,-0.1]}
 ]
 ```
 

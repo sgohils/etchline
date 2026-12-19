@@ -544,11 +544,35 @@ pub struct MechanicalHole {
     pub at: Point,
     pub diameter: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill_offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::pad_geometry::Slot>,
 }
 
 impl MechanicalHole {
+    pub(crate) fn center(&self) -> Point {
+        self.drill_offset.map_or(self.at, |offset| {
+            [self.at[0] + offset[0], self.at[1] + offset[1]]
+        })
+    }
+
     pub(crate) fn validate_slot(&self) -> Result<()> {
+        if let Some(offset) = self.drill_offset {
+            if self.slot.is_some() {
+                return Err("offset drill center is not supported for mechanical slots".into());
+            }
+            if offset
+                .into_iter()
+                .any(|value| !(-LIMIT..=LIMIT).contains(&value))
+                || offset.into_iter().zip(self.at).any(|(delta, anchor)| {
+                    anchor
+                        .checked_add(delta)
+                        .is_none_or(|value| !(-LIMIT..=LIMIT).contains(&value))
+                })
+            {
+                return Err("offset drill center outside native coordinate range".into());
+            }
+        }
         if let Some(slot) = self.slot {
             slot.validate()?;
             if slot.center != self.at || slot.width != self.diameter {
@@ -1031,6 +1055,8 @@ pub enum Edit {
         id: String,
         at: [f64; 2],
         diameter: f64,
+        #[serde(default)]
+        drill_offset: Option<[f64; 2]>,
     },
 }
 
@@ -1452,19 +1478,26 @@ pub(crate) fn edit_with_report(
                 MechanicalHole {
                     at: slot.center,
                     diameter: slot.width,
+                    drill_offset: None,
                     slot: Some(slot),
                 },
             )?;
         }
-        Edit::Hole { id, at, diameter } => unique(
-            &mut board.holes,
+        Edit::Hole {
             id,
-            MechanicalHole {
+            at,
+            diameter,
+            drill_offset,
+        } => {
+            let hole = MechanicalHole {
                 at: point(at)?,
                 diameter: size(diameter)?,
+                drill_offset: drill_offset.map(point).transpose()?,
                 slot: None,
-            },
-        )?,
+            };
+            hole.validate_slot()?;
+            unique(&mut board.holes, id, hole)?;
+        }
         Edit::SilkLine {
             id,
             side,
@@ -1799,6 +1832,10 @@ pub(crate) fn edit_with_report(
                     let hole = MechanicalHole {
                         at,
                         diameter: hole.diameter,
+                        drill_offset: hole
+                            .drill_offset
+                            .map(|offset| transform.checked_offset(offset))
+                            .transpose()?,
                         slot: hole.slot.map(|mut slot| {
                             slot.center = at;
                             slot.rotation_mdeg = transform.placed_angle(slot.rotation_mdeg);

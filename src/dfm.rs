@@ -1139,6 +1139,7 @@ mod tests {
             MechanicalHole {
                 at: [7000, 7000],
                 diameter: 100,
+                drill_offset: None,
                 slot: None,
             },
         );

@@ -120,6 +120,10 @@ fn local_geometry(
     for (id, hole) in holes {
         let mut hole = hole.clone();
         hole.at = transform.local_point(hole.at)?;
+        hole.drill_offset = hole
+            .drill_offset
+            .map(|offset| transform.local_offset(offset))
+            .transpose()?;
         if let Some(slot) = &mut hole.slot {
             slot.center = hole.at;
             slot.rotation_mdeg = transform.local_angle(slot.rotation_mdeg);
@@ -209,6 +213,10 @@ pub(crate) fn candidate(
         if !local.holes.contains_key(id) {
             let mut hole = hole.clone();
             hole.at = from.local_point(hole.at)?;
+            hole.drill_offset = hole
+                .drill_offset
+                .map(|offset| from.local_offset(offset))
+                .transpose()?;
             if let Some(slot) = &mut hole.slot {
                 slot.center = hole.at;
                 slot.rotation_mdeg = from.local_angle(slot.rotation_mdeg);
@@ -308,6 +316,10 @@ pub(crate) fn candidate(
     for (id, source) in &local.holes {
         let mut hole: MechanicalHole = source.clone();
         hole.at = to.checked_point(source.at)?;
+        hole.drill_offset = source
+            .drill_offset
+            .map(|offset| to.checked_offset(offset))
+            .transpose()?;
         if let Some(slot) = &mut hole.slot {
             slot.center = hole.at;
             slot.rotation_mdeg = to.placed_angle(source.slot.expect("slot source").rotation_mdeg);

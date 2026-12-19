@@ -175,7 +175,16 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
             }
             Some(size(number(values, 1)?)?)
         }
-        (Some(values), "np_thru_hole") if values.len() == 2 => Some(size(number(values, 1)?)?),
+        (Some(values), "np_thru_hole") if values.len() == 2 || values.len() == 3 => {
+            if let Some(offset) = values.get(2) {
+                if offset.tag() != Some("offset") || offset.list()?.len() != 3 {
+                    return Err("unsupported KiCad circular drill parameters".into());
+                }
+                let local = xy(offset.list()?)?.map(|value| value * 1000.0);
+                drill_offset = Some(rotated(local, rotation).map(|value| value.round() as i32));
+            }
+            Some(size(number(values, 1)?)?)
+        }
         (Some(values), "thru_hole") if atom(values, 1)? == "oval" => {
             let [dx, dy] = [size(number(values, 2)?)?, size(number(values, 3)?)?];
             if let Some(offset) = values.get(4) {
@@ -434,10 +443,12 @@ fn parse_footprint(
             let at = slot.map_or(spec.a, |slot| slot.center);
             let diameter = slot.map_or(spec.diameter, |slot| slot.width);
             footprint.geometry.hole_numbers.push(number.into());
-            footprint
-                .geometry
-                .holes
-                .push(MechanicalHole { at, diameter, slot });
+            footprint.geometry.holes.push(MechanicalHole {
+                at,
+                diameter,
+                drill_offset: spec.drill_offset,
+                slot,
+            });
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":at,"drill_um":diameter,"slot_um":slot}));
             continue;
         }
