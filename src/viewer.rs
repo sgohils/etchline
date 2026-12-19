@@ -168,6 +168,21 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Ok(layers) => respond(&mut stream, 200, "application/json; charset=utf-8", &layers),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if path == "/history.json" {
+        match history(engine) {
+            Ok(revisions) => respond(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &revisions,
+            ),
+            Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
+        }
+    } else if path.starts_with("/diff.svg?") {
+        match diff_svg(engine, path) {
+            Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
+        }
     } else if let Some(layer) = copper_layer(path) {
         match copper_svg(engine, layer) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
@@ -266,6 +281,94 @@ fn copper_svg(engine: &Engine, layer: &str) -> Result<Vec<u8>> {
     Ok(std::fs::read(path)?)
 }
 
+fn history(engine: &Engine) -> Result<Vec<u8>> {
+    const MAX_REVISIONS: u64 = 100;
+    let status = engine.call("tx", json!({"action":"status"}))?;
+    let head = status["revision"]
+        .as_u64()
+        .ok_or("project has no readable head revision")?;
+    let first = head.saturating_sub(MAX_REVISIONS - 1);
+    let revisions: Vec<_> = (first..=head).collect();
+    Ok(serde_json::to_vec(
+        &json!({"head":head,"revisions":revisions}),
+    )?)
+}
+
+fn diff_svg(engine: &Engine, path: &str) -> Result<Vec<u8>> {
+    let query = path
+        .strip_prefix("/diff.svg?")
+        .ok_or("invalid diff route")?;
+    let mut params = BTreeMap::new();
+    for part in query.split('&') {
+        let (key, value) = part.split_once('=').ok_or("invalid diff parameter")?;
+        if params.insert(key, value).is_some() {
+            return Err("duplicate diff parameter".into());
+        }
+    }
+    let from = params
+        .get("from")
+        .ok_or("diff requires from revision")?
+        .parse::<u64>()?;
+    let to = params
+        .get("to")
+        .ok_or("diff requires to revision")?
+        .parse::<u64>()?;
+    let kind = *params.get("kind").ok_or("diff requires kind")?;
+    let (request, response_key) = match kind {
+        "copper" => {
+            if params.len() != 4 {
+                return Err("copper diff requires one layer".into());
+            }
+            let layer = *params.get("layer").ok_or("copper diff requires layer")?;
+            validate_identifier(layer)?;
+            (
+                json!({"view":"compare","against":from,"revision":to,"copper_diff":layer}),
+                "copper_diff_svg",
+            )
+        }
+        "schematic" => {
+            if params.len() != 3 {
+                return Err("schematic diff has unexpected parameters".into());
+            }
+            (
+                json!({"view":"compare","against":from,"revision":to,"schematic_diff":true}),
+                "schematic_diff_svg",
+            )
+        }
+        "silkscreen" => {
+            if params.len() != 4 {
+                return Err("silkscreen diff requires one side".into());
+            }
+            let side = *params.get("side").ok_or("silkscreen diff requires side")?;
+            if !matches!(side, "top" | "bottom") {
+                return Err("invalid silkscreen side".into());
+            }
+            (
+                json!({"view":"compare","against":from,"revision":to,"silk_diff":side}),
+                "silk_diff_svg",
+            )
+        }
+        _ => return Err("unsupported diff kind".into()),
+    };
+    let result = engine.call("inspect", request)?;
+    let svg_path = result[response_key]
+        .as_str()
+        .ok_or("comparison did not produce an SVG")?;
+    Ok(std::fs::read(svg_path)?)
+}
+
+fn validate_identifier(value: &str) -> Result<()> {
+    if value.is_empty()
+        || value.len() > 64
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+    {
+        return Err("invalid viewer identifier".into());
+    }
+    Ok(())
+}
+
 fn respond(
     stream: &mut TcpStream,
     status: u16,
@@ -290,4 +393,4 @@ fn respond(
     stream.flush()
 }
 
-const PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline local viewer</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:#172637;color:white}button,input,select{border:1px solid #91a2af;border-radius:4px;padding:.45rem .8rem;background:white;color:#172637}button{cursor:pointer}main{max-width:1200px;margin:1rem auto;padding:0 1rem}img{width:100%;height:calc(100vh - 100px);object-fit:contain;background:white;border:1px solid #c8d1d8}</style><header><strong>Etchline</strong><span>Local viewer</span><label>Copper layer <select id="layer"></select></label><label>Sheet ID <input id="sheet" value="root" maxlength="64"></label><button onclick="schematic()">Schematic</button></header><main><img id="view" alt="Etchline local project view"></main><script>const view=document.getElementById('view'),layer=document.getElementById('layer');function copper(){view.src='/copper.svg?layer='+encodeURIComponent(layer.value)}function schematic(){const id=document.getElementById('sheet').value;if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;view.src='/schematic.svg?sheet='+id}fetch('/layers.json').then(r=>r.json()).then(names=>{for(const name of names){const option=document.createElement('option');option.value=name;option.textContent=name;layer.append(option)}layer.addEventListener('change',copper);copper()})</script></html>"#;
+const PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline local viewer</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:#172637;color:white;flex-wrap:wrap}button,input,select{border:1px solid #91a2af;border-radius:4px;padding:.45rem .8rem;background:white;color:#172637}button{cursor:pointer}main{max-width:1200px;margin:1rem auto;padding:0 1rem}img{width:100%;height:calc(100vh - 145px);object-fit:contain;background:white;border:1px solid #c8d1d8}</style><header><strong>Etchline</strong><span>Local viewer</span><label>Copper <select id="layer"></select></label><label>Sheet ID <input id="sheet" value="root" maxlength="64"></label><button onclick="schematic()">Schematic</button><label>From <select id="from"></select></label><label>To <select id="to"></select></label><label>Diff <select id="kind"><option value="copper">Copper</option><option value="silkscreen">Silkscreen</option><option value="schematic">Schematic</option></select></label><button onclick="showDiff()">Show diff</button></header><main><img id="view" alt="Etchline local project view"></main><script>const view=document.getElementById('view'),layer=document.getElementById('layer'),from=document.getElementById('from'),to=document.getElementById('to');function copper(){view.src='/copper.svg?layer='+encodeURIComponent(layer.value)}function schematic(){const id=document.getElementById('sheet').value;if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;view.src='/schematic.svg?sheet='+id}function showDiff(){const kind=document.getElementById('kind').value,params=new URLSearchParams({from:from.value,to:to.value,kind});if(kind==='copper')params.set('layer',layer.value);if(kind==='silkscreen')params.set('side','top');view.src='/diff.svg?'+params}Promise.all([fetch('/layers.json').then(r=>r.json()),fetch('/history.json').then(r=>r.json())]).then(([layers,history])=>{for(const name of layers){const option=document.createElement('option');option.value=name;option.textContent=name;layer.append(option)}for(const revision of history.revisions){for(const select of [from,to]){const option=document.createElement('option');option.value=revision;option.textContent='r'+revision;select.append(option)}}from.value=Math.max(history.revisions[0],history.head-1);to.value=history.head;layer.addEventListener('change',copper);copper()})</script></html>"#;

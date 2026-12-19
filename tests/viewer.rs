@@ -146,6 +146,42 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(invalid_layer.starts_with("HTTP/1.1 404 Not Found"));
 
+    let history = request(
+        url,
+        &format!(
+            "GET /history.json HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(history.starts_with("HTTP/1.1 200 OK"));
+    assert!(history.contains("\"head\":3"));
+    let copper_diff = request(
+        url,
+        &format!(
+            "GET /diff.svg?from=1&to=3&kind=copper&layer=top HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(copper_diff.starts_with("HTTP/1.1 200 OK"), "{copper_diff}");
+    assert!(copper_diff.contains("<svg"));
+    let schematic_diff = request(
+        url,
+        &format!(
+            "GET /diff.svg?from=1&to=2&kind=schematic HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(schematic_diff.starts_with("HTTP/1.1 200 OK"));
+    assert!(schematic_diff.contains("<svg"));
+    let unknown_revision = request(
+        url,
+        &format!(
+            "GET /diff.svg?from=0&to=999&kind=copper&layer=top HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(unknown_revision.starts_with("HTTP/1.1 404 Not Found"));
+
     let bad_host = request(url, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n");
     assert!(bad_host.starts_with("HTTP/1.1 403 Forbidden"));
     let bad_origin = request(
