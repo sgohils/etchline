@@ -122,6 +122,7 @@ fn full_tools() -> Value {
         json!({"id":name,"net":name,"layer":side,"min":point,"max":point,
             "polygon":{"type":"array","minItems":3,"items":point},
             "priority":{"type":"integer","default":0},
+            "clearance":dimension,
             "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
         &["net", "layer", "connection"],
     );
@@ -462,7 +463,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "min":[0,0],"max":[38,27],"connection":"thermal","thermal_gap":0.25,"spoke_width":0.25}]},
             "polygon_example":{"revision":3,"edits":[{"op":"copper_pour","id":"ground-plane","net":"GND","layer":"bottom",
                 "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}]},
-            "edit":"Set bounds or a named polygon to replace a pour. Higher integer priority wins same-layer overlap; equal priorities resolve by ascending id. Solid connections omit thermal dimensions. Use delete_copper_pour with id for named pours.",
+            "edit":"Set bounds or a named polygon to replace a pour. Higher integer priority wins same-layer overlap; equal priorities resolve by ascending id. Optional clearance in mm raises, never lowers, the net-class floor. Use delete_copper_pour with id for named pours.",
             "routing":"Routing works on explicit copper first. The pour is recalculated from the resulting revision. Review final connectivity using inspect.",
             "units":"Native top-view mm. The fill report contains contours in micrometers."
         }),

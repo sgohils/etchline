@@ -471,7 +471,7 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
     edits.push(
         json!({"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top",
-        "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}),
+        "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid","clearance":0.6}),
     );
     let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
     assert_eq!(applied["revision"], 1, "{applied}");
@@ -496,6 +496,16 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         json!({"name":"apply","arguments":{"revision":1,"edits":[
             {"op":"copper_pour","id":"bad","net":"GND","layer":"top",
                 "polygon":[[1,1],[10,10],[1,10],[10,1]],"connection":"solid"}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top",
+                "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],
+                "connection":"solid","clearance":0}
         ]}}),
     );
     assert_eq!(rejected["isError"], true, "{rejected}");
@@ -576,6 +586,15 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
     let report: Value =
         serde_json::from_slice(&fs::read(migrated["report"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!(report["pours_um"]["ground-plane"]["net"], "GND");
+    assert_eq!(
+        report["clearance_rules"]["ground-plane"]["requested_um"],
+        600
+    );
+    assert_eq!(report["clearance_rules"]["ground-plane"]["source"], "pour");
+    assert_eq!(
+        report["clearance_rules"]["ground-plane"]["effective_minimum_um"],
+        600
+    );
 }
 
 #[test]
@@ -707,9 +726,9 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
         serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
     edits.extend([
         json!({"op":"copper_pour","id":"a-ground","net":"GND","layer":"bottom",
-            "min":[1,1],"max":[10,15],"connection":"solid"}),
+            "min":[1,1],"max":[10,15],"connection":"solid","clearance":0.7}),
         json!({"op":"copper_pour","id":"b-power","net":"POWER","layer":"bottom",
-            "min":[8,10],"max":[16,14],"connection":"solid"}),
+            "min":[8,10],"max":[16,14],"connection":"solid","clearance":0.1}),
     ]);
     let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
     assert_eq!(applied["revision"], 1, "{applied}");
@@ -720,6 +739,12 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
         report(&reply)
     };
     let priority_a = report_for(&mut session, 1);
+    assert_eq!(priority_a["clearance_rules"]["a-ground"]["source"], "pour");
+    assert_eq!(priority_a["clearance_rules"]["b-power"]["source"], "rules");
+    assert_eq!(
+        priority_a["clearance_rules"]["b-power"]["effective_minimum_um"],
+        350
+    );
     let paths = |report: &Value, id: &str| -> Paths {
         report["fills"][id]["regions"]
             .as_array()
@@ -734,6 +759,8 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
     assert!(gerber_at(&ground, 9_000.0, 12_000.5));
     assert!(!gerber_at(&power, 9_000.0, 12_000.5));
     assert!(!gerber_at(&power, 10_200.0, 12_000.5));
+    assert!(!gerber_at(&power, 10_600.0, 12_000.5));
+    assert!(gerber_at(&power, 10_800.0, 12_000.5));
     assert!(gerber_at(&power, 11_000.0, 12_000.5));
 
     let before = session

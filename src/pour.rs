@@ -31,6 +31,8 @@ pub struct Pour {
     pub polygon: Option<Vec<Point>>,
     #[serde(default, skip_serializing_if = "is_zero_priority")]
     pub priority: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance_um: Option<i32>,
     pub connection: Connection,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
@@ -47,6 +49,7 @@ pub struct PourEdit {
     polygon: Option<Vec<[f64; 2]>>,
     #[serde(default)]
     priority: i32,
+    clearance: Option<f64>,
     connection: Connection,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
@@ -90,6 +93,7 @@ impl PourEdit {
             bounds,
             polygon,
             priority: self.priority,
+            clearance_um: self.clearance.map(size).transpose()?,
             connection: self.connection,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
@@ -142,6 +146,20 @@ impl Pour {
         Ok(())
     }
 
+    fn copper_clearance(&self, board: &Board, other_net: Option<&str>) -> f64 {
+        board
+            .copper_clearance(Some(&self.net), other_net)
+            .max(f64::from(self.clearance_um.unwrap_or(0)))
+    }
+
+    fn clearance_report(&self, board: &Board) -> Value {
+        let net_class = board.copper_clearance(Some(&self.net), None) as i32;
+        let requested = self.clearance_um;
+        json!({"requested_um":requested,"rules_minimum_um":net_class,
+            "effective_minimum_um":requested.unwrap_or(0).max(net_class),
+            "source":if requested.is_some_and(|value| value > net_class) {"pour"} else {"rules"}})
+    }
+
     fn dimensions(&self, board: &Board) -> std::result::Result<Option<[i32; 2]>, &'static str> {
         match (self.connection, self.thermal_gap, self.spoke_width) {
             (Connection::Solid, None, None) => Ok(None),
@@ -190,9 +208,11 @@ pub struct Fill {
 /// Derived copper fills for one board evaluation. The saved board keeps its
 /// singular legacy pour field; this collection gives consumers a stable
 /// layer-indexed view that can hold multiple resolved pours.
+type ResolvedPour = (Option<String>, Side, String, i32, Option<i32>, Fill);
+
 #[derive(Debug, Default)]
 pub(crate) struct FillSnapshot {
-    layers: Vec<(Option<String>, Side, String, i32, Fill)>,
+    layers: Vec<ResolvedPour>,
     by_layer: BTreeMap<Side, Fill>,
     combined: Option<Fill>,
 }
@@ -217,15 +237,20 @@ impl FillSnapshot {
             let higher: Vec<_> = snapshot
                 .layers
                 .iter()
-                .filter(|(_, layer, net, _, _)| *layer == config.layer && net != &config.net)
-                .map(|(_, _, net, _, fill)| (net.as_str(), fill))
+                .filter(|(_, layer, net, _, _, _)| *layer == config.layer && net != &config.net)
+                .map(|(_, _, net, _, clearance, fill)| (net.as_str(), *clearance, fill))
                 .collect();
             let fill = fill_config_items(board, config, items, &higher);
-            snapshot
-                .layers
-                .push((id, config.layer, config.net.clone(), config.priority, fill));
+            snapshot.layers.push((
+                id,
+                config.layer,
+                config.net.clone(),
+                config.priority,
+                config.clearance_um,
+                fill,
+            ));
         }
-        for (_, layer, _, _, fill) in &snapshot.layers {
+        for (_, layer, _, _, _, fill) in &snapshot.layers {
             snapshot
                 .by_layer
                 .entry(*layer)
@@ -247,7 +272,7 @@ impl FillSnapshot {
     fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()
-            .filter_map(|(id, _, _, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
+            .filter_map(|(id, _, _, _, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
             .collect()
     }
 
@@ -331,12 +356,7 @@ fn rules<'a>(
             items
                 .iter()
                 .filter(|item| layer(config, item) && item.net != Some(&config.net))
-                .map(|item| {
-                    (
-                        item.copper,
-                        board.copper_clearance(Some(&config.net), item.net),
-                    )
-                }),
+                .map(|item| (item.copper, config.copper_clearance(board, item.net))),
         )
         .chain(
             items
@@ -443,7 +463,7 @@ fn fill_config_items(
     board: &Board,
     config: &Pour,
     items: &[Item<'_>],
-    higher: &[(&str, &Fill)],
+    higher: &[(&str, Option<i32>, &Fill)],
 ) -> Fill {
     let mut report = Fill::default();
     if let Err(reason) = compute(board, config, items, higher, &mut report) {
@@ -493,7 +513,7 @@ fn compute(
     board: &Board,
     config: &Pour,
     items: &[Item<'_>],
-    higher: &[(&str, &Fill)],
+    higher: &[(&str, Option<i32>, &Fill)],
     report: &mut Fill,
 ) -> std::result::Result<(), &'static str> {
     if !board.nets.contains_key(&config.net) {
@@ -532,20 +552,17 @@ fn compute(
             items
                 .iter()
                 .filter(|item| layer(config, item) && item.net != Some(&config.net))
-                .map(|item| {
-                    obstacle(
-                        item.copper,
-                        board.copper_clearance(Some(&config.net), item.net),
-                    )
-                }),
+                .map(|item| obstacle(item.copper, config.copper_clearance(board, item.net))),
         )
         .map(|path| (None, Obstacle::new(path)))
         .collect();
     hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
         bore(config, item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
-    for (higher_net, fill) in higher {
-        let clearance = board.copper_clearance(Some(&config.net), Some(higher_net));
+    for (higher_net, higher_clearance, fill) in higher {
+        let clearance = config
+            .copper_clearance(board, Some(higher_net))
+            .max(f64::from(higher_clearance.unwrap_or(0)));
         for region in &fill.regions {
             for contour in &region.contours_um {
                 hard.push((None, Obstacle::new(contour.clone())));
@@ -692,11 +709,29 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
     let snapshot = FillSnapshot::evaluate(board, &items);
     let fill = snapshot.primary();
     let named_fills = snapshot.named_fills();
+    let mut clearance_rules = BTreeMap::new();
+    if let Some(pour) = board
+        .pour
+        .as_ref()
+        .filter(|pour| pour.clearance_um.is_some())
+    {
+        clearance_rules.insert("legacy".to_owned(), pour.clearance_report(board));
+    }
+    for (id, pour) in board
+        .pours
+        .iter()
+        .filter(|(_, pour)| pour.clearance_um.is_some())
+    {
+        clearance_rules.insert(id.clone(), pour.clearance_report(board));
+    }
     crate::project::publish_atomic(path, |out| {
         let mut result =
             json!({"revision":revision,"pour_um":board.pour,"pours_um":board.pours,"fill":fill});
         if !named_fills.is_empty() {
             result["fills"] = json!(named_fills);
+        }
+        if !clearance_rules.is_empty() {
+            result["clearance_rules"] = json!(clearance_rules);
         }
         serde_json::to_writer_pretty(out, &result)?;
         Ok(())
