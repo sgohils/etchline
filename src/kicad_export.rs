@@ -13,8 +13,8 @@ use std::io::{Cursor, Write as _};
 use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
-fn zone_uuid(id: &str, layer: Side) -> String {
-    let digest = Sha256::digest(format!("etchline-kicad-zone:{id}:{layer:?}"));
+fn zone_uuid(id: &str, identity: &str) -> String {
+    let digest = Sha256::digest(format!("etchline-kicad-zone:{id}:{identity}"));
     let mut bytes = [0_u8; 16];
     bytes.copy_from_slice(&digest[..16]);
     bytes[6] = (bytes[6] & 0x0f) | 0x50;
@@ -50,11 +50,26 @@ fn write_zone(
     let net = nets
         .get(pour.net.as_str())
         .ok_or("copper zone net is not declared")?;
-    let side = pour
-        .layer
-        .face()
-        .ok_or("KiCad zone export only supports outer copper pours")?;
-    let layer = copper(side);
+    let (layer, identity) = match pour.layer {
+        crate::geometry::CopperLayer::Top => (copper(Side::Top).to_owned(), "Top".to_owned()),
+        crate::geometry::CopperLayer::Bottom => {
+            (copper(Side::Bottom).to_owned(), "Bottom".to_owned())
+        }
+        crate::geometry::CopperLayer::Inner(index) => {
+            let name = pour
+                .inner_layer_name
+                .as_deref()
+                .ok_or("inner copper zone has no stable layer name")?;
+            let resolved = board
+                .inner_copper_layers
+                .get(index)
+                .ok_or("inner copper zone layer is outside stackup")?;
+            if name != resolved {
+                return Err("inner copper zone layer name does not match stackup".into());
+            }
+            (format!("In{}.Cu", index + 1), format!("Inner({index})"))
+        }
+    };
     let clearance = pour
         .clearance_um
         .unwrap_or(0)
@@ -75,7 +90,7 @@ fn write_zone(
         out,
         "  (zone (net {net}) (net_name {}) (layer \"{layer}\") (uuid {}) (name {}) (hatch edge 0.5) (priority {})",
         quoted(&pour.net),
-        zone_uuid(id, side),
+        zone_uuid(id, &identity),
         quoted(id),
         pour.priority
     )?;

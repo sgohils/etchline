@@ -391,9 +391,17 @@ fn zone(
     let mut layers = Vec::new();
     for layer_name in layer_names {
         let layer = match layer_name {
-            "F.Cu" => Side::Top,
-            "B.Cu" => Side::Bottom,
-            _ => return Err(format!("KiCad zone layer {layer_name} is not supported").into()),
+            "F.Cu" => crate::geometry::CopperLayer::Top,
+            "B.Cu" => crate::geometry::CopperLayer::Bottom,
+            name => {
+                let native = native_inner_layer(name, &board.inner_copper_layers)?;
+                let index = board
+                    .inner_copper_layers
+                    .iter()
+                    .position(|item| item == &native)
+                    .ok_or_else(|| format!("KiCad zone layer {name} is not configured"))?;
+                crate::geometry::CopperLayer::Inner(index)
+            }
         };
         if !layers.contains(&layer) {
             layers.push(layer);
@@ -474,8 +482,9 @@ fn zone(
         .transpose()?;
     for layer in &layers {
         let suffix = match layer {
-            Side::Top => "top",
-            Side::Bottom => "bottom",
+            crate::geometry::CopperLayer::Top => "top".to_owned(),
+            crate::geometry::CopperLayer::Bottom => "bottom".to_owned(),
+            crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[*index].clone(),
         };
         let id = format!("kicad-zone-{index}-{suffix}");
         board.pours.insert(
@@ -483,11 +492,13 @@ fn zone(
             Pour {
                 id: Some(id),
                 net: net.clone(),
-                layer: match layer {
-                    Side::Top => crate::geometry::CopperLayer::Top,
-                    Side::Bottom => crate::geometry::CopperLayer::Bottom,
+                layer: *layer,
+                inner_layer_name: match layer {
+                    crate::geometry::CopperLayer::Inner(index) => {
+                        Some(board.inner_copper_layers[*index].clone())
+                    }
+                    _ => None,
                 },
-                inner_layer_name: None,
                 bounds,
                 polygon: Some(polygon.points().to_vec()),
                 priority: priority.unwrap_or_default(),
@@ -502,7 +513,11 @@ fn zone(
     preview
         .objects
         .push(json!({"kind":"copper_zone","source_index":index,
-        "net":net,"layers":layers,"polygon_um":polygon.points()}));
+        "net":net,"layers":layers.iter().map(|layer| match layer {
+            crate::geometry::CopperLayer::Top => "Top".to_owned(),
+            crate::geometry::CopperLayer::Bottom => "Bottom".to_owned(),
+            crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[*index].clone(),
+        }).collect::<Vec<_>>(),"polygon_um":polygon.points()}));
     preview.omissions.push(format!(
         "KiCad zone {index} fill is recalculated by Etchline; vendor-specific fill settings are not imported."
     ));

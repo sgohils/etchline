@@ -1316,6 +1316,15 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .iter()
             .any(|object| object["kind"] == "copper_zone")
     );
+    assert_eq!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|object| object["kind"] == "copper_zone")
+            .unwrap()["layers"],
+        json!(["Top"])
+    );
     assert!(
         preview["preview"]["omissions"]
             .as_array()
@@ -1323,27 +1332,119 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .iter()
             .any(|item| item.as_str().unwrap().contains("fill is recalculated"))
     );
-    let inner_source = source.replace(
-        "(layer \"F.Cu\") (priority 2)",
-        "(layer \"In1.Cu\") (priority 2)",
-    );
+    let inner_source = source
+        .replace(
+            "(0 \"F.Cu\" signal) (31 \"B.Cu\" signal)",
+            "(0 \"F.Cu\" signal) (1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (31 \"B.Cu\" signal)",
+        )
+        .replace(
+            "(layer \"F.Cu\") (priority 2)",
+            "(layer \"In1.Cu\") (priority 2)",
+        );
     let inner_input = dir.asset("inner-zone.kicad_pcb", &inner_source);
-    let unsupported = engine
+    let inner_preview = engine
         .call("import", asset(0, "kicad_pcb", &inner_input, true))
         .unwrap();
-    assert_eq!(unsupported["ready"], false, "{unsupported}");
-    let unsupported: Value =
-        serde_json::from_slice(&fs::read(unsupported["report"].as_str().unwrap()).unwrap())
+    let inner_report: Value =
+        serde_json::from_slice(&fs::read(inner_preview["report"].as_str().unwrap()).unwrap())
             .unwrap();
-    assert!(
-        unsupported["preview"]["unsupported_geometry"]
+    assert_eq!(
+        inner_preview["ready"], true,
+        "{inner_preview}: {inner_report}"
+    );
+    assert_eq!(
+        inner_report["preview"]["objects"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item
-                .as_str()
-                .unwrap()
-                .contains("layer In1.Cu is not supported"))
+            .find(|object| object["kind"] == "copper_zone")
+            .unwrap()["layers"],
+        json!(["In1"])
+    );
+    let inner_project = dir.0.join("inner-zone.etch");
+    let inner_engine = Engine::new(&inner_project, Some(dir.0.join("inner-artifacts")));
+    inner_engine
+        .call("import", asset(0, "kicad_pcb", &inner_input, false))
+        .unwrap();
+    with_project(&inner_project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.inner_copper_layers, ["In1", "In2"]);
+        assert_eq!(board.pours.len(), 1);
+        let pour = board.pours.values().next().unwrap();
+        assert_eq!(pour.layer, etchline::geometry::CopperLayer::Inner(0));
+        assert_eq!(pour.inner_layer_name.as_deref(), Some("In1"));
+        Ok(())
+    })
+    .unwrap();
+    let inner_export = inner_engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let inner_text = fs::read_to_string(inner_export["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(inner_text.contains("(layer \"In1.Cu\")"));
+    let round_trip_project = dir.0.join("inner-zone-round-trip.etch");
+    let round_trip_engine = Engine::new(
+        &round_trip_project,
+        Some(dir.0.join("inner-round-trip-artifacts")),
+    );
+    round_trip_engine
+        .call(
+            "import",
+            asset(
+                0,
+                "kicad_pcb",
+                Path::new(inner_export["kicad_pcb"].as_str().unwrap()),
+                false,
+            ),
+        )
+        .unwrap();
+    with_project(&round_trip_project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.inner_copper_layers, ["In1", "In2"]);
+        let pour = board.pours.values().next().unwrap();
+        assert_eq!(pour.layer, etchline::geometry::CopperLayer::Inner(0));
+        assert_eq!(pour.inner_layer_name.as_deref(), Some("In1"));
+        Ok(())
+    })
+    .unwrap();
+    let six_layer_source = source
+        .replace(
+            "(0 \"F.Cu\" signal) (31 \"B.Cu\" signal)",
+            "(0 \"F.Cu\" signal) (1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (3 \"In3.Cu\" signal) (4 \"In4.Cu\" signal) (31 \"B.Cu\" signal)",
+        )
+        .replace(
+            "(layer \"F.Cu\") (priority 2)",
+            "(layer \"In4.Cu\") (priority 2)",
+        );
+    let six_layer_input = dir.asset("six-layer-inner-zone.kicad_pcb", &six_layer_source);
+    let six_layer_project = dir.0.join("six-layer-inner-zone.etch");
+    let six_layer_engine = Engine::new(&six_layer_project, Some(dir.0.join("six-layer-artifacts")));
+    six_layer_engine
+        .call("import", asset(0, "kicad_pcb", &six_layer_input, false))
+        .unwrap();
+    with_project(&six_layer_project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.inner_copper_layers.len(), 4);
+        let pour = board.pours.values().next().unwrap();
+        assert_eq!(pour.layer, etchline::geometry::CopperLayer::Inner(3));
+        assert_eq!(pour.inner_layer_name.as_deref(), Some("In4"));
+        Ok(())
+    })
+    .unwrap();
+    let six_layer_export = six_layer_engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let six_layer_text =
+        fs::read_to_string(six_layer_export["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(six_layer_text.contains("(layer \"In4.Cu\")"));
+    let unsupported: Value =
+        serde_json::from_slice(&fs::read(inner_preview["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        unsupported["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
     );
     engine
         .call("import", asset(0, "kicad_pcb", &input, false))
