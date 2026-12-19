@@ -965,6 +965,25 @@ fn coupled_differential_pair_route_commits_both_legs_on_a_shared_layer() {
 }
 
 #[test]
+fn failed_coupled_pair_route_discards_both_candidate_legs() {
+    let demo = Demo::new("pair-routing-rollback", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":50,"width_mm":0.25}]),
+    );
+    let project = demo.read();
+    let mut candidate = project.board(2).unwrap().clone();
+    let before = candidate.clone();
+    let unresolved = etchline::router::route(&mut candidate, "route pair BUS").unwrap();
+    assert!(!unresolved.is_empty());
+    assert_eq!(candidate, before);
+    session.close();
+}
+
+#[test]
 fn via_stitching_uses_filled_outer_layers_deterministically_through_cli_and_mcp() {
     fn edits() -> Value {
         json!([
