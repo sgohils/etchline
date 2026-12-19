@@ -58,6 +58,13 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 continue;
             };
             let nets = sheet.nets_for(symbol.reference, pad);
+            if pin.kind == Kind::Input
+                && pin.required
+                && !marked
+                && !nets.iter().any(|net| board.nets[*net].len() > 1)
+            {
+                issues.push(issue("floating_input", &endpoint));
+            }
             if !nets.is_empty() {
                 if marked || pin.kind == Kind::NoConnect {
                     issues.push(issue("connected_no_connect", &endpoint));
@@ -69,7 +76,11 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
             }
             // A one-pin net has a label but does not connect to another endpoint.
-            if pin.required && !marked && !nets.iter().any(|net| board.nets[*net].len() > 1) {
+            if pin.required
+                && pin.kind != Kind::Input
+                && !marked
+                && !nets.iter().any(|net| board.nets[*net].len() > 1)
+            {
                 issues.push(issue("dangling_required_pin", &endpoint));
             }
             pins.insert(endpoint, json!({"pad":pad,"no_connect":marked,"nets":nets}));

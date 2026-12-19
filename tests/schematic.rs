@@ -780,6 +780,54 @@ fn schematic_revisions_and_electrical_errors() {
 }
 
 #[test]
+fn erc_reports_floating_inputs_but_respects_no_connect_and_net_membership() {
+    let run = Run::new("floating-input", false);
+    let engine = Engine::new(run.root.join("floating.etch"), None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"U1","part":"C-0805","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Input test","pins":[
+                {"number":"IN","pad":"1","label":"IN","at":[100,0],"kind":"input","required":true}
+            ]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let inspect = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"erc"}))
+                .unwrap(),
+        )
+    };
+    let has_floating = |report: &Value| {
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "floating_input" && issue["endpoint"] == "U1.IN")
+    };
+    assert!(has_floating(&inspect(1)));
+    apply(
+        &engine,
+        1,
+        json!([{"op":"no_connect","pin":"U1.IN","marked":true}]),
+    );
+    assert!(!has_floating(&inspect(2)));
+    apply(
+        &engine,
+        2,
+        json!([
+            {"op":"no_connect","pin":"U1.IN","marked":false},
+            {"op":"add_component","id":"R1","part":"R-0805","library_revision":1},
+            {"op":"connect_pins","net":"SIGNAL","pins":["U1.IN","R1.1"]}
+        ]),
+    );
+    assert!(!has_floating(&inspect(3)));
+}
+
+#[test]
 fn changed_assignments_require_route_resolution() {
     let run = Run::new("stale", false);
     let file = run.root.join("stale.etch");
