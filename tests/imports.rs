@@ -582,6 +582,58 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .len(),
         2
     );
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let exported_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let exported_text = fs::read_to_string(exported_path).unwrap();
+    assert!(exported_text.contains("(zone (net 1) (net_name \"GND\")"));
+    assert!(exported_text.contains("(connect_pads (clearance 0.25))"));
+    assert!(exported_text.contains("(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.25))"));
+    let repeated = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    assert_eq!(
+        fs::read(exported_path).unwrap(),
+        fs::read(repeated["kicad_pcb"].as_str().unwrap()).unwrap()
+    );
+    let cli_artifacts = dir.0.join("cli-artifacts");
+    let cli_output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "export",
+            project.to_str().unwrap(),
+            "1",
+            cli_artifacts.to_str().unwrap(),
+            "--kicad",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_output.stderr)
+    );
+    let cli_result: Value = serde_json::from_slice(&cli_output.stdout).unwrap();
+    assert_eq!(
+        fs::read(exported_path).unwrap(),
+        fs::read(cli_result["kicad_pcb"].as_str().unwrap()).unwrap()
+    );
+    let round_trip_project = dir.0.join("round-trip.etch");
+    let round_trip = Engine::new(&round_trip_project, None);
+    round_trip
+        .call("import", asset(0, "kicad_pcb", exported_path, false))
+        .unwrap();
+    with_project(&round_trip_project, false, |project| {
+        let board = project.board(1)?;
+        let pour = board.pours.values().next().unwrap();
+        assert_eq!(pour.net, "GND");
+        assert_eq!(pour.layer, Side::Top);
+        assert_eq!(pour.connection, etchline::pour::Connection::Thermal);
+        assert_eq!(pour.thermal_gap, Some(300));
+        assert_eq!(pour.spoke_width, Some(250));
+        Ok(())
+    })
+    .unwrap();
     let solid_source = source
         .replace(
             "(connect_pads (clearance 0.25))",

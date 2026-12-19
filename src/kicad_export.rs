@@ -2,21 +2,108 @@ mod footprint;
 
 use crate::model::{Assembly, Board, Footprint, PadSpec, Result, Side, SilkLine, TrackLayer};
 use crate::parts;
+use crate::pour::{Connection, Pour, ThermalSpokes};
 use crate::project::publish_atomic;
 use footprint::{Frame, artwork, coordinates, copper, mm, quoted, silk};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{Cursor, Write as _};
 use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
+fn zone_uuid(id: &str, layer: Side) -> String {
+    let digest = Sha256::digest(format!("etchline-kicad-zone:{id}:{layer:?}"));
+    let mut bytes = [0_u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x50;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        bytes[0],
+        bytes[1],
+        bytes[2],
+        bytes[3],
+        bytes[4],
+        bytes[5],
+        bytes[6],
+        bytes[7],
+        bytes[8],
+        bytes[9],
+        bytes[10],
+        bytes[11],
+        bytes[12],
+        bytes[13],
+        bytes[14],
+        bytes[15]
+    )
+}
+
+fn write_zone(
+    out: &mut String,
+    id: &str,
+    pour: &Pour,
+    board: &Board,
+    nets: &BTreeMap<&str, usize>,
+) -> Result<()> {
+    let net = nets
+        .get(pour.net.as_str())
+        .ok_or("copper zone net is not declared")?;
+    let layer = copper(pour.layer);
+    let clearance = pour
+        .clearance_um
+        .unwrap_or(0)
+        .max(board.copper_clearance(Some(&pour.net), None) as i32);
+    let mut points = pour.polygon.clone().unwrap_or_else(|| {
+        [
+            pour.bounds.min,
+            [pour.bounds.max[0], pour.bounds.min[1]],
+            pour.bounds.max,
+            [pour.bounds.min[0], pour.bounds.max[1]],
+        ]
+        .to_vec()
+    });
+    if points.first() == points.last() {
+        points.pop();
+    }
+    write!(
+        out,
+        "  (zone (net {net}) (net_name {}) (layer \"{layer}\") (uuid {}) (name {}) (hatch edge 0.5) (priority {})",
+        quoted(&pour.net),
+        zone_uuid(id, pour.layer),
+        quoted(id),
+        pour.priority
+    )?;
+    match pour.connection {
+        Connection::Solid => {
+            write!(out, " (connect_pads yes (clearance {}))", mm(clearance))?;
+            out.push_str(" (fill yes)");
+        }
+        Connection::Thermal => {
+            let gap = pour.thermal_gap.ok_or("thermal pour has no thermal gap")?;
+            let width = pour.spoke_width.ok_or("thermal pour has no spoke width")?;
+            write!(out, " (connect_pads (clearance {}))", mm(clearance))?;
+            write!(
+                out,
+                " (min_thickness {}) (fill yes (thermal_gap {}) (thermal_bridge_width {}))",
+                mm(board.net_rules(&pour.net).trace_width),
+                mm(gap),
+                mm(width)
+            )?;
+        }
+    }
+    out.push_str(" (polygon (pts");
+    for point in points {
+        write!(out, " (xy {})", coordinates(point))?;
+    }
+    out.push_str(")))\n");
+    Ok(())
+}
+
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
-    }
-    if board.pour.is_some() || !board.pours.is_empty() {
-        return Err("KiCad board export cannot preserve Etchline's copper pour and fill".into());
     }
     if !board.stale_routes.is_empty() {
         return Err("resolve stale routes before exporting a KiCad board".into());
@@ -80,6 +167,25 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         "Native schematics, routing rules, and assembly variants are outside KiCad board export."
             .to_owned(),
     ];
+    let pours = board
+        .pour
+        .iter()
+        .map(|pour| ("legacy", pour))
+        .chain(board.pours.iter().map(|(id, pour)| (id.as_str(), pour)));
+    for (id, pour) in pours {
+        write_zone(&mut out, id, pour, board, &nets)?;
+        omissions.push(format!(
+            "Copper zone {id} fill is recalculated by KiCad and may differ from Etchline's resolved fill."
+        ));
+        if pour
+            .thermal_spokes
+            .is_some_and(|mode| mode != ThermalSpokes::AxisAligned)
+        {
+            omissions.push(format!(
+                "Copper zone {id} thermal spoke orientation is not preserved by KiCad."
+            ));
+        }
+    }
     let mut consumed_holes = BTreeSet::new();
     for (reference, component) in &board.components {
         let frame = Frame {
