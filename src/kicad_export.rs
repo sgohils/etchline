@@ -133,6 +133,56 @@ fn write_zone(
     Ok(())
 }
 
+fn write_keepout_zone(
+    out: &mut String,
+    id: &str,
+    keepout: &crate::model::Keepout,
+    board: &Board,
+) -> Result<()> {
+    let restrictions = keepout.restrictions();
+    let options = [
+        ("tracks", restrictions.tracks),
+        ("vias", restrictions.vias),
+        ("pads", restrictions.pads),
+        ("copperpour", restrictions.pours),
+        ("footprints", restrictions.components),
+    ];
+    for layer_index in 0..board.inner_copper_layers.len() + 2 {
+        let layer = kicad_copper_layer(layer_index, board.inner_copper_layers.len());
+        let identity = match layer_index {
+            0 => "Top".to_owned(),
+            index if index == board.inner_copper_layers.len() + 1 => "Bottom".to_owned(),
+            index => format!("Inner({})", index - 1),
+        };
+        write!(
+            out,
+            "  (zone (net 0) (net_name \"\") (layer \"{layer}\") (uuid {}) (name {}) (keepout",
+            zone_uuid(id, &format!("Keepout({identity})")),
+            quoted(id)
+        )?;
+        for (name, blocked) in options {
+            write!(
+                out,
+                " ({name} {})",
+                if blocked { "not_allowed" } else { "allowed" }
+            )?;
+        }
+        out.push_str(") (fill yes (thermal_gap 0.25) (thermal_bridge_width 0.25))");
+        for mut contour in keepout.contours() {
+            if contour.first() == contour.last() {
+                contour.pop();
+            }
+            out.push_str(" (polygon (pts");
+            for point in contour {
+                write!(out, " (xy {})", coordinates(point))?;
+            }
+            out.push_str("))");
+        }
+        out.push_str(")\n");
+    }
+    Ok(())
+}
+
 fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usize>) -> Result<()> {
     let resolved_names = board.resolved_net_names();
     let classes = std::iter::once(("Default", &crate::rules::DEFAULT_CLASS)).chain(
@@ -268,6 +318,9 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 "Copper zone {id} thermal spoke orientation is not preserved by KiCad."
             ));
         }
+    }
+    for (id, keepout) in &board.keepouts {
+        write_keepout_zone(&mut out, id, keepout, board)?;
     }
     let mut consumed_holes = BTreeSet::new();
     for (reference, component) in &board.components {
@@ -512,9 +565,6 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     }
     out.push_str(")\n");
     publish_atomic(path, |writer| Ok(writer.write_all(out.as_bytes())?))?;
-    if !board.keepouts.is_empty() {
-        omissions.push("Etchline routing keepouts are absent from the KiCad board.".to_owned());
-    }
     if !board.locked_components.is_empty() {
         omissions
             .push("Etchline component placement locks are absent from the KiCad board.".to_owned());

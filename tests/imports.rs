@@ -1657,6 +1657,46 @@ fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
         Ok(())
     })
     .unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let board_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let exported_text = fs::read_to_string(board_path).unwrap();
+    assert_eq!(exported_text.matches("(net 0) (net_name \"\")").count(), 2);
+    assert!(exported_text.contains("(keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))"));
+    assert!(
+        !exported["omissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("keepout"))
+    );
+    let round_trip = dir.0.join("keepout-round-trip.etch");
+    let round_trip_engine = Engine::new(&round_trip, None);
+    let round_trip_preview = round_trip_engine
+        .call("import", asset(0, "kicad_pcb", board_path, true))
+        .unwrap();
+    let round_trip_report: Value =
+        serde_json::from_slice(&fs::read(round_trip_preview["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        round_trip_preview["ready"], true,
+        "{round_trip_preview}: {}",
+        round_trip_report["preview"]["unsupported_geometry"]
+    );
+    round_trip_engine
+        .call("import", asset(0, "kicad_pcb", board_path, false))
+        .unwrap();
+    with_project(&project, false, |before| {
+        with_project(&round_trip, false, |after| {
+            assert_eq!(
+                before.board(1)?.keepouts.values().next(),
+                after.board(1)?.keepouts.values().next()
+            );
+            Ok(())
+        })
+    })
+    .unwrap();
 
     let top_only = dir.asset(
         "scoped-keepout.kicad_pcb",
