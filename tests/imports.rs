@@ -605,6 +605,34 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
 }
 
 #[test]
+fn kicad_board_import_mirrors_bottom_trapezoid_pad_geometry() {
+    let dir = Workspace::new();
+    let source_text = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source_text = source_text.replace(
+        "(pad \"1\" smd rect (at 0 0 90) (size 1.7 0.8)",
+        "(pad \"1\" smd trapezoid (at 0 0 90) (size 1.7 0.8) (rect_delta 0.3 0)",
+    );
+    let source = dir.asset("bottom-trapezoid.kicad_pcb", &source_text);
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &source, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    engine
+        .call("import", asset(0, "kicad_pcb", &source, false))
+        .unwrap();
+
+    with_project(&project, false, |project| {
+        let pad = &project.board(1)?.components["U1"].pads["1"];
+        assert_eq!(pad.side, Side::Bottom);
+        assert_eq!(pad.shape.unwrap().trapezoid_delta, Some([-300, 0]));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn imports_nonplated_oval_drills_as_placed_mechanical_slots_through_cli_and_mcp() {
     let dir = Workspace::new();
     let source = dir.asset(
