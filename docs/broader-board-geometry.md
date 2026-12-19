@@ -28,11 +28,11 @@ The output contains the MCP request and response transcript `mcp.jsonl` and sepa
 | PNG, SVG previews | Outlines and cutout openings, shaped lands, round drills, and slots. The bottom view mirrors the display. |
 | GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
 | Experimental STEP | Bare substrate with polygon profiles, cutouts, circular bores, and straight plated or non-plated slots. The exporter returns an explicit error for assembly or native board-edge arcs. |
-| KiCad board export | Straight `Edge.Cuts` lines and exact circular outer arcs. Supported circular cutouts use the same KiCad arc representation. |
+| KiCad board export | Straight `Edge.Cuts` lines, exact circular outer arcs, and supported board-level non-plated capsule slots. Supported circular cutouts use the same KiCad arc representation. |
 
 ### Non-plated board slots
 
-Use a `board_slot` edit with an ID and `slot` containing its center, width, end-to-end length and optional clockwise rotation. For example, `{"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}}` adds a 4 mm long slot with a 0.8 mm tool width. CLI batches and MCP apply use the same object. The opening participates in clearance checks, routing and pours. Non-plated slots export in the non-plated drill program and as openings in supported meshes. KiCad export still reports this slot mapping as unsupported; experimental STEP emits analytic capsule bores for straight slots.
+Use a `board_slot` edit with an ID and `slot` containing its center, width, end-to-end length and optional clockwise rotation. For example, `{"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}}` adds a 4 mm long slot with a 0.8 mm tool width. CLI batches and MCP apply use the same object. The opening participates in clearance checks, routing and pours. Non-plated slots export in the non-plated drill program, as supported Edge.Cuts capsule contours in KiCad, and as openings in supported meshes. KiCad Edge.Cuts carries no plating metadata, so imported Edge.Cuts slots are assumed non-plated. Experimental STEP emits analytic capsule bores for straight slots.
 
 ### Native outer arcs
 

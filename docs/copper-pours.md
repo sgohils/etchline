@@ -20,7 +20,7 @@ The fill is clipped to the board edge setback and cut back from rectangular and 
 
 Use `inspect PROJECT [REVISION] --pour` or the MCP `pour` view for filled contours, connected pads, thermal spoke counts, and the bounds and area of discarded islands. Named-pour reports include a `fills` map keyed by pour ID and a per-pour summary; the top-level `fill` remains the combined connectivity view. The PNG, SVG, DRC, and Gerber copper layers use the same contours. Gerber uses dark regions, splitting filled areas around openings into triangles so the openings stay clear without erasing existing copper. A failed fill produces a revision-specific reason in the pour and DRC reports and a draft fabrication ZIP.
 
-Polygon regions and their cutouts are clipped to board edges before obstacle and island processing. Gerber triangulates holes deterministically. KiCad board export currently reports cutout-bearing pours as unsupported rather than dropping the holes. Round clearances use conservative polygon bounds on the micrometer grid. Minimum web width and impedance require separate review. Pour previews use the PNG and SVG board views.
+Polygon regions and their cutouts are clipped to board edges before obstacle and island processing. Gerber triangulates holes deterministically. KiCad board export writes supported pour contours and cutout rings as deterministic zone polygons; vendor-specific fill behavior remains omitted and diagnosed. Round clearances use conservative polygon bounds on the micrometer grid. Minimum web width and impedance require separate review. Pour previews use the PNG and SVG board views.
 
 ## Reproduce verification
 

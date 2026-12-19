@@ -103,7 +103,7 @@ KiCad keepout zones are currently rejected because Etchline keepouts do not repr
 
 ## Phase 14 — Stencil manufacturability checks
 
-Stencil generation already exports mask/paste openings and DFM can check aperture area ratio when thickness is supplied. It does not yet check configurable stencil thickness or minimum spacing between apertures. Keep checks opt-in and label all manufacturer-profile values as informational.
+Stencil generation already exports mask/paste openings. The opt-in minimum paste web check reports spacing between resolved apertures; configurable stencil-thickness checks remain absent. Keep checks opt-in and label all manufacturer-profile values as informational.
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
