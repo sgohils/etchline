@@ -333,6 +333,19 @@ fn kicad_offset_circular_drills_round_trip_through_placement_and_export() {
         Ok(())
     })
     .unwrap();
+    let pad_report = engine
+        .call("inspect", json!({"revision":2,"view":"pads"}))
+        .unwrap();
+    let pad_report: Value =
+        serde_json::from_slice(&fs::read(pad_report["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        pad_report["pads"]["J1.1"]["drill_offset_um"],
+        json!([200, -100])
+    );
+    assert_eq!(
+        pad_report["pads"]["J1.1"]["drill_center_um"],
+        json!([10200, 9900])
+    );
     let result = engine
         .call("export", json!({"revision":2,"format":"kicad_pcb"}))
         .unwrap();

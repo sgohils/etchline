@@ -495,6 +495,11 @@ pub(crate) fn inspect(board: &Board) -> Value {
                 if let Some(shape) = pad.shape {
                     details["land_um"] = json!({"center":pad.a,"shape":shape});
                 }
+                if let Some(offset) = pad.drill_offset {
+                    details["drill_offset_um"] = json!(offset);
+                    details["drill_center_um"] =
+                        json!([pad.a[0] + offset[0], pad.a[1] + offset[1]]);
+                }
                 if let Some(slot) = pad.slot {
                     details["slot_um"] = json!({"geometry":slot,"ends":slot.ends(),"plated":true});
                 }
