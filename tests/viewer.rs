@@ -89,6 +89,7 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(page.starts_with("HTTP/1.1 200 OK"));
     assert!(page.contains("Content-Security-Policy:"));
+    assert!(page.contains("setInterval(refreshHistory,2000)"));
     assert!(page.contains("Local viewer"));
 
     let svg = request(
@@ -155,6 +156,21 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(history.starts_with("HTTP/1.1 200 OK"));
     assert!(history.contains("\"head\":3"));
+    Engine::new(work.project(), None)
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[{"op":"set_board_thickness","thickness_mm":2.0}]}),
+        )
+        .unwrap();
+    let updated_history = request(
+        url,
+        &format!(
+            "GET /history.json HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(updated_history.contains("Cache-Control: no-store"));
+    assert!(updated_history.contains("\"head\":4"));
     let copper_diff = request(
         url,
         &format!(
