@@ -45,6 +45,12 @@ impl Workspace {
                 ]}),
             )
             .unwrap();
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[{"op":"set_copper_layers","inner":["plane"]}]}),
+            )
+            .unwrap();
     }
 }
 
@@ -113,6 +119,32 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
         ),
     );
     assert!(unknown_sheet.starts_with("HTTP/1.1 404 Not Found"));
+
+    let layers = request(
+        url,
+        &format!(
+            "GET /layers.json HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(layers.contains("[\"top\",\"plane\",\"bottom\"]"));
+    let inner_copper = request(
+        url,
+        &format!(
+            "GET /copper.svg?layer=plane HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(inner_copper.starts_with("HTTP/1.1 200 OK"));
+    assert!(inner_copper.contains("data-view=\"plane\""));
+    let invalid_layer = request(
+        url,
+        &format!(
+            "GET /copper.svg?layer=../secret HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(invalid_layer.starts_with("HTTP/1.1 404 Not Found"));
 
     let bad_host = request(url, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n");
     assert!(bad_host.starts_with("HTTP/1.1 403 Forbidden"));
