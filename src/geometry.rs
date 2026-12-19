@@ -151,6 +151,7 @@ impl Copper {
 pub struct Item<'a> {
     pub id: String,
     pub net: Option<&'a str>,
+    pub net_identity: Option<String>,
     pub copper: Copper,
     pub drill: Option<i32>,
     pub drill_offset: Option<crate::model::Point>,
@@ -192,6 +193,7 @@ pub(crate) fn pad_copper(pad: &Pad) -> Copper {
 }
 
 pub fn items(board: &Board) -> Vec<Item<'_>> {
+    let resolved = board.resolved_net_names();
     let assignments: BTreeMap<_, _> = board
         .nets
         .iter()
@@ -203,6 +205,10 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             let id = format!("{component}.{pin}");
             result.push(Item {
                 net: assignments.get(id.as_str()).copied(),
+                net_identity: assignments
+                    .get(id.as_str())
+                    .and_then(|net| resolved.get(*net))
+                    .cloned(),
                 id,
                 copper: pad_copper(pad),
                 drill: pad.drill,
@@ -239,6 +245,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             result.push(Item {
                 id: format!("track/{id}"),
                 net: Some(&track.net),
+                net_identity: resolved.get(&track.net).cloned(),
                 copper: Copper {
                     land: None,
                     a: chord[0],
@@ -255,6 +262,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
     result.extend(board.vias.iter().map(|(id, via)| Item {
         id: format!("via/{id}"),
         net: Some(&via.net),
+        net_identity: resolved.get(&via.net).cloned(),
         copper: Copper {
             land: None,
             a: via.at,
@@ -479,8 +487,8 @@ impl Connectivity {
         };
         for (i, first) in items.iter().enumerate() {
             for (j, second) in items[..i].iter().enumerate() {
-                if first.net.is_some()
-                    && first.net == second.net
+                if first.net_identity.is_some()
+                    && first.net_identity == second.net_identity
                     && first.copper.layers_overlap(&second.copper)
                     && first.copper.near(&second.copper, 0.0)
                     && first.copper.gap(&second.copper) <= 1e-7
@@ -560,6 +568,12 @@ pub(crate) fn check_snapshot(
     fill: Option<&crate::pour::Fill>,
 ) -> Vec<Issue> {
     let connectivity = Connectivity::with_fill(items, fill);
+    let resolved_names = board.resolved_net_names();
+    let net_rules: BTreeMap<_, _> = board
+        .nets
+        .keys()
+        .map(|net| (net.as_str(), board.net_rules_resolved(net, &resolved_names)))
+        .collect();
     let mut issues = Vec::new();
     let mut pair_spacing_issues = Vec::new();
     let failed_pour = fill
@@ -676,7 +690,8 @@ pub(crate) fn check_snapshot(
         }
         let rules = first
             .net
-            .map_or(crate::rules::DEFAULT_CLASS, |net| board.net_rules(net));
+            .and_then(|net| net_rules.get(net).copied())
+            .unwrap_or(crate::rules::DEFAULT_CLASS);
         if first.id.starts_with("track/")
             && board
                 .tracks
@@ -727,14 +742,15 @@ pub(crate) fn check_snapshot(
                     vec![first.id.clone(), second.id.clone()],
                 );
             }
-            let clearance = board.copper_clearance(first.net, second.net);
-            if (first.net.is_none() || first.net != second.net)
+            let clearance = board.copper_clearance_resolved(first.net, second.net, &resolved_names);
+            if (first.net_identity.is_none() || first.net_identity != second.net_identity)
                 && copper.layers_overlap(&second.copper)
                 && copper.near(&second.copper, clearance)
             {
                 let gap = copper.gap(&second.copper);
                 if let (Some(first_net), Some(second_net)) = (first.net, second.net)
-                    && let Some((pair_id, spacing)) = board.paired_spacing(first_net, second_net)
+                    && let Some((pair_id, spacing)) =
+                        board.paired_spacing_resolved(first_net, second_net, &resolved_names)
                     && gap < f64::from(spacing) - 1e-7
                 {
                     pair_spacing_issues.push(Issue {
@@ -761,7 +777,7 @@ pub(crate) fn check_snapshot(
             }
         }
     }
-    for (net, pads) in &board.nets {
+    for (net, pads) in &board.resolved_nets() {
         let unavailable: Vec<_> = board.unavailable_pads(pads).cloned().collect();
         if !unavailable.is_empty() {
             add("missing_board_pad", Some(net), unavailable);
@@ -808,4 +824,52 @@ pub(crate) fn check_snapshot(
         }
     });
     issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unassigned_copper_on_disjoint_layers_skips_clearance_check() {
+        let board = Board::default();
+        let items = [
+            Item {
+                id: "unassigned-pad".into(),
+                net: None,
+                net_identity: None,
+                copper: Copper {
+                    land: None,
+                    a: [10_000, 10_000],
+                    b: [10_000, 10_000],
+                    radius: 500.0,
+                    layers: LayerSet::Single(CopperLayer::Top),
+                },
+                drill: None,
+                drill_offset: None,
+                slot: None,
+            },
+            Item {
+                id: "inner-track".into(),
+                net: Some("SIGNAL"),
+                net_identity: Some("SIGNAL".into()),
+                copper: Copper {
+                    land: None,
+                    a: [10_000, 10_000],
+                    b: [11_000, 10_000],
+                    radius: 100.0,
+                    layers: LayerSet::Single(CopperLayer::Inner(0)),
+                },
+                drill: None,
+                drill_offset: None,
+                slot: None,
+            },
+        ];
+        let issues = check_snapshot(&board, &[], &items, None);
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| { issue.code == "clearance" || issue.code == "short" })
+        );
+    }
 }

@@ -26,6 +26,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     ports: BTreeMap<String, BTreeMap<String, Port>>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    bindings: BTreeSet<PortBinding>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     power_flags: BTreeSet<String>,
 }
 
@@ -42,6 +44,13 @@ pub enum PortDirection {
 struct Port {
     net: String,
     direction: PortDirection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PortBinding {
+    child_sheet: String,
+    port_name: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -206,6 +215,39 @@ impl Schematic {
         self == &Self::default()
     }
 
+    pub(crate) fn has_bindings(&self) -> bool {
+        !self.bindings.is_empty()
+    }
+
+    pub(crate) fn resolved_net_names(
+        &self,
+        nets: &BTreeMap<String, BTreeSet<String>>,
+    ) -> BTreeMap<String, String> {
+        let mut parents = nets
+            .keys()
+            .map(|net| (net.clone(), net.clone()))
+            .collect::<BTreeMap<_, _>>();
+        for binding in &self.bindings {
+            let child = &binding.child_sheet;
+            let parent = self.sheet_parents.get(child).map_or("root", String::as_str);
+            let Some(child_ports) = self.ports.get(child) else {
+                continue;
+            };
+            let Some(parent_ports) = self.ports.get(parent) else {
+                continue;
+            };
+            if let (Some(parent_port), Some(child_port)) = (
+                parent_ports.get(&binding.port_name),
+                child_ports.get(&binding.port_name),
+            ) {
+                union_net_names(&mut parents, &parent_port.net, &child_port.net);
+            }
+        }
+        nets.keys()
+            .map(|net| (net.clone(), net_root(&mut parents, net)))
+            .collect()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
@@ -247,10 +289,86 @@ impl Schematic {
                 board.require_net(&port.net)?;
             }
         }
+        for binding in &self.bindings {
+            let child = &binding.child_sheet;
+            if child == "root" || !self.sheets.contains_key(child) {
+                return Err(format!("unknown or reserved binding sheet {child:?}").into());
+            }
+            let parent = self.sheet_parents.get(child).map_or("root", String::as_str);
+            if !self
+                .ports
+                .get(parent)
+                .is_some_and(|ports| ports.contains_key(&binding.port_name))
+                || !self
+                    .ports
+                    .get(child)
+                    .is_some_and(|ports| ports.contains_key(&binding.port_name))
+            {
+                return Err(format!(
+                    "invalid schematic port binding {child}/{}",
+                    binding.port_name
+                )
+                .into());
+            }
+        }
+        let resolved = self.resolved_net_names(&board.nets);
+        let mut members = BTreeMap::<&str, Vec<&str>>::new();
+        for (net, root) in &resolved {
+            members.entry(root).or_default().push(net);
+        }
+        for names in members.values().filter(|names| names.len() > 1) {
+            let first = names[0];
+            if names.iter().skip(1).any(|net| {
+                board.net_assignments.get(first) != board.net_assignments.get(*net)
+                    || board.via_spans.get(first) != board.via_spans.get(*net)
+                    || board.net_via_tenting.get(first) != board.net_via_tenting.get(*net)
+            }) {
+                return Err(format!(
+                    "bound nets {:?} have conflicting net classes, via spans, or tenting rules",
+                    names
+                )
+                .into());
+            }
+        }
+        for pair in board.differential_pairs.values() {
+            if resolved.get(&pair.nets[0]) == resolved.get(&pair.nets[1]) {
+                return Err(format!(
+                    "schematic binding joins both nets of differential pair {:?}",
+                    pair.nets
+                )
+                .into());
+            }
+        }
         for net in &self.power_flags {
             board.require_net(net)?;
         }
         Ok(())
+    }
+}
+
+fn net_root(parents: &mut BTreeMap<String, String>, net: &str) -> String {
+    let parent = parents.get(net).cloned().unwrap_or_else(|| net.to_owned());
+    if parent == net {
+        return parent;
+    }
+    let root = net_root(parents, &parent);
+    parents.insert(net.to_owned(), root.clone());
+    root
+}
+
+fn union_net_names(parents: &mut BTreeMap<String, String>, first: &str, second: &str) {
+    if !parents.contains_key(first) || !parents.contains_key(second) {
+        return;
+    }
+    let first_root = net_root(parents, first);
+    let second_root = net_root(parents, second);
+    if first_root != second_root {
+        let (root, child) = if first_root < second_root {
+            (first_root, second_root)
+        } else {
+            (second_root, first_root)
+        };
+        parents.insert(child, root);
     }
 }
 
@@ -312,6 +430,7 @@ pub(crate) fn set_sheet_parent(board: &mut Board, id: &str, parent: &str) -> Res
             .get(ancestor)
             .map_or("root", String::as_str);
     }
+    let before = board.resolved_net_names();
     if parent == "root" {
         board.schematic.sheet_parents.remove(id);
     } else {
@@ -320,6 +439,7 @@ pub(crate) fn set_sheet_parent(board: &mut Board, id: &str, parent: &str) -> Res
             .sheet_parents
             .insert(id.into(), parent.into());
     }
+    invalidate_changed_routes(board, before);
     Ok(())
 }
 
@@ -350,6 +470,7 @@ pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
         return Err(format!("schematic sheet {id:?} still has declared ports").into());
     }
     board.schematic.sheets.remove(id);
+    board.schematic.sheet_parents.remove(id);
     Ok(())
 }
 
@@ -381,16 +502,19 @@ pub(crate) fn put_port(
     }
     id(&name)?;
     board.require_net(&net)?;
+    let before = board.resolved_net_names();
     board
         .schematic
         .ports
         .entry(sheet)
         .or_default()
         .insert(name, Port { net, direction });
+    invalidate_changed_routes(board, before);
     Ok(())
 }
 
 pub(crate) fn delete_port(board: &mut Board, sheet: &str, name: &str) -> Result<()> {
+    let before = board.resolved_net_names();
     let ports = board
         .schematic
         .ports
@@ -402,7 +526,83 @@ pub(crate) fn delete_port(board: &mut Board, sheet: &str, name: &str) -> Result<
     if ports.is_empty() {
         board.schematic.ports.remove(sheet);
     }
+    invalidate_changed_routes(board, before);
     Ok(())
+}
+
+pub(crate) fn bind_port(board: &mut Board, child_sheet: String, port_name: String) -> Result<()> {
+    if child_sheet == "root" || !board.schematic.sheets.contains_key(&child_sheet) {
+        return Err(format!("unknown or reserved schematic sheet {child_sheet:?}").into());
+    }
+    let parent = board
+        .schematic
+        .sheet_parents
+        .get(&child_sheet)
+        .map_or("root", String::as_str);
+    if !board
+        .schematic
+        .ports
+        .get(parent)
+        .is_some_and(|ports| ports.contains_key(&port_name))
+        || !board
+            .schematic
+            .ports
+            .get(&child_sheet)
+            .is_some_and(|ports| ports.contains_key(&port_name))
+    {
+        return Err(format!(
+            "port {port_name:?} must exist on parent {parent:?} and child {child_sheet:?}"
+        )
+        .into());
+    }
+    let before = board.resolved_net_names();
+    let binding = PortBinding {
+        child_sheet,
+        port_name,
+    };
+    if !board.schematic.bindings.insert(binding.clone()) {
+        return Err(format!(
+            "schematic port binding {}/{} already exists",
+            binding.child_sheet, binding.port_name
+        )
+        .into());
+    }
+    invalidate_changed_routes(board, before);
+    Ok(())
+}
+
+pub(crate) fn unbind_port(board: &mut Board, child_sheet: &str, port_name: &str) -> Result<()> {
+    let before = board.resolved_net_names();
+    if !board.schematic.bindings.remove(&PortBinding {
+        child_sheet: child_sheet.into(),
+        port_name: port_name.into(),
+    }) {
+        return Err(format!("unknown schematic port binding {child_sheet}/{port_name}").into());
+    }
+    invalidate_changed_routes(board, before);
+    Ok(())
+}
+
+fn invalidate_changed_routes(board: &mut Board, before: BTreeMap<String, String>) {
+    let after = board.resolved_net_names();
+    let changed: BTreeSet<_> = board
+        .nets
+        .keys()
+        .filter(|net| before.get(*net) != after.get(*net))
+        .flat_map(|net| {
+            [before.get(net), after.get(net)]
+                .into_iter()
+                .flatten()
+                .cloned()
+        })
+        .collect();
+    for net in board.nets.keys() {
+        if before.get(net).is_some_and(|root| changed.contains(root))
+            || after.get(net).is_some_and(|root| changed.contains(root))
+        {
+            board.stale_routes.insert(net.clone());
+        }
+    }
 }
 
 pub(crate) fn power_flag(board: &mut Board, net: &str, enabled: bool) -> Result<()> {

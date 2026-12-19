@@ -1006,9 +1006,14 @@ fn sheet_ports_report_net_and_direction_mismatches() {
             {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
             {"op":"connect_pins","net":"VBUS","pins":["C1.1","C1.2"]},
             {"op":"connect_pins","net":"GND","pins":["C2.1","C2.2"]},
+            {"op":"track","id":"vbus-route","net":"VBUS","side":"top","from":[5,5],"to":[8,5],"width":0.25},
+            {"op":"track","id":"gnd-route","net":"GND","side":"top","from":[5,8],"to":[8,8],"width":0.25},
             {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"add_schematic_sheet","id":"regulator","name":"Regulator"},
+            {"op":"set_schematic_sheet_parent","id":"regulator","parent":"power"},
             {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
-            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"}
+            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"},
+            {"op":"schematic_port","sheet":"regulator","name":"SUPPLY","net":"VBUS","direction":"output"}
         ]),
     );
     let inspect = |revision| {
@@ -1059,18 +1064,19 @@ fn sheet_ports_report_net_and_direction_mismatches() {
     apply(
         &engine,
         1,
-        json!([{"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"GND","direction":"input"}]),
+        json!([
+            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"GND","direction":"input"},
+        ]),
     );
     let all = inspect(2);
+    let historical = inspect(1);
+    assert_eq!(historical["net_groups"]["VBUS"], json!(["C1.1", "C1.2"]));
+    assert_eq!(all["net_groups"]["VBUS"], json!(["C1.1", "C1.2"]));
+    assert_eq!(all["net_groups"]["GND"], json!(["C2.1", "C2.2"]));
     assert!(
         codes(&all)
             .iter()
             .any(|code| code == "sheet_port_net_mismatch")
-    );
-    assert!(
-        !codes(&all)
-            .iter()
-            .any(|code| code == "sheet_port_direction_mismatch")
     );
     let selected = report(
         &engine
@@ -1099,7 +1105,11 @@ fn sheet_ports_report_net_and_direction_mismatches() {
     apply(
         &engine,
         3,
-        json!([{"op":"delete_schematic_port","sheet":"root","name":"SUPPLY"}]),
+        json!([
+            {"op":"delete_schematic_port","sheet":"regulator","name":"SUPPLY"},
+            {"op":"delete_schematic_sheet","id":"regulator"},
+            {"op":"delete_schematic_port","sheet":"root","name":"SUPPLY"}
+        ]),
     );
     assert!(
         codes(&inspect(4))
@@ -1122,6 +1132,211 @@ fn sheet_ports_report_net_and_direction_mismatches() {
     assert!(engine
         .call("apply", json!({"revision":4,"edits":[{"op":"disconnect_pins","net":"GND","pins":["C2.1","C2.2"]}]}))
         .is_err());
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+#[test]
+fn explicit_nested_port_bindings_resolve_across_engine_cli_and_mcp() {
+    let run = Run::new("resolved-port-bindings", false);
+    let source = run.root.join("source.etch");
+    let engine = Engine::new(&source, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"outline","min":[1,1],"max":[20,15]},
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"VBUS","pins":["C1.1","C1.2"]},
+            {"op":"connect_pins","net":"GND","pins":["C2.1","C2.2"]},
+            {"op":"track","id":"vbus-route","net":"VBUS","side":"top","from":[5,5],"to":[8,5],"width":0.25},
+            {"op":"track","id":"gnd-route","net":"GND","side":"top","from":[5,8],"to":[8,8],"width":0.25},
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"add_schematic_sheet","id":"regulator","name":"Regulator"},
+            {"op":"set_schematic_sheet_parent","id":"regulator","parent":"power"},
+            {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
+            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"},
+            {"op":"schematic_port","sheet":"regulator","name":"SUPPLY","net":"VBUS","direction":"output"}
+        ]),
+    );
+    let legacy = fs::read(&source).unwrap();
+    let cli_project = run.root.join("cli.etch");
+    let mcp_project = run.root.join("mcp.etch");
+    fs::write(&cli_project, &legacy).unwrap();
+    fs::write(&mcp_project, &legacy).unwrap();
+    let edits = json!([
+        {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"GND","direction":"input"},
+        {"op":"bind_schematic_port","child_sheet":"power","port_name":"SUPPLY"},
+        {"op":"bind_schematic_port","child_sheet":"regulator","port_name":"SUPPLY"}
+    ]);
+    let engine_apply = engine
+        .call("apply", json!({"revision":1,"edits":edits}))
+        .unwrap();
+    let batch = run.root.join("bind.json");
+    fs::write(&batch, serde_json::to_vec(&edits).unwrap()).unwrap();
+    let cli = Command::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            batch.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_apply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let mut mcp = mcp::Session::spawn(BIN, &mcp_project, &run.root.join("mcp-artifacts"), None);
+    let mcp_apply = mcp.tool("apply", json!({"revision":1,"edits":edits})).0;
+    assert_eq!(engine_apply["revision"], 2);
+    assert_eq!(cli_apply["revision"], engine_apply["revision"]);
+    assert_eq!(mcp_apply["revision"], engine_apply["revision"]);
+
+    let expected = report(
+        &engine
+            .call("inspect", json!({"revision":2,"view":"erc"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        expected["net_groups"]["GND"],
+        json!(["C1.1", "C1.2", "C2.1", "C2.2"])
+    );
+    let nests = report(
+        &engine
+            .call("inspect", json!({"revision":2,"view":"ratsnest"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        nests["nets"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>(),
+        ["GND"]
+    );
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"clear_route","net":"VBUS"},
+                {"op":"clear_route","net":"GND"}
+            ]}),
+        )
+        .unwrap();
+    let kicad = engine
+        .call("export", json!({"revision":3,"format":"kicad_pcb"}))
+        .unwrap();
+    let kicad_text = fs::read_to_string(kicad["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(!kicad_text.contains("\"VBUS\""));
+    assert!(kicad_text.contains("(net 1 \"GND\")"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(&source).unwrap()).unwrap()["format"],
+        7
+    );
+    let cli_inspect = Command::new(BIN)
+        .args(["inspect", cli_project.to_str().unwrap(), "2", "--erc"])
+        .output()
+        .unwrap();
+    assert!(
+        cli_inspect.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_inspect.stderr)
+    );
+    let cli_report = report(&serde_json::from_slice::<Value>(&cli_inspect.stdout).unwrap());
+    let mcp_report = report(&mcp.tool("inspect", json!({"revision":2,"view":"erc"})).0);
+    assert_eq!(cli_report["net_groups"], expected["net_groups"]);
+    assert_eq!(mcp_report["net_groups"], expected["net_groups"]);
+    let rules = report(&engine.call("inspect", json!({"revision":2})).unwrap());
+    assert!(
+        rules["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "stale_route")
+    );
+
+    let invalid = json!([{"op":"bind_schematic_port","child_sheet":"power","port_name":"MISSING"}]);
+    let bad_batch = run.root.join("bad-bind.json");
+    fs::write(&bad_batch, serde_json::to_vec(&invalid).unwrap()).unwrap();
+    let before_cli = fs::read(&cli_project).unwrap();
+    let bad_cli = Command::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "2",
+            bad_batch.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!bad_cli.status.success());
+    assert_eq!(fs::read(&cli_project).unwrap(), before_cli);
+    let before_mcp = fs::read(&mcp_project).unwrap();
+    let (mcp_error, _, _) = mcp.exchange(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":2,"edits":invalid}}),
+    );
+    assert_eq!(mcp_error["isError"], true);
+    assert_eq!(fs::read(&mcp_project).unwrap(), before_mcp);
+    assert_eq!(
+        engine
+            .call("tx", json!({"action":"undo","revision":3}))
+            .unwrap()["revision"],
+        4
+    );
+    assert_eq!(
+        report(
+            &engine
+                .call("inspect", json!({"revision":4,"view":"erc"}))
+                .unwrap()
+        )["net_groups"]["GND"],
+        json!(["C1.1", "C1.2", "C2.1", "C2.2"])
+    );
+    engine
+        .call("tx", json!({"action":"undo","revision":4}))
+        .unwrap();
+    let undone = report(
+        &engine
+            .call("inspect", json!({"revision":5,"view":"erc"}))
+            .unwrap(),
+    );
+    assert_eq!(undone["net_groups"]["VBUS"], json!(["C1.1", "C1.2"]));
+    assert_eq!(undone["net_groups"]["GND"], json!(["C2.1", "C2.2"]));
+    mcp.close();
+}
+
+#[test]
+fn binding_conflicting_net_rules_rolls_back_atomically() {
+    let run = Run::new("binding-rule-conflict", false);
+    let project = run.root.join("conflict.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"A","pins":["C1.1"]},
+            {"op":"connect_pins","net":"B","pins":["C1.2"]},
+            {"op":"net_class","name":"class-a","revision":1,"trace_width":0.25,"clearance":0.2,"via_land":0.8,"via_drill":0.4},
+            {"op":"net_class","name":"class-b","revision":1,"trace_width":0.3,"clearance":0.25,"via_land":0.9,"via_drill":0.45},
+            {"op":"assign_net_class","net":"A","class":"class-a"},
+            {"op":"assign_net_class","net":"B","class":"class-b"},
+            {"op":"add_schematic_sheet","id":"child","name":"Child"},
+            {"op":"schematic_port","sheet":"root","name":"P","net":"A","direction":"output"},
+            {"op":"schematic_port","sheet":"child","name":"P","net":"B","direction":"input"}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"bind_schematic_port","child_sheet":"child","port_name":"P"}]}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("conflicting net classes"));
     assert_eq!(fs::read(&project).unwrap(), before);
 }
 
@@ -1393,7 +1608,7 @@ fn changed_assignments_require_route_resolution() {
         )
         .unwrap();
     assert_eq!(cleared["unresolved"], json!([]));
-    assert!(cleared.get("stale_nets").is_none());
+    assert!(cleared.get("stale_nets").is_none(), "{cleared}");
     assert_eq!(
         engine
             .call("export", json!({"revision":5,"format":"fab"}))

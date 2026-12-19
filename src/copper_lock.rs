@@ -69,9 +69,10 @@ pub(crate) fn clear_for_route(board: &mut Board, net: String, manual: bool) -> R
     if !board.stale_routes.contains(&net) {
         board.require_net(&net)?;
     }
+    let group = board.resolved_net_group(&net);
     let mut retained = Vec::new();
     let mut keep = |kind: &str, id: &str, object_net: &str| {
-        if object_net != net {
+        if !group.contains(object_net) {
             return true;
         }
         let object = format!("{kind}/{id}");
@@ -88,7 +89,9 @@ pub(crate) fn clear_for_route(board: &mut Board, net: String, manual: bool) -> R
         .tracks
         .retain(|id, track| keep("track", id, &track.net));
     board.vias.retain(|id, via| keep("via", id, &via.net));
-    board.stale_routes.remove(&net);
+    for member in group {
+        board.stale_routes.remove(&member);
+    }
     Ok(ClearReport { net, retained })
 }
 
@@ -132,9 +135,10 @@ pub(crate) fn detached(before: &Board, after: &Board) -> Vec<DetachedPad> {
 }
 
 pub(crate) fn on_net(board: &Board, net: &str) -> BTreeSet<String> {
+    let identity = board.resolved_net_names().get(net).cloned();
     items(board)
         .into_iter()
-        .filter(|item| item.net == Some(net) && board.locked_copper.contains(&item.id))
+        .filter(|item| item.net_identity == identity && board.locked_copper.contains(&item.id))
         .map(|item| item.id)
         .collect()
 }

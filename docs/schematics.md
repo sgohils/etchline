@@ -18,8 +18,9 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `add_schematic_sheet`, `rename_schematic_sheet`, `delete_schematic_sheet` | Manage named sheet IDs in the revision history. The legacy root sheet is implicit and cannot be renamed or deleted. A sheet cannot be deleted while symbols, ports, or child sheets remain assigned to it. |
 | `set_schematic_sheet_parent` | Sets a named sheet's parent to `root` or another named sheet. The hierarchy must remain a rooted acyclic tree; a sheet with children cannot be deleted. |
 | `assign_symbol_sheet` | Assigns a component symbol to a saved sheet ID or `root`. Existing projects and unassigned symbols remain on root. |
-| `schematic_port` | Saves a named `input`, `output`, or `bidirectional` port on a sheet. `net` must name an existing board net. Each child port must match a same-named parent port on the same net, with complementary input/output or bidirectional directions. |
+| `schematic_port` | Saves a named `input`, `output`, or `bidirectional` port on a sheet. `net` must name an existing board net. Same-name ports keep local net labels unless explicitly bound. |
 | `delete_schematic_port` | Removes a port by `sheet` and `name`. |
+| `bind_schematic_port`, `unbind_schematic_port` | Connect or disconnect a named child port from its same-named port on its immediate parent. Explicit bindings merge electrical identity while preserving each local net name. A binding must reference existing parent and child ports. Changed bindings mark affected routes stale. |
 | `schematic_power_flag` | Sets `enabled` for an existing `net`. A flag asserts an external power source for ERC and does not change PCB connectivity. |
 | `move_symbol` | `id` and at least one of `at` or `rotation`. Rotation is an absolute clockwise angle in 90° increments. |
 | `move_label` | `pin` and an absolute `at` position. Omit `at` or use `null` to return the label to the pin. |

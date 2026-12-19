@@ -51,7 +51,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 172 | `feat(schematic): connect typed ports across sheets` | Existing sheet ports and ownership | Resolve parent/child bindings into one deterministic board netlist; keep sheet-local names and route invalidation explicit. Test nested connectivity, name collisions, stale routes, undo, and atomic failure. |
+| 172 | `feat(schematic): connect typed ports across sheets` | Existing sheet ports and ownership | **Complete in the resolved-binding implementation.** Explicit parent/child port bindings preserve local net names and resolve one deterministic electrical identity across routing, DRC, pours, ratsnest, ERC, and KiCad export. Project format 7 gates saved bindings. Tests cover nested connectivity, legacy unbound behavior, stale routes, undo, format compatibility, conflicting rules, and atomic failure. |
 | 173 | `feat(schematic): instantiate reusable hierarchical sheets` | 172 | Separate sheet definitions from instances and qualify repeated references and endpoints by stable instance paths. Test repeated blocks, cycles, malformed bindings, and legacy root-only output. |
 | 174 | `feat(schematic): render hierarchical instance navigation` | 173 | Show instance boundaries and links in sheet SVG/viewer with stable selection and diagnostics. Test nested links, missing sheets, and deterministic output. |
 | 175 | `docs(library): publish verified built-in part inventory` | Existing library catalog | **Complete in commit `docs(library): publish verified built-in inventory`.** Maintain the verified inventory and its placement/pin-mapping integration test as built-in families change. |
@@ -79,7 +79,7 @@ Step 172 also needs a net-identity decision. Sheet ports currently point to boar
 | Add a resolved binding layer | Keep sheet-local names and resolve a shared electrical identity for routing, DRC, fabrication, and reports. | Preserves local names, but every net consumer must use the resolver and reports must distinguish local from resolved names. |
 | Require identical global names | Keep current behavior and reject or diagnose mismatched parent/child names. | No model migration; does not provide distinct local net names across sheets. |
 
-**Selected:** Add a resolved binding layer. Preserve sheet-local names while resolving parent/child ports to one electrical identity. Step 172 is unblocked; instance work in step 173 depends on its completed resolver and consumer integration.
+**Selected:** Add a resolved binding layer. Preserve sheet-local names while resolving parent/child ports to one electrical identity. Step 172 is complete; instance work in step 173 depends on its resolver and consumer integration.
 
 Leave license and copyright unchanged. Do not add a license file without the maintainer's SPDX identifier and copyright line.
 

@@ -47,8 +47,13 @@ fn write_zone(
     board: &Board,
     nets: &BTreeMap<&str, usize>,
 ) -> Result<()> {
+    let resolved_name = board
+        .resolved_net_names()
+        .get(&pour.net)
+        .cloned()
+        .unwrap_or_else(|| pour.net.clone());
     let net = nets
-        .get(pour.net.as_str())
+        .get(resolved_name.as_str())
         .ok_or("copper zone net is not declared")?;
     let (layer, identity) = match pour.layer {
         crate::geometry::CopperLayer::Top => (copper(Side::Top).to_owned(), "Top".to_owned()),
@@ -129,6 +134,7 @@ fn write_zone(
 }
 
 fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usize>) -> Result<()> {
+    let resolved_names = board.resolved_net_names();
     let classes = std::iter::once(("Default", &crate::rules::DEFAULT_CLASS)).chain(
         board
             .net_classes
@@ -142,7 +148,7 @@ fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usiz
         } else {
             (class.via_land, class.via_drill)
         };
-        let members = board.nets.keys().filter(|net| {
+        let members = nets.keys().filter(|net| {
             let assigned = board.class_name(net);
             if name == "Default" {
                 assigned == crate::rules::DEFAULT
@@ -160,7 +166,11 @@ fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usiz
             mm(via_drill)
         )?;
         for member in members {
-            if nets.contains_key(member.as_str()) {
+            if resolved_names
+                .get(*member)
+                .is_some_and(|root| root == *member)
+                && nets.contains_key(member)
+            {
                 writeln!(out, "    (add_net {})", quoted(member))?;
             }
         }
@@ -212,9 +222,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
   (net 0 \"\")
 ",
     );
-    let nets: BTreeMap<_, _> = board
-        .nets
-        .keys()
+    let resolved_names = board.resolved_net_names();
+    let electrical_nets = resolved_names.values().cloned().collect::<BTreeSet<_>>();
+    let nets: BTreeMap<_, _> = electrical_nets
+        .iter()
         .enumerate()
         .map(|(index, name)| (name.as_str(), index + 1))
         .collect();
@@ -222,7 +233,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         .nets
         .iter()
         .flat_map(|(name, endpoints)| {
-            let net = (nets[name.as_str()], name.as_str());
+            let canonical = resolved_names
+                .get(name)
+                .map_or(name.as_str(), String::as_str);
+            let net = (nets[canonical], canonical);
             endpoints
                 .iter()
                 .map(move |endpoint| (endpoint.as_str(), net))
@@ -364,9 +378,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 format!("In{}.Cu", index + 1)
             }
         };
-        let net = nets
-            .get(track.net.as_str())
-            .ok_or("track net is not declared")?;
+        let canonical = resolved_names
+            .get(&track.net)
+            .map_or(track.net.as_str(), String::as_str);
+        let net = nets.get(canonical).ok_or("track net is not declared")?;
         let a = coordinates(track.a);
         let b = coordinates(track.b);
         let width = mm(track.width);
@@ -390,9 +405,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         }
     }
     for (name, via) in &board.vias {
-        let net = nets
-            .get(via.net.as_str())
-            .ok_or("via net is not declared")?;
+        let canonical = resolved_names
+            .get(&via.net)
+            .map_or(via.net.as_str(), String::as_str);
+        let net = nets.get(canonical).ok_or("via net is not declared")?;
         let at = coordinates(via.at);
         let size = mm(via.diameter);
         let drill = mm(via.drill);

@@ -15,7 +15,15 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     let mut issues = Vec::new();
     let mut unknown = Vec::new();
     let mut drivers = BTreeMap::<_, Vec<_>>::new();
-    let mut power_inputs = BTreeMap::<&str, Vec<String>>::new();
+    let resolved_names = board.resolved_net_names();
+    let resolved_nets = board.resolved_nets();
+    let connected = |net: &str| {
+        resolved_names
+            .get(net)
+            .and_then(|root| resolved_nets.get(root))
+            .is_some_and(|pads| pads.len() > 1)
+    };
+    let mut power_inputs = BTreeMap::<String, Vec<String>>::new();
     let mut pins = BTreeMap::new();
     for symbol in &sheet.symbols {
         let mut mappings = BTreeMap::<_, usize>::new();
@@ -62,13 +70,17 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             if pin.kind == Kind::Input
                 && pin.required
                 && !marked
-                && !nets.iter().any(|net| board.nets[*net].len() > 1)
+                && !nets.iter().any(|net| connected(net))
             {
                 issues.push(issue("floating_input", &endpoint));
             }
             if pin.kind == Kind::PowerIn {
                 for net in nets {
-                    power_inputs.entry(net).or_default().push(endpoint.clone());
+                    let identity = resolved_names.get(*net).map_or(*net, String::as_str);
+                    power_inputs
+                        .entry(identity.to_owned())
+                        .or_default()
+                        .push(endpoint.clone());
                 }
             }
             if !nets.is_empty() {
@@ -88,7 +100,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             if pin.required
                 && pin.kind != Kind::Input
                 && !marked
-                && !nets.iter().any(|net| board.nets[*net].len() > 1)
+                && !nets.iter().any(|net| connected(net))
             {
                 issues.push(issue("dangling_required_pin", &endpoint));
             }
@@ -146,13 +158,29 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             let endpoint = format!("{}.{pad}", symbol.reference);
             for (net, pads) in &board.nets {
                 if pads.contains(&endpoint) {
-                    power_output_nets.insert(net.as_str());
+                    power_output_nets.insert(
+                        resolved_names
+                            .get(net)
+                            .cloned()
+                            .unwrap_or_else(|| net.clone()),
+                    );
                 }
             }
         }
     }
+    let power_flag_groups: BTreeSet<_> = sheet
+        .data
+        .power_flags
+        .iter()
+        .map(|net| {
+            resolved_names
+                .get(net)
+                .cloned()
+                .unwrap_or_else(|| net.clone())
+        })
+        .collect();
     for (net, pins) in power_inputs {
-        if !power_output_nets.contains(net) && !sheet.data.power_flags.contains(net) {
+        if !power_output_nets.contains(&net) && !power_flag_groups.contains(&net) {
             issues.push(json!({"code":"unpowered_power_input","net":net,"pins":pins}));
         }
     }
@@ -179,7 +207,12 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                     "parent":parent,"port":name}));
                 continue;
             };
-            if parent_port.net != port.net {
+            if parent_port.net != port.net
+                && !sheet.data.bindings.contains(&super::PortBinding {
+                    child_sheet: child.clone(),
+                    port_name: name.clone(),
+                })
+            {
                 issues.push(json!({"code":"sheet_port_net_mismatch","parent":parent,
                     "sheet":child,"port":name,"parent_net":parent_port.net,"net":port.net}));
             }
@@ -223,7 +256,7 @@ pub(super) fn report(
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
-        }
+        },"net_groups":board.resolved_nets()
     });
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
@@ -246,6 +279,7 @@ pub(super) fn report(
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);
         result["pins"] = json!(pins);
         result["nets"] = json!(board.nets);
+        result["net_groups"] = json!(board.resolved_nets());
     }
     crate::project::publish_atomic(path, |out| {
         serde_json::to_writer_pretty(&mut *out, &result)?;

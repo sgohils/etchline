@@ -88,7 +88,7 @@ struct Space<'a> {
     holes: &'a BTreeMap<String, MechanicalHole>,
     items: Vec<(Item<'a>, f64)>,
     tiles: HashMap<Point, Vec<usize>>,
-    net: &'a str,
+    net_identity: String,
     trace_width: i32,
     inner_count: usize,
     via: [i32; 2],
@@ -185,7 +185,7 @@ impl Space<'_> {
                 {
                     return true;
                 }
-                item.net != Some(self.net)
+                item.net_identity.as_deref() != Some(&self.net_identity)
                     && copper.layers_overlap(&item.copper)
                     && copper.near(&item.copper, *clearance)
                     && copper.gap(&item.copper) < *clearance - 1e-7
@@ -555,7 +555,9 @@ fn route_net(
     rerouting: bool,
     budget: &Budget,
 ) -> Option<&'static str> {
-    let dense = budget.dense && board.nets[net].len() <= 8;
+    let pads = board.resolved_net_endpoints(net);
+    let identity = board.resolved_net_names().get(net).cloned();
+    let dense = budget.dense && pads.len() <= 8;
     let inner_count = board.inner_copper_layers.len();
     loop {
         let copper = items(board);
@@ -566,7 +568,7 @@ fn route_net(
             .iter()
             .enumerate()
             .filter_map(|(i, item)| {
-                if board.nets[net].contains(&item.id) {
+                if pads.contains(&item.id) {
                     Some((
                         connectivity.root(i),
                         access(
@@ -586,7 +588,7 @@ fn route_net(
                 endpoints.iter().map(|(root, _)| *root).collect();
             for (i, item) in copper.iter().enumerate() {
                 let root = connectivity.root(i);
-                if item.net == Some(net)
+                if item.net_identity == identity
                     && pad_roots.contains(&root)
                     && item.id.contains('/')
                     && (budget.recovery || board.locked_copper.contains(&item.id))
@@ -670,7 +672,7 @@ fn route_net(
                 })
                 .collect(),
             tiles: HashMap::new(),
-            net,
+            net_identity: identity.clone().unwrap_or_else(|| net.to_owned()),
             trace_width,
             inner_count,
             via: board.routing_via(net),

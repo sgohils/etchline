@@ -75,12 +75,31 @@ impl Board {
     }
 
     pub fn net_rules(&self, net: &str) -> NetClass {
+        if !self.schematic.has_bindings() {
+            let mut rules = self
+                .net_classes
+                .get(self.class_name(net))
+                .copied()
+                .unwrap_or(DEFAULT_CLASS);
+            if let Some(width) = self.paired_width(net) {
+                rules.trace_width = rules.trace_width.max(width);
+            }
+            return rules;
+        }
+        self.net_rules_resolved(net, &self.resolved_net_names())
+    }
+
+    pub(crate) fn net_rules_resolved(
+        &self,
+        net: &str,
+        resolved: &BTreeMap<String, String>,
+    ) -> NetClass {
         let mut rules = self
             .net_classes
             .get(self.class_name(net))
             .copied()
             .unwrap_or(DEFAULT_CLASS);
-        if let Some(width) = self.paired_width(net) {
+        if let Some(width) = self.paired_width_resolved(net, resolved) {
             rules.trace_width = rules.trace_width.max(width);
         }
         rules
@@ -96,14 +115,36 @@ impl Board {
     }
 
     pub fn copper_clearance(&self, first: Option<&str>, second: Option<&str>) -> f64 {
+        if !self.schematic.has_bindings() {
+            let minimum = first
+                .into_iter()
+                .chain(second)
+                .map(|net| f64::from(self.net_rules(net).clearance))
+                .fold(CLEARANCE, f64::max);
+            return match (first, second) {
+                (Some(first), Some(second)) => self
+                    .paired_spacing(first, second)
+                    .map_or(minimum, |(_, spacing)| minimum.max(f64::from(spacing))),
+                _ => minimum,
+            };
+        }
+        self.copper_clearance_resolved(first, second, &self.resolved_net_names())
+    }
+
+    pub(crate) fn copper_clearance_resolved(
+        &self,
+        first: Option<&str>,
+        second: Option<&str>,
+        resolved: &BTreeMap<String, String>,
+    ) -> f64 {
         let minimum = first
             .into_iter()
             .chain(second)
-            .map(|net| f64::from(self.net_rules(net).clearance))
+            .map(|net| f64::from(self.net_rules_resolved(net, resolved).clearance))
             .fold(CLEARANCE, f64::max);
         match (first, second) {
             (Some(first), Some(second)) => self
-                .paired_spacing(first, second)
+                .paired_spacing_resolved(first, second, resolved)
                 .map_or(minimum, |(_, spacing)| minimum.max(f64::from(spacing))),
             _ => minimum,
         }

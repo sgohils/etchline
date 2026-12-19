@@ -94,7 +94,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             return route_pair(board, outline, pair_command[2], options);
         }
     }
-    let (nets, waypoint): (BTreeSet<_>, _) = if rerouting {
+    let (requested_nets, waypoint): (BTreeSet<_>, _) = if rerouting {
         let nets = words.collect::<BTreeSet<_>>();
         if nets.is_empty() {
             return Err("expected reroute NET [NET ...] or reroute --all".into());
@@ -125,6 +125,11 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         };
         (nets, waypoint)
     };
+    let resolved_names = board.resolved_net_names();
+    let nets: BTreeSet<_> = requested_nets
+        .into_iter()
+        .map(|net| resolved_names.get(&net).cloned().unwrap_or(net))
+        .collect();
     let dense = nets.len() > 24;
     let budget = Budget::new(options.nodes, usize::MAX, dense);
     let order = if dense {
@@ -156,18 +161,19 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
                 }
                 reasons.extend(tried);
             }
+            let group = board.resolved_net_group(net);
             cleared.push(crate::copper_lock::ClearReport {
                 net: net.clone(),
                 retained: board
                     .tracks
                     .iter()
-                    .filter(|(_, track)| &track.net == net)
+                    .filter(|(_, track)| group.contains(&track.net))
                     .map(|(id, _)| format!("track/{id}"))
                     .chain(
                         board
                             .vias
                             .iter()
-                            .filter(|(_, via)| &via.net == net)
+                            .filter(|(_, via)| group.contains(&via.net))
                             .map(|(id, _)| format!("via/{id}")),
                     )
                     .collect(),
@@ -408,7 +414,11 @@ fn route_selected<'a>(
     for net in nets {
         let reason = if board.stale_routes.contains(net) {
             Some("stale_route")
-        } else if board.unavailable_pads(&board.nets[net]).next().is_some() {
+        } else if board
+            .unavailable_pads(&board.resolved_net_endpoints(net))
+            .next()
+            .is_some()
+        {
             Some("missing_board_pad")
         } else {
             super::route_net(board, outline, net, waypoint, rerouting, budget)

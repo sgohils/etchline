@@ -15,7 +15,7 @@ pub(crate) struct Link<'a> {
 #[derive(PartialEq, Eq, Serialize)]
 pub(crate) struct Net<'a> {
     pub groups: Vec<Vec<&'a str>>,
-    pub missing_pads: Vec<&'a str>,
+    pub missing_pads: Vec<String>,
     pub links: Vec<Link<'a>>,
     pub estimated_remaining_um: u64,
     pub estimated_placement_um: u64,
@@ -40,15 +40,24 @@ impl<'a> Ratsnest<'a> {
     }
 
     pub fn nets(&self) -> BTreeMap<&str, Net<'_>> {
+        let resolved = self.board.resolved_net_names();
         self.board
             .nets
             .keys()
+            .filter(|net| resolved.get(*net).is_none_or(|root| root == *net))
             .map(|net| (net.as_str(), self.net(net)))
             .collect()
     }
 
     pub fn net(&self, net: &str) -> Net<'_> {
-        let pads = &self.board.nets[net];
+        let groups = self.board.resolved_nets();
+        let root = self
+            .board
+            .resolved_net_names()
+            .get(net)
+            .cloned()
+            .unwrap_or_else(|| net.to_owned());
+        let pads = groups.get(&root).unwrap_or(&self.board.nets[net]);
         let mut groups: Vec<_> = self
             .connectivity
             .pad_groups(&self.items, pads)
@@ -67,11 +76,7 @@ impl<'a> Ratsnest<'a> {
                         .collect()
                 })
                 .collect(),
-            missing_pads: self
-                .board
-                .unavailable_pads(pads)
-                .map(String::as_str)
-                .collect(),
+            missing_pads: self.board.unavailable_pads(pads).cloned().collect(),
             estimated_remaining_um: length(&links),
             estimated_placement_um: length(&self.tree(&placed)),
             links,

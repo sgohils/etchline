@@ -774,6 +774,53 @@ impl Board {
         }
         Ok(())
     }
+
+    pub(crate) fn resolved_net_names(&self) -> BTreeMap<String, String> {
+        self.schematic.resolved_net_names(&self.nets)
+    }
+
+    pub(crate) fn resolved_nets(&self) -> BTreeMap<String, BTreeSet<String>> {
+        let names = self.resolved_net_names();
+        let mut groups = BTreeMap::<String, BTreeSet<String>>::new();
+        for (net, pads) in &self.nets {
+            let root = names.get(net).unwrap_or(net);
+            groups
+                .entry(root.clone())
+                .or_default()
+                .extend(pads.iter().cloned());
+        }
+        groups
+    }
+
+    pub(crate) fn resolved_net_group(&self, net: &str) -> BTreeSet<String> {
+        let names = self.resolved_net_names();
+        let Some(root) = names.get(net) else {
+            return BTreeSet::from([net.to_owned()]);
+        };
+        names
+            .iter()
+            .filter(|(_, candidate_root)| *candidate_root == root)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    pub(crate) fn resolved_net_endpoints(&self, net: &str) -> BTreeSet<String> {
+        self.resolved_net_group(net)
+            .iter()
+            .filter_map(|name| self.nets.get(name))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn same_electrical_net(&self, first: &str, second: &str) -> bool {
+        if !self.schematic.has_bindings() {
+            return first == second;
+        }
+        let names = self.resolved_net_names();
+        names.get(first).map_or(first, String::as_str)
+            == names.get(second).map_or(second, String::as_str)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -947,6 +994,14 @@ pub enum Edit {
         name: String,
         net: String,
         direction: crate::schematic::PortDirection,
+    },
+    BindSchematicPort {
+        child_sheet: String,
+        port_name: String,
+    },
+    UnbindSchematicPort {
+        child_sheet: String,
+        port_name: String,
     },
     DeleteSchematicPort {
         sheet: String,
@@ -1380,6 +1435,14 @@ pub(crate) fn edit_with_report(
             net,
             direction,
         } => crate::schematic::put_port(board, sheet, name, net, direction)?,
+        Edit::BindSchematicPort {
+            child_sheet,
+            port_name,
+        } => crate::schematic::bind_port(board, child_sheet, port_name)?,
+        Edit::UnbindSchematicPort {
+            child_sheet,
+            port_name,
+        } => crate::schematic::unbind_port(board, &child_sheet, &port_name)?,
         Edit::DeleteSchematicPort { sheet, name } => {
             crate::schematic::delete_port(board, &sheet, &name)?
         }

@@ -57,13 +57,12 @@ impl ViaStitchEdit {
         }
 
         let items = crate::geometry::items(board);
+        let net_identity = board.resolved_net_names().get(&self.net).cloned();
         let fills = FillSnapshot::evaluate(board, &items);
         if ![Side::Top, Side::Bottom].into_iter().all(|layer| {
-            board
-                .pours
-                .values()
-                .chain(board.pour.iter())
-                .any(|pour| pour.net == self.net && pour.layer.face() == Some(layer))
+            board.pours.values().chain(board.pour.iter()).any(|pour| {
+                board.same_electrical_net(&pour.net, &self.net) && pour.layer.face() == Some(layer)
+            })
         }) {
             return Err(
                 "via stitching requires a pour for the selected net on both outer layers".into(),
@@ -91,9 +90,11 @@ impl ViaStitchEdit {
                 let in_profile =
                     crate::geometry::edge_clearance(copper, bounds, board.profile.as_ref())
                         >= f64::from(edge_setback);
-                let in_fills = [Side::Top, Side::Bottom]
-                    .into_iter()
-                    .all(|layer| fills.contains_net(&self.net, layer, at));
+                let in_fills = [Side::Top, Side::Bottom].into_iter().all(|layer| {
+                    net_identity
+                        .as_deref()
+                        .is_some_and(|identity| fills.contains_net(identity, layer, at))
+                });
                 let in_keepout = self.avoid_keepouts
                     && board
                         .keepouts
@@ -102,7 +103,7 @@ impl ViaStitchEdit {
                 let minimum =
                     f64::from(clearance).max(board.copper_clearance(Some(&self.net), None));
                 let clear_of_board = items.iter().all(|item| {
-                    let required = if item.net == Some(&self.net) {
+                    let required = if item.net_identity == net_identity {
                         if item.id.starts_with("via/") {
                             f64::from(clearance)
                         } else {

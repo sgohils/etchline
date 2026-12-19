@@ -233,12 +233,6 @@ impl Pour {
         Ok(())
     }
 
-    fn copper_clearance(&self, board: &Board, other_net: Option<&str>) -> f64 {
-        board
-            .copper_clearance(Some(&self.net), other_net)
-            .max(f64::from(self.clearance_um.unwrap_or(0)))
-    }
-
     fn clearance_report(&self, board: &Board) -> Value {
         let net_class = board.copper_clearance(Some(&self.net), None) as i32;
         let requested = self.clearance_um;
@@ -381,6 +375,7 @@ mod pour_layer {
 impl FillSnapshot {
     pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
         let mut snapshot = Self::default();
+        let resolved_names = board.resolved_net_names();
         let mut configurations = Vec::new();
         if let Some(config) = board.pour.as_ref() {
             configurations.push((config.id.clone(), config));
@@ -401,16 +396,22 @@ impl FillSnapshot {
             let higher: Vec<_> = snapshot
                 .layers
                 .iter()
-                .filter(|(_, fill_layer, net, _, _, _)| *fill_layer == layer && net != &config.net)
+                .filter(|(_, fill_layer, net, _, _, _)| {
+                    *fill_layer == layer
+                        && resolved_names.get(net) != resolved_names.get(&config.net)
+                })
                 .map(|(_, _, net, _, clearance, fill)| (net.as_str(), *clearance, fill))
                 .collect();
             let mut resolved_config = config.clone();
             resolved_config.layer = layer;
-            let fill = fill_config_items(board, &resolved_config, items, &higher);
+            let fill = fill_config_items(board, &resolved_config, items, &higher, &resolved_names);
             snapshot.layers.push((
                 id,
                 layer,
-                config.net.clone(),
+                resolved_names
+                    .get(&config.net)
+                    .cloned()
+                    .unwrap_or_else(|| config.net.clone()),
                 config.priority,
                 config.clearance_um,
                 fill,
@@ -439,12 +440,12 @@ impl FillSnapshot {
         self.by_layer.get(&layer)
     }
 
-    pub(crate) fn contains_net(&self, net: &str, layer: Side, point: Point) -> bool {
+    pub(crate) fn contains_net(&self, net_identity: &str, layer: Side, point: Point) -> bool {
         self.layers
             .iter()
             .any(|(_, fill_layer, fill_net, _, _, fill)| {
                 *fill_layer == pour_layer::from_side(layer)
-                    && fill_net == net
+                    && fill_net == net_identity
                     && fill.regions.iter().any(|region| {
                         region.contours_um.first().is_some_and(|outer| {
                             polygon::contains(outer, point)
@@ -521,8 +522,12 @@ fn layer(config: &Pour, item: &Item<'_>) -> bool {
     item.copper.layers.includes(config.layer)
 }
 
-fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
-    item.net == Some(&config.net) && !item.id.contains('/')
+fn item_on_identity(item: &Item<'_>, identity: &str) -> bool {
+    item.net_identity.as_deref() == Some(identity)
+}
+
+fn pad_on_net(item: &Item<'_>, identity: &str) -> bool {
+    item_on_identity(item, identity) && !item.id.contains('/')
 }
 
 fn bore(config: &Pour, item: &Item<'_>) -> Option<Copper> {
@@ -534,6 +539,8 @@ fn rules<'a>(
     board: &'a Board,
     config: &'a Pour,
     items: &'a [Item<'a>],
+    config_identity: &'a str,
+    resolved_names: &'a BTreeMap<String, String>,
 ) -> impl Iterator<Item = (Copper, f64)> + 'a {
     board
         .holes
@@ -542,8 +549,13 @@ fn rules<'a>(
         .chain(
             items
                 .iter()
-                .filter(|item| layer(config, item) && item.net != Some(&config.net))
-                .map(|item| (item.copper, config.copper_clearance(board, item.net))),
+                .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
+                .map(|item| {
+                    (
+                        item.copper,
+                        copper_clearance(config, board, item.net, resolved_names),
+                    )
+                }),
         )
         .chain(
             items
@@ -551,6 +563,17 @@ fn rules<'a>(
                 .filter_map(|item| bore(config, item))
                 .map(|hole| (hole, 0.0)),
         )
+}
+
+fn copper_clearance(
+    config: &Pour,
+    board: &Board,
+    other_net: Option<&str>,
+    resolved_names: &BTreeMap<String, String>,
+) -> f64 {
+    board
+        .copper_clearance_resolved(Some(&config.net), other_net, resolved_names)
+        .max(f64::from(config.clearance_um.unwrap_or(0)))
 }
 
 fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
@@ -722,9 +745,10 @@ fn fill_config_items(
     config: &Pour,
     items: &[Item<'_>],
     higher: &[(&str, Option<i32>, &Fill)],
+    resolved_names: &BTreeMap<String, String>,
 ) -> Fill {
     let mut report = Fill::default();
-    if let Err(reason) = compute(board, config, items, higher, &mut report) {
+    if let Err(reason) = compute(board, config, items, higher, resolved_names, &mut report) {
         report.failure = Some(reason);
         report.failing_pour = config.id.clone();
         report.regions.clear();
@@ -772,11 +796,15 @@ fn compute(
     config: &Pour,
     items: &[Item<'_>],
     higher: &[(&str, Option<i32>, &Fill)],
+    resolved_names: &BTreeMap<String, String>,
     report: &mut Fill,
 ) -> std::result::Result<(), &'static str> {
     if !board.nets.contains_key(&config.net) {
         return Err("pour net is absent from this board revision");
     }
+    let config_identity = resolved_names
+        .get(&config.net)
+        .map_or(config.net.as_str(), String::as_str);
     let area = clipped_bounds(config, board)?;
     let thermal = config.dimensions(board)?;
     let area_path = corners(area).to_vec();
@@ -823,8 +851,13 @@ fn compute(
         .chain(
             items
                 .iter()
-                .filter(|item| layer(config, item) && item.net != Some(&config.net))
-                .map(|item| obstacle(item.copper, config.copper_clearance(board, item.net))),
+                .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
+                .map(|item| {
+                    obstacle(
+                        item.copper,
+                        copper_clearance(config, board, item.net, resolved_names),
+                    )
+                }),
         )
         .map(|path| (None, Obstacle::new(path)))
         .collect();
@@ -838,8 +871,7 @@ fn compute(
         bore(config, item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
     for (higher_net, higher_clearance, fill) in higher {
-        let clearance = config
-            .copper_clearance(board, Some(higher_net))
+        let clearance = copper_clearance(config, board, Some(higher_net), resolved_names)
             .max(f64::from(higher_clearance.unwrap_or(0)));
         for region in &fill.regions {
             for contour in &region.contours_um {
@@ -884,7 +916,7 @@ fn compute(
         items
             .iter()
             .enumerate()
-            .filter(|(_, item)| layer(config, item) && pad_on_net(config, item))
+            .filter(|(_, item)| layer(config, item) && pad_on_net(item, config_identity))
             .map(|(i, item)| (i, Obstacle::new(obstacle(item.copper, f64::from(gap)))))
             .collect()
     } else {
@@ -934,7 +966,7 @@ fn compute(
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                item.net == Some(&config.net)
+                item_on_identity(item, config_identity)
                     && layer(config, item)
                     && gap(&shape, extent, item.copper, 0.0) < -1e-7
             })
@@ -946,7 +978,7 @@ fn compute(
     let anchors: BTreeSet<_> = items
         .iter()
         .enumerate()
-        .filter(|(_, item)| pad_on_net(config, item))
+        .filter(|(_, item)| pad_on_net(item, config_identity))
         .map(|(i, _)| connectivity.root(i))
         .collect();
     let mut connected_roots = BTreeSet::new();
@@ -962,9 +994,9 @@ fn compute(
             continue;
         }
         if !contains_rect(area, extent)
-            || rules(board, config, items).any(|(copper, clearance)| {
-                gap(&shape, extent, copper, clearance) < clearance - 1e-7
-            })
+            || rules(board, config, items, config_identity, resolved_names).any(
+                |(copper, clearance)| gap(&shape, extent, copper, clearance) < clearance - 1e-7,
+            )
         {
             return Err("computed copper violates an edge, drill, or copper clearance");
         }
@@ -983,7 +1015,7 @@ fn compute(
         .iter()
         .enumerate()
         .filter(|(i, item)| {
-            pad_on_net(config, item) && connected_roots.contains(&connectivity.root(*i))
+            pad_on_net(item, config_identity) && connected_roots.contains(&connectivity.root(*i))
         })
         .map(|(_, item)| item.id.clone())
         .collect();

@@ -13,6 +13,7 @@ const NATIVE_ARC_TRACK_FORMAT: u32 = 3;
 const INNER_COPPER_POUR_FORMAT: u32 = 4;
 const POLYGONAL_POUR_CUTOUT_FORMAT: u32 = 5;
 const PASTE_APERTURE_WEB_FORMAT: u32 = 6;
+const HIERARCHICAL_NET_BINDING_FORMAT: u32 = 7;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -77,12 +78,14 @@ impl Project {
         self.check_head(expected)?;
         let mut board = self.board(self.head)?.clone();
         let result = change(&mut board)?;
+        board.schematic.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
         let has_paste_aperture_web = board.dfm_rules.minimum_paste_web_um.is_some();
+        let has_net_bindings = board.schematic.has_bindings();
         let has_pour_cutouts = board
             .pour
             .iter()
@@ -93,7 +96,9 @@ impl Project {
             .iter()
             .chain(board.pours.values())
             .any(|pour| pour.inner_layer_name.is_some());
-        if self.format >= PASTE_APERTURE_WEB_FORMAT || has_paste_aperture_web {
+        if self.format >= HIERARCHICAL_NET_BINDING_FORMAT || has_net_bindings {
+            self.format = HIERARCHICAL_NET_BINDING_FORMAT;
+        } else if self.format >= PASTE_APERTURE_WEB_FORMAT || has_paste_aperture_web {
             self.format = PASTE_APERTURE_WEB_FORMAT;
         } else if self.format >= POLYGONAL_POUR_CUTOUT_FORMAT || has_pour_cutouts {
             self.format = POLYGONAL_POUR_CUTOUT_FORMAT;
@@ -164,7 +169,13 @@ impl Project {
             .revisions
             .iter()
             .any(|entry| entry.board.dfm_rules.minimum_paste_web_um.is_some());
-        selected.format = if has_paste_aperture_web {
+        let has_net_bindings = selected
+            .revisions
+            .iter()
+            .any(|entry| entry.board.schematic.has_bindings());
+        selected.format = if has_net_bindings {
+            HIERARCHICAL_NET_BINDING_FORMAT
+        } else if has_paste_aperture_web {
             PASTE_APERTURE_WEB_FORMAT
         } else if has_pour_cutouts {
             POLYGONAL_POUR_CUTOUT_FORMAT
@@ -211,6 +222,7 @@ impl Project {
                 | INNER_COPPER_POUR_FORMAT
                 | POLYGONAL_POUR_CUTOUT_FORMAT
                 | PASTE_APERTURE_WEB_FORMAT
+                | HIERARCHICAL_NET_BINDING_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -255,6 +267,14 @@ impl Project {
                 .any(|entry| entry.board.dfm_rules.minimum_paste_web_um.is_some())
         {
             return Err("minimum paste aperture web requires Etchline project format 6".into());
+        }
+        if project.format < HIERARCHICAL_NET_BINDING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_bindings())
+        {
+            return Err("saved project format does not support hierarchical net bindings".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
@@ -449,6 +469,59 @@ mod tests {
             PASTE_APERTURE_WEB_FORMAT
         );
         assert_eq!(project.selected(0).unwrap().format, TWO_LAYER_FORMAT);
+    }
+
+    #[test]
+    fn hierarchical_binding_format_is_gated_and_selected_history_downgrades() {
+        use crate::model::edit;
+        let mut project = Project::default();
+        let mut board = Board::default();
+        for value in [
+            serde_json::json!({"op":"add_component","id":"C1","part":"C-0805","library_revision":1}),
+            serde_json::json!({"op":"connect_pins","net":"A","pins":["C1.1"]}),
+            serde_json::json!({"op":"connect_pins","net":"B","pins":["C1.2"]}),
+            serde_json::json!({"op":"add_schematic_sheet","id":"child","name":"Child"}),
+            serde_json::json!({"op":"schematic_port","sheet":"root","name":"P","net":"A","direction":"output"}),
+            serde_json::json!({"op":"schematic_port","sheet":"child","name":"P","net":"B","direction":"input"}),
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_value(value).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        project.append(board.clone(), Some(0));
+        board.dfm_rules.minimum_paste_web_um = Some(100);
+        project.append(board, Some(1));
+        let mut bound = project.board(2).unwrap().clone();
+        edit(
+            &mut bound,
+            serde_json::from_value(serde_json::json!({"op":"bind_schematic_port","child_sheet":"child","port_name":"P"})).unwrap(),
+            crate::parts::get,
+        ).unwrap();
+        project.append(bound, Some(2));
+        assert_eq!(project.format, HIERARCHICAL_NET_BINDING_FORMAT);
+        assert_eq!(
+            project.selected(2).unwrap().format,
+            PASTE_APERTURE_WEB_FORMAT
+        );
+
+        let path =
+            std::env::temp_dir().join(format!("etchline-format-gate-{}.etch", std::process::id()));
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        assert!(Project::read(&path).is_ok());
+        let mut invalid: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        invalid["format"] = serde_json::json!(PASTE_APERTURE_WEB_FORMAT);
+        fs::write(&path, serde_json::to_vec(&invalid).unwrap()).unwrap();
+        assert!(
+            Project::read(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("does not support hierarchical net bindings")
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

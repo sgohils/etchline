@@ -27,6 +27,7 @@ pub(super) fn unresolved(
 ) -> Vec<Unresolved> {
     let nest = Ratsnest::new(board);
     let copper = items(board);
+    let resolved_names = board.resolved_net_names();
     nets.iter()
         .filter_map(|net| {
             if !board.nets.contains_key(net) {
@@ -36,12 +37,13 @@ pub(super) fn unresolved(
                     connections: Vec::new(),
                 });
             }
+            let identity = resolved_names.get(net).map(String::as_str).unwrap_or(net);
             let detail = nest.net(net);
             let reason = reasons.get(net).copied().unwrap_or("pour_changed");
             let incomplete = !detail.links.is_empty()
                 || !detail.missing_pads.is_empty()
                 || board.stale_routes.contains(net);
-            incomplete.then(|| diagnose(board, net, reason, detail, &copper))
+            incomplete.then(|| diagnose(board, net, identity, reason, detail, &copper))
         })
         .collect()
 }
@@ -49,6 +51,7 @@ pub(super) fn unresolved(
 fn diagnose(
     board: &Board,
     net: &str,
+    identity: &str,
     reason: &'static str,
     detail: Net<'_>,
     copper: &[Item<'_>],
@@ -98,7 +101,7 @@ fn diagnose(
                 .iter()
                 .filter(|item| {
                     board.locked_copper.contains(&item.id)
-                        && item.net != Some(net)
+                        && item.net_identity.as_deref() != Some(identity)
                         && probe.layers_overlap(&item.copper)
                         && probe.gap(&item.copper)
                             < board.copper_clearance(Some(net), item.net) - 1e-7
@@ -167,7 +170,7 @@ fn diagnose(
             copper
                 .iter()
                 .filter(|item| {
-                    item.net != Some(net)
+                    item.net_identity.as_deref() != Some(identity)
                         && corridor.gap(&item.copper) < board.copper_clearance(Some(net), item.net)
                 })
                 .map(|item| item.id.clone()),

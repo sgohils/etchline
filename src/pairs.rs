@@ -90,17 +90,54 @@ pub(crate) fn remove(board: &mut Board, pair_id: &str) -> Result<()> {
 
 impl Board {
     pub(crate) fn paired_width(&self, net: &str) -> Option<i32> {
+        if !self.schematic.has_bindings() {
+            return self
+                .differential_pairs
+                .values()
+                .find(|pair| pair.nets.iter().any(|member| member == net))
+                .map(|pair| pair.width_um);
+        }
+        self.paired_width_resolved(net, &self.resolved_net_names())
+    }
+
+    pub(crate) fn paired_width_resolved(
+        &self,
+        net: &str,
+        resolved: &std::collections::BTreeMap<String, String>,
+    ) -> Option<i32> {
         self.differential_pairs
             .values()
-            .find(|pair| pair.nets.iter().any(|member| member == net))
+            .find(|pair| {
+                pair.nets
+                    .iter()
+                    .any(|member| resolved.get(member) == resolved.get(net))
+            })
             .map(|pair| pair.width_um)
     }
 
     pub(crate) fn paired_spacing(&self, first: &str, second: &str) -> Option<(&str, i32)> {
+        if !self.schematic.has_bindings() {
+            return self.differential_pairs.iter().find_map(|(id, pair)| {
+                ((pair.nets[0] == first && pair.nets[1] == second)
+                    || (pair.nets[0] == second && pair.nets[1] == first))
+                    .then_some((id.as_str(), pair.spacing_um))
+            });
+        }
+        self.paired_spacing_resolved(first, second, &self.resolved_net_names())
+    }
+
+    pub(crate) fn paired_spacing_resolved(
+        &self,
+        first: &str,
+        second: &str,
+        resolved: &std::collections::BTreeMap<String, String>,
+    ) -> Option<(&str, i32)> {
         self.differential_pairs.iter().find_map(|(id, pair)| {
-            ((pair.nets[0] == first && pair.nets[1] == second)
-                || (pair.nets[0] == second && pair.nets[1] == first))
-                .then_some((id.as_str(), pair.spacing_um))
+            ((resolved.get(&pair.nets[0]) == resolved.get(first)
+                && resolved.get(&pair.nets[1]) == resolved.get(second))
+                || (resolved.get(&pair.nets[0]) == resolved.get(second)
+                    && resolved.get(&pair.nets[1]) == resolved.get(first)))
+            .then_some((id.as_str(), pair.spacing_um))
         })
     }
 
@@ -120,10 +157,15 @@ pub(crate) fn drc_issues(
     items: &[crate::geometry::Item<'_>],
     connectivity: &crate::geometry::Connectivity,
 ) -> Vec<crate::geometry::Issue> {
+    let resolved_names = board.resolved_net_names();
     let mut issues = Vec::new();
     for (id, pair) in &board.differential_pairs {
         for net in &pair.nets {
-            for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
+            for (track_id, track) in board
+                .tracks
+                .iter()
+                .filter(|(_, track)| resolved_names.get(&track.net) == resolved_names.get(net))
+            {
                 if track.width < pair.width_um {
                     issues.push(crate::geometry::Issue {
                         code: "differential_pair_width",
@@ -163,7 +205,11 @@ pub(crate) fn drc_issues(
                 complete = false;
                 break;
             }
-            for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
+            for (track_id, track) in board
+                .tracks
+                .iter()
+                .filter(|(_, track)| resolved_names.get(&track.net) == resolved_names.get(net))
+            {
                 let layer = match &track.layer {
                     crate::model::TrackLayer::Outer {
                         side: crate::model::Side::Top,
@@ -206,7 +252,7 @@ pub(crate) fn drc_issues(
                 let via_branch = board
                     .vias
                     .values()
-                    .filter(|via| via.net == *net)
+                    .filter(|via| resolved_names.get(&via.net) == resolved_names.get(net))
                     .any(|via| {
                         let Some((from, to)) = via.span.as_ref().map_or_else(
                             || Some((0, board.inner_copper_layers.len() + 1)),
