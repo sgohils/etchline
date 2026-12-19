@@ -114,6 +114,7 @@ pub(crate) fn generate(board: &mut Board) -> ReferenceReport {
             at: [0, 0],
             side: component.side,
             rotation: component.rotation,
+            rotation_mdeg: component.rotation_mdeg,
             height: 900,
             width: check::MIN_WIDTH,
             align: Align::Center,

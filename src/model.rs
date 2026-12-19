@@ -292,13 +292,24 @@ pub struct Footprint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ComponentLocalGeometry {
+    pub pads: BTreeMap<String, Pad>,
+    pub holes: BTreeMap<String, MechanicalHole>,
+    pub silk: BTreeMap<String, SilkLine>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Component {
     pub part: String,
     pub library_revision: u32,
     pub source: String,
     pub at: Point,
     pub rotation: i16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_mdeg: Option<i32>,
     pub side: Side,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_geometry: Option<ComponentLocalGeometry>,
     pub pads: BTreeMap<String, Pad>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub mechanical_pads: BTreeSet<String>,
@@ -638,7 +649,7 @@ pub enum Edit {
         part: String,
         library_revision: u32,
         at: [f64; 2],
-        rotation: i16,
+        rotation: f64,
         side: Side,
     },
     AddComponent {
@@ -649,7 +660,7 @@ pub enum Edit {
     PlaceComponent {
         id: String,
         at: [f64; 2],
-        rotation: i16,
+        rotation: f64,
         side: Side,
     },
     MoveComponent(crate::placement::Move),
@@ -903,39 +914,88 @@ impl Board {
     }
 }
 
+impl Component {
+    pub(crate) fn check_rotation(&self) -> Result<()> {
+        if let Some(rotation) = self.rotation_mdeg {
+            let Some(local) = &self.local_geometry else {
+                return Err("invalid arbitrary component rotation in saved project".into());
+            };
+            if self.rotation != 0
+                || !(0..360_000).contains(&rotation)
+                || rotation % 90_000 == 0
+                || local.pads.keys().ne(self.pads.keys())
+            {
+                return Err("invalid arbitrary component rotation in saved project".into());
+            }
+            for pad in local.pads.values() {
+                if let Some(slot) = pad.slot {
+                    slot.validate()?;
+                }
+                if let Some(shape) = pad.shape {
+                    shape.validate()?;
+                }
+            }
+            for hole in local.holes.values() {
+                hole.validate_slot()?;
+            }
+        } else if ![0, 90, 180, 270].contains(&self.rotation) || self.local_geometry.is_some() {
+            return Err("invalid component rotation in saved project".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn pose_rotation_mdeg(&self) -> i32 {
+        self.rotation_mdeg
+            .unwrap_or(i32::from(self.rotation) * 1000)
+    }
+
+    pub(crate) fn set_pose_rotation_mdeg(&mut self, rotation: i32) {
+        let rotation = rotation.rem_euclid(360_000);
+        if rotation % 90_000 == 0 {
+            self.rotation = (rotation / 1000) as i16;
+            self.rotation_mdeg = None;
+        } else {
+            self.rotation = 0;
+            self.rotation_mdeg = Some(rotation);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ComponentTransform {
     at: Point,
-    rotation: i16,
+    rotation_mdeg: i32,
     side: Side,
 }
 
 impl ComponentTransform {
-    pub(crate) fn new(at: Point, rotation: i16, side: Side) -> Result<Self> {
-        if ![0, 90, 180, 270].contains(&rotation) {
-            return Err("rotation must be 0, 90, 180 or 270 degrees".into());
-        }
-        Ok(Self::from_parts(at, rotation, side))
+    #[cfg(test)]
+    pub(crate) fn from_parts(at: Point, rotation: i16, side: Side) -> Self {
+        Self::from_mdeg(at, i32::from(rotation) * 1000, side)
     }
 
-    pub(crate) fn from_parts(at: Point, rotation: i16, side: Side) -> Self {
-        Self { at, rotation, side }
+    pub(crate) fn from_mdeg(at: Point, rotation_mdeg: i32, side: Side) -> Self {
+        Self {
+            at,
+            rotation_mdeg: rotation_mdeg.rem_euclid(360_000),
+            side,
+        }
     }
 
     pub(crate) fn from_component(component: &Component) -> Self {
-        Self::from_parts(component.at, component.rotation, component.side)
-    }
-
-    pub(crate) fn side(self) -> Side {
-        self.side
+        Self::from_mdeg(component.at, component.pose_rotation_mdeg(), component.side)
     }
 
     pub(crate) fn point(self, local: Point) -> Point {
-        placed_point(local, self.at, self.rotation, self.side)
+        let [x, y] = placed_offset_mdeg(local, self.rotation_mdeg, self.side);
+        [
+            (i64::from(self.at[0]) + x) as i32,
+            (i64::from(self.at[1]) + y) as i32,
+        ]
     }
 
     pub(crate) fn checked_point(self, local: Point) -> Result<Point> {
-        let [x, y] = placed_offset(local, self.rotation, self.side);
+        let [x, y] = placed_offset_mdeg(local, self.rotation_mdeg, self.side);
         let x = i64::from(self.at[0]) + x;
         let y = i64::from(self.at[1]) + y;
         let convert = |value| {
@@ -945,19 +1005,16 @@ impl ComponentTransform {
     }
 
     pub(crate) fn local_point(self, board: Point) -> Result<Point> {
-        let [dx, dy] = [
-            i64::from(board[0]) - i64::from(self.at[0]),
-            i64::from(board[1]) - i64::from(self.at[1]),
+        let [mut x, mut y] = [
+            f64::from(board[0]) - f64::from(self.at[0]),
+            f64::from(board[1]) - f64::from(self.at[1]),
         ];
-        let [mut x, y] = match self.rotation {
-            90 => [dy, -dx],
-            180 => [-dx, -dy],
-            270 => [-dy, dx],
-            _ => [dx, dy],
-        };
+        let rotation = (-self.rotation_mdeg).rem_euclid(360_000);
+        [x, y] = crate::pad_geometry::rotated([x, y], rotation);
         if self.side == Side::Bottom {
             x = -x;
         }
+        let (x, y) = (x.round() as i64, y.round() as i64);
         let convert = |value| {
             i32::try_from(value).map_err(|_| "component-local coordinate outside native range")
         };
@@ -965,34 +1022,29 @@ impl ComponentTransform {
     }
 
     pub(crate) fn placed_angle(self, local: i32) -> i32 {
-        crate::pad_geometry::placed_angle(local, self.rotation, self.side)
+        crate::pad_geometry::placed_angle_mdeg(local, self.rotation_mdeg, self.side)
     }
 
     pub(crate) fn local_angle(self, placed: i32) -> i32 {
-        crate::pad_geometry::placed_angle(
-            (placed - i32::from(self.rotation) * 1000).rem_euclid(360_000),
-            0,
-            self.side,
-        )
+        let local = (placed - self.rotation_mdeg).rem_euclid(360_000);
+        if self.side == Side::Bottom {
+            (180_000 - local).rem_euclid(360_000)
+        } else {
+            local
+        }
     }
 }
 
-fn placed_offset(local: Point, rotation: i16, side: Side) -> [i64; 2] {
-    let mut x = i64::from(local[0]);
-    let y = i64::from(local[1]);
+fn placed_offset_mdeg(local: Point, rotation_mdeg: i32, side: Side) -> [i64; 2] {
+    let mut local = [f64::from(local[0]), f64::from(local[1])];
     if side == Side::Bottom {
-        x = -x;
+        local[0] = -local[0];
     }
-    match rotation {
-        90 => [-y, x],
-        180 => [-x, -y],
-        270 => [y, -x],
-        _ => [x, y],
-    }
+    crate::pad_geometry::rotated(local, rotation_mdeg).map(|value| value.round() as i64)
 }
 
 pub(crate) fn placed_point(local: Point, at: Point, rotation: i16, side: Side) -> Point {
-    let [x, y] = placed_offset(local, rotation, side);
+    let [x, y] = placed_offset_mdeg(local, i32::from(rotation) * 1000, side);
     [(i64::from(at[0]) + x) as i32, (i64::from(at[1]) + y) as i32]
 }
 
@@ -1327,13 +1379,54 @@ pub(crate) fn edit_with_report(
             side,
         } => {
             let at = point(at)?;
-            let transform = ComponentTransform::new(at, rotation, side)?;
+            let rotation_mdeg = crate::pad_geometry::orientation(rotation)?;
+            let transform = ComponentTransform::from_mdeg(at, rotation_mdeg, side);
             if board.unplaced.get(&id).is_some_and(|saved| {
                 saved.part != part || saved.library_revision != library_revision
             }) {
                 return Err(format!("placement footprint differs from component {id}").into());
             }
             let footprint = board.footprint(&part, library_revision, catalog)?;
+            let local_geometry = (rotation_mdeg % 90_000 != 0).then(|| ComponentLocalGeometry {
+                pads: footprint
+                    .pads
+                    .iter()
+                    .map(|(pin, pad)| {
+                        (
+                            pin.clone(),
+                            Pad {
+                                a: pad.a,
+                                b: pad.b,
+                                diameter: pad.diameter,
+                                drill: pad.drill,
+                                slot: pad.slot,
+                                shape: pad.shape,
+                                aperture_defaults: pad.apertures,
+                                aperture_overrides: Default::default(),
+                                side: if pad.opposite == Some(true) {
+                                    Side::Bottom
+                                } else {
+                                    Side::Top
+                                },
+                            },
+                        )
+                    })
+                    .collect(),
+                holes: footprint
+                    .geometry
+                    .holes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, hole)| (format!("{id}.hole.{}", index + 1), hole.clone()))
+                    .collect(),
+                silk: footprint
+                    .geometry
+                    .silk
+                    .iter()
+                    .enumerate()
+                    .map(|(index, line)| (format!("{id}.silk.{}", index + 1), line.clone()))
+                    .collect(),
+            });
             let pads = footprint
                 .pads
                 .into_iter()
@@ -1418,11 +1511,18 @@ pub(crate) fn edit_with_report(
                     source: footprint.source,
                     mechanical_pads: footprint.geometry.mechanical_pads,
                     at,
-                    rotation,
+                    rotation: 0,
+                    rotation_mdeg: None,
                     side,
+                    local_geometry,
                     pads,
                 },
             )?;
+            board
+                .components
+                .get_mut(&id)
+                .expect("placed component")
+                .set_pose_rotation_mdeg(rotation_mdeg);
             board.unplaced.remove(&id);
             board.holes.extend(holes);
             board.silk.extend(silk);

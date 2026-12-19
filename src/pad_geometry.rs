@@ -32,6 +32,15 @@ pub(crate) fn angle(degrees: f64) -> Result<i32> {
     Ok((scaled.round() as i32).rem_euclid(360_000))
 }
 
+pub(crate) fn orientation(degrees: f64) -> Result<i32> {
+    if !degrees.is_finite() || !(0.0..360.0).contains(&degrees) {
+        return Err(
+            "component rotation must be from 0 up to (but not including) 360 degrees".into(),
+        );
+    }
+    angle(degrees)
+}
+
 pub(crate) fn rotated([x, y]: [f64; 2], rotation_mdeg: i32) -> [f64; 2] {
     // Use the same magnitudes in every quadrant so rounding to the native
     // grid commutes with quarter turns and placement mirrors.
@@ -59,12 +68,16 @@ pub(crate) fn rotated([x, y]: [f64; 2], rotation_mdeg: i32) -> [f64; 2] {
 }
 
 pub(crate) fn placed_angle(angle: i32, rotation: i16, side: Side) -> i32 {
+    placed_angle_mdeg(angle, i32::from(rotation) * 1000, side)
+}
+
+pub(crate) fn placed_angle_mdeg(angle: i32, rotation_mdeg: i32, side: Side) -> i32 {
     let angle = if side == Side::Bottom {
         180_000 - angle
     } else {
         angle
     };
-    (angle + i32::from(rotation) * 1000).rem_euclid(360_000)
+    (angle + rotation_mdeg).rem_euclid(360_000)
 }
 
 impl SlotInput {

@@ -136,7 +136,11 @@ pub(super) fn variant_tables<'a>(
                 Side::Top => "top",
                 Side::Bottom => "bottom",
             };
-            let rotation = (-i32::from(component.rotation)).rem_euclid(360);
+            let rotation = if let Some(rotation) = component.rotation_mdeg {
+                format!("{:.3}", f64::from(-rotation).rem_euclid(360_000.0) / 1000.0)
+            } else {
+                (-i32::from(component.rotation)).rem_euclid(360).to_string()
+            };
             row(
                 &mut output.placement,
                 [
@@ -147,7 +151,7 @@ pub(super) fn variant_tables<'a>(
                     &x,
                     &y,
                     side,
-                    &rotation.to_string(),
+                    &rotation,
                 ],
             );
         }

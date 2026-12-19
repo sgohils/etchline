@@ -163,6 +163,9 @@ impl Project {
             entry
                 .board
                 .check_routing_via_spans(&entry.board.inner_copper_layers)?;
+            for component in entry.board.components.values() {
+                component.check_rotation()?;
+            }
             for (id, via) in &entry.board.vias {
                 via.tenting.validate(via, id)?;
             }

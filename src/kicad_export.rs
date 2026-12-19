@@ -63,7 +63,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     for (reference, component) in &board.components {
         let frame = Frame {
             at: component.at,
-            rotation: component.rotation,
+            rotation_mdeg: component.pose_rotation_mdeg(),
         };
         let source = board.footprint(&component.part, component.library_revision, parts::get)?;
         let name = source
@@ -73,11 +73,14 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
             .unwrap_or(&component.part);
         let layer = copper(component.side);
         let at = coordinates(component.at);
+        let angle = component.rotation_mdeg.map_or_else(
+            || (-component.rotation).to_string(),
+            |rotation| format!("{:.3}", -f64::from(rotation) / 1000.0),
+        );
         writeln!(
             out,
-            "  (footprint {} (layer \"{layer}\") (at {at} {})",
+            "  (footprint {} (layer \"{layer}\") (at {at} {angle})",
             quoted(name),
-            -component.rotation
         )?;
         footprint::reference(&mut out, reference, component.side)?;
         let (assembly, _) = crate::fab::assembly::classification(board, component);

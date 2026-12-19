@@ -32,6 +32,7 @@ fn full_tools() -> Value {
     let library_rev = json!({"type":"integer","minimum":1});
     let side = json!({"enum":["top","bottom"]});
     let rotation = json!({"enum":[0,90,180,270]});
+    let component_rotation = json!({"type":"number","minimum":0,"exclusiveMaximum":360});
     let boolean = json!({"type":"boolean"});
     let catalog = json!({"type":"integer","minimum":0,"maximum":15});
     let verification = json!({"enum":["unverified","source_checked"]});
@@ -78,7 +79,7 @@ fn full_tools() -> Value {
     pad["oneOf"] =
         json!([{"required":["diameter"]},{"required":["shape"],"not":{"required":["end"]}}]);
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
-    let movement = json!({"id":name,"at":point,"rotation":rotation,"side":side});
+    let movement = json!({"id":name,"at":point,"rotation":component_rotation,"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
     let footprint = edit(
         "footprint",
@@ -137,10 +138,10 @@ fn full_tools() -> Value {
         edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
             &["part","library_revision"]),
         edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
-            "at":point,"rotation":rotation,"side":side}),
+            "at":point,"rotation":component_rotation,"side":side}),
             &["id","part","library_revision","at","rotation","side"]),
         edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
-        edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
+        edit("place_component",json!({"id":name,"at":point,"rotation":component_rotation,"side":side}), &["id","at","rotation","side"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("set_component_lock",json!({"id":name,"locked":boolean}), &["id","locked"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
@@ -181,7 +182,7 @@ fn full_tools() -> Value {
             "replace":{"type":"boolean","default":false}}),
             &["id","side","from","to","width"]),
         edit("silk_text",json!({"id":name,"text":{"type":"string","pattern":"^[ -~]+$","minLength":1,
-            "maxLength":crate::silk::MAX_TEXT_BYTES},"at":point,"side":side,"rotation":rotation,
+            "maxLength":crate::silk::MAX_TEXT_BYTES},"at":point,"side":side,"rotation":component_rotation,
             "height":{"type":"number","exclusiveMinimum":0,"maximum":crate::silk::MAX_HEIGHT_MM},
             "width":dimension,"align":{"enum":["left","center","right"],"default":"left"},"reference":name}),
             &["id","text","at","side","rotation","height","width"]),
@@ -197,7 +198,7 @@ fn full_tools() -> Value {
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly","stackup"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
-            "against":revision,"copper_diff":name,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "against":revision,"copper_diff":text,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
@@ -383,7 +384,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"KiCad front and back courtyard line loops, rectangles, and polygons are imported in local coordinates. Overlaps require positive shared area on the same face. The preview reports courtyard edge and cutout clearance, connectivity changes, and conflicts with locked copper. Add trial_route and optionally search_nodes to route the before and after copies."
+            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout clearance, connectivity and locked-copper conflicts. Add trial_route and optionally search_nodes to route both copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},

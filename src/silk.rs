@@ -32,6 +32,8 @@ pub struct Text {
     pub at: Point,
     pub side: Side,
     pub rotation: i16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_mdeg: Option<i32>,
     pub height: i32,
     pub width: i32,
     pub align: Align,
@@ -48,7 +50,7 @@ pub struct TextEdit {
     text: String,
     at: [f64; 2],
     side: Side,
-    rotation: i16,
+    rotation: f64,
     height: f64,
     width: f64,
     #[serde(default)]
@@ -68,9 +70,7 @@ impl TextEdit {
         if self.text.len() > MAX_TEXT_BYTES || self.text.trim().is_empty() {
             return Err("silk text requires 1 to 64 characters, including a visible glyph".into());
         }
-        if ![0, 90, 180, 270].contains(&self.rotation) {
-            return Err("silk rotation must be 0, 90, 180 or 270 degrees".into());
-        }
+        let rotation_mdeg = crate::pad_geometry::orientation(self.rotation)?;
         let height = size(self.height)?;
         if height > MAX_HEIGHT_MM * 1000 {
             return Err(format!("silk text height exceeds {MAX_HEIGHT_MM} mm").into());
@@ -92,7 +92,12 @@ impl TextEdit {
                 text: self.text,
                 at: point(self.at)?,
                 side: self.side,
-                rotation: self.rotation,
+                rotation: if rotation_mdeg % 90_000 == 0 {
+                    (rotation_mdeg / 1000) as i16
+                } else {
+                    0
+                },
+                rotation_mdeg: (rotation_mdeg % 90_000 != 0).then_some(rotation_mdeg),
                 height,
                 width: size(self.width)?,
                 align: self.align,
@@ -143,7 +148,12 @@ impl Text {
             Align::Right => extent,
         };
         let mut strokes = Vec::new();
-        let transform = ComponentTransform::from_parts(self.at, self.rotation, self.side);
+        let transform = ComponentTransform::from_mdeg(
+            self.at,
+            self.rotation_mdeg
+                .unwrap_or(i32::from(self.rotation) * 1000),
+            self.side,
+        );
         for (i, byte) in self.text.bytes().enumerate() {
             // Project files written by older or external tools may bypass edit validation.
             if !(b' '..=b'~').contains(&byte) {
@@ -218,6 +228,7 @@ mod tests {
             at: [5000, 6000],
             side: Side::Bottom,
             rotation: 90,
+            rotation_mdeg: None,
             height: 700,
             width: 175,
             align: Align::Left,

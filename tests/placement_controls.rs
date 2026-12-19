@@ -489,3 +489,102 @@ fn moving_between_anchors_preserves_component_local_pad_and_slot_geometry() {
     assert_eq!(report::read(cli_reply)["pads"], baseline["pads"]);
     session.close();
 }
+
+#[test]
+fn arbitrary_component_rotation_is_revisioned_and_used_for_pad_geometry() {
+    for side in ["top", "bottom"] {
+        let demo = Demo::new(&format!("rotation-{side}"), None);
+        let mut session = demo.connect();
+        let reply = apply(
+            &mut session,
+            0,
+            json!([
+                {"op":"outline","min":[0,0],"max":[30,25]},
+                {"op":"footprint","id":"angled","revision":1,
+                 "description":"Asymmetric angle control","source":"Etchline tests","assembly":"smd",
+                 "pads":{"A":{"at":[1.013,0.427],"shape":{"size":[1.2,0.5],"rotation":0}},
+                         "B":{"at":[-0.4,0.8],"diameter":2.0,"slot":{"center":[-0.4,0.8],"width":0.5,"length":1.2,"rotation":17.123}}}},
+                {"op":"place","id":"A1","part":"angled","library_revision":1,
+                 "at":[10,10],"rotation":45.0,"side":side},
+                {"op":"silk_text","id":"angled-label","text":"R","at":[20,15],
+                 "side":"top","rotation":33.333,"height":1,"width":0.15}
+            ]),
+        );
+        assert_eq!(reply["revision"], 1);
+        let project = demo.read();
+        let component = project.board(1).unwrap().components.get("A1").unwrap();
+        assert_eq!(component.rotation_mdeg, Some(45_000));
+        let kicad = session
+            .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+            .0;
+        let kicad_board = fs::read_to_string(path(&kicad, "kicad_pcb")).unwrap();
+        assert!(kicad_board.contains("(at 10 10 -45.000)"), "{kicad_board}");
+        let fab = session
+            .tool("export", json!({"revision":1,"format":"fab"}))
+            .0;
+        let bytes = fs::read(path(&fab, "zip")).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut placement = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("placement.csv").unwrap(),
+            &mut placement,
+        )
+        .unwrap();
+        assert!(
+            placement
+                .lines()
+                .any(|line| line.starts_with("A1,angled,1,") && line.ends_with(",315.000")),
+            "{placement}"
+        );
+        let pad_report = session
+            .tool("inspect", json!({"revision":1,"view":"pads"}))
+            .0;
+        let initial_pads = report::read(pad_report)["pads"].clone();
+        let silk = report::read(session.tool("inspect", json!({"view":"silkscreen"})).0);
+        assert_eq!(silk["text"]["angled-label"]["rotation_mdeg"], 33333);
+        assert!(
+            !silk["strokes"]["angled-label"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        let pad = initial_pads["A1.A"]["land_um"]["center"].clone();
+        let coordinate = if side == "top" {
+            json!([10414, 11018])
+        } else {
+            json!([8982, 9586])
+        };
+        assert_eq!(pad, coordinate);
+
+        let cli_move = cli_apply(
+            &demo,
+            1,
+            &json!([{"op":"move_component","id":"A1","at":[12,10],
+                "rotation":61.234,"side":side}]),
+        );
+        assert_eq!(cli_move["revision"], 2);
+        apply(
+            &mut session,
+            2,
+            json!([{"op":"move_component","id":"A1","at":[10,10],
+                "rotation":45,"side":side}]),
+        );
+        let restored = report::read(
+            session
+                .tool("inspect", json!({"revision":3,"view":"pads"}))
+                .0,
+        );
+        assert_eq!(restored["pads"], initial_pads);
+
+        let before = demo.bytes();
+        let error = fail(
+            &mut session,
+            3,
+            json!([{"op":"move_component","id":"A1","at":[11,10],
+                "rotation":45.0001,"side":side}]),
+        );
+        assert!(error.to_string().contains("millidegree"));
+        assert_eq!(demo.bytes(), before);
+        session.close();
+    }
+}

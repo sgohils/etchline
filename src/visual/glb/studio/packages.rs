@@ -47,11 +47,16 @@ impl Placement<'_> {
         } else {
             -1.0
         };
-        let [c, s] = match self.component.rotation {
-            90 => [0.0, 1.0],
-            180 => [-1.0, 0.0],
-            270 => [0.0, -1.0],
-            _ => [1.0, 0.0],
+        let (c, s) = if self.component.rotation_mdeg.is_none() {
+            match self.component.rotation {
+                90 => (0.0, 1.0),
+                180 => (-1.0, 0.0),
+                270 => (0.0, -1.0),
+                _ => (1.0, 0.0),
+            }
+        } else {
+            let radians = f64::from(self.component.pose_rotation_mdeg()).to_radians() / 1000.0;
+            (radians.cos() as f32, radians.sin() as f32)
         };
         let [x, z] = self
             .frame

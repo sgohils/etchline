@@ -37,14 +37,14 @@ pub(super) fn silk(side: Side) -> &'static str {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Frame {
     pub at: Point,
-    pub rotation: i16,
+    pub rotation_mdeg: i32,
 }
 
 impl Frame {
     fn position(self, p: [f64; 2]) -> String {
         let [x, y] = rotated(
             std::array::from_fn(|i| p[i] - f64::from(self.at[i])),
-            -i32::from(self.rotation) * 1000,
+            -self.rotation_mdeg,
         );
         format!("{:.6} {:.6}", x / 1000.0, y / 1000.0)
     }

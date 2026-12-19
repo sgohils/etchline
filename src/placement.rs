@@ -1,6 +1,9 @@
 use crate::copper_lock::DetachedPad;
 use crate::geometry::Issue;
-use crate::model::{Board, Component, ComponentTransform, Point, Rect, Result, Side, point};
+use crate::model::{
+    Board, Component, ComponentLocalGeometry, ComponentTransform, MechanicalHole, Point, Rect,
+    Result, Side, SilkLine, point,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Move {
     pub(crate) id: String,
     at: [f64; 2],
-    rotation: i16,
+    rotation: f64,
     side: Side,
 }
 
@@ -26,6 +29,74 @@ impl std::fmt::Display for LockedMove {
 
 impl std::error::Error for LockedMove {}
 
+fn local_geometry(
+    board: &Board,
+    reference: &str,
+    component: &Component,
+    transform: ComponentTransform,
+) -> Result<ComponentLocalGeometry> {
+    let mut pads = BTreeMap::new();
+    for (pin, pad) in &component.pads {
+        let mut pad = pad.clone();
+        pad.a = transform.local_point(pad.a)?;
+        pad.b = transform.local_point(pad.b)?;
+        pad.side = if pad.side == component.side {
+            Side::Top
+        } else {
+            Side::Bottom
+        };
+        if let Some(slot) = &mut pad.slot {
+            slot.center = transform.local_point(slot.center)?;
+            slot.rotation_mdeg = transform.local_angle(slot.rotation_mdeg);
+        }
+        if let Some(shape) = &mut pad.shape {
+            shape.rotation_mdeg = transform.local_angle(shape.rotation_mdeg);
+        }
+        pads.insert(pin.clone(), pad);
+    }
+    let hole_prefix = format!("{reference}.hole.");
+    let holes = board
+        .holes
+        .iter()
+        .filter(|(id, _)| id.starts_with(&hole_prefix));
+    let mut local_holes = BTreeMap::new();
+    for (id, hole) in holes {
+        let mut hole = hole.clone();
+        hole.at = transform.local_point(hole.at)?;
+        if let Some(slot) = &mut hole.slot {
+            slot.center = hole.at;
+            slot.rotation_mdeg = transform.local_angle(slot.rotation_mdeg);
+        }
+        local_holes.insert(id.clone(), hole);
+    }
+    let silk_prefix = format!("{reference}.silk.");
+    let mut local_silk = BTreeMap::new();
+    for (id, line) in board
+        .silk
+        .iter()
+        .filter(|(id, _)| id.starts_with(&silk_prefix))
+    {
+        local_silk.insert(
+            id.clone(),
+            SilkLine {
+                a: transform.local_point(line.a)?,
+                b: transform.local_point(line.b)?,
+                side: if line.side == component.side {
+                    Side::Top
+                } else {
+                    Side::Bottom
+                },
+                ..line.clone()
+            },
+        );
+    }
+    Ok(ComponentLocalGeometry {
+        pads,
+        holes: local_holes,
+        silk: local_silk,
+    })
+}
+
 pub(crate) fn candidate(
     board: &Board,
     movement: &Move,
@@ -35,61 +106,124 @@ pub(crate) fn candidate(
         .get(&movement.id)
         .ok_or_else(|| format!("unknown placed component {}", movement.id))?;
     let at = point(movement.at)?;
-    let rotation = movement.rotation;
+    let rotation_mdeg = crate::pad_geometry::orientation(movement.rotation)?;
     let side = movement.side;
     if board.locked_components.contains(&movement.id)
-        && (at, rotation, side) != (old.at, old.rotation, old.side)
+        && (at, rotation_mdeg, side) != (old.at, old.pose_rotation_mdeg(), old.side)
     {
         return Err(format!("placement of component {} is locked", movement.id).into());
     }
-    let from = ComponentTransform::new(old.at, old.rotation, old.side)?;
-    let to = ComponentTransform::new(at, rotation, side)?;
+    let from = ComponentTransform::from_component(old);
+    let to = ComponentTransform::from_mdeg(at, rotation_mdeg, side);
+    let mut local = old
+        .local_geometry
+        .clone()
+        .map(Ok)
+        .unwrap_or_else(|| local_geometry(board, &movement.id, old, from))?;
+    let hole_prefix = format!("{}.hole.", movement.id);
+    for (id, hole) in board
+        .holes
+        .iter()
+        .filter(|(id, _)| id.starts_with(&hole_prefix))
+    {
+        if !local.holes.contains_key(id) {
+            let mut hole = hole.clone();
+            hole.at = from.local_point(hole.at)?;
+            if let Some(slot) = &mut hole.slot {
+                slot.center = hole.at;
+                slot.rotation_mdeg = from.local_angle(slot.rotation_mdeg);
+            }
+            local.holes.insert(id.clone(), hole);
+        }
+    }
+    let silk_prefix = format!("{}.silk.", movement.id);
+    for (id, line) in board
+        .silk
+        .iter()
+        .filter(|(id, _)| id.starts_with(&silk_prefix))
+    {
+        if !local.silk.contains_key(id) {
+            local.silk.insert(
+                id.clone(),
+                SilkLine {
+                    a: from.local_point(line.a)?,
+                    b: from.local_point(line.b)?,
+                    side: if line.side == old.side {
+                        Side::Top
+                    } else {
+                        Side::Bottom
+                    },
+                    ..line.clone()
+                },
+            );
+        }
+    }
+    for (pin, local_pad) in &mut local.pads {
+        if let Some(current) = old.pads.get(pin) {
+            local_pad.aperture_defaults = current.aperture_defaults;
+            local_pad.aperture_overrides = current.aperture_overrides;
+        }
+    }
     let mut after = board.clone();
+    let mut new_pads = BTreeMap::new();
+    for (pin, source) in &local.pads {
+        let mut pad = source.clone();
+        pad.a = to.checked_point(source.a)?;
+        pad.b = to.checked_point(source.b)?;
+        pad.side = if source.side == Side::Top {
+            side
+        } else {
+            side.other()
+        };
+        if let Some(slot) = &mut pad.slot {
+            slot.center = to.checked_point(source.slot.expect("slot source").center)?;
+            slot.rotation_mdeg = to.placed_angle(source.slot.expect("slot source").rotation_mdeg);
+        }
+        if let Some(shape) = &mut pad.shape {
+            shape.rotation_mdeg =
+                to.placed_angle(source.shape.expect("shape source").rotation_mdeg);
+        }
+        new_pads.insert(pin.clone(), pad);
+    }
     let component = after
         .components
         .get_mut(&movement.id)
         .expect("component cloned");
-    let transform = |p: Point| to.checked_point(from.local_point(p)?);
-    let transform_side = |item: Side| {
-        if from.side() == side {
-            item
-        } else {
-            item.other()
-        }
-    };
     component.at = at;
-    component.rotation = rotation;
+    component.set_pose_rotation_mdeg(rotation_mdeg);
     component.side = side;
-    for pad in component.pads.values_mut() {
-        pad.a = transform(pad.a)?;
-        pad.b = transform(pad.b)?;
-        pad.side = transform_side(pad.side);
-        if let Some(slot) = &mut pad.slot {
-            slot.center = transform(slot.center)?;
-            slot.rotation_mdeg = to.placed_angle(from.local_angle(slot.rotation_mdeg));
-        }
-        if let Some(shape) = &mut pad.shape {
-            shape.rotation_mdeg = to.placed_angle(from.local_angle(shape.rotation_mdeg));
-        }
+    component.pads = new_pads;
+    component.local_geometry = (rotation_mdeg % 90_000 != 0).then_some(local.clone());
+
+    for id in local.holes.keys() {
+        after.holes.remove(id);
     }
-    let hole_prefix = format!("{}.hole.", movement.id);
-    for (id, hole) in &mut after.holes {
-        if id.starts_with(&hole_prefix) {
-            hole.at = transform(hole.at)?;
-            if let Some(slot) = &mut hole.slot {
-                slot.center = hole.at;
-                slot.rotation_mdeg = to.placed_angle(from.local_angle(slot.rotation_mdeg));
-                hole.validate_slot()?;
-            }
+    for (id, source) in &local.holes {
+        let mut hole: MechanicalHole = source.clone();
+        hole.at = to.checked_point(source.at)?;
+        if let Some(slot) = &mut hole.slot {
+            slot.center = hole.at;
+            slot.rotation_mdeg = to.placed_angle(source.slot.expect("slot source").rotation_mdeg);
         }
+        after.holes.insert(id.clone(), hole);
     }
-    let silk_prefix = format!("{}.silk.", movement.id);
-    for (id, line) in &mut after.silk {
-        if id.starts_with(&silk_prefix) {
-            line.a = transform(line.a)?;
-            line.b = transform(line.b)?;
-            line.side = transform_side(line.side);
-        }
+    for id in local.silk.keys() {
+        after.silk.remove(id);
+    }
+    for (id, source) in &local.silk {
+        after.silk.insert(
+            id.clone(),
+            SilkLine {
+                a: to.checked_point(source.a)?,
+                b: to.checked_point(source.b)?,
+                side: if source.side == Side::Top {
+                    side
+                } else {
+                    side.other()
+                },
+                ..source.clone()
+            },
+        );
     }
     let affected: BTreeSet<_> = board
         .nets
@@ -252,6 +386,8 @@ struct Position<'a> {
     library_revision: u32,
     at_um: Point,
     rotation: i16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rotation_mdeg: Option<i32>,
     side: Side,
 }
 
@@ -262,6 +398,7 @@ impl<'a> From<&'a Component> for Position<'a> {
             library_revision: component.library_revision,
             at_um: component.at,
             rotation: component.rotation,
+            rotation_mdeg: component.rotation_mdeg,
             side: component.side,
         }
     }

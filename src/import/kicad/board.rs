@@ -504,7 +504,7 @@ fn component(
             part,
             library_revision: 1,
             at: xy(at)?,
-            rotation: (angle / 1000) as i16,
+            rotation: f64::from(angle) / 1000.0,
             side,
         },
         parts::get,
