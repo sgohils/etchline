@@ -88,6 +88,8 @@ fn full_tools() -> Value {
         "supplier_sku":text,"package_height_mm":dimension}),
         &[],
     );
+    let assembly_metadata_field =
+        json!({"enum":["manufacturer","manufacturer_part_number","supplier_sku","package_height"]});
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
@@ -177,7 +179,8 @@ fn full_tools() -> Value {
             &["id","tenting"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
-        edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata}), &["id","metadata"]),
+        edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata,
+            "clear":{"type":"array","items":assembly_metadata_field,"uniqueItems":true}}), &["id","metadata"]),
         edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
             &["part","library_revision"]),
         edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
@@ -415,14 +418,15 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "metadata":{"manufacturer":"Example","manufacturer_part_number":"ABC-123",
                     "supplier_sku":"STOCK-42","package_height_mm":3.2}},
             "component_override":{"op":"assembly_metadata","id":"J1",
-                "metadata":{"manufacturer_part_number":"ABC-123","package_height_mm":3.2}},
+                "metadata":{"manufacturer_part_number":"ABC-123","package_height_mm":3.2},
+                "clear":["manufacturer"]},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},
             "net_via_tenting":{"op":"net_via_tenting","net":"GND","tenting":{"top":false,"bottom":true}},
             "via_tenting":{"op":"via_tenting","id":"stitch-1","tenting":{"top":true}},
             "inspect":[{"view":"assembly"},{"view":"pads"}],
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
-            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Assembly metadata on a footprint revision can be overridden per component; effective values appear in BOM/CPL when present. Package height is in mm. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
+            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Assembly metadata on a footprint revision can be overridden per component; clear lists fields that must not inherit their footprint or library value. Effective values and cleared fields appear in inspect assembly; populated values appear in BOM/CPL. Package height is in mm. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
         }),
         "library" => json!({
             "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",

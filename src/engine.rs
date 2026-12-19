@@ -573,9 +573,13 @@ impl Engine {
                             return Ok(stackup);
                         }
                         Some(InspectView::Assembly) => {
-                            return Ok(
-                                json!({"revision":revision,"variants":board.assembly_variants}),
-                            );
+                            let mut report =
+                                json!({"revision":revision,"variants":board.assembly_variants});
+                            let components = crate::fab::assembly::inspect(board);
+                            if !components.is_empty() {
+                                report["components"] = json!(components);
+                            }
+                            return Ok(report);
                         }
                         Some(InspectView::Dfm) => {
                             return Ok(board.dfm_preset.report(revision, board));

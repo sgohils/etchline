@@ -117,7 +117,30 @@ fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata 
             base.package_height_um = saved.metadata.package_height_um;
         }
     }
-    component.metadata.overlay(&base)
+    let mut metadata = component.metadata.overlay(&base);
+    for field in &component.metadata_cleared {
+        metadata.clear(*field);
+    }
+    metadata
+}
+
+pub(crate) fn inspect(board: &Board) -> BTreeMap<String, serde_json::Value> {
+    board
+        .components
+        .iter()
+        .filter_map(|(reference, component)| {
+            let metadata = effective_metadata(board, component);
+            (has_metadata(&metadata) || !component.metadata_cleared.is_empty()).then(|| {
+                (
+                    reference.clone(),
+                    serde_json::json!({
+                        "metadata":metadata,
+                        "cleared":component.metadata_cleared
+                    }),
+                )
+            })
+        })
+        .collect()
 }
 
 fn has_metadata(metadata: &AssemblyMetadata) -> bool {

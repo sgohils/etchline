@@ -330,6 +330,35 @@ impl AssemblyMetadata {
             package_height_um: self.package_height_um.or(base.package_height_um),
         }
     }
+
+    pub(crate) fn has(&self, field: AssemblyMetadataField) -> bool {
+        match field {
+            AssemblyMetadataField::Manufacturer => self.manufacturer.is_some(),
+            AssemblyMetadataField::ManufacturerPartNumber => {
+                self.manufacturer_part_number.is_some()
+            }
+            AssemblyMetadataField::SupplierSku => self.supplier_sku.is_some(),
+            AssemblyMetadataField::PackageHeight => self.package_height_um.is_some(),
+        }
+    }
+
+    pub(crate) fn clear(&mut self, field: AssemblyMetadataField) {
+        match field {
+            AssemblyMetadataField::Manufacturer => self.manufacturer = None,
+            AssemblyMetadataField::ManufacturerPartNumber => self.manufacturer_part_number = None,
+            AssemblyMetadataField::SupplierSku => self.supplier_sku = None,
+            AssemblyMetadataField::PackageHeight => self.package_height_um = None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssemblyMetadataField {
+    Manufacturer,
+    ManufacturerPartNumber,
+    SupplierSku,
+    PackageHeight,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -394,6 +423,8 @@ pub struct Component {
     pub mechanical_pads: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "AssemblyMetadata::is_empty")]
     pub metadata: AssemblyMetadata,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub metadata_cleared: BTreeSet<AssemblyMetadataField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -775,6 +806,8 @@ pub enum Edit {
     AssemblyMetadata {
         id: String,
         metadata: AssemblyMetadataInput,
+        #[serde(default)]
+        clear: BTreeSet<AssemblyMetadataField>,
     },
     Place {
         id: String,
@@ -1457,12 +1490,21 @@ pub(crate) fn edit_with_report(
             };
             board.add_footprint(footprint, catalog)?;
         }
-        Edit::AssemblyMetadata { id, metadata } => {
+        Edit::AssemblyMetadata {
+            id,
+            metadata,
+            clear,
+        } => {
             let component = board
                 .components
                 .get_mut(&id)
                 .ok_or_else(|| format!("unknown component {id}"))?;
-            component.metadata = metadata.native()?;
+            let metadata = metadata.native()?;
+            if clear.iter().any(|field| metadata.has(*field)) {
+                return Err("assembly metadata cannot set and clear the same field".into());
+            }
+            component.metadata = metadata;
+            component.metadata_cleared = clear;
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::SetComponentLock { id, locked } => {
@@ -1693,6 +1735,7 @@ pub(crate) fn edit_with_report(
                     local_geometry,
                     pads,
                     metadata: AssemblyMetadata::default(),
+                    metadata_cleared: BTreeSet::new(),
                 },
             )?;
             board

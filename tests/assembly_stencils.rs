@@ -582,6 +582,15 @@ fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
         schema["help"]["schema"]["properties"]["metadata"]["type"],
         "object"
     );
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["clear"]["items"]["enum"],
+        json!([
+            "manufacturer",
+            "manufacturer_part_number",
+            "supplier_sku",
+            "package_height"
+        ])
+    );
     let mut edits: Value =
         serde_json::from_str(include_str!("../fixtures/assembly-stencils.json")).unwrap();
     edits[1]["metadata"] = json!({
@@ -596,7 +605,8 @@ fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
         &override_file,
         serde_json::to_vec(&json!([{
             "op":"assembly_metadata","id":"M1",
-            "metadata":{"manufacturer_part_number":"CUSTOM-200","package_height_mm":2.5}
+            "metadata":{"manufacturer_part_number":"CUSTOM-200","package_height_mm":2.5},
+            "clear":["manufacturer"]
         }]))
         .unwrap(),
     )
@@ -623,7 +633,7 @@ fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
         bom.lines().next().unwrap(),
         "part,library_revision,package,mounting,quantity,references,manufacturer,manufacturer_part_number,supplier_sku,package_height_mm"
     );
-    assert!(bom.contains("STENCIL,1,STENCIL,smd,1,M1,Example Devices,CUSTOM-200,SUP-100,2.500\r"));
+    assert!(bom.contains("STENCIL,1,STENCIL,smd,1,M1,,CUSTOM-200,SUP-100,2.500\r"));
     assert!(
         placement
             .lines()
@@ -631,18 +641,58 @@ fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
             .unwrap()
             .ends_with(",manufacturer,manufacturer_part_number,supplier_sku,package_height_mm")
     );
-    assert!(placement.contains(
-        "M1,STENCIL,1,STENCIL,7.000,8.000,bottom,270,Example Devices,CUSTOM-200,SUP-100,2.500\r"
-    ));
+    assert!(
+        placement
+            .contains("M1,STENCIL,1,STENCIL,7.000,8.000,bottom,270,,CUSTOM-200,SUP-100,2.500\r")
+    );
+    let inspected = engine
+        .call("inspect", json!({"revision":2,"view":"assembly"}))
+        .unwrap();
+    assert_eq!(
+        inspected["components"]["M1"]["metadata"]["manufacturer_part_number"],
+        "CUSTOM-200"
+    );
+    assert_eq!(
+        inspected["components"]["M1"]["cleared"],
+        json!(["manufacturer"])
+    );
+
+    mcp.tool(
+        "apply",
+        json!({"revision":2,"edits":[
+            {"op":"assembly_metadata","id":"M1","metadata":{},"clear":["supplier_sku"]}
+        ]}),
+    );
+    let (mcp_inspected, _) = mcp.tool("inspect", json!({"revision":3,"view":"assembly"}));
+    assert_eq!(
+        mcp_inspected["components"]["M1"]["metadata"]["manufacturer"],
+        "Example Devices"
+    );
+    assert_eq!(
+        mcp_inspected["components"]["M1"]["metadata"]["supplier_sku"],
+        Value::Null
+    );
+    assert_eq!(
+        mcp_inspected["components"]["M1"]["cleared"],
+        json!(["supplier_sku"])
+    );
 
     let before = fs::read(&run.project).unwrap();
     let rejected = engine.call(
         "apply",
-        json!({"revision":2,"edits":[
+        json!({"revision":3,"edits":[
             {"op":"assembly_metadata","id":"M1","metadata":{"package_height_mm":0}}
         ]}),
     );
     assert!(rejected.is_err());
+    assert_eq!(fs::read(&run.project).unwrap(), before);
+    let conflict = engine.call(
+        "apply",
+        json!({"revision":3,"edits":[
+            {"op":"assembly_metadata","id":"M1","metadata":{"manufacturer":"Example"},"clear":["manufacturer"]}
+        ]}),
+    );
+    assert!(conflict.is_err());
     assert_eq!(fs::read(&run.project).unwrap(), before);
     mcp.close();
 }
