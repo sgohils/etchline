@@ -622,6 +622,156 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
 }
 
 #[test]
+fn kicad_imports_a_single_filled_custom_polygon_pad() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "custom.kicad_mod",
+        r#"(footprint "CUSTOM"
+          (pad "A" smd custom (at 1 2) (size 4 3) (layers "F.Cu" "F.Mask" "F.Paste")
+            (options (anchor none))
+            (primitives (gr_poly (pts (xy -2 -1.5) (xy 2 -1.5) (xy 2 1.5) (xy -2 1.5))
+              (width 0) (fill yes)))))"#,
+    );
+
+    let mcp_project = dir.0.join("mcp.etch");
+    let mut session = mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("mcp-artifacts"), None);
+    let preview = session
+        .tool(
+            "import",
+            json!({"revision":0,"format":"kicad","path":source,"preview":true}),
+        )
+        .0;
+    assert_eq!(preview["ready"], true, "{preview}");
+    session.tool(
+        "import",
+        json!({"revision":0,"format":"kicad","path":source}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"place","id":"P1","part":"CUSTOM","library_revision":1,
+             "at":[10,8],"rotation":0,"side":"top"}
+        ]}),
+    );
+    with_project(&mcp_project, false, |project| {
+        let pad = &project.board(2)?.components["P1"].pads["A"];
+        let shape = pad.shape.as_ref().unwrap();
+        assert_eq!(shape.size, [4000, 3000]);
+        assert_eq!(shape.polygon.as_ref().unwrap().len(), 4);
+        Ok(())
+    })
+    .unwrap();
+    session.close();
+
+    let cli_project = dir.0.join("cli.etch");
+    let cli_preview = Command::new(BIN)
+        .args(["import", cli_project.to_str().unwrap(), "0", "kicad"])
+        .arg(&source)
+        .arg("--preview")
+        .output()
+        .unwrap();
+    assert!(
+        cli_preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_preview.stderr)
+    );
+    let cli_report: Value = serde_json::from_slice(&cli_preview.stdout).unwrap();
+    assert_eq!(cli_report["ready"], true, "{cli_report}");
+    let cli_import = Command::new(BIN)
+        .args(["import", cli_project.to_str().unwrap(), "0", "kicad"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        cli_import.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_import.stderr)
+    );
+    let edits = dir.asset(
+        "place-custom.json",
+        r#"[{"op":"place","id":"P1","part":"CUSTOM","library_revision":1,"at":[10,8],"rotation":0,"side":"top"}]"#,
+    );
+    let cli_apply = Command::new(BIN)
+        .args(["apply", cli_project.to_str().unwrap(), "1"])
+        .arg(&edits)
+        .output()
+        .unwrap();
+    assert!(
+        cli_apply.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_apply.stderr)
+    );
+    with_project(&cli_project, false, |project| {
+        assert_eq!(
+            project.board(2)?.components["P1"].pads["A"].shape,
+            with_project(&mcp_project, false, |project| {
+                Ok(project.board(2)?.components["P1"].pads["A"].shape.clone())
+            })?
+        );
+        Ok(())
+    })
+    .unwrap();
+    let unsupported = dir.asset(
+        "custom-union.kicad_mod",
+        r#"(footprint "CUSTOM-UNION"
+          (pad "A" smd custom (at 0 0) (size 4 3) (layers "F.Cu")
+            (options (anchor none))
+            (primitives
+              (gr_poly (pts (xy -2 -1) (xy 0 -1) (xy 0 1) (xy -2 1)) (width 0) (fill yes))
+              (gr_poly (pts (xy 0 -1) (xy 2 -1) (xy 2 1) (xy 0 1)) (width 0) (fill yes)))))"#,
+    );
+    let rejected = Engine::new(dir.0.join("unsupported.etch"), None)
+        .call("import", asset(0, "kicad", &unsupported, true))
+        .unwrap();
+    let rejected = report::read(rejected);
+    assert_eq!(rejected["ready"], false, "{rejected}");
+    assert!(
+        rejected["preview"]["unsupported_geometry"]
+            .to_string()
+            .contains("unions and other primitive types are unsupported")
+    );
+    let unsupported_engine = Engine::new(dir.0.join("unsupported.etch"), None);
+    assert!(
+        unsupported_engine
+            .call("import", asset(0, "kicad", &unsupported, false))
+            .is_err()
+    );
+    assert!(!dir.0.join("unsupported.etch").exists());
+
+    for (file, extra, diagnostic) in [
+        (
+            "custom-per-layer.kicad_mod",
+            "(options (anchor none)) (padstack (layer \"F.Cu\"))",
+            "padstack",
+        ),
+        (
+            "custom-anchor.kicad_mod",
+            "(options (anchor rect))",
+            "pad anchors and other custom options are unsupported",
+        ),
+    ] {
+        let source = dir.asset(
+            file,
+            &format!(
+                "(footprint \"CUSTOM\" (pad \"A\" smd custom (at 0 0) (size 2 2) (layers \"F.Cu\") {extra} (primitives (gr_poly (pts (xy -1 -1) (xy 1 -1) (xy 1 1) (xy -1 1)) (width 0) (fill yes)))))"
+            ),
+        );
+        let report = report::read(
+            Engine::new(dir.0.join(format!("{file}.etch")), None)
+                .call("import", asset(0, "kicad", &source, true))
+                .unwrap(),
+        );
+        assert_eq!(report["ready"], false, "{report}");
+        assert!(
+            report["preview"]["unsupported_geometry"]
+                .to_string()
+                .contains(diagnostic),
+            "{report}"
+        );
+    }
+}
+
+#[test]
 fn kicad_board_import_mirrors_bottom_trapezoid_pad_geometry() {
     let dir = Workspace::new();
     let source_text = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();

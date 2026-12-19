@@ -55,6 +55,48 @@ fn xy(values: &[Expr]) -> Result<[f64; 2]> {
     Ok([number(values, 1)?, number(values, 2)?])
 }
 
+fn custom_polygon(node: &Expr) -> Result<Vec<[f64; 2]>> {
+    let options = field(node, "options")?;
+    if options.len() != 2
+        || options[1].tag() != Some("anchor")
+        || atom(options[1].list()?, 1)? != "none"
+    {
+        return Err("custom polygon pads require the sole option (anchor none); pad anchors and other custom options are unsupported".into());
+    }
+    let primitives = field(node, "primitives")?;
+    if primitives.len() != 2 || primitives[1].tag() != Some("gr_poly") {
+        return Err("custom polygon pads support exactly one gr_poly primitive; unions and other primitive types are unsupported".into());
+    }
+    let primitive = &primitives[1];
+    let values = primitive.list()?;
+    if values
+        .iter()
+        .skip(1)
+        .filter_map(Expr::tag)
+        .any(|field| !["pts", "width", "fill"].contains(&field))
+    {
+        return Err("custom polygon primitive contains unsupported fields".into());
+    }
+    let width = number(field(primitive, "width")?, 1)?;
+    let fill = atom(field(primitive, "fill")?, 1)?;
+    if width != 0.0 || fill != "yes" {
+        return Err("custom polygon primitive must be filled with zero outline width".into());
+    }
+    let points = field(primitive, "pts")?;
+    if points.len() < 4 {
+        return Err("custom polygon primitive needs at least three vertices".into());
+    }
+    points[1..]
+        .iter()
+        .map(|point| {
+            if point.tag() != Some("xy") {
+                return Err("custom polygon primitive expects xy vertices".into());
+            }
+            xy(point.list()?)
+        })
+        .collect()
+}
+
 fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     match tag {
         "fp_poly" => field(node, "pts")?[1..]
@@ -116,7 +158,6 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         _ => return Err(format!("unsupported {kind} pad copper layers {copper:?}").into()),
     };
     let unsupported_geometry: Vec<_> = [
-        "primitives",
         "offset",
         "padstack",
         "remove_unused_layers",
@@ -133,6 +174,9 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
             unsupported_geometry.join(", ")
         )
         .into());
+    }
+    if shape != "custom" && node.field("primitives").is_some() {
+        return Err("KiCad pad primitives are supported only with the custom shape".into());
     }
     let diameter = width.min(height);
     let trapezoid_delta = node
@@ -172,9 +216,24 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
             land.validate()?;
             Some(land)
         }
+        "custom" => {
+            let polygon = custom_polygon(node)?;
+            let land = crate::land::LandInput {
+                size: None,
+                corner_radius: 0.0,
+                rotation: f64::from(rotation) / 1000.0,
+                trapezoid_delta: None,
+                polygon: Some(polygon),
+            }
+            .resolve()?;
+            if land.size != [width, height] {
+                return Err("custom polygon pad size does not match its contour bounds".into());
+            }
+            Some(land)
+        }
         _ => {
             return Err(format!(
-                "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, roundrect, and trapezoid"
+                "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, roundrect, trapezoid, and custom polygons"
             )
             .into());
         }
