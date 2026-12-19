@@ -56,6 +56,8 @@ Call `inspect` with `{"view":"compare","against":1,"revision":2}`. The reply des
 
 Add `"silk_diff":"top"` or `"bottom"` to compare silkscreen lines and text strokes. The deterministic SVG and report use the same addition, removal, and modification colors. Silkscreen comparisons also require unchanged board outline geometry. CLI syntax: `etchline inspect PROJECT REVISION --silk-diff AGAINST SIDE [ARTIFACT_DIR]`.
 
+Set `"schematic_diff":true` to create a deterministic before-and-after schematic SVG and a structured symbol/net change report. This preserves each revision's own layout, so the two sheets appear side by side. CLI syntax: `etchline inspect PROJECT REVISION --schematic-diff AGAINST [ARTIFACT_DIR]`.
+
 ## Differential-pair definitions
 
 Define a pair with `{"op":"differential_pair","id":"USB","nets":["DP","DM"],"spacing_mm":0.2,"width_mm":0.25,"max_length_mm":100,"max_skew_mm":0.05}`. List the positive net first. Spacing is measured copper edge to copper edge. The optional length limit applies to each leg, and skew limits the difference between leg lengths. Both nets must exist and may each belong to only one pair. Use `delete_differential_pair` with the same ID before redefining a pair or deleting either net. CLI `inspect --rules` and MCP `inspect` with `view:"rules"` list the saved values in micrometers. These fields record design constraints. Routing, length measurement, and tuning are separate roadmap steps.

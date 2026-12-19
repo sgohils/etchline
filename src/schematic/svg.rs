@@ -746,7 +746,7 @@ pub(super) fn diagnostics(sheet: &Sheet<'_>) -> Value {
     json!({"overlap_count":count,"issues":issues})
 }
 
-pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
+pub(super) fn render(sheet: &Sheet<'_>) -> String {
     let wires = wires(sheet);
     let mut bounds = None::<Bounds>;
     let mut artwork = String::new();
@@ -780,9 +780,9 @@ pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
     let width = right.max(legend.bounds.max[0]) - left + 28;
     let height = bottom - top + 28;
     let (header_right, rule_y) = (left + width - 28, y - 13);
-    crate::project::publish_atomic(path, |out| {
-        writeln!(
-            out,
+    let mut result = String::new();
+    writeln!(
+            result,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" width="{width}" height="{height}" role="img" aria-label="Etchline schematic">
 <rect x="{left}" y="{top}" width="{width}" height="{height}" fill="{PAPER}"/>
 <style>.sheet-title,.reference{{font-weight:700}}.pin-number{{fill:#506776}}.wire{{stroke-width:2}}</style>
@@ -791,7 +791,15 @@ pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
 {}{}</g>
 </svg>"##,
             legend.xml, artwork
-        )?;
+        )
+        .expect("writing schematic SVG to a string");
+    result
+}
+
+pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
+    let svg = render(sheet);
+    crate::project::publish_atomic(path, |out| {
+        out.write_all(svg.as_bytes())?;
         Ok(())
     })
 }

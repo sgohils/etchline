@@ -67,6 +67,7 @@ struct CompareOptions<'a> {
     trial: Option<router::Options>,
     copper_diff: Option<&'a str>,
     silk_diff: Option<&'a str>,
+    schematic_diff: bool,
 }
 
 fn empty_edits() -> Value {
@@ -111,6 +112,8 @@ struct Selected {
     against: Option<u64>,
     copper_diff: Option<String>,
     silk_diff: Option<String>,
+    #[serde(default)]
+    schematic_diff: bool,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -404,6 +407,7 @@ impl Engine {
                     against,
                     copper_diff,
                     silk_diff,
+                    schematic_diff,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -418,6 +422,7 @@ impl Engine {
                         || against.is_some()
                         || copper_diff.is_some()
                         || silk_diff.is_some()
+                        || schematic_diff
                         || trial_route
                         || search_nodes.is_some()
                         || max_placements.is_some()
@@ -431,7 +436,10 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
-                    || ((against.is_some() || copper_diff.is_some() || silk_diff.is_some())
+                    || ((against.is_some()
+                        || copper_diff.is_some()
+                        || silk_diff.is_some()
+                        || schematic_diff)
                         && !matches!(view, Some(InspectView::Compare)))
                     || ((trial_route || search_nodes.is_some())
                         && !matches!(view, Some(InspectView::Compare))
@@ -501,6 +509,7 @@ impl Engine {
                                     trial,
                                     copper_diff: copper_diff.as_deref(),
                                     silk_diff: silk_diff.as_deref(),
+                                    schematic_diff,
                                 },
                             );
                         }
@@ -921,6 +930,10 @@ impl Engine {
             .silk_diff
             .map(|side| crate::visual::svg::diff::render_silkscreen(before, after, side))
             .transpose()?;
+        let schematic_diff = options
+            .schematic_diff
+            .then(|| crate::schematic::diff(before, against, after, revision))
+            .transpose()?;
         let old_courtyards = placement::courtyards(before);
         let new_courtyards = placement::courtyards(after);
         let old_ratsnest = crate::ratsnest::Ratsnest::new(before);
@@ -966,6 +979,18 @@ impl Engine {
             })?;
             report["silk_diff"] = details;
             summary["silk_diff_svg"] = json!(path);
+        }
+        if let Some((svg, details)) = schematic_diff {
+            let digest = Sha256::digest(svg.as_bytes());
+            let path = self.output_path(&format!(
+                "schematic-diff-r{against}-r{revision}-{digest:x}.svg"
+            ))?;
+            publish_atomic(&path, |out| {
+                out.write_all(svg.as_bytes())?;
+                Ok(())
+            })?;
+            report["schematic_diff"] = details;
+            summary["schematic_diff_svg"] = json!(path);
         }
         summary["report"] =
             json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);

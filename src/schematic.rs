@@ -325,6 +325,95 @@ pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
     svg::save(&Sheet::new(board), path)
 }
 
+pub(crate) fn diff(
+    before: &Board,
+    before_revision: u64,
+    after: &Board,
+    after_revision: u64,
+) -> Result<(String, serde_json::Value)> {
+    let before_svg = svg::render(&Sheet::new(before));
+    let after_svg = svg::render(&Sheet::new(after));
+    let (before_view, before_body) = svg_parts(&before_svg)?;
+    let (after_view, after_body) = svg_parts(&after_svg)?;
+    let width = before_view[2] + after_view[2] + 80;
+    let height = before_view[3].max(after_view[3]);
+    let mut output = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" data-view=\"schematic-diff\">\n<title>Etchline schematic revision diff</title>\n<desc>Before and after schematics appear side by side for direct visual comparison.</desc>\n"
+    );
+    use std::fmt::Write as _;
+    writeln!(
+        output,
+        "<text x=\"20\" y=\"24\">Before revision {before_revision}</text>"
+    )
+    .unwrap();
+    writeln!(
+        output,
+        "<text x=\"{}\" y=\"24\">After revision {after_revision}</text>",
+        before_view[2] + 60
+    )
+    .unwrap();
+    writeln!(output, "<svg x=\"0\" y=\"40\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">{before_body}</svg>", before_view[2], before_view[3], before_view[0], before_view[1], before_view[2], before_view[3]).unwrap();
+    writeln!(output, "<svg x=\"{}\" y=\"40\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">{after_body}</svg>", before_view[2] + 80, after_view[2], after_view[3], after_view[0], after_view[1], after_view[2], after_view[3]).unwrap();
+    output.push_str("</svg>\n");
+
+    let keys: BTreeSet<_> = before
+        .components
+        .keys()
+        .chain(after.components.keys())
+        .collect();
+    let (mut added_symbols, mut removed_symbols, mut modified_symbols) =
+        (Vec::new(), Vec::new(), Vec::new());
+    for key in keys {
+        match (before.components.get(key), after.components.get(key)) {
+            (None, Some(_)) => added_symbols.push(key),
+            (Some(_), None) => removed_symbols.push(key),
+            (Some(old), Some(new)) if old != new => modified_symbols.push(key),
+            _ => {}
+        }
+    }
+    let keys: BTreeSet<_> = before.nets.keys().chain(after.nets.keys()).collect();
+    let (mut added_nets, mut removed_nets, mut modified_nets) =
+        (Vec::new(), Vec::new(), Vec::new());
+    for key in keys {
+        match (before.nets.get(key), after.nets.get(key)) {
+            (None, Some(_)) => added_nets.push(key),
+            (Some(_), None) => removed_nets.push(key),
+            (Some(old), Some(new)) if old != new => modified_nets.push(key),
+            _ => {}
+        }
+    }
+    Ok((
+        output,
+        serde_json::json!({
+            "before_revision":before_revision,"after_revision":after_revision,
+            "symbols":{"added":added_symbols,"removed":removed_symbols,"modified":modified_symbols},
+            "nets":{"added":added_nets,"removed":removed_nets,"modified":modified_nets},
+            "schematic_layout_changed":before.schematic != after.schematic
+        }),
+    ))
+}
+
+fn svg_parts(svg: &str) -> Result<([i32; 4], &str)> {
+    let (_, root) = svg
+        .split_once("viewBox=\"")
+        .ok_or("invalid schematic SVG root")?;
+    let (view, _) = root
+        .split_once('"')
+        .ok_or("invalid schematic SVG viewBox")?;
+    let values: Vec<i32> = view
+        .split_whitespace()
+        .map(str::parse)
+        .collect::<std::result::Result<_, _>>()?;
+    let view: [i32; 4] = values
+        .try_into()
+        .map_err(|_| "invalid schematic SVG viewBox")?;
+    let (_, body) = svg.split_once('>').ok_or("invalid schematic SVG body")?;
+    let (body, _) = body
+        .rsplit_once("</svg>")
+        .ok_or("invalid schematic SVG end")?;
+    Ok((view, body))
+}
+
 pub(crate) fn issues(board: &Board) -> Vec<serde_json::Value> {
     erc::collect(board, &Sheet::new(board)).issues
 }

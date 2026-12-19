@@ -213,3 +213,47 @@ fn silkscreen_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     );
     session.close();
 }
+
+#[test]
+fn schematic_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
+    let demo = Demo::new("schematic-diff", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"move_symbol","id":"U","at":[-300,480]}]),
+    );
+    let request = json!({"view":"compare","against":1,"revision":2,"schematic_diff":true});
+    let first = session.tool("inspect", request.clone()).0;
+    let second = session.tool("inspect", request).0;
+    assert_eq!(first, second);
+    let svg = fs::read_to_string(path(&first, "schematic_diff_svg")).unwrap();
+    assert!(svg.contains("data-view=\"schematic-diff\""));
+    assert!(svg.contains("Before revision 1"));
+    assert!(svg.contains("After revision 2"));
+    let detail = report::read(first.clone());
+    assert_eq!(detail["schematic_diff"]["schematic_layout_changed"], true);
+
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("2")
+        .arg("--schematic-diff")
+        .arg("1")
+        .arg(demo.root.join("cli-artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let cli_detail = report::read(cli_reply.clone());
+    assert_eq!(cli_detail["schematic_diff"], detail["schematic_diff"]);
+    assert_eq!(
+        fs::read_to_string(path(&cli_reply, "schematic_diff_svg")).unwrap(),
+        svg
+    );
+    session.close();
+}
