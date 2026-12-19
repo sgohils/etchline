@@ -59,20 +59,6 @@ impl Format {
         {
             return Err("experimental STEP does not support native board-edge arcs".into());
         }
-        if matches!(self, Self::Step)
-            && board
-                .components
-                .values()
-                .any(|c| c.pads.values().any(|p| p.slot.is_some()))
-        {
-            return Err(
-                "experimental STEP supports circular holes only; plated slots are unsupported"
-                    .into(),
-            );
-        }
-        if matches!(self, Self::Step) && board.holes.values().any(|hole| hole.slot.is_some()) {
-            return Err("experimental STEP does not support non-plated board slots".into());
-        }
         let (mut scene, frame) = scene::build(board, board_only, false, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         let half = scene::board_half_m(board);
@@ -101,25 +87,60 @@ impl Format {
             Self::Blend => publish(path, &blend::encode(&scene)?)?,
             Self::Step => {
                 let size = frame.size().map(|um| f64::from(um) / 1000.0);
-                let holes: Vec<_> = scene
+                let bores: Vec<_> = scene
                     .accepted_drills
                     .iter()
-                    .map(|&([x, z], r)| ([x * 1000.0, size[1] - z * 1000.0], r * 1000.0))
+                    .map(|&([ax, az], [bx, bz], r)| {
+                        (
+                            [
+                                [ax * 1000.0, size[1] - az * 1000.0],
+                                [bx * 1000.0, size[1] - bz * 1000.0],
+                            ],
+                            r * 1000.0,
+                        )
+                    })
                     .collect();
+                let holes: Vec<_> = bores
+                    .iter()
+                    .filter(|(ends, _)| ends[0] == ends[1])
+                    .map(|(ends, radius)| (ends[0], *radius))
+                    .collect();
+                let mut contours = board
+                    .profile
+                    .as_ref()
+                    .map(|profile| {
+                        profile
+                            .contours()
+                            .map(|contour| {
+                                contour
+                                    .iter()
+                                    .map(|&point| {
+                                        let [x, y] = frame.position(point);
+                                        [x / 1000.0, size[1] - y / 1000.0]
+                                    })
+                                    .collect()
+                            })
+                            .collect::<Vec<Vec<[f64; 2]>>>()
+                    })
+                    .unwrap_or_default();
+                for (ends, radius) in &bores {
+                    if ends[0] != ends[1] {
+                        contours.push(slot_contour(*ends, *radius));
+                    }
+                }
                 let height = f64::from(board.thickness_um()) / 1000.0;
-                let data = if let Some(profile) = &board.profile {
-                    let contours: Vec<_> = profile
-                        .contours()
-                        .map(|contour| {
-                            contour
-                                .iter()
-                                .map(|&point| {
-                                    let [x, y] = frame.position(point);
-                                    [x / 1000.0, size[1] - y / 1000.0]
-                                })
-                                .collect()
-                        })
-                        .collect();
+                let data = if !contours.is_empty() {
+                    if board.profile.is_none() {
+                        contours.insert(
+                            0,
+                            vec![
+                                [0.0, 0.0],
+                                [size[0], 0.0],
+                                [size[0], size[1]],
+                                [0.0, size[1]],
+                            ],
+                        );
+                    }
                     step::encode_profile(height, &contours, &holes)
                 } else {
                     step::encode(size, height, &holes)
@@ -138,6 +159,32 @@ impl Format {
         }
         Ok(reply)
     }
+}
+
+fn slot_contour([[ax, ay], [bx, by]]: [[f64; 2]; 2], radius: f64) -> Vec<[f64; 2]> {
+    const ARC_STEPS: usize = 64;
+    let [dx, dy] = [bx - ax, by - ay];
+    let length = dx.hypot(dy);
+    let [ux, uy] = [dx / length, dy / length];
+    let [nx, ny] = [-uy, ux];
+    let mut points = vec![[ax + nx * radius, ay + ny * radius]];
+    for index in 1..=ARC_STEPS {
+        let angle =
+            std::f64::consts::FRAC_PI_2 - std::f64::consts::PI * index as f64 / ARC_STEPS as f64;
+        points.push([
+            bx + radius * (ux * angle.cos() + nx * angle.sin()),
+            by + radius * (uy * angle.cos() + ny * angle.sin()),
+        ]);
+    }
+    for index in 1..=ARC_STEPS {
+        let angle =
+            -std::f64::consts::FRAC_PI_2 - std::f64::consts::PI * index as f64 / ARC_STEPS as f64;
+        points.push([
+            ax + radius * (ux * angle.cos() + nx * angle.sin()),
+            ay + radius * (uy * angle.cos() + ny * angle.sin()),
+        ]);
+    }
+    points
 }
 
 fn checked_normal(triangle: Triangle) -> Result<[f32; 3]> {

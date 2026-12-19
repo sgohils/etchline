@@ -138,12 +138,73 @@ fn open_cascade_reads_polygon_profile_with_cutout_and_drill() {
     assert_eq!(report["roots"], 1);
     assert_eq!(report["valid"], true);
     assert_eq!(report["solids"], 1);
+    let bounds: [[f64; 3]; 2] = serde_json::from_value(report["bounds"].clone()).unwrap();
+    assert!(bounds[0].iter().all(|value| value.abs() < 1e-8));
+    assert!(
+        bounds[1]
+            .iter()
+            .zip([12.0, 10.0, 1.6])
+            .all(|(actual, expected)| (actual - expected).abs() < 1e-8)
+    );
+    let area = 106.0 - std::f64::consts::PI * 0.4_f64.powi(2);
+    assert!((report["volume"].as_f64().unwrap() - area * 1.6).abs() < 1e-5);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
+fn open_cascade_reads_straight_slot_bore() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-slot-occt-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let project = root.join("board.etch");
+    let engine = Engine::new(&project, Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[12,10]},
+                {"op":"board_slot","id":"key","slot":{"center":[6,5],"width":0.8,"length":2.0}},
+                {"op":"footprint","id":"SLOT","revision":1,"description":"Slot test","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":2.4,"slot":{"center":[0,0],"width":0.8,"length":2.0}}}},
+                {"op":"place","id":"J1","part":"SLOT","library_revision":1,"at":[3,5],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .unwrap();
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").unwrap();
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(reply["step"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    assert_eq!(report["roots"], 1);
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 1);
     assert_eq!(
         report["bounds"],
         json!([[0.0, 0.0, 0.0], [12.0, 10.0, 1.6]])
     );
-    let area = 106.0 - std::f64::consts::PI * 0.4_f64.powi(2);
-    assert!((report["volume"].as_f64().unwrap() - area * 1.6).abs() < 1e-5);
+    let slot_area = std::f64::consts::PI * 0.4_f64.powi(2) + (2.0 - 0.8) * 0.8;
+    assert!(
+        (report["volume"].as_f64().unwrap() - (120.0 - 2.0 * slot_area) * 1.6).abs() < 0.004,
+        "{report}"
+    );
+    let cylinders: Vec<[f64; 5]> = serde_json::from_value(report["cylinders"].clone()).unwrap();
+    assert!(cylinders.is_empty());
     fs::remove_dir_all(root).unwrap();
 }
 

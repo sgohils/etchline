@@ -329,16 +329,14 @@ fn broader_geometry_workflow() {
         assert!(!artifact(&mesh, format).is_empty());
         assert!(mesh["omitted_board_drills"].is_null(), "{mesh}");
     }
-    let (step, _) = session.request(
-        "tools/call",
-        json!({"name":"export",
-        "arguments":{"revision":4,"format":"step","board_only":true,"experimental":true}}),
-    );
-    assert_eq!(step["isError"], true);
-    assert!(
-        step.to_string().contains("plated slots are unsupported"),
-        "{step}"
-    );
+    let step = session
+        .tool(
+            "export",
+            json!({"revision":4,"format":"step","board_only":true,"experimental":true}),
+        )
+        .0;
+    let step_bytes = artifact(&step, "step");
+    assert!(String::from_utf8_lossy(&step_bytes).contains("MANIFOLD_SOLID_BREP('Board'"));
     let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
     let board = model.board(4).unwrap();
     let profile = session
@@ -462,15 +460,16 @@ fn broader_geometry_workflow() {
         .0;
     assert_eq!(profile["cutout_count"], 0);
     assert!(report::read(profile)["profile_um"].is_null());
-    let (step, _) = session.request(
-        "tools/call",
-        json!({"name":"export",
-        "arguments":{"revision":8,"format":"step","board_only":true,"experimental":true}}),
-    );
-    assert_eq!(step["isError"], true);
+    let step = session
+        .tool(
+            "export",
+            json!({"revision":8,"format":"step","board_only":true,"experimental":true}),
+        )
+        .0;
     assert!(
-        step.to_string().contains("plated slots are unsupported"),
-        "{step}"
+        fs::read(step["step"].as_str().unwrap())
+            .unwrap()
+            .starts_with(b"ISO-10303-21;")
     );
     session.close();
     println!(
@@ -524,6 +523,26 @@ fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
         assert!(!glb.solid_face_at_mm("Board", [9.9, y, 6.0]));
         assert!(glb.solid_face_at_mm("Board", [10.1, y, 6.0]));
     }
+    let step = mcp
+        .tool(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .0;
+    let step_bytes = fs::read(step["step"].as_str().unwrap()).unwrap();
+    let step_text = String::from_utf8_lossy(&step_bytes);
+    assert!(step_text.matches("CARTESIAN_POINT").count() >= 250);
+    assert!(step_text.contains("MANIFOLD_SOLID_BREP('Board'"));
+    let repeat = mcp
+        .tool(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .0;
+    assert_eq!(
+        step_bytes,
+        fs::read(repeat["step"].as_str().unwrap()).unwrap()
+    );
     mcp.tool(
         "apply",
         json!({"revision":1,"edits":[{"op":"keepout","id":"reserved","min":[9,5],"max":[11,7]}]}),
