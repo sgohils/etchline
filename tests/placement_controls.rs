@@ -891,6 +891,52 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
 }
 
 #[test]
+fn coupled_differential_pair_route_commits_both_legs_on_a_shared_layer() {
+    let demo = Demo::new("pair-routing", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":0.2,"width_mm":0.25}]),
+    );
+    let routed = session
+        .tool("apply", json!({"revision":2,"route":"route pair BUS"}))
+        .0;
+    assert_eq!(routed["unresolved"], json!([]), "{routed}");
+    assert_eq!(routed["revision"], 3);
+    let project = demo.read();
+    let board = project.board(3).unwrap();
+    for net in ["POWER", "SIGNAL"] {
+        assert!(board.tracks.values().any(|track| track.net == net));
+    }
+    let route_layers = |net: &str| {
+        board
+            .tracks
+            .values()
+            .filter(|track| track.net == net)
+            .map(|track| match &track.layer {
+                etchline::model::TrackLayer::Outer { side } => format!("{side:?}"),
+                etchline::model::TrackLayer::Inner { layer } => layer.clone(),
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert!(!route_layers("POWER").is_disjoint(&route_layers("SIGNAL")));
+    assert!(
+        report::read(
+            session
+                .tool("inspect", json!({"view":"rules","revision":3}))
+                .0
+        )["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|issue| issue["code"] != "differential_pair_spacing")
+    );
+    session.close();
+}
+
+#[test]
 fn via_stitching_uses_filled_outer_layers_deterministically_through_cli_and_mcp() {
     fn edits() -> Value {
         json!([

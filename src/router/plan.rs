@@ -88,6 +88,12 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let outline = board.outline.ok_or("routing requires an outline")?;
     let mut words = command.split_whitespace();
     let rerouting = words.next() == Some("reroute");
+    if !rerouting {
+        let pair_command = command.split_whitespace().collect::<Vec<_>>();
+        if pair_command.len() == 3 && pair_command[..2] == ["route", "pair"] {
+            return route_pair(board, outline, pair_command[2], options);
+        }
+    }
     let (nets, waypoint): (BTreeSet<_>, _) = if rerouting {
         let nets = words.collect::<BTreeSet<_>>();
         if nets.is_empty() {
@@ -240,6 +246,61 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         }
     }
     Ok((failures, cleared, stats))
+}
+
+fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options) -> Result<Run> {
+    let pair = board
+        .differential_pairs
+        .get(pair_id)
+        .cloned()
+        .ok_or_else(|| format!("unknown differential pair {pair_id}"))?;
+    let nets = pair.nets.iter().cloned().collect::<BTreeSet<_>>();
+    let mut candidate = board.clone();
+    let budget = Budget::new(options.nodes, usize::MAX, false);
+    let mut reasons = route_selected(
+        &mut candidate,
+        outline,
+        pair.nets.iter(),
+        None,
+        false,
+        &budget,
+    );
+    let ratsnest = crate::ratsnest::Ratsnest::new(&candidate);
+    for net in &pair.nets {
+        let detail = ratsnest.net(net);
+        if !detail.links.is_empty() || !detail.missing_pads.is_empty() {
+            reasons.entry(net.clone()).or_insert("pair_incomplete");
+        }
+    }
+    let layers = pair.nets.each_ref().map(|net| {
+        candidate
+            .tracks
+            .values()
+            .filter(|track| &track.net == net)
+            .map(|track| match &track.layer {
+                crate::model::TrackLayer::Outer {
+                    side: crate::model::Side::Top,
+                } => "top".into(),
+                crate::model::TrackLayer::Outer {
+                    side: crate::model::Side::Bottom,
+                } => "bottom".into(),
+                crate::model::TrackLayer::Inner { layer } => layer.clone(),
+            })
+            .collect::<BTreeSet<String>>()
+    });
+    if !layers[0].is_empty() && !layers[1].is_empty() && layers[0].is_disjoint(&layers[1]) {
+        reasons.insert(pair.nets[0].clone(), "pair_layer_mismatch");
+        reasons.insert(pair.nets[1].clone(), "pair_layer_mismatch");
+    }
+    if !reasons.is_empty() {
+        return Ok((
+            super::diagnostics::unresolved(board, &nets, &reasons),
+            Vec::new(),
+            RetryStats::default(),
+        ));
+    }
+    *board = candidate;
+    Ok((Vec::new(), Vec::new(), RetryStats::default()))
 }
 
 fn dense_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String> {
