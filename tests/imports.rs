@@ -703,6 +703,46 @@ fn imported_footprint_text_is_revisioned_and_follows_placement_and_moves() {
 }
 
 #[test]
+fn kicad_board_footprint_text_uses_component_side_and_pose() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let with_front = original.replacen(
+        "    (pad \"1\" smd roundrect",
+        "    (fp_text user \"LOCALTOP\" (at 1 2) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15)) (justify left top)))\n    (pad \"1\" smd roundrect",
+        1,
+    );
+    let source = dir.asset(
+        "placed-text.kicad_pcb",
+        &with_front.replacen(
+            "    (pad \"1\" smd rect (at 0 0 90)",
+            "    (fp_text user \"LOCALBOTTOM\" (at 1 2) (layer \"B.SilkS\") (effects (font (size 1 1) (thickness 0.15)) (justify left top)))\n    (pad \"1\" smd rect (at 0 0 90)",
+            1,
+        ),
+    );
+    Engine::new(&project, None)
+        .call("import", asset(0, "kicad_pcb", &source, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        let top = board
+            .silk_text
+            .values()
+            .find(|text| text.text == "LOCALTOP")
+            .unwrap();
+        assert_eq!((top.at, top.side), ([11000, 10000], Side::Top));
+        let bottom = board
+            .silk_text
+            .values()
+            .find(|text| text.text == "LOCALBOTTOM")
+            .unwrap();
+        assert_eq!((bottom.at, bottom.side), ([22000, 5000], Side::Bottom));
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn native_import_preview_preserves_the_legacy_request_and_projects() {
     let dir = Workspace::new();
     let project = dir.project();
