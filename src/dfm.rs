@@ -546,7 +546,7 @@ impl Preset {
                 minimum_trace_width_um: 127,
                 minimum_trace_spacing_um: 127,
                 minimum_drill_um: 150,
-                minimum_annular_ring_um: 130,
+                minimum_annular_ring_um: 180,
                 minimum_copper_edge_clearance_um: Some(200),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
@@ -1076,6 +1076,7 @@ mod tests {
         assert_eq!(report["informational"], true);
         assert_eq!(report["rules_um"]["minimum_trace_width_um"], 127);
         assert_eq!(report["rules_um"]["minimum_drill_um"], 150);
+        assert_eq!(report["rules_um"]["minimum_annular_ring_um"], 180);
         assert_eq!(report["sources"].as_array().unwrap().len(), 1);
         assert_eq!(
             Preset::PcbwayStandard

@@ -29,11 +29,11 @@ Set `maximum_drill_aspect_ratio` to compare full-depth vias, plated component ho
 | Preset | Trace width | Trace spacing | Drill | Annular ring | Copper to edge |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | etchline | 150 µm | 250 µm | 250 µm | 125 µm | 250 µm |
-| jlcpcb_standard | 127 µm | 127 µm | 150 µm | 130 µm | 200 µm |
+| jlcpcb_standard | 127 µm | 127 µm | 150 µm | 180 µm | 200 µm |
 | pcbway_standard | 100 µm | 100 µm | 150 µm | 150 µm | not listed |
 | oshpark_two_layer | 153 µm | 153 µm | 254 µm | 127 µm | 381 µm |
 
-Vendor values reflect the linked pages checked on 2026-12-19. JLCPCB values describe its standard 1–2 layer FR-4 capability; 150 µm drills can cost more. OSH Park's 152.4 µm dimensions are rounded up to 153 µm so the integer report does not lower the published minimum. PCBWay's page does not list a copper-to-edge value, so that field is absent.
+Vendor values reflect the linked pages checked on 2026-12-19. JLCPCB values describe a conservative standard 1–2 layer, 1 oz FR-4 profile; 127 µm trace/space exceeds its 100 µm capability, while its published absolute minimum plated annular ring is 180 µm. The 150 µm drill capability can cost more. OSH Park's 152.4 µm dimensions are rounded up to 153 µm so the integer report does not lower the published minimum. PCBWay's page does not list a copper-to-edge value, so that field is absent.
 
 These presets cover only listed dimensions. Process, layer count, copper weight, board thickness, finish, and order options can change capability. Confirm current requirements with the selected vendor. A preset is informational and does not certify manufacturability.
 
