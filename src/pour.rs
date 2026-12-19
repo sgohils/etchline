@@ -16,6 +16,19 @@ pub enum Connection {
     Thermal,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThermalSpokes {
+    #[default]
+    AxisAligned,
+    Diagonal,
+    Both,
+}
+
+fn default_spokes() -> Option<ThermalSpokes> {
+    None
+}
+
 fn is_zero_priority(priority: &i32) -> bool {
     *priority == 0
 }
@@ -36,6 +49,8 @@ pub struct Pour {
     pub connection: Connection,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
+    #[serde(default = "default_spokes", skip_serializing_if = "Option::is_none")]
+    pub thermal_spokes: Option<ThermalSpokes>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -53,6 +68,7 @@ pub struct PourEdit {
     connection: Connection,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
+    thermal_spokes: Option<ThermalSpokes>,
 }
 
 impl PourEdit {
@@ -97,6 +113,7 @@ impl PourEdit {
             connection: self.connection,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
+            thermal_spokes: self.thermal_spokes,
         };
         config.dimensions(board)?;
         if let Some(id) = config.id.as_ref() {
@@ -161,9 +178,14 @@ impl Pour {
     }
 
     fn dimensions(&self, board: &Board) -> std::result::Result<Option<[i32; 2]>, &'static str> {
-        match (self.connection, self.thermal_gap, self.spoke_width) {
-            (Connection::Solid, None, None) => Ok(None),
-            (Connection::Thermal, Some(gap), Some(width)) => {
+        match (
+            self.connection,
+            self.thermal_gap,
+            self.spoke_width,
+            self.thermal_spokes,
+        ) {
+            (Connection::Solid, None, None, None) => Ok(None),
+            (Connection::Thermal, Some(gap), Some(width), _) => {
                 let rules = board.net_rules(&self.net);
                 if gap < rules.clearance || width < rules.trace_width {
                     return Err(
@@ -420,23 +442,94 @@ fn spoke_rects(copper: Copper, relief: Rect, width: i32) -> impl Iterator<Item =
     })
 }
 
+fn round_div(value: i64, divisor: i64) -> i64 {
+    if value >= 0 {
+        (value + divisor / 2) / divisor
+    } else {
+        (value - divisor / 2) / divisor
+    }
+}
+
+fn diagonal_spoke_paths(copper: Copper, relief: Rect, width: i32) -> Vec<Contour> {
+    const UNIT: i64 = 707_107;
+    const SCALE: i64 = 1_000_000;
+    let center = [
+        (i64::from(copper.a[0]) + i64::from(copper.b[0])) / 2,
+        (i64::from(copper.a[1]) + i64::from(copper.b[1])) / 2,
+    ];
+    let radius = corners(relief)
+        .iter()
+        .map(|point| {
+            let dx = i64::from(point[0]) - center[0];
+            let dy = i64::from(point[1]) - center[1];
+            ((dx * dx + dy * dy) as f64).sqrt().ceil() as i64
+        })
+        .max()
+        .unwrap_or(0)
+        + i64::from(width);
+    [(UNIT, UNIT), (-UNIT, UNIT), (-UNIT, -UNIT), (UNIT, -UNIT)]
+        .into_iter()
+        .map(|(dx, dy)| {
+            let half = i64::from(width) / 2;
+            let px = -dy;
+            let py = dx;
+            let offset = |center: i64, along: i64, across: i64| {
+                center + round_div(along + across * half, SCALE)
+            };
+            let start = [
+                [offset(center[0], 0, -px), offset(center[1], 0, -py)],
+                [
+                    offset(center[0], dx * radius, -px),
+                    offset(center[1], dy * radius, -py),
+                ],
+                [
+                    offset(center[0], dx * radius, px),
+                    offset(center[1], dy * radius, py),
+                ],
+                [offset(center[0], 0, px), offset(center[1], 0, py)],
+            ];
+            start
+                .into_iter()
+                .map(|point| [point[0] as i32, point[1] as i32])
+                .collect()
+        })
+        .collect()
+}
+
 fn thermals(
     items: &[Item<'_>],
     area: Rect,
     hard: &[(Option<usize>, Obstacle)],
     reliefs: &[(usize, Obstacle)],
     width: i32,
+    orientation: ThermalSpokes,
     report: &mut Fill,
 ) -> Vec<Contour> {
     let mut spokes = Vec::new();
     for (index, relief) in reliefs {
         let item = &items[*index];
         let mut count = 0;
-        for rect in spoke_rects(item.copper, relief.bounds, width) {
-            if !contains_rect(area, rect) {
+        let mut candidates: Vec<_> = match orientation {
+            ThermalSpokes::AxisAligned => Vec::new(),
+            ThermalSpokes::Diagonal => diagonal_spoke_paths(item.copper, relief.bounds, width),
+            ThermalSpokes::Both => diagonal_spoke_paths(item.copper, relief.bounds, width),
+        };
+        if matches!(
+            orientation,
+            ThermalSpokes::AxisAligned | ThermalSpokes::Both
+        ) {
+            candidates.extend(
+                spoke_rects(item.copper, relief.bounds, width).map(|rect| corners(rect).to_vec()),
+            );
+        }
+        for candidate in candidates {
+            let candidate_bounds = bounds(&candidate);
+            if (0..2).any(|axis| {
+                candidate_bounds.min[axis] < area.min[axis]
+                    || candidate_bounds.max[axis] > area.max[axis]
+            }) {
                 continue;
             }
-            let candidate = corners(rect).to_vec();
             let clips = hard
                 .iter()
                 .filter(|(owner, _)| *owner != Some(*index))
@@ -447,7 +540,7 @@ fn thermals(
                         .filter(|(owner, _)| owner != index)
                         .map(|(_, relief)| relief),
                 )
-                .filter(|obstacle| overlaps(obstacle.bounds, rect))
+                .filter(|obstacle| overlaps(obstacle.bounds, candidate_bounds))
                 .map(|obstacle| &obstacle.path);
             if boolean([&candidate], clips, OverlayRule::Intersect).is_empty() {
                 spokes.push(candidate);
@@ -619,7 +712,15 @@ fn compute(
         OverlayRule::Difference,
     );
     let mut shapes = if let Some([_, width]) = thermal {
-        let spokes = thermals(items, area, &hard, &reliefs, width, report);
+        let spokes = thermals(
+            items,
+            area,
+            &hard,
+            &reliefs,
+            width,
+            config.thermal_spokes.unwrap_or_default(),
+            report,
+        );
         boolean(
             base.iter().flatten().chain(&spokes),
             hard_paths(),

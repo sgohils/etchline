@@ -717,6 +717,69 @@ fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
 }
 
 #[test]
+fn thermal_pours_accept_deterministic_45_degree_spokes() {
+    let run = Run::new("diagonal-thermal-spokes");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    let mut pour = thermal_edit(Side::Bottom, [24.0, 16.0]);
+    pour["thermal_spokes"] = json!("both");
+    edits.push(pour);
+    let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1, "{applied}");
+    let inspect = session
+        .tool("inspect", json!({"revision":1,"view":"pour"}))
+        .0;
+    let fill = report(&inspect)["fill"].clone();
+    let counts = fill["thermal_spokes"].as_object().unwrap();
+    assert!(
+        counts.values().any(|count| count.as_u64().unwrap() > 4),
+        "{fill}"
+    );
+    let first = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    let second = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    assert_eq!(bytes(&first, "zip"), bytes(&second, "zip"));
+    let batch = run.dir.join("thermal-replacement.json");
+    let mut replacement = thermal_edit(Side::Bottom, [24.0, 16.0]);
+    replacement["thermal_spokes"] = json!("both");
+    fs::write(&batch, serde_json::to_vec(&[replacement]).unwrap()).unwrap();
+    let cli_apply = cli(BIN, "apply", &project, &["1", batch.to_str().unwrap()]);
+    assert_eq!(cli_apply["revision"], 2, "{cli_apply}");
+    let cli_fill = cli(
+        BIN,
+        "inspect",
+        &project,
+        &["2", artifacts.to_str().unwrap(), "--pour"],
+    );
+    let (mcp_fill, _) = session.tool("inspect", json!({"revision":2,"view":"pour"}));
+    assert_eq!(report(&cli_fill), report(&mcp_fill));
+    assert!(
+        report(&cli_fill)["fill"]["thermal_spokes"]
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|count| count.as_u64().unwrap() > 4)
+    );
+    let before_rejection = fs::read(&project).unwrap();
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":2,"edits":[{
+            "op":"copper_pour","net":"GND","layer":"bottom",
+            "min":[0,0],"max":[24,16],"connection":"solid",
+            "thermal_spokes":"diagonal"
+        }]}}),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert_eq!(fs::read(&project).unwrap(), before_rejection);
+}
+
+#[test]
 fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties() {
     let run = Run::new("priority");
     let project = run.dir.join("board.etch");
