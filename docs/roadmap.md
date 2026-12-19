@@ -10,7 +10,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 151 | `fix(drc): diagnose ambiguous differential-pair lengths` | Existing pair length checks | Detect branches or ambiguous connected track graphs; report pair, net, and track IDs and skip unsupported exact length/skew values. Test straight paths, branches, vias, arcs, and CLI/MCP output. |
+| 151 | `fix(drc): diagnose ambiguous differential-pair lengths` | Existing pair length checks | **Already implemented.** Branches report `differential_pair_route_ambiguous` with pair, net, and track IDs; exact length/skew checks are skipped. CLI/MCP parity and native arc length are covered. Follow-up ambiguity through vias is tracked in step 187. |
 | 152 | `refactor(router): prepare paired-search primitives` | 151; endpoint-mapping decision below | Expose deterministic paired access candidates and per-net obstacle checks while preserving existing single-net routes. Test access ordering, partner-net clearances, obstacle handling, locks, and unchanged single-net outputs. |
 | 153 | `feat(router): plan differential-pair paths together` | 152 | Search paired corridors on a common copper layer with bounded spacing error and deterministic turn handling. Test straight runs, bends, obstacles, node-budget exhaustion, CLI/MCP parity, and atomic failure. |
 | 154 | `feat(router): add legal paired via transitions` | 153 | Plan both vias through compatible stackup spans and preserve existing copper locks. Test matching spans, blocked mates, invalid transitions, skew, and rollback. |
@@ -31,7 +31,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
 | 161 | `refactor(pads): separate land geometry from drill geometry` | Existing pad model | **Already satisfied by the existing model.** `Pad.shape` carries copper land geometry separately from `drill`, `drill_offset`, and `slot`; retain this separation and legacy encoding in later pad work. Existing slot and offset-drill tests cover the boundary. |
-| 162 | `feat(pads): add validated polygon lands` | 161 | Store normalized polygon contours with deterministic micrometer rounding and topology checks. Test winding, self-intersection, bounds, degenerate shapes, and serialization. |
+| 162 | `feat(pads): add validated polygon lands` | 161, 186 | Store normalized polygon contours with deterministic micrometer rounding and topology checks. Test winding, self-intersection, bounds, degenerate shapes, and serialization. |
 | 163 | `feat(pads): use polygon lands across board consumers` | 162 | Carry polygon lands through placement, DRC, routing, pours, SVG/PNG, Gerber, meshes, and reports. Test geometry agreement and unchanged legacy exports. |
 | 164 | `feat(kicad): import supported custom pad primitives` | 163 | Import a bounded supported subset of KiCad custom polygon primitives; reject unions, per-layer modifiers, and effects that cannot be represented with explicit diagnostics. Test malformed primitives and CLI/MCP preview/apply parity. |
 | 165 | `feat(pads): support per-layer land geometry` | 161,163 | Represent land geometry per configured copper layer while keeping drill/plating semantics explicit. Test inner/outer land presence, connectivity, DRC, and all fabrication layers. |
@@ -75,8 +75,8 @@ Leave license and copyright unchanged. Do not add a license file without the mai
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 177 | `feat(kicad): export revisioned board slots` | Existing native board slots and profile exporter | Map supported board-level routed slots to KiCad Edge.Cuts geometry with deterministic coordinates; preserve current board/profile outputs and diagnose slot shapes KiCad cannot represent. Test straight and rotated slots, deterministic export, and independent KiCad readback where available. |
-| 178 | `feat(kicad): import board-level Edge.Cuts slots` | 177; existing profile and board-slot validation | Recognize closed supported capsule cutouts as revisioned board slots, preserve plating and tool dimensions where the source expresses them, and report ambiguous contours without partial writes. Test preview/apply, round trip, malformed paths, and rollback through CLI and MCP. |
+| 177 | `feat(kicad): export revisioned board slots` | Existing native board slots and profile exporter | **Complete in `b644bb3`.** Supported board-level non-plated slots export as deterministic Edge.Cuts lines and arcs. |
+| 178 | `feat(kicad): import board-level Edge.Cuts slots` | 177; existing profile and board-slot validation | **Complete in `003674a`.** Import supported capsule contours as revisioned non-plated slots; malformed capsule-like contours fail without partial writes. KiCad Edge.Cuts has no plating metadata, so imported slots are assumed non-plated. |
 
 ## Phase 13 — KiCad keepout interchange
 
@@ -84,9 +84,9 @@ KiCad keepout zones are currently rejected because Etchline keepouts do not repr
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 179 | `feat(model): add scoped keepout restrictions` | Existing polygonal keepouts | Represent independently whether tracks, vias, pads, pours, and component placement are restricted, with legacy rectangle/polygon keepouts defaulting to their current all-copper behavior. Test legacy deserialization, defaults, and revisioned edit rollback. |
-| 180 | `feat(kicad): import supported keepout zones` | 179 | Import polygonal KiCad copper keepouts into supported Etchline restrictions and report unsupported layer-scoped or placement semantics. Test preview/apply, topology rejection, and no partial writes. |
-| 181 | `feat(kicad): export scoped keepout zones` | 179 | Export supported restrictions with deterministic zone identities and explicit omissions for behavior KiCad cannot represent. Test supported flag mappings and unchanged board export without keepouts. |
+| 179 | `feat(model): add scoped keepout restrictions` | Existing polygonal keepouts | Decomposed into steps 188–190. Keepout data, copper DRC/routing, pour filling, and placement use separate code paths; expose no restriction until its consumer enforces it. |
+| 180 | `feat(kicad): import supported keepout zones` | 188–190 | Import polygonal KiCad copper keepouts into supported Etchline restrictions and report unsupported layer-scoped or placement semantics. Test preview/apply, topology rejection, and no partial writes. |
+| 181 | `feat(kicad): export scoped keepout zones` | 188–190 | Export supported restrictions with deterministic zone identities and explicit omissions for behavior KiCad cannot represent. Test supported flag mappings and unchanged board export without keepouts. |
 | 182 | `test(kicad): verify keepout interchange and diagnostics` | 180,181 | Round-trip imported keepouts and assert restriction behavior in routing, DRC, pours, and CLI/MCP reports. Test unsupported combinations and atomic failure. |
 
 ## Phase 14 — Stencil manufacturability checks
@@ -95,7 +95,7 @@ Stencil generation already exports mask/paste openings and DFM can check apertur
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 183 | `feat(dfm): check minimum paste aperture web` | Existing DFM profiles and resolved paste geometry | Add an opt-in user-supplied minimum web between enabled same-side apertures. Report deterministic pad pairs and measured gaps; exclude DNP and disabled pads. Test overlapping, too-close, opposite-side, disabled, DNP, CLI/MCP behavior, and format-6 gating. Stencil thickness and area-ratio assumptions are already supported. |
+| 183 | `feat(dfm): check minimum paste aperture web` | Existing DFM profiles and resolved paste geometry | **Complete in `5f70b05`.** The opt-in check reports deterministic same-side aperture gaps and excludes disabled and DNP pads; project format 6 gates the new rule. |
 
 ## Phase 15 — Supported external CAD model boundaries
 
@@ -103,6 +103,18 @@ The KiCad board importer currently reports external 3D model references and asse
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 185 | `test(kicad): diagnose unresolved external model references` | Existing KiCad model preview diagnostics | Cover missing, absolute, relative, and network model paths through preview, and assert ordinary board geometry still imports. Do not resolve or fetch model files in this step. |
+| 185 | `test(kicad): diagnose unresolved external model references` | Existing KiCad model preview diagnostics | **Complete in `a2c8f29`.** Missing, absolute, environment-relative, and network model paths are reported in engine, CLI, and MCP preview; normal board geometry still imports. No asset is resolved or fetched. |
+
+## Phase 16 — Safe geometry and keepout prerequisites
+
+These steps are prerequisites discovered while reviewing polygon-land and scoped-keepout consumers. Each preserves current behavior until its data is consumed consistently.
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 186 | `refactor(geometry): support owned copper land shapes` | 161 | Remove `Copy` assumptions only from land-dependent geometry paths; keep existing land variants and serialization unchanged. Test legacy geometry, project revision replay, and byte-identical outputs. |
+| 187 | `fix(drc): detect pair branches across via layers` | 151 | Build pair route degree across copper-layer transitions and detect closed loops as ambiguous. Test branch-through-via and closed-loop graphs, retain valid via transitions, and verify CLI/MCP parity. |
+| 188 | `feat(model): store backward-compatible keepout restrictions` | Existing polygonal keepouts | Add revisioned per-class restriction settings while preserving legacy rectangle/polygon encoding and treating old records as all-copper restrictions. Test old fixtures, new serialization, revision replay, malformed values, and rollback. |
+| 189 | `feat(keepout): apply scoped copper restrictions` | 188 | Enforce track, via, and pad restrictions in shared DRC and routing checks; legacy records retain current all-copper behavior. Test each restriction, route rollback, and legacy project loading. |
+| 190 | `feat(keepout): apply scoped pour and placement restrictions` | 188 | Enforce pour restrictions in fill resolution and placement restrictions against component courtyards. Test each consumer, polygon topology, deterministic fills, and atomic placement rejection. |
 
 Do not add steps solely to make the roadmap number equal a commit target. Add further steps only when repository inspection finds a concrete gap with a defined compatibility boundary and verification path.
