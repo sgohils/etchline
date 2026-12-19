@@ -362,7 +362,7 @@ fn replay_usb_uart_schematic(bin: &OsStr, run: &Run) -> [Vec<u8>; 3] {
             .as_array()
             .unwrap()
             .len(),
-        6
+        7
     );
     let mut schematic_edits = Vec::new();
     let mut placement_edits = Vec::new();
