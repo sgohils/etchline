@@ -1,6 +1,9 @@
 use crate::fab::assembly::{Variant, classification};
 use crate::geometry::{Copper, Issue, Item, LayerSet, hole_extent, within_profile};
 use crate::model::{Assembly, Board, Pad, Result, Side, Via, um};
+use i_overlay::i_float::int::point::IntPoint;
+use i_overlay::mesh::int::outline::offset::IntOutlineOffset;
+use i_overlay::mesh::int::style::IntOutlineStyle;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -89,6 +92,56 @@ fn rounded_div(value: i64, divisor: i64) -> i32 {
     rounded as i32
 }
 
+fn offset_land(shape: &crate::land::Land, expansion: i32) -> Result<crate::land::Land> {
+    if expansion == 0 {
+        return Ok(shape.clone());
+    }
+    let (contour, rotation_mdeg) = if let Some(polygon) = &shape.polygon {
+        (polygon.clone(), shape.rotation_mdeg)
+    } else {
+        (shape.contour([0, 0]), 0)
+    };
+    let path: Vec<_> = contour.iter().map(|&[x, y]| IntPoint::new(x, y)).collect();
+    let style = IntOutlineStyle::new(expansion);
+    path.validate_outline(&style)
+        .map_err(|error| format!("polygon aperture offset is out of range: {error}"))?;
+    let result = path
+        .outline(&style)
+        .map_err(|error| format!("polygon aperture offset failed: {error}"))?;
+    if result.len() != 1 || result[0].len() != 1 {
+        return Err(
+            "polygon aperture offset collapses or splits the land into multiple contours".into(),
+        );
+    }
+    let points: Vec<_> = result[0][0]
+        .iter()
+        .map(|point| [point.x, point.y])
+        .collect();
+    if points.len() < 3 {
+        return Err("polygon aperture offset collapses the land".into());
+    }
+    let polygon = crate::profile::validate(
+        points
+            .iter()
+            .copied()
+            .chain(points.first().copied())
+            .collect(),
+    )?;
+    let min: [i32; 2] =
+        std::array::from_fn(|axis| polygon.iter().map(|point| point[axis]).min().unwrap());
+    let max: [i32; 2] =
+        std::array::from_fn(|axis| polygon.iter().map(|point| point[axis]).max().unwrap());
+    let land = crate::land::Land {
+        size: [max[0] - min[0], max[1] - min[1]],
+        corner_radius: 0,
+        rotation_mdeg,
+        trapezoid_delta: None,
+        polygon: Some(polygon),
+    };
+    land.validate()?;
+    Ok(land)
+}
+
 fn scale_pad(pad: &Pad, ratio_ppm: Option<i32>) -> Option<Pad> {
     let factor = 1_000_000_i64 + 2 * i64::from(ratio_ppm.unwrap_or_default());
     let scale = |value: i32| -> Option<i32> {
@@ -108,7 +161,10 @@ fn scale_pad(pad: &Pad, ratio_ppm: Option<i32>) -> Option<Pad> {
     scaled.a = std::array::from_fn(|axis| scale_segment(pad.a[axis], pad.b[axis])[0]);
     scaled.b = std::array::from_fn(|axis| scale_segment(pad.a[axis], pad.b[axis])[1]);
     scaled.diameter = scale(pad.diameter)?;
-    if let Some(shape) = &mut scaled.shape {
+    if let Some(shape) = &mut scaled.shape
+        && shape.polygon.is_none()
+        && shape.trapezoid_delta.is_none()
+    {
         shape.size = [scale(shape.size[0])?, scale(shape.size[1])?];
         shape.corner_radius = ((i64::from(shape.corner_radius) * factor + 500_000) / 1_000_000)
             .try_into()
@@ -180,17 +236,21 @@ pub(crate) fn validate_land_settings(
     settings: Settings,
     id: &str,
 ) -> Result<()> {
-    if shape.is_some_and(|shape| shape.trapezoid_delta.is_some() || shape.polygon.is_some())
-        && (settings.mask_expansion.is_some_and(|value| value != 0)
-            || settings.paste_expansion.is_some_and(|value| value != 0)
-            || settings
-                .paste_margin_ratio_ppm
-                .is_some_and(|value| value != 0))
+    if let Some(shape) =
+        shape.filter(|shape| shape.trapezoid_delta.is_some() || shape.polygon.is_some())
     {
-        return Err(format!(
-            "custom polygon pad {id} does not support expanded mask or paste apertures"
-        )
-        .into());
+        if let Some(width) = adjusted(shape.width(), settings.mask_expansion) {
+            offset_land(shape, (width - shape.width()) / 2)
+                .map_err(|error| format!("invalid solder-mask aperture for pad {id}: {error}"))?;
+        }
+        if let Some(width) = adjusted_ratio(
+            shape.width(),
+            settings.paste_expansion,
+            settings.paste_margin_ratio_ppm,
+        ) {
+            offset_land(shape, (width - shape.width()) / 2)
+                .map_err(|error| format!("invalid solder-paste aperture for pad {id}: {error}"))?;
+        }
     }
     Ok(())
 }
@@ -206,10 +266,15 @@ pub(crate) struct Opening {
 }
 
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
-    let land = pad
-        .shape
-        .as_ref()
-        .map(|shape| shape.expanded((width - pad.diameter) / 2));
+    let land = pad.shape.as_ref().map(|shape| {
+        let expansion = (width - pad.diameter) / 2;
+        if shape.trapezoid_delta.is_some() || shape.polygon.is_some() {
+            offset_land(shape, expansion)
+                .expect("pad aperture offsets are validated on edit and load")
+        } else {
+            shape.expanded(expansion)
+        }
+    });
     let radius = land.as_ref().map_or(f64::from(width) / 2.0, |shape| {
         f64::from(shape.corner_radius)
     });
@@ -472,11 +537,21 @@ impl Stencil {
                         "unsupported solder-paste aperture for pad {id}; disable paste explicitly"
                     ));
                 } else {
-                    let aperture =
+                    let aperture = if pad.shape.as_ref().is_some_and(|shape| {
+                        shape.trapezoid_delta.is_some() || shape.polygon.is_some()
+                    }) {
+                        adjusted_ratio(
+                            pad.diameter,
+                            settings.paste_expansion,
+                            settings.paste_margin_ratio_ppm,
+                        )
+                        .map(|width| opening(id.clone(), pad, pad.side, width))
+                    } else {
                         scale_pad(pad, settings.paste_margin_ratio_ppm).and_then(|scaled| {
                             adjusted(scaled.diameter, settings.paste_expansion)
                                 .map(|width| opening(id.clone(), &scaled, pad.side, width))
-                        });
+                        })
+                    };
                     if let Some(aperture) = aperture {
                         layers.entry(pad.side).or_default().push(aperture);
                     } else {
@@ -530,4 +605,47 @@ pub(crate) fn inspect(board: &Board) -> Value {
         })
         .collect();
     json!(pads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn polygon(points: Vec<[f64; 2]>) -> crate::land::Land {
+        crate::land::LandInput {
+            size: None,
+            corner_radius: 0.0,
+            rotation: 0.0,
+            trapezoid_delta: None,
+            polygon: Some(points),
+        }
+        .resolve()
+        .unwrap()
+    }
+
+    #[test]
+    fn polygon_aperture_offsets_are_integer_and_deterministic() {
+        let land = polygon(vec![[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]);
+        let first = offset_land(&land, 125).unwrap();
+        let second = offset_land(&land, 125).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.size, [2250, 2250]);
+        assert_eq!(first.polygon.as_ref().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn concave_polygon_offsets_preserve_notches_and_reject_collapse() {
+        let land = polygon(vec![
+            [-2.0, -2.0],
+            [2.0, -2.0],
+            [2.0, -1.0],
+            [-1.0, -1.0],
+            [-1.0, 2.0],
+            [-2.0, 2.0],
+        ]);
+        let inset = offset_land(&land, -100).unwrap();
+        assert_eq!(inset.size, [3800, 3800]);
+        assert!(inset.signed_distance([0, 0], [500, 500]) > 0.0);
+        assert!(offset_land(&land, -2100).is_err());
+    }
 }

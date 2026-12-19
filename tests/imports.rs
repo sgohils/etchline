@@ -558,32 +558,31 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
         Ok(())
     })
     .unwrap();
-    let saved = fs::read(dir.project()).unwrap();
-    let error = engine
+    engine
         .call(
             "apply",
             json!({"revision":2,"edits":[
                 {"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.1}}
             ]}),
         )
-        .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("does not support expanded mask or paste apertures")
+        .unwrap();
+    let aperture_report = report::read(
+        engine
+            .call("inspect", json!({"revision":3,"view":"pads"}))
+            .unwrap(),
     );
-    assert_eq!(fs::read(dir.project()).unwrap(), saved);
+    assert_eq!(aperture_report["pads"]["U1.1"]["mask_expansion_mm"], 0.1);
     engine
         .call(
             "apply",
-            json!({"revision":2,"edits":[
+            json!({"revision":3,"edits":[
                 {"op":"move_component","id":"U1","at":[10,8],"rotation":0,"side":"bottom"}
             ]}),
         )
         .unwrap();
     with_project(&dir.project(), false, |project| {
         assert_eq!(
-            project.board(3)?.components["U1"].pads["1"]
+            project.board(4)?.components["U1"].pads["1"]
                 .shape
                 .as_ref()
                 .unwrap()
@@ -596,14 +595,14 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
     engine
         .call(
             "apply",
-            json!({"revision":3,"edits":[
+            json!({"revision":4,"edits":[
                 {"op":"move_component","id":"U1","at":[10,8],"rotation":0,"side":"top"}
             ]}),
         )
         .unwrap();
     with_project(&dir.project(), false, |project| {
         assert_eq!(
-            project.board(4)?.components["U1"].pads["1"]
+            project.board(5)?.components["U1"].pads["1"]
                 .shape
                 .as_ref()
                 .unwrap()
@@ -614,7 +613,7 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
     })
     .unwrap();
     let exported = engine
-        .call("export", json!({"revision":4,"format":"kicad_pcb"}))
+        .call("export", json!({"revision":5,"format":"kicad_pcb"}))
         .unwrap();
     let exported = fs::read_to_string(exported["kicad_pcb"].as_str().unwrap()).unwrap();
     assert!(exported.contains("smd trapezoid"));

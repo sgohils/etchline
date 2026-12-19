@@ -574,6 +574,84 @@ fn bottom_adjustments_share_mask_paste_preview_and_gerber_geometry() {
 }
 
 #[test]
+fn polygonal_mask_and_paste_offsets_export_and_reject_collapse_atomically() {
+    let run = Run::new("polygon-offsets");
+    let engine = run.engine();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]},
+                {"op":"footprint","id":"POLY-SMD","revision":1,"description":"Concave SMD land",
+                 "source":"test","assembly":"smd",
+                 "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,-1],[-1,-1],[-1,2],[-2,2]]}}}},
+                {"op":"place","id":"P1","part":"POLY-SMD","library_revision":1,
+                 "at":[5,5],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"pad_apertures","pad":"P1.1","settings":{"mask_expansion":0.1,"paste_expansion":-0.05}}
+            ]}),
+        )
+        .unwrap();
+
+    let mask = engine
+        .call("export", json!({"revision":2,"format":"mask","side":"top"}))
+        .unwrap();
+    let paste = engine
+        .call(
+            "export",
+            json!({"revision":2,"format":"paste","side":"top"}),
+        )
+        .unwrap();
+    let path_data = |reply: &Value| {
+        let source = fs::read_to_string(reply["svg"].as_str().unwrap()).unwrap();
+        let document = roxmltree::Document::parse(&source).unwrap();
+        document
+            .descendants()
+            .find(|node| node.attribute("data-item") == Some("P1.1"))
+            .unwrap()
+            .attribute("d")
+            .unwrap()
+            .to_owned()
+    };
+    let mask_path = path_data(&mask);
+    let paste_path = path_data(&paste);
+    assert_ne!(mask_path, paste_path);
+
+    let fab = engine
+        .call(
+            "export",
+            json!({"revision":2,"format":"fab","stencil":true}),
+        )
+        .unwrap();
+    let members = members(&file(&fab, "zip"));
+    for file_name in ["mask-top.gbr", "paste-top.gbr"] {
+        let gerber = std::str::from_utf8(&members[file_name]).unwrap();
+        assert!(gerber.contains("G36*"), "{file_name} has no polygon region");
+    }
+
+    let before = fs::read(&run.project).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"pad_apertures","pad":"P1.1","settings":{"mask_expansion":-0.9}}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("invalid solder-mask aperture"),
+        "{error}"
+    );
+    assert_eq!(fs::read(&run.project).unwrap(), before);
+}
+
+#[test]
 fn relative_paste_margin_scales_apertures_with_cli_and_mcp_parity() {
     let mcp_run = Run::new("paste-ratio-mcp");
     let mut server = mcp::Session::spawn(BIN, &mcp_run.project, &mcp_run.artifacts, None);
