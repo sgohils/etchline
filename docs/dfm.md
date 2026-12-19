@@ -6,7 +6,15 @@ Set a revisioned informational profile with dfm_preset:
 {"op":"dfm_preset","preset":"jlcpcb_standard"}
 ```
 
+Override selected minimums in the same revisioned edit stream. Values use millimeters and 1 µm precision; omitted fields keep the selected preset value. An empty `rules` object clears all overrides.
+
+```json
+{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3}}
+```
+
 Read its supported minimum dimensions and findings with CLI inspect PROJECT REVISION --dfm or MCP inspect using {"view":"dfm"}. The report includes source links and units in micrometers. Current checks cover trace width, copper spacing, drill size, annular ring, and copper-to-edge clearance. Findings are separate from the existing DRC result.
+
+The report's `rules_um` contains effective dimensions after overrides. `overrides_um` lists only explicitly configured fields. Override values must be positive and fit the project's native micrometer range. Saved projects validate overrides on read, and old projects without `dfm_rules` use no overrides.
 
 | Preset | Trace width | Trace spacing | Drill | Annular ring | Copper to edge |
 | --- | ---: | ---: | ---: | ---: | ---: |

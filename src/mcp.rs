@@ -144,6 +144,13 @@ fn full_tools() -> Value {
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
         edit("dfm_preset",json!({"preset":{"enum":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"]}}), &["preset"]),
+        edit("dfm_rules",json!({"rules":object(json!({
+            "minimum_trace_width_mm":dimension,
+            "minimum_trace_spacing_mm":dimension,
+            "minimum_drill_mm":dimension,
+            "minimum_annular_ring_mm":dimension,
+            "minimum_copper_edge_clearance_mm":dimension
+        }), &[])}), &["rules"]),
         board_profile,
         keepout,
         footprint,
@@ -514,8 +521,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "dfm" => json!({
             "inspect":{"view":"dfm"},
             "select":{"op":"dfm_preset","preset":"jlcpcb_standard"},
+            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3}},
             "presets":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"],
-            "details":"DFM presets list informational minimum dimensions for selected common processes. They do not certify a design or replace checking the vendor's current requirements."
+            "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. Reports include effective rules and active overrides. They do not certify a design or replace checking the vendor's current requirements."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",

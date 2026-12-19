@@ -524,6 +524,8 @@ pub struct Board {
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
+    #[serde(default, skip_serializing_if = "crate::dfm::RuleOverrides::is_empty")]
+    pub dfm_rules: crate::dfm::RuleOverrides,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -738,6 +740,9 @@ pub enum Edit {
     },
     DfmPreset {
         preset: crate::dfm::Preset,
+    },
+    DfmRules {
+        rules: crate::dfm::RuleOverridesInput,
     },
     BoardProfile {
         #[serde(default)]
@@ -1266,6 +1271,7 @@ pub(crate) fn edit_with_report(
             board.thickness_um = (thickness != BOARD_THICKNESS_UM_DEFAULT).then_some(thickness);
         }
         Edit::DfmPreset { preset } => board.dfm_preset = preset,
+        Edit::DfmRules { rules } => board.dfm_rules = rules.native()?,
         Edit::BoardProfile {
             outer,
             cutouts,

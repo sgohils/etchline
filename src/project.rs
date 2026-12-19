@@ -189,6 +189,7 @@ impl Project {
             if !BOARD_THICKNESS_UM_RANGE.contains(&entry.board.thickness_um()) {
                 return Err("invalid board thickness in saved Etchline project".into());
             }
+            entry.board.dfm_rules.validate()?;
             Board::validate_copper_layers(&entry.board.inner_copper_layers)?;
             entry
                 .board

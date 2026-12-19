@@ -1,6 +1,7 @@
 #[path = "support/mcp.rs"]
 mod mcp;
 
+use etchline::engine::Engine;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
@@ -40,7 +41,8 @@ impl Drop for Workspace {
 fn edits(preset: &str) -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[20,15]},
-        {"op":"dfm_preset","preset":preset}
+        {"op":"dfm_preset","preset":preset},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4}}
     ])
 }
 
@@ -71,6 +73,22 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
         ]),
         "{schema}"
     );
+    let rules_schema = session.tool("inspect", json!({"topic":"edit:dfm_rules"})).0;
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["minimum_trace_width_mm"]
+            ["type"],
+        "number"
+    );
+    let cli_rules_schema = cli(&[
+        "inspect",
+        mcp_project.to_str().unwrap(),
+        "--help-topic",
+        "edit:dfm_rules",
+    ]);
+    assert_eq!(
+        cli_rules_schema["help"]["schema"],
+        rules_schema["help"]["schema"]
+    );
     session.tool(
         "apply",
         json!({"revision":0,"edits":edits("jlcpcb_standard")}),
@@ -79,10 +97,16 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
         .tool("inspect", json!({"revision":1,"view":"dfm"}))
         .0;
     assert_eq!(mcp_report["preset"], "jlcpcb_standard");
-    assert_eq!(mcp_report["rules_um"]["minimum_trace_width_um"], 127);
+    assert_eq!(mcp_report["rules_um"]["minimum_trace_width_um"], 250);
     assert_eq!(
         mcp_report["rules_um"]["minimum_copper_edge_clearance_um"],
-        200
+        400
+    );
+    assert_eq!(mcp_report["overrides_um"]["minimum_trace_width_um"], 250);
+    assert!(
+        mcp_report["overrides_um"]
+            .get("minimum_trace_spacing_um")
+            .is_none()
     );
 
     let before = fs::read(&mcp_project).unwrap();
@@ -94,7 +118,23 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     );
     assert_eq!(rejected["isError"], true);
     assert_eq!(fs::read(&mcp_project).unwrap(), before);
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"dfm_rules","rules":{"minimum_drill_mm":0}}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(fs::read(&mcp_project).unwrap(), before);
     session.close();
+    let mut malformed: Value = serde_json::from_slice(&fs::read(&mcp_project).unwrap()).unwrap();
+    malformed["revisions"][1]["board"]["dfm_rules"]["minimum_drill_um"] = json!(-1);
+    fs::write(&mcp_project, serde_json::to_vec(&malformed).unwrap()).unwrap();
+    assert!(
+        Engine::new(&mcp_project, None)
+            .call("inspect", json!({"revision":1,"view":"dfm"}))
+            .is_err()
+    );
 
     let cli_project = workspace.path("cli.etch");
     let edit_file = workspace.path("edits.json");
@@ -112,6 +152,7 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     let inspected = cli(&["inspect", cli_project.to_str().unwrap(), "1", "--dfm"]);
     assert_eq!(inspected["preset"], mcp_report["preset"]);
     assert_eq!(inspected["rules_um"], mcp_report["rules_um"]);
+    assert_eq!(inspected["overrides_um"], mcp_report["overrides_um"]);
 }
 
 #[test]
@@ -120,6 +161,7 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let profile_edits = json!([
         {"op":"outline","min":[0,0],"max":[10,10]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25}},
         {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.1}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
@@ -161,6 +203,13 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let cli_report = cli(&["inspect", cli_project.to_str().unwrap(), "1", "--dfm"]);
 
     assert_eq!(cli_report["issues"], mcp_report["issues"]);
+    assert!(
+        cli_report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["code"] == "trace_width" && issue["minimum_um"] == 250 })
+    );
     let codes: Vec<_> = cli_report["issues"]
         .as_array()
         .unwrap()

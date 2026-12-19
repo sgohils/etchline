@@ -1,5 +1,5 @@
 use crate::geometry::{self, Item};
-use crate::model::Board;
+use crate::model::{Board, Result, size};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -22,6 +22,92 @@ pub struct Rules {
     pub minimum_copper_edge_clearance_um: Option<i32>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RuleOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_trace_width_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_trace_spacing_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_drill_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_annular_ring_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_copper_edge_clearance_um: Option<i32>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RuleOverridesInput {
+    minimum_trace_width_mm: Option<f64>,
+    minimum_trace_spacing_mm: Option<f64>,
+    minimum_drill_mm: Option<f64>,
+    minimum_annular_ring_mm: Option<f64>,
+    minimum_copper_edge_clearance_mm: Option<f64>,
+}
+
+impl RuleOverridesInput {
+    pub(crate) fn native(self) -> Result<RuleOverrides> {
+        let rules = RuleOverrides {
+            minimum_trace_width_um: self.minimum_trace_width_mm.map(size).transpose()?,
+            minimum_trace_spacing_um: self.minimum_trace_spacing_mm.map(size).transpose()?,
+            minimum_drill_um: self.minimum_drill_mm.map(size).transpose()?,
+            minimum_annular_ring_um: self.minimum_annular_ring_mm.map(size).transpose()?,
+            minimum_copper_edge_clearance_um: self
+                .minimum_copper_edge_clearance_mm
+                .map(size)
+                .transpose()?,
+        };
+        rules.validate()?;
+        Ok(rules)
+    }
+}
+
+impl RuleOverrides {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.minimum_trace_width_um.is_none()
+            && self.minimum_trace_spacing_um.is_none()
+            && self.minimum_drill_um.is_none()
+            && self.minimum_annular_ring_um.is_none()
+            && self.minimum_copper_edge_clearance_um.is_none()
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        if [
+            self.minimum_trace_width_um,
+            self.minimum_trace_spacing_um,
+            self.minimum_drill_um,
+            self.minimum_annular_ring_um,
+            self.minimum_copper_edge_clearance_um,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|value| value <= 0)
+        {
+            return Err("DFM minimum dimensions must be positive".into());
+        }
+        Ok(())
+    }
+
+    fn apply(&self, mut rules: Rules) -> Rules {
+        rules.minimum_trace_width_um = self
+            .minimum_trace_width_um
+            .unwrap_or(rules.minimum_trace_width_um);
+        rules.minimum_trace_spacing_um = self
+            .minimum_trace_spacing_um
+            .unwrap_or(rules.minimum_trace_spacing_um);
+        rules.minimum_drill_um = self.minimum_drill_um.unwrap_or(rules.minimum_drill_um);
+        rules.minimum_annular_ring_um = self
+            .minimum_annular_ring_um
+            .unwrap_or(rules.minimum_annular_ring_um);
+        if let Some(clearance) = self.minimum_copper_edge_clearance_um {
+            rules.minimum_copper_edge_clearance_um = Some(clearance);
+        }
+        rules
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Issue {
     pub code: &'static str,
@@ -31,7 +117,7 @@ pub struct Issue {
 }
 
 pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
-    let rules = preset.rules();
+    let rules = board.dfm_rules.apply(preset.rules());
     let mut issues = Vec::new();
     for (id, track) in &board.tracks {
         if track.width < rules.minimum_trace_width_um {
@@ -170,7 +256,8 @@ impl Preset {
             "revision":revision,
             "preset":self,
             "informational":true,
-            "rules_um":self.rules(),
+            "rules_um":board.dfm_rules.apply(self.rules()),
+            "overrides_um":board.dfm_rules,
             "sources":self.sources(),
             "issue_count":issues.len(),
             "issues":issues,
@@ -188,6 +275,33 @@ mod tests {
     use super::*;
     use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {
+        let rules = serde_json::from_value::<RuleOverridesInput>(json!({
+            "minimum_trace_width_mm":0.201,
+            "minimum_copper_edge_clearance_mm":0.3
+        }))
+        .unwrap()
+        .native()
+        .unwrap();
+        assert_eq!(rules.minimum_trace_width_um, Some(201));
+        assert_eq!(rules.minimum_copper_edge_clearance_um, Some(300));
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
+                .unwrap()
+                .native()
+                .is_err()
+        );
+        assert!(serde_json::from_value::<RuleOverridesInput>(json!({"unknown":0.2})).is_err());
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(json!({}))
+                .unwrap()
+                .native()
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn presets_report_only_published_dimensions_and_sources() {
