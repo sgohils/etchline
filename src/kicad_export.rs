@@ -224,6 +224,9 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     if !board.keepouts.is_empty() {
         omissions.push("Etchline routing keepouts are absent from the KiCad board.");
     }
+    if !board.locked_components.is_empty() {
+        omissions.push("Etchline component placement locks are absent from the KiCad board.");
+    }
     Ok(json!({"revision":revision,"kicad_pcb":path,"omissions":omissions}))
 }
 

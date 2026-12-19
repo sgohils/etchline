@@ -139,6 +139,7 @@ fn full_tools() -> Value {
         edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":rotation,"side":side}), &["id","at","rotation","side"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
+        edit("set_component_lock",json!({"id":name,"locked":boolean}), &["id","locked"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),
         edit("disconnect",json!({"net":name,"pads":pads}), &["net","pads"]),
         edit("connect_pins",json!({"net":name,"pins":pins}), &["net","pins"]),
@@ -368,6 +369,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "preview":{"view":"placement","revision":4,
                 "movement":{"id":"U1","at":[16,9],"rotation":90,"side":"bottom"}},
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
+            "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
             "details":"KiCad front and back courtyard line loops, rectangles, and polygons are imported in local coordinates. Overlaps require positive shared area on the same face. The preview reports courtyard edge and cutout clearance, connectivity changes, and conflicts with locked copper. Add trial_route and optionally search_nodes to route the before and after copies."
         }),

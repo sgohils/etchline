@@ -37,6 +37,11 @@ pub(crate) fn candidate(
     let at = point(movement.at)?;
     let rotation = movement.rotation;
     let side = movement.side;
+    if board.locked_components.contains(&movement.id)
+        && (at, rotation, side) != (old.at, old.rotation, old.side)
+    {
+        return Err(format!("placement of component {} is locked", movement.id).into());
+    }
     let from = ComponentTransform::new(old.at, old.rotation, old.side)?;
     let to = ComponentTransform::new(at, rotation, side)?;
     let mut after = board.clone();

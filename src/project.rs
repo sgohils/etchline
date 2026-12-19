@@ -166,6 +166,14 @@ impl Project {
             for net in entry.board.net_via_tenting.keys() {
                 entry.board.require_net(net)?;
             }
+            if let Some(id) = entry
+                .board
+                .locked_components
+                .iter()
+                .find(|id| !entry.board.components.contains_key(*id))
+            {
+                return Err(format!("unknown locked component {id} in saved project").into());
+            }
             for hole in entry.board.holes.values() {
                 hole.validate_slot()?;
             }

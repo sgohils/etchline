@@ -28,6 +28,8 @@ KiCad footprint import preserves closed line loops, rectangles, and straight-sid
 
 Placing a part on the bottom mirrors local X and swaps the courtyard faces. Rotation and translation then position each contour on the board. Placement reports and DRC flag positive-area overlaps on a face and enforce 0.25 mm from the board edge and each cutout. Courtyards may touch each other. The placement report lists components with missing courtyard data.
 
+Use `{"op":"set_component_lock","id":"U","locked":true}` to keep a placed component's anchor, side, and rotation fixed. A move or move preview that changes the locked pose fails. Unlock with `"locked":false` before moving it. Lock edits are revisioned, and placement reports list locked references. The KiCad board export reports that Etchline placement locks are omitted.
+
 Call `inspect` with `{"view":"placement"}` for the current board. To preview a move without saving, send this request.
 
 ```json

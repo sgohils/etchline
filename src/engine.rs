@@ -732,15 +732,16 @@ impl Engine {
     ) -> Result<Value> {
         let Some(movement) = movement else {
             let courtyards = placement::courtyards(board);
-            let report = self.write_report(
-                "placement",
-                revision,
-                &serde_json::to_vec(&json!({"revision":revision,"courtyards":courtyards}))?,
-            )?;
-            return Ok(
-                json!({"revision":revision,"issue_count":courtyards.issues.len(),
-                "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some(),"report":report}),
-            );
+            let mut details = json!({"revision":revision,"courtyards":courtyards});
+            let mut summary = json!({"revision":revision,"issue_count":courtyards.issues.len(),
+                "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some()});
+            if !board.locked_components.is_empty() {
+                details["locked_components"] = json!(board.locked_components);
+                summary["locked_components"] = json!(board.locked_components);
+            }
+            summary["report"] =
+                json!(self.write_report("placement", revision, &serde_json::to_vec(&details)?)?);
+            return Ok(summary);
         };
         let (after, mut affected, detached) = placement::candidate(board, movement)?;
         let old_courtyards = placement::courtyards(board);

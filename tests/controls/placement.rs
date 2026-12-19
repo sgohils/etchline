@@ -163,3 +163,65 @@ fn imports_concave_and_back_courtyards_with_board_clearance() {
     assert!(!issues.iter().any(|i| i["code"] == "courtyard_overlap"));
     session.close();
 }
+
+#[test]
+fn component_pose_locks_are_revisioned_and_block_atomic_moves() {
+    let demo = Demo::new("component-locks", None);
+    let mut session = demo.fixture();
+    assert_eq!(
+        cli_apply(
+            &demo,
+            1,
+            &json!([
+                {"op":"set_component_lock","id":"U","locked":true},
+                {"op":"set_component_lock","id":"B","locked":true}
+            ])
+        )["revision"],
+        2
+    );
+    let (placement, _) = session.tool("inspect", json!({"view":"placement","revision":2}));
+    assert_eq!(placement["locked_components"], json!(["B", "U"]));
+    let detail = cli_inspect_report(&demo, &json!({"view":"placement","revision":2}));
+    assert_eq!(detail["locked_components"], json!(["B", "U"]));
+    let before = demo.bytes();
+    let probe = movement("U", [10., 9.], 90, "bottom");
+    for (name, arguments) in [
+        (
+            "inspect",
+            json!({"view":"placement","revision":2,"movement":probe}),
+        ),
+        (
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"set_component_lock","id":"B","locked":false}, move_edit(probe.clone())
+            ]}),
+        ),
+    ] {
+        let (reply, _) = session.request("tools/call", json!({"name":name,"arguments":arguments}));
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(
+            reply
+                .to_string()
+                .contains("placement of component U is locked"),
+            "{reply}"
+        );
+        assert_eq!(demo.bytes(), before);
+    }
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"set_component_lock","id":"U","locked":false},
+            move_edit(probe)
+        ]),
+    );
+    assert_eq!(
+        demo.read().board(3).unwrap().components["U"].at,
+        [10000, 9000]
+    );
+    session.tool("tx", json!({"action":"undo","revision":3}));
+    let project = demo.read();
+    assert_eq!(project.board(4).unwrap(), project.board(2).unwrap());
+    assert!(project.board(1).unwrap().locked_components.is_empty());
+    session.close();
+}

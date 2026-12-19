@@ -426,6 +426,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub library: BTreeMap<String, BTreeMap<u32, crate::library::Part>>,
     pub components: BTreeMap<String, Component>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub locked_components: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
@@ -629,6 +631,10 @@ pub enum Edit {
         side: Side,
     },
     MoveComponent(crate::placement::Move),
+    SetComponentLock {
+        id: String,
+        locked: bool,
+    },
     NetViaTenting {
         net: String,
         tenting: crate::apertures::ViaTenting,
@@ -1198,6 +1204,16 @@ pub(crate) fn edit_with_report(
             board.add_footprint(footprint, catalog)?;
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
+        Edit::SetComponentLock { id, locked } => {
+            if !board.components.contains_key(&id) {
+                return Err(format!("unknown placed component {id}").into());
+            }
+            if locked {
+                board.locked_components.insert(id);
+            } else {
+                board.locked_components.remove(&id);
+            }
+        }
         Edit::NetViaTenting { net, tenting } => {
             board.require_net(&net)?;
             if tenting.top && tenting.bottom {
