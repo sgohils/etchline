@@ -438,3 +438,54 @@ fn differential_pair_rules_are_revisioned_and_validate_net_lifecycle() {
     assert_eq!(demo.read().board(2).unwrap(), demo.read().board(4).unwrap());
     session.close();
 }
+
+#[test]
+fn moving_between_anchors_preserves_component_local_pad_and_slot_geometry() {
+    let demo = Demo::new("component-local-moves", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, shaped_footprint_edits());
+    let baseline = report::read(
+        session
+            .tool("inspect", json!({"revision":1,"view":"pads"}))
+            .0,
+    );
+    let mut revision = 1u64;
+    for pose in [
+        movement("C", [14.0, 12.0], 90, "top"),
+        movement("C", [14.0, 17.0], 180, "bottom"),
+        movement("C", [10.0, 12.0], 0, "top"),
+    ] {
+        let reply = apply(&mut session, revision, json!([move_edit(pose)]));
+        revision += 1;
+        assert_eq!(reply["revision"], revision);
+    }
+    let restored = report::read(
+        session
+            .tool("inspect", json!({"revision":revision,"view":"pads"}))
+            .0,
+    );
+    assert_eq!(baseline["pads"], restored["pads"]);
+
+    let request = demo.root.join("local-geometry.json");
+    fs::write(
+        &request,
+        serde_json::to_vec(&json!({"revision":revision,"view":"pads"})).unwrap(),
+    )
+    .unwrap();
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("--request")
+        .arg(request)
+        .arg(demo.root.join("cli-artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(report::read(cli_reply)["pads"], baseline["pads"]);
+    session.close();
+}
