@@ -51,6 +51,16 @@ pub(crate) struct Preview {
     pub errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<Fallback>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Fallback {
+    pub object: String,
+    pub feature: String,
+    pub disposition: String,
+    pub reason: String,
 }
 
 #[derive(Default)]
@@ -63,6 +73,21 @@ pub(crate) struct Plan {
 }
 
 impl Preview {
+    pub fn fallback(
+        &mut self,
+        object: impl Into<String>,
+        feature: impl Into<String>,
+        disposition: impl Into<String>,
+        reason: impl Into<String>,
+    ) {
+        self.fallbacks.push(Fallback {
+            object: object.into(),
+            feature: feature.into(),
+            disposition: disposition.into(),
+            reason: reason.into(),
+        });
+    }
+
     pub fn ready(&self) -> bool {
         self.errors.is_empty()
             && self.missing_mappings.is_empty()

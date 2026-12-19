@@ -318,9 +318,11 @@ fn kicad_rejects_unsupported_pad_geometry() {
           (fp_circle (center 0 0) (end 1 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS")))
     "#,
     );
-    let result = engine
-        .call("import", asset(0, "kicad", &path, true))
-        .unwrap();
+    let result = report::read(
+        engine
+            .call("import", asset(0, "kicad", &path, true))
+            .unwrap(),
+    );
     assert_eq!(result["ready"], false);
     assert_eq!(
         result["preview"]["unsupported_geometry"]
@@ -622,6 +624,18 @@ fn imports_supported_kicad_silkscreen_text_through_cli_and_mcp() {
             .unwrap(),
     );
     assert_eq!(preview["ready"], false);
+    assert!(
+        preview["preview"]["fallbacks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| {
+                entry["feature"] == "silkscreen_text"
+                    && entry["object"].as_str().unwrap().starts_with("KiCadText")
+                    && entry["disposition"] == "unsupported"
+                    && entry["reason"] == "only KiCad stroke-font text can be mapped"
+            })
+    );
     assert!(
         preview["preview"]["unsupported_geometry"]
             .as_array()

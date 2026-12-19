@@ -487,7 +487,7 @@ fn parse_footprint(
     }
     let mut courtyard_segments = BTreeMap::new();
     let mut courtyard_errors = BTreeMap::<Side, Vec<String>>::new();
-    for node in nodes {
+    for (text_index, node) in nodes.iter().enumerate() {
         let Some(tag) = node.tag() else { continue };
         if !(tag.starts_with("fp_") || tag == "property") {
             continue;
@@ -524,17 +524,32 @@ fn parse_footprint(
         if matches!(tag, "fp_line" | "fp_rect" | "fp_poly" | "fp_circle") {
             match legend(node, side) {
                 Ok(strokes) => footprint.geometry.silk.extend(strokes),
-                Err(error) => preview.unsupported_geometry.push(format!("{tag}: {error}")),
+                Err(error) => {
+                    preview.unsupported_geometry.push(format!("{tag}: {error}"));
+                    preview.fallback(
+                        format!("KiCadFootprintGeometry{text_index}"),
+                        "silkscreen_geometry",
+                        "unsupported",
+                        error.to_string(),
+                    );
+                }
             }
         } else if matches!(tag, "fp_text" | "property") {
             let fields = node.list()?;
             let kind = atom(fields, 1)?;
             let value = atom(fields, 2)?;
             if node.field("effects").is_none() {
+                let reason = "missing text effects";
                 preview.omissions.push(format!(
                     "{tag} on {} omitted from legend: missing text effects",
                     atom(layer, 1)?
                 ));
+                preview.fallback(
+                    format!("KiCadFootprintText{text_index}"),
+                    "silkscreen_text",
+                    "omitted",
+                    reason,
+                );
                 continue;
             }
             match board::silk_text(node, side, value) {
@@ -545,13 +560,29 @@ fn parse_footprint(
                         text,
                         reference: kind.eq_ignore_ascii_case("reference"),
                     }),
-                Ok(None) => preview.omissions.push(format!(
-                    "hidden {tag} on {} omitted from legend",
-                    atom(layer, 1)?
-                )),
-                Err(error) => preview
-                    .unsupported_geometry
-                    .push(format!("{tag} on {}: {error}", atom(layer, 1)?)),
+                Ok(None) => {
+                    preview.omissions.push(format!(
+                        "hidden {tag} on {} omitted from legend",
+                        atom(layer, 1)?
+                    ));
+                    preview.fallback(
+                        format!("KiCadFootprintText{text_index}"),
+                        "silkscreen_text",
+                        "omitted",
+                        "text is hidden",
+                    );
+                }
+                Err(error) => {
+                    preview
+                        .unsupported_geometry
+                        .push(format!("{tag} on {}: {error}", atom(layer, 1)?));
+                    preview.fallback(
+                        format!("KiCadFootprintText{text_index}"),
+                        "silkscreen_text",
+                        "unsupported",
+                        error.to_string(),
+                    );
+                }
             }
         } else {
             preview.unsupported_geometry.push(format!(

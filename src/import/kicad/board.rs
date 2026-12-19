@@ -189,12 +189,24 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                         preview
                             .omissions
                             .push(format!("hidden or unsupported text object {index} omitted"));
+                        preview.fallback(
+                            format!("KiCadText{index}"),
+                            "silkscreen_text",
+                            "omitted",
+                            "text is hidden",
+                        );
                         Ok(())
                     }
                     Err(error) => {
                         preview
                             .unsupported_geometry
                             .push(format!("gr_text object {index}: {error}"));
+                        preview.fallback(
+                            format!("KiCadText{index}"),
+                            "silkscreen_text",
+                            "unsupported",
+                            error.to_string(),
+                        );
                         Ok(())
                     }
                 }

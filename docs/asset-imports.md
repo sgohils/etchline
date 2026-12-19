@@ -30,7 +30,7 @@ Optional fields include `id`, `library_revision` (default 1), `source` (default 
 
 ## KiCad board silkscreen text
 
-Board `gr_text` imports when it uses KiCad stroke font, square font dimensions, ASCII text, top alignment, no mirror, and quarter-turn rotation. Etchline keeps the anchor, side, alignment, height, and stroke thickness, then renders with its own stroke glyphs. Supported footprint `fp_text` and `property` entries use the same limits and follow component placement and movement. Other text effects produce explicit unsupported-geometry diagnostics. Etchline renders imported text with its own stroke glyphs, so appearance can differ from KiCad.
+Board `gr_text` imports when it uses KiCad stroke font, square font dimensions, ASCII text, top alignment, no mirror, and quarter-turn rotation. Etchline keeps the anchor, side, alignment, height, and stroke thickness, then renders with its own stroke glyphs. Supported footprint `fp_text` and `property` entries use the same limits and follow component placement and movement. Unsupported or hidden text includes structured fallback details in the preview, with a stable object identifier, outcome, and reason. Etchline renders imported text with its own stroke glyphs, so appearance can differ from KiCad.
 
 ## JSON netlists
 
