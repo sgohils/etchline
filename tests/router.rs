@@ -335,3 +335,18 @@ fn identifies_locked_copper_at_a_blocked_pad() {
     assert_eq!(link.reason, "locked_copper");
     assert!(link.nearby_objects.iter().any(|id| id == "track/over-pad"));
 }
+
+#[test]
+fn initial_routing_uses_connected_solid_pour_as_existing_net_copper() {
+    let mut board = board(TEST_BOARD);
+    change(
+        &mut board,
+        r#"{"op":"copper_pour","net":"SDA","layer":"top","min":[0,0],"max":[24,16],"connection":"solid"}"#,
+    );
+    let fill = etchline::pour::fill(&board).unwrap();
+    assert_eq!(fill.failure, None);
+    assert!(fill.connected_pads.contains("R1.2"));
+    assert!(fill.connected_pads.contains("R2.1"));
+    assert!(router::route(&mut board, "route SDA").unwrap().is_empty());
+    assert!(board.tracks.is_empty());
+}
