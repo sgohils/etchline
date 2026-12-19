@@ -63,12 +63,16 @@ impl Drop for Workspace {
 }
 
 fn request(url: &str, request: &str) -> String {
+    String::from_utf8(request_bytes(url, request)).unwrap()
+}
+
+fn request_bytes(url: &str, request: &str) -> Vec<u8> {
     let address = url.strip_prefix("http://").unwrap();
     let mut stream = TcpStream::connect(address).unwrap();
     stream.write_all(request.as_bytes()).unwrap();
     stream.shutdown(std::net::Shutdown::Write).unwrap();
-    let mut response = String::new();
-    stream.read_to_string(&mut response).unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
     response
 }
 
@@ -90,6 +94,31 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     assert!(page.starts_with("HTTP/1.1 200 OK"));
     assert!(page.contains("Content-Security-Policy:"));
     assert!(page.contains("setInterval(refreshHistory,2000)"));
+    assert!(page.contains("href=\"/3d\""));
+
+    let glb_page = request(
+        url,
+        &format!(
+            "GET /3d HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(glb_page.starts_with("HTTP/1.1 200 OK"));
+    assert!(glb_page.contains("Flat shaded isometric view"));
+    let glb = request_bytes(
+        url,
+        &format!(
+            "GET /scene.glb HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    let header_end = glb
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .unwrap()
+        + 4;
+    assert!(glb.starts_with(b"HTTP/1.1 200 OK"));
+    assert_eq!(&glb[header_end..header_end + 4], b"glTF");
     assert!(page.contains("Local viewer"));
 
     let svg = request(
