@@ -31,6 +31,8 @@ The retained USB-to-UART run from December 5, 2026 is at `.dev/fab-usb-uart-fina
 
 The export reply identifies the selected revision, `check_status`, and issue count. For `check_status: "fail"`, open `manifest.json` inside `board-rN-fab-draft.zip` and use its `checks.issues` entries to find the affected geometry or nets. Apply the corrections and export the new revision.
 
+When a non-default DFM preset or explicit DFM rule override is selected, the manifest also contains a `dfm` report with the preset, effective rules, and findings for the source revision. These findings are informational and do not change the fabrication `checks.status` or draft status. The default Etchline preset with no overrides omits this block so legacy bundle contents remain unchanged.
+
 ```powershell
 py -m venv .dev/fab-verify
 .dev/fab-verify/Scripts/python -m pip install gerbonara==1.6.3 shapely==2.1.2

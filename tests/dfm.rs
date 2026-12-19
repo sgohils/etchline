@@ -4,6 +4,7 @@ mod mcp;
 use etchline::engine::Engine;
 use serde_json::{Value, json};
 use std::fs;
+use std::io::{Cursor, Read};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -54,6 +55,57 @@ fn cli(args: &[&str]) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn fab_manifest(reply: &Value) -> Value {
+    let mut archive = zip::ZipArchive::new(Cursor::new(
+        fs::read(reply["zip"].as_str().unwrap()).unwrap(),
+    ))
+    .unwrap();
+    let mut manifest = archive.by_name("manifest.json").unwrap();
+    let mut contents = String::new();
+    manifest.read_to_string(&mut contents).unwrap();
+    serde_json::from_str(&contents).unwrap()
+}
+
+#[test]
+fn fab_manifest_includes_opt_in_dfm_findings_without_changing_check_status() {
+    let workspace = Workspace::new();
+    let project = workspace.path("fab-dfm.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &workspace.path("fab-artifacts"), None);
+    let (legacy, _) = session.tool("export", json!({"revision":0,"format":"fab"}));
+    assert!(fab_manifest(&legacy).get("dfm").is_none());
+
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[10,8]},
+        {"op":"dfm_preset","preset":"jlcpcb_standard"},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25}},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Fab DFM test","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.5}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[6,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.1","B.1"]},
+        {"op":"track","id":"thin","net":"N","side":"top","from":[2,4],"to":[6,4],"width":0.2}
+    ]);
+    session.tool("apply", json!({"revision":0,"edits":edits}));
+    let (exported, _) = session.tool("export", json!({"revision":1,"format":"fab"}));
+    let manifest = fab_manifest(&exported);
+    assert_eq!(
+        manifest["checks"]["status"], "pass",
+        "{}",
+        manifest["checks"]["issues"]
+    );
+    assert_eq!(manifest["dfm"]["informational"], true);
+    assert_eq!(manifest["dfm"]["preset"], "jlcpcb_standard");
+    assert!(
+        manifest["dfm"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "trace_width" && issue["items"] == json!(["track/thin"])
+            })
+    );
+    session.close();
 }
 
 #[test]
