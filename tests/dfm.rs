@@ -43,7 +43,7 @@ fn edits(preset: &str) -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[20,15]},
         {"op":"dfm_preset","preset":preset},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6}}
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6,"maximum_drill_aspect_ratio":4.0}}
     ])
 }
 
@@ -161,6 +161,11 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
             ["maximum"],
         128
     );
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["maximum_drill_aspect_ratio"]
+            ["exclusiveMinimum"],
+        0
+    );
     let cli_rules_schema = cli(&[
         "inspect",
         mcp_project.to_str().unwrap(),
@@ -192,6 +197,7 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
         mcp_report["stripline_impedance_estimates"]["track_count"],
         0
     );
+    assert_eq!(mcp_report["drill_aspect_ratio"]["issue_count"], 0);
     assert_eq!(mcp_report["preset"], "jlcpcb_standard");
     assert_eq!(mcp_report["rules_um"]["minimum_trace_width_um"], 250);
     assert_eq!(
@@ -281,7 +287,7 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let profile_edits = json!([
         {"op":"outline","min":[0,0],"max":[10,10]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6}},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6,"maximum_drill_aspect_ratio":4.0}},
         {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","assembly":"smd","pads":{"1":{"at":[0,0],"diameter":0.1}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
@@ -318,6 +324,13 @@ fn dfm_findings_match_across_mcp_and_cli() {
         .tool("inspect", json!({"revision":1,"view":"dfm"}))
         .0;
     assert_eq!(mcp_report["stencil_area_ratio"]["thickness_um"], 150);
+    assert!(
+        mcp_report["drill_aspect_ratio"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["id"] == "via/small-ring" && issue["actual_ratio_milli"] == 10667)
+    );
     assert!(
         mcp_report["microstrip_impedance_estimates"]["tracks"]
             .as_array()

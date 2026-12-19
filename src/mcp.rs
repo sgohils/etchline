@@ -154,7 +154,8 @@ fn full_tools() -> Value {
         "microstrip_reference_plane_distance_mm":dimension,
         "microstrip_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
         "stripline_plane_separation_mm":dimension,
-        "stripline_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}
+        "stripline_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
+        "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
@@ -532,9 +533,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "dfm" => json!({
             "inspect":{"view":"dfm"},
             "select":{"op":"dfm_preset","preset":"jlcpcb_standard"},
-            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":0.66,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":0.8,"stripline_relative_permittivity":4.2}},
+            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":0.66,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":0.8,"stripline_relative_permittivity":4.2,"maximum_drill_aspect_ratio":8.0}},
             "presets":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"],
-            "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. Set stencil_thickness_mm and minimum_paste_area_ratio together for paste checks. Set trace_current_copper_thickness_mm and trace_current_temperature_rise_c together for IPC-2221A estimates. Set microstrip_reference_plane_distance_mm and microstrip_relative_permittivity together for outer-trace impedance estimates. Set stripline_plane_separation_mm and stripline_relative_permittivity together for inner-trace estimates. Reports state assumptions and limitations; estimates are not ratings and the presets do not certify a design."
+            "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. maximum_drill_aspect_ratio enables a full-depth hole/via check using board thickness; partial-depth via spans are reported as unavailable. Set stencil_thickness_mm and minimum_paste_area_ratio together for paste checks. Set trace_current_copper_thickness_mm and trace_current_temperature_rise_c together for IPC-2221A estimates. Set microstrip_reference_plane_distance_mm and microstrip_relative_permittivity together for outer-trace impedance estimates. Set stripline_plane_separation_mm and stripline_relative_permittivity together for inner-trace estimates. Reports state assumptions and limitations; estimates are not ratings and the presets do not certify a design."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",

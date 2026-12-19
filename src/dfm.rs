@@ -32,6 +32,7 @@ pub struct Rules {
     pub microstrip_relative_permittivity_milli: Option<i32>,
     pub stripline_plane_separation_um: Option<i32>,
     pub stripline_relative_permittivity_milli: Option<i32>,
+    pub maximum_drill_aspect_ratio_milli: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -67,6 +68,8 @@ pub struct RuleOverrides {
     pub stripline_plane_separation_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stripline_relative_permittivity_milli: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_drill_aspect_ratio_milli: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -87,6 +90,7 @@ pub struct RuleOverridesInput {
     microstrip_relative_permittivity: Option<f64>,
     stripline_plane_separation_mm: Option<f64>,
     stripline_relative_permittivity: Option<f64>,
+    maximum_drill_aspect_ratio: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -131,6 +135,10 @@ impl RuleOverridesInput {
                 .stripline_relative_permittivity
                 .map(relative_permittivity_milli)
                 .transpose()?,
+            maximum_drill_aspect_ratio_milli: self
+                .maximum_drill_aspect_ratio
+                .map(aspect_ratio_milli)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -154,6 +162,7 @@ impl RuleOverrides {
             && self.microstrip_relative_permittivity_milli.is_none()
             && self.stripline_plane_separation_um.is_none()
             && self.stripline_relative_permittivity_milli.is_none()
+            && self.maximum_drill_aspect_ratio_milli.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -173,6 +182,7 @@ impl RuleOverrides {
             self.microstrip_relative_permittivity_milli,
             self.stripline_plane_separation_um,
             self.stripline_relative_permittivity_milli,
+            self.maximum_drill_aspect_ratio_milli,
         ]
         .into_iter()
         .flatten()
@@ -274,6 +284,9 @@ impl RuleOverrides {
         if let Some(permittivity) = self.stripline_relative_permittivity_milli {
             rules.stripline_relative_permittivity_milli = Some(permittivity);
         }
+        if let Some(ratio) = self.maximum_drill_aspect_ratio_milli {
+            rules.maximum_drill_aspect_ratio_milli = Some(ratio);
+        }
         rules
     }
 }
@@ -307,6 +320,17 @@ fn relative_permittivity_milli(value: f64) -> Result<i32> {
         );
     }
     Ok((value * 1000.0).round() as i32)
+}
+
+fn aspect_ratio_milli(ratio: f64) -> Result<i32> {
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return Err("maximum drill aspect ratio must be greater than zero".into());
+    }
+    let scaled = (ratio * 1000.0).round();
+    if scaled > f64::from(i32::MAX) {
+        return Err("maximum drill aspect ratio is out of range".into());
+    }
+    Ok(scaled as i32)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -516,6 +540,7 @@ impl Preset {
                 microstrip_relative_permittivity_milli: None,
                 stripline_plane_separation_um: None,
                 stripline_relative_permittivity_milli: None,
+                maximum_drill_aspect_ratio_milli: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -533,6 +558,7 @@ impl Preset {
                 microstrip_relative_permittivity_milli: None,
                 stripline_plane_separation_um: None,
                 stripline_relative_permittivity_milli: None,
+                maximum_drill_aspect_ratio_milli: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -550,6 +576,7 @@ impl Preset {
                 microstrip_relative_permittivity_milli: None,
                 stripline_plane_separation_um: None,
                 stripline_relative_permittivity_milli: None,
+                maximum_drill_aspect_ratio_milli: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -567,6 +594,7 @@ impl Preset {
                 microstrip_relative_permittivity_milli: None,
                 stripline_plane_separation_um: None,
                 stripline_relative_permittivity_milli: None,
+                maximum_drill_aspect_ratio_milli: None,
             },
         }
     }
@@ -616,6 +644,9 @@ impl Preset {
         ) {
             report["stripline_impedance_estimates"] =
                 stripline_estimates(board, plane_separation_um, relative_permittivity_milli);
+        }
+        if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
+            report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);
         }
         report
     }
@@ -802,10 +833,58 @@ fn stripline_estimates(board: &Board, plane_separation_um: i32, epsilon_r_milli:
         "track_count":tracks.len(),"tracks":tracks,"diagnostics":diagnostics})
 }
 
+fn drill_aspect_ratio_report(board: &Board, maximum_ratio_milli: i32) -> Value {
+    let depth_um = board.thickness_um();
+    let mut issues = Vec::new();
+    let mut diagnostics = Vec::new();
+    let mut record = |id: String, drill_um: i32, kind: &'static str| {
+        let ratio_milli = (1000.0 * f64::from(depth_um) / f64::from(drill_um)).round() as i32;
+        if ratio_milli > maximum_ratio_milli {
+            issues.push(
+                json!({"id":id,"kind":kind,"depth_um":depth_um,"drill_um":drill_um,
+                "actual_ratio_milli":ratio_milli,"maximum_ratio_milli":maximum_ratio_milli}),
+            );
+        }
+    };
+    for (id, via) in &board.vias {
+        let through = via.span.as_ref().is_none_or(|span| {
+            span.indices(&board.inner_copper_layers)
+                .is_ok_and(|(from, to)| from == 0 && to == board.inner_copper_layers.len() + 1)
+        });
+        if through {
+            record(format!("via/{id}"), via.drill, "plated_via");
+        } else {
+            diagnostics.push(json!({"id":format!("via/{id}"),
+                "reason":"partial via depth cannot be derived from total board thickness"}));
+        }
+    }
+    for (reference, component) in &board.components {
+        for (pin, pad) in &component.pads {
+            if let Some(drill_um) = pad.drill.or_else(|| pad.slot.map(|slot| slot.width)) {
+                record(
+                    format!("pad/{reference}.{pin}"),
+                    drill_um,
+                    "plated_component_hole",
+                );
+            }
+        }
+    }
+    for (id, hole) in &board.holes {
+        let drill_um = hole.slot.map_or(hole.diameter, |slot| slot.width);
+        record(format!("hole/{id}"), drill_um, "non_plated_hole");
+    }
+    json!({"board_thickness_um":depth_um,"maximum_ratio_milli":maximum_ratio_milli,
+        "formula":"drill_depth / drill_diameter",
+        "assumptions":["through vias, plated component holes and mechanical holes span the full board thickness"],
+        "limitations":["blind/buried via depths are unavailable because individual dielectric thicknesses are not modeled",
+            "aspect ratio is informational and does not validate a drilling or plating process"],
+        "issue_count":issues.len(),"issues":issues,"diagnostics":diagnostics})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via};
+    use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via, ViaSpan};
     use std::collections::BTreeMap;
 
     #[test]
@@ -885,6 +964,37 @@ mod tests {
     }
 
     #[test]
+    fn partial_via_drill_depth_is_diagnosed_instead_of_assumed() {
+        let mut board = Board {
+            inner_copper_layers: vec!["L2".into()],
+            ..Board::default()
+        };
+        board.vias.insert(
+            "blind".into(),
+            Via {
+                at: [0, 0],
+                diameter: 800,
+                drill: 300,
+                net: "N".into(),
+                span: Some(ViaSpan {
+                    from: "top".into(),
+                    to: "L2".into(),
+                }),
+                tenting: crate::apertures::ViaTentingOverride::default(),
+            },
+        );
+        let report = drill_aspect_ratio_report(&board, 8000);
+        assert_eq!(report["issue_count"], 0);
+        assert_eq!(report["diagnostics"][0]["id"], "via/blind");
+        assert!(
+            report["diagnostics"][0]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("partial via")
+        );
+    }
+
+    #[test]
     fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {
         let rules = serde_json::from_value::<RuleOverridesInput>(json!({
             "minimum_trace_width_mm":0.201,
@@ -896,7 +1006,8 @@ mod tests {
             "microstrip_reference_plane_distance_mm":0.18,
             "microstrip_relative_permittivity":4.2,
             "stripline_plane_separation_mm":0.8,
-            "stripline_relative_permittivity":4.2
+            "stripline_relative_permittivity":4.2,
+            "maximum_drill_aspect_ratio":8.0
         }))
         .unwrap()
         .native()
@@ -911,6 +1022,7 @@ mod tests {
         assert_eq!(rules.microstrip_relative_permittivity_milli, Some(4200));
         assert_eq!(rules.stripline_plane_separation_um, Some(800));
         assert_eq!(rules.stripline_relative_permittivity_milli, Some(4200));
+        assert_eq!(rules.maximum_drill_aspect_ratio_milli, Some(8000));
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
                 .unwrap()
