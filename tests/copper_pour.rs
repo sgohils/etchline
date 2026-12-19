@@ -507,6 +507,24 @@ fn mcp_fill_matches_copper_regions_previews_and_historical_cli_exports() {
     let (drc, _) = mcp.tool("inspect", json!({}));
     assert_eq!(drc["issue_count"], 0, "{}", report(&drc));
     let (thermal_zip, gerber, png, board) = preview_and_fab(&mut mcp, 1, Side::Bottom, true);
+    let legacy_board = serde_json::to_value(&board).unwrap();
+    assert_eq!(
+        legacy_board["pour"],
+        json!({"net":"GND","layer":"bottom","bounds":{"min":[0,0],"max":[24000,16000]},
+            "connection":"thermal","thermal_gap":300,"spoke_width":250})
+    );
+    assert!(!legacy_board.as_object().unwrap().contains_key("pours"));
+    let restored: Board = serde_json::from_value(legacy_board).unwrap();
+    let restored_fill = etchline::pour::fill(&restored).unwrap();
+    assert_eq!(
+        (
+            restored_fill.regions.len(),
+            restored_fill.removed_islands.len(),
+            restored_fill.connected_pads.len(),
+            restored_fill.failure
+        ),
+        (1, 1, 2, None)
+    );
     let routed: Vec<_> = board
         .tracks
         .values()
