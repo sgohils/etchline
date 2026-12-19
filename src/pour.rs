@@ -16,6 +16,10 @@ pub enum Connection {
     Thermal,
 }
 
+fn is_zero_priority(priority: &i32) -> bool {
+    *priority == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -25,6 +29,8 @@ pub struct Pour {
     pub bounds: Rect,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "is_zero_priority")]
+    pub priority: i32,
     pub connection: Connection,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
@@ -39,6 +45,8 @@ pub struct PourEdit {
     min: Option<[f64; 2]>,
     max: Option<[f64; 2]>,
     polygon: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    priority: i32,
     connection: Connection,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
@@ -81,6 +89,7 @@ impl PourEdit {
             layer: self.layer,
             bounds,
             polygon,
+            priority: self.priority,
             connection: self.connection,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
@@ -89,13 +98,6 @@ impl PourEdit {
         if let Some(id) = config.id.as_ref() {
             if board.pour.is_some() {
                 return Err("named and legacy copper pours cannot coexist".into());
-            }
-            if board
-                .pours
-                .iter()
-                .any(|(other_id, other)| other_id != id && other.layer == config.layer)
-            {
-                return Err("only one named copper pour per layer is currently supported".into());
             }
             board.pours.insert(id.clone(), config);
         } else {
@@ -190,28 +192,45 @@ pub struct Fill {
 /// layer-indexed view that can hold multiple resolved pours.
 #[derive(Debug, Default)]
 pub(crate) struct FillSnapshot {
-    layers: Vec<(Option<String>, Side, Fill)>,
+    layers: Vec<(Option<String>, Side, String, i32, Fill)>,
+    by_layer: BTreeMap<Side, Fill>,
     combined: Option<Fill>,
 }
 
 impl FillSnapshot {
     pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
         let mut snapshot = Self::default();
+        let mut configurations = Vec::new();
         if let Some(config) = board.pour.as_ref() {
-            snapshot.layers.push((
-                config.id.clone(),
-                config.layer,
-                fill_config_items(board, config, items),
-            ));
+            configurations.push((config.id.clone(), config));
         }
         for (id, config) in &board.pours {
-            snapshot.layers.push((
-                Some(id.clone()),
-                config.layer,
-                fill_config_items(board, config, items),
-            ));
+            configurations.push((Some(id.clone()), config));
         }
-        for (_, _, fill) in &snapshot.layers {
+        configurations.sort_by(|(left_id, left), (right_id, right)| {
+            left.layer
+                .cmp(&right.layer)
+                .then_with(|| right.priority.cmp(&left.priority))
+                .then_with(|| left_id.cmp(right_id))
+        });
+        for (id, config) in configurations {
+            let higher: Vec<_> = snapshot
+                .layers
+                .iter()
+                .filter(|(_, layer, net, _, _)| *layer == config.layer && net != &config.net)
+                .map(|(_, _, net, _, fill)| (net.as_str(), fill))
+                .collect();
+            let fill = fill_config_items(board, config, items, &higher);
+            snapshot
+                .layers
+                .push((id, config.layer, config.net.clone(), config.priority, fill));
+        }
+        for (_, layer, _, _, fill) in &snapshot.layers {
+            snapshot
+                .by_layer
+                .entry(*layer)
+                .and_modify(|combined| combined.append(fill.clone()))
+                .or_insert_with(|| fill.clone());
             if let Some(combined) = snapshot.combined.as_mut() {
                 combined.append(fill.clone());
             } else {
@@ -222,15 +241,13 @@ impl FillSnapshot {
     }
 
     pub(crate) fn on_layer(&self, layer: Side) -> Option<&Fill> {
-        self.layers
-            .iter()
-            .find_map(|(_, candidate, fill)| (*candidate == layer).then_some(fill))
+        self.by_layer.get(&layer)
     }
 
     fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()
-            .filter_map(|(id, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
+            .filter_map(|(id, _, _, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
             .collect()
     }
 
@@ -422,9 +439,14 @@ fn thermals(
     spokes
 }
 
-fn fill_config_items(board: &Board, config: &Pour, items: &[Item<'_>]) -> Fill {
+fn fill_config_items(
+    board: &Board,
+    config: &Pour,
+    items: &[Item<'_>],
+    higher: &[(&str, &Fill)],
+) -> Fill {
     let mut report = Fill::default();
-    if let Err(reason) = compute(board, config, items, &mut report) {
+    if let Err(reason) = compute(board, config, items, higher, &mut report) {
         report.failure = Some(reason);
         report.failing_pour = config.id.clone();
         report.regions.clear();
@@ -471,6 +493,7 @@ fn compute(
     board: &Board,
     config: &Pour,
     items: &[Item<'_>],
+    higher: &[(&str, &Fill)],
     report: &mut Fill,
 ) -> std::result::Result<(), &'static str> {
     if !board.nets.contains_key(&config.net) {
@@ -521,6 +544,29 @@ fn compute(
     hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
         bore(config, item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
+    for (higher_net, fill) in higher {
+        let clearance = board.copper_clearance(Some(&config.net), Some(higher_net));
+        for region in &fill.regions {
+            for contour in &region.contours_um {
+                hard.push((None, Obstacle::new(contour.clone())));
+                for (a, b) in edges(contour) {
+                    hard.push((
+                        None,
+                        Obstacle::new(obstacle(
+                            Copper {
+                                land: None,
+                                a,
+                                b,
+                                radius: 0.0,
+                                layers: crate::geometry::LayerSet::All,
+                            },
+                            clearance,
+                        )),
+                    ));
+                }
+            }
+        }
+    }
     if let Some(profile) = &board.profile {
         let clearance = profile.with_tessellation_margin(EDGE);
         hard.extend(

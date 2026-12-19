@@ -614,19 +614,15 @@ fn named_pours_resolve_on_separate_layers_and_delete_by_id() {
         1
     );
     let baseline = fs::read(&project).unwrap();
-    for edit in [
-        json!({"op":"copper_pour","id":"duplicate-top","net":"GND","layer":"top",
-            "min":[1,1],"max":[14,14],"connection":"solid"}),
-        json!({"op":"copper_pour","net":"GND","layer":"top",
-            "min":[1,1],"max":[14,14],"connection":"solid"}),
-    ] {
-        let (rejected, _) = session.request(
-            "tools/call",
-            json!({"name":"apply","arguments":{"revision":1,"edits":[edit]}}),
-        );
-        assert_eq!(rejected["isError"], true, "{rejected}");
-        assert_eq!(fs::read(&project).unwrap(), baseline);
-    }
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"copper_pour","net":"GND","layer":"top",
+                "min":[1,1],"max":[14,14],"connection":"solid"}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert_eq!(fs::read(&project).unwrap(), baseline);
     let (fabrication, _) = session.tool("export", json!({"revision":1,"format":"fab"}));
     let mcp_files = zip(&fabrication);
     let outline = Rect {
@@ -699,6 +695,70 @@ fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
     pixels[(y * info.width as usize + x) * 3..][..3]
         .try_into()
         .unwrap()
+}
+
+#[test]
+fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties() {
+    let run = Run::new("priority");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.extend([
+        json!({"op":"copper_pour","id":"a-ground","net":"GND","layer":"bottom",
+            "min":[1,1],"max":[10,15],"connection":"solid"}),
+        json!({"op":"copper_pour","id":"b-power","net":"POWER","layer":"bottom",
+            "min":[8,10],"max":[16,14],"connection":"solid"}),
+    ]);
+    let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1, "{applied}");
+    let report_for = |session: &mut mcp::Session, revision| {
+        let reply = session
+            .tool("inspect", json!({"revision":revision,"view":"pour"}))
+            .0;
+        report(&reply)
+    };
+    let priority_a = report_for(&mut session, 1);
+    let paths = |report: &Value, id: &str| -> Paths {
+        report["fills"][id]["regions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|region| region["contours_um"].as_array().unwrap())
+            .map(|path| serde_json::from_value(path.clone()).unwrap())
+            .collect()
+    };
+    let ground = paths(&priority_a, "a-ground");
+    let power = paths(&priority_a, "b-power");
+    assert!(gerber_at(&ground, 9_000.0, 12_000.5));
+    assert!(!gerber_at(&power, 9_000.0, 12_000.5));
+    assert!(!gerber_at(&power, 10_200.0, 12_000.5));
+    assert!(gerber_at(&power, 11_000.0, 12_000.5));
+
+    let before = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    let repeated = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    assert_eq!(bytes(&before, "zip"), bytes(&repeated, "zip"));
+
+    let (swapped, _) = session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"copper_pour","id":"b-power","net":"POWER","layer":"bottom",
+                "min":[8,10],"max":[16,14],"connection":"solid","priority":5}
+        ]}),
+    );
+    assert_eq!(swapped["revision"], 2, "{swapped}");
+    let priority_b = report_for(&mut session, 2);
+    let ground = paths(&priority_b, "a-ground");
+    let power = paths(&priority_b, "b-power");
+    assert!(!gerber_at(&ground, 9_000.0, 12_000.5));
+    assert!(gerber_at(&power, 9_000.0, 12_000.5));
+    assert_eq!(priority_b["pours_um"]["b-power"]["priority"], 5);
+    session.close();
 }
 
 #[test]

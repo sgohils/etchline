@@ -12,7 +12,7 @@ Run `inspect PROJECT [REVISION] --rules` or use the MCP `rules` view to review t
 
 ## Pour and review
 
-`copper_pour` sets a pour. Choose an existing net, a copper layer, and a connection style. Use `min`/`max` for a rectangular pour or provide an `id` and a simple `polygon` contour for an irregular pour. Polygon coordinates use millimeters with micrometer precision; the contour closes automatically. Named pours may occupy separate layers in the current checkpoint. Legacy unnamed rectangle storage cannot coexist with named pours. A thermal pour takes a gap and spoke width that meet the net's clearance and trace width. A solid pour connects directly to same-net copper. To edit a pour, supply its full replacement definition. Use `delete_copper_pour` with an `id` to remove a named pour, or without one to remove the legacy pour.
+`copper_pour` sets a pour. Choose an existing net, a copper layer, and a connection style. Use `min`/`max` for a rectangular pour or provide an `id` and a simple `polygon` contour for an irregular pour. Polygon coordinates use millimeters with micrometer precision; the contour closes automatically. Named pours may share a layer. Higher integer `priority` fills first; equal priorities use ascending pour ID for a deterministic order. Lower priority pours clear around higher priority foreign nets using the effective net-class clearance. Legacy unnamed rectangle storage cannot coexist with named pours. A thermal pour takes a gap and spoke width that meet the net's clearance and trace width. A solid pour connects directly to same-net copper. To edit a pour, supply its full replacement definition. Use `delete_copper_pour` with an `id` to remove a named pour, or without one to remove the legacy pour.
 
 When an apply batch also requests routing, Etchline routes explicit tracks and vias before filling. The router's unresolved list describes explicit routing. Inspect the resulting board to see which nets remain disconnected after the pour. The fill resolves from the selected board revision each time, including historical exports and undo.
 
@@ -20,7 +20,7 @@ The fill is clipped to the board edge setback and cut back from rectangular and 
 
 Use `inspect PROJECT [REVISION] --pour` or the MCP `pour` view for filled contours, connected pads, thermal spoke counts, and the bounds and area of discarded islands. Named-pour reports include a `fills` map keyed by pour ID and a per-pour summary; the top-level `fill` remains the combined connectivity view. The PNG, SVG, DRC, and Gerber copper layers use the same contours. Gerber uses dark regions, splitting filled areas around openings into triangles so the openings stay clear without erasing existing copper. A failed fill produces a revision-specific reason in the pour and DRC reports and a draft fabrication ZIP.
 
-This checkpoint supports one pour per copper layer per revision. Polygon regions are clipped to board edges and cutouts before obstacle and island processing. Thermal spokes are axis-aligned, and round clearances use conservative polygon bounds on the micrometer grid. Minimum web width and impedance require separate review. Pour previews use the PNG and SVG board views.
+Polygon regions are clipped to board edges and cutouts before obstacle and island processing. Thermal spokes are axis-aligned, and round clearances use conservative polygon bounds on the micrometer grid. Minimum web width and impedance require separate review. Pour previews use the PNG and SVG board views.
 
 ## Reproduce verification
 

@@ -229,16 +229,10 @@ impl Project {
                 }
                 pour.check_saved(&entry.board)?;
             }
-            let mut pour_layers = std::collections::BTreeSet::new();
             for (id, pour) in &entry.board.pours {
                 pour.check_saved(&entry.board)?;
                 if pour.id.as_deref() != Some(id.as_str()) {
                     return Err(format!("saved copper pour key {id} does not match its id").into());
-                }
-                if !pour_layers.insert(pour.layer) {
-                    return Err(
-                        "saved project has more than one named copper pour per layer".into(),
-                    );
                 }
             }
         }
