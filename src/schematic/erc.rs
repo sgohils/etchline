@@ -110,42 +110,49 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
         }
     }
-    let mut ports = BTreeMap::<&str, Vec<(&str, &super::Port)>>::new();
-    for (sheet_id, entries) in &sheet.data.ports {
-        for (name, port) in entries {
-            ports.entry(name).or_default().push((sheet_id, port));
-        }
-    }
-    for (name, entries) in ports.into_iter().filter(|(_, entries)| entries.len() > 1) {
-        let relevant =
-            sheet.id == "all" || entries.iter().any(|(sheet_id, _)| *sheet_id == sheet.id);
-        if !relevant {
+    for (child, ports) in &sheet.data.ports {
+        let parent = sheet
+            .data
+            .sheet_parents
+            .get(child)
+            .map_or("root", String::as_str);
+        if child == "root" {
             continue;
         }
-        let endpoints: Vec<_> = entries
-            .iter()
-            .map(|(sheet_id, _)| format!("{sheet_id}/{name}"))
-            .collect();
-        if entries.iter().any(|(_, port)| port.net != entries[0].1.net) {
-            issues.push(
-                json!({"code":"sheet_port_net_mismatch","port":name,"ports":endpoints,
-                "nets":entries.iter().map(|(_, port)| &port.net).collect::<Vec<_>>() }),
-            );
+        if sheet.id != "all" && sheet.id != child.as_str() && sheet.id != parent {
+            continue;
         }
-        let has_input = entries
-            .iter()
-            .any(|(_, port)| port.direction == super::PortDirection::Input);
-        let has_output = entries
-            .iter()
-            .any(|(_, port)| port.direction == super::PortDirection::Output);
-        let all_bidirectional = entries
-            .iter()
-            .all(|(_, port)| port.direction == super::PortDirection::Bidirectional);
-        if !all_bidirectional && !(has_input && has_output) {
-            issues.push(
-                json!({"code":"sheet_port_direction_mismatch","port":name,"ports":endpoints,
-                "directions":entries.iter().map(|(_, port)| port.direction).collect::<Vec<_>>() }),
+        for (name, port) in ports {
+            let Some(parent_port) = sheet
+                .data
+                .ports
+                .get(parent)
+                .and_then(|parent_ports| parent_ports.get(name))
+            else {
+                issues.push(json!({"code":"missing_parent_port","sheet":child,
+                    "parent":parent,"port":name}));
+                continue;
+            };
+            if parent_port.net != port.net {
+                issues.push(json!({"code":"sheet_port_net_mismatch","parent":parent,
+                    "sheet":child,"port":name,"parent_net":parent_port.net,"net":port.net}));
+            }
+            let directions_match = matches!(
+                (parent_port.direction, port.direction),
+                (super::PortDirection::Input, super::PortDirection::Output)
+                    | (super::PortDirection::Output, super::PortDirection::Input)
+                    | (
+                        super::PortDirection::Bidirectional,
+                        super::PortDirection::Bidirectional
+                    )
             );
+            if !directions_match {
+                issues.push(
+                    json!({"code":"sheet_port_direction_mismatch","parent":parent,
+                    "sheet":child,"port":name,"parent_direction":parent_port.direction,
+                    "direction":port.direction}),
+                );
+            }
         }
     }
     Checks {

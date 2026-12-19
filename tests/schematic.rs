@@ -1045,13 +1045,23 @@ fn sheet_ports_report_net_and_direction_mismatches() {
             .iter()
             .any(|code| code == "sheet_port_direction_mismatch")
     );
+    apply(
+        &engine,
+        3,
+        json!([{"op":"delete_schematic_port","sheet":"root","name":"SUPPLY"}]),
+    );
+    assert!(
+        codes(&inspect(4))
+            .iter()
+            .any(|code| code == "missing_parent_port")
+    );
     let before = fs::read(&project).unwrap();
     assert!(engine
-        .call("apply", json!({"revision":3,"edits":[{"op":"schematic_port","sheet":"unknown","name":"SUPPLY","net":"VBUS","direction":"input"}]}))
+        .call("apply", json!({"revision":4,"edits":[{"op":"schematic_port","sheet":"unknown","name":"SUPPLY","net":"VBUS","direction":"input"}]}))
         .is_err());
     assert_eq!(fs::read(&project).unwrap(), before);
     assert!(engine
-        .call("apply", json!({"revision":3,"edits":[{"op":"disconnect_pins","net":"GND","pins":["C2.1","C2.2"]}]}))
+        .call("apply", json!({"revision":4,"edits":[{"op":"disconnect_pins","net":"GND","pins":["C2.1","C2.2"]}]}))
         .is_err());
     assert_eq!(fs::read(&project).unwrap(), before);
 }

@@ -432,7 +432,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
                 {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"}
             ],
-            "details":"Sheet IDs, parent relationships, symbol ownership, and typed ports are revisioned. Named sheets form a checked tree under root. Ports bind an existing board net by name and direction. Repeated port names across sheets must use the same net and compatible directions (input/output pair or all bidirectional). Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity."
+            "details":"Sheet IDs, parent relationships, symbol ownership, and typed ports are revisioned. Named sheets form a checked tree under root. Each child port must match a same-named parent port on the same board net, with complementary input/output or bidirectional directions. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
