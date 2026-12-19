@@ -77,7 +77,10 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
                 if matches!(pin.kind, Kind::Output | Kind::PowerOut) {
                     for net in nets {
-                        drivers.entry(*net).or_default().push(endpoint.clone());
+                        drivers
+                            .entry(*net)
+                            .or_default()
+                            .push((endpoint.clone(), pin.kind));
                     }
                 }
             }
@@ -111,9 +114,22 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             issues.push(issue("unknown_net_pad", pad));
         }
     }
-    for (net, pins) in &drivers {
-        if pins.len() > 1 {
+    for (net, drivers) in &drivers {
+        if drivers.len() > 1 {
+            let pins: Vec<_> = drivers.iter().map(|(pin, _)| pin).collect();
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
+            for first in 0..drivers.len() {
+                for second in first + 1..drivers.len() {
+                    let (first_pin, first_kind) = &drivers[first];
+                    let (second_pin, second_kind) = &drivers[second];
+                    issues.push(json!({
+                        "code":"pin_direction_conflict",
+                        "net":net,
+                        "pins":[first_pin,second_pin],
+                        "directions":[first_kind,second_kind]
+                    }));
+                }
+            }
         }
     }
     let mut power_output_nets = BTreeSet::new();

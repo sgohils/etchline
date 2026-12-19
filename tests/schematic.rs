@@ -671,7 +671,11 @@ fn schematic_revisions_and_electrical_errors() {
     assert_eq!(second["label_positions"]["C1.A"], json!([-450, 325]));
     assert_eq!(second["pins"]["C1.A"]["no_connect"], true);
     assert_eq!(second["coverage"]["missing_pin_types"], json!(["J1.P"]));
-    for code in ["connected_no_connect", "multiple_outputs"] {
+    for code in [
+        "connected_no_connect",
+        "multiple_outputs",
+        "pin_direction_conflict",
+    ] {
         assert!(
             second["issues"]
                 .as_array()
@@ -680,6 +684,28 @@ fn schematic_revisions_and_electrical_errors() {
                 .any(|issue| issue["code"] == code)
         );
     }
+    let cli = Command::new(BIN)
+        .args(["inspect", file.to_str().unwrap(), "2", "--erc"])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert!(
+        report(&cli_reply)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "pin_direction_conflict"
+                    && issue["net"] == "OUT"
+                    && issue["pins"] == json!(["C1.A", "C1.B"])
+                    && issue["directions"] == json!(["output", "output"])
+            })
+    );
     let svg = read(
         &engine
             .call("export", json!({"format":"schematic"}))
