@@ -72,7 +72,10 @@ fn request_bytes(url: &str, request: &str) -> Vec<u8> {
     stream.write_all(request.as_bytes()).unwrap();
     stream.shutdown(std::net::Shutdown::Write).unwrap();
     let mut response = Vec::new();
-    stream.read_to_end(&mut response).unwrap();
+    if let Err(error) = stream.read_to_end(&mut response) {
+        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset);
+        assert!(!response.is_empty());
+    }
     response
 }
 
@@ -245,6 +248,48 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
         ),
     );
     assert!(post.starts_with("HTTP/1.1 405 Method Not Allowed"));
+    let body_request = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\nContent-Length: 1\r\n\r\nx",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(body_request.starts_with("HTTP/1.1 400 Bad Request"));
+    let duplicate_host = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://"),
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(duplicate_host.starts_with("HTTP/1.1 403 Forbidden"));
+    let old_protocol = request(
+        url,
+        &format!(
+            "GET / HTTP/1.0\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(old_protocol.starts_with("HTTP/1.1 405 Method Not Allowed"));
+    let unknown_route = request(
+        url,
+        &format!(
+            "GET /unlisted HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(unknown_route.starts_with("HTTP/1.1 404 Not Found"));
+    let oversized = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\nX-Pad: {}\r\n\r\n",
+            url.trim_start_matches("http://"),
+            "x".repeat(9000)
+        ),
+    );
+    assert!(oversized.starts_with("HTTP/1.1 413 Payload Too Large"));
     let stopped = server.tool("viewer", json!({"action":"stop"})).0;
     assert_eq!(stopped["stopped"], true);
     server.close();

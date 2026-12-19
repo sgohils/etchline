@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+const MAX_REQUEST_BYTES: usize = 8192;
+const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -99,7 +102,7 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
         match stream.read(&mut chunk) {
             Ok(0) => return,
             Ok(count) => {
-                if request.len() + count > 8192 {
+                if request.len() + count > MAX_REQUEST_BYTES {
                     let _ = respond(&mut stream, 413, "text/plain", b"request too large");
                     return;
                 }
@@ -123,19 +126,35 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
     let fields: Vec<_> = first.split_ascii_whitespace().collect();
     let mut host = None;
     let mut origin = None;
+    let mut duplicate_host = false;
+    let mut duplicate_origin = false;
+    let mut duplicate_length = false;
+    let mut content_length = false;
+    let mut has_body = false;
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             continue;
         };
         if name.eq_ignore_ascii_case("host") {
+            duplicate_host |= host.is_some();
             host = Some(value.trim());
         } else if name.eq_ignore_ascii_case("origin") {
+            duplicate_origin |= origin.is_some();
             origin = Some(value.trim());
+        } else if name.eq_ignore_ascii_case("transfer-encoding") {
+            has_body = true;
+        } else if name.eq_ignore_ascii_case("content-length") {
+            duplicate_length |= content_length;
+            content_length = true;
+            has_body |= value.trim() != "0";
         }
     }
     let expected_host = format!("127.0.0.1:{port}");
     let expected_origin = format!("http://{expected_host}");
-    if host != Some(expected_host.as_str())
+    if duplicate_host
+        || duplicate_origin
+        || duplicate_length
+        || host != Some(expected_host.as_str())
         || origin.is_some_and(|origin| origin != expected_origin)
     {
         let _ = respond(&mut stream, 403, "text/plain", b"invalid host");
@@ -143,6 +162,15 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
     }
     if fields.len() != 3 || fields[0] != "GET" || fields[2] != "HTTP/1.1" {
         let _ = respond(&mut stream, 405, "text/plain", b"GET only");
+        return;
+    }
+    if has_body {
+        let _ = respond(
+            &mut stream,
+            400,
+            "text/plain",
+            b"request bodies are not supported",
+        );
         return;
     }
     let path = fields[1];
@@ -403,6 +431,9 @@ fn respond(
     content_type: &str,
     body: &[u8],
 ) -> std::io::Result<()> {
+    if body.len() > MAX_RESPONSE_BYTES {
+        return Err(std::io::Error::other("viewer response exceeds limit"));
+    }
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
