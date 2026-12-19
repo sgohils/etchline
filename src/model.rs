@@ -341,10 +341,25 @@ impl TrackLayer {
 pub struct Track {
     pub a: Point,
     pub b: Point,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc: Option<TrackArc>,
     #[serde(flatten)]
     pub layer: TrackLayer,
     pub width: i32,
     pub net: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackArc {
+    pub mid: Point,
+}
+
+struct TrackInput {
+    from: [f64; 2],
+    to: [f64; 2],
+    width: f64,
+    arc_mid: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -531,6 +546,12 @@ impl Board {
             {
                 return Err(format!("track/{track} references inner copper layer {layer}").into());
             }
+            if let Some(arc) = &geometry.arc {
+                crate::profile::circular_arc(geometry.a, arc.mid, geometry.b)
+                    .map_err(|error| format!("track/{track}: {error}"))?;
+                crate::profile::tessellate_arc(geometry.a, arc.mid, geometry.b)
+                    .map_err(|error| format!("track/{track}: {error}"))?;
+            }
         }
         Ok(())
     }
@@ -540,9 +561,7 @@ impl Board {
         id: String,
         net: String,
         layer: TrackLayer,
-        from: [f64; 2],
-        to: [f64; 2],
-        width: f64,
+        input: TrackInput,
     ) -> Result<()> {
         self.require_net(&net)?;
         if let TrackLayer::Inner { layer } = &layer
@@ -554,17 +573,28 @@ impl Board {
         if self.locked_copper.contains(&key) {
             return Err(format!("unlock {key} before replacing it").into());
         }
-        let (a, b) = (point(from)?, point(to)?);
+        let (a, b) = (point(input.from)?, point(input.to)?);
         if a == b {
             return Err("track endpoints must differ".into());
         }
-        let width = size(width)?;
+        let width = size(input.width)?;
+        let arc = input
+            .arc_mid
+            .map(point)
+            .transpose()?
+            .map(|mid| {
+                crate::profile::circular_arc(a, mid, b)?;
+                crate::profile::tessellate_arc(a, mid, b)?;
+                Ok::<_, Box<dyn std::error::Error>>(TrackArc { mid })
+            })
+            .transpose()?;
         unique(
             &mut self.tracks,
             id,
             Track {
                 a,
                 b,
+                arc,
                 layer,
                 width,
                 net,
@@ -755,11 +785,29 @@ pub enum Edit {
         to: [f64; 2],
         width: f64,
     },
+    ArcTrack {
+        id: String,
+        net: String,
+        side: Side,
+        from: [f64; 2],
+        mid: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    },
     InnerTrack {
         id: String,
         net: String,
         layer: String,
         from: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    },
+    InnerArcTrack {
+        id: String,
+        net: String,
+        layer: String,
+        from: [f64; 2],
+        mid: [f64; 2],
         to: [f64; 2],
         width: f64,
     },
@@ -1601,7 +1649,38 @@ pub(crate) fn edit_with_report(
             from,
             to,
             width,
-        } => board.add_track(id, net, TrackLayer::Outer { side }, from, to, width)?,
+        } => board.add_track(
+            id,
+            net,
+            TrackLayer::Outer { side },
+            TrackInput {
+                from,
+                to,
+                width,
+                arc_mid: None,
+            },
+        )?,
+        Edit::ArcTrack {
+            id,
+            net,
+            side,
+            from,
+            mid,
+            to,
+            width,
+        } => {
+            board.add_track(
+                id,
+                net,
+                TrackLayer::Outer { side },
+                TrackInput {
+                    from,
+                    to,
+                    width,
+                    arc_mid: Some(mid),
+                },
+            )?;
+        }
         Edit::InnerTrack {
             id,
             net,
@@ -1609,7 +1688,38 @@ pub(crate) fn edit_with_report(
             from,
             to,
             width,
-        } => board.add_track(id, net, TrackLayer::Inner { layer }, from, to, width)?,
+        } => board.add_track(
+            id,
+            net,
+            TrackLayer::Inner { layer },
+            TrackInput {
+                from,
+                to,
+                width,
+                arc_mid: None,
+            },
+        )?,
+        Edit::InnerArcTrack {
+            id,
+            net,
+            layer,
+            from,
+            mid,
+            to,
+            width,
+        } => {
+            board.add_track(
+                id,
+                net,
+                TrackLayer::Inner { layer },
+                TrackInput {
+                    from,
+                    to,
+                    width,
+                    arc_mid: Some(mid),
+                },
+            )?;
+        }
         Edit::Via {
             id,
             net,

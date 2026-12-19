@@ -373,6 +373,89 @@ fn initial_placement_respects_side_and_rotation_limits() {
     blocked_session.close();
 }
 
+#[test]
+fn native_arc_tracks_connect_and_detect_curve_crossings() {
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"footprint","id":"arc-pad","revision":1,"description":"arc track regression","source":"Etchline control verification",
+         "courtyard":{"min":[-0.5,-0.5],"max":[0.5,0.5]},"pads":{"A":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"C","part":"arc-pad","library_revision":1,"at":[5,10],"rotation":0,"side":"top"},
+        {"op":"place","id":"D","part":"arc-pad","library_revision":1,"at":[15,10],"rotation":0,"side":"top"},
+        {"op":"place","id":"E","part":"arc-pad","library_revision":1,"at":[10,15],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["C.A","D.A"]},
+        {"op":"connect","net":"OTHER","pads":["E.A"]},
+        {"op":"arc_track","id":"curve","net":"N","side":"top","from":[5,10],"mid":[10,15],"to":[15,10],"width":0.2}
+    ]);
+    let demo = Demo::new("arc-track", None);
+    let mut session = demo.connect();
+    assert_eq!(apply(&mut session, 0, edits.clone())["revision"], 1);
+    let board = demo.read();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&demo.bytes()).unwrap()["format"],
+        3
+    );
+    assert_eq!(
+        board.board(1).unwrap().tracks["curve"]
+            .arc
+            .as_ref()
+            .unwrap()
+            .mid,
+        [10_000, 15_000]
+    );
+    let drc = report::read(session.tool("inspect", json!({})).0);
+    assert!(
+        drc["issues"].as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "short"
+                && issue["items"].as_array().unwrap().contains(&json!("E.A"))
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/curve"))
+        }),
+        "{}",
+        drc["issues"]
+    );
+    assert!(
+        !drc["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "unconnected" && issue["net"] == "N")
+    );
+    let svg = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    assert!(path(&svg, "svg").is_file());
+
+    for format in ["fab", "kicad_pcb"] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({"name":"export","arguments":{"revision":1,"format":format}}),
+        );
+        assert_eq!(reply["isError"], true);
+        assert!(
+            reply
+                .to_string()
+                .contains("faithfully encode native circular copper tracks")
+        );
+    }
+
+    let before = demo.bytes();
+    let failed = fail(
+        &mut session,
+        1,
+        json!([{"op":"arc_track","id":"bad","net":"N","side":"top","from":[2,2],"mid":[4,4],"to":[6,6],"width":0.2}]),
+    );
+    assert!(failed.to_string().contains("non-collinear"));
+    assert_eq!(demo.bytes(), before);
+    session.close();
+
+    let cli_demo = Demo::new("arc-track-cli", None);
+    assert_eq!(cli_apply(&cli_demo, 0, &edits)["revision"], 1);
+    let cli = cli_inspect_report(&cli_demo, &json!({}));
+    assert_eq!(cli["issues"], drc["issues"]);
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }

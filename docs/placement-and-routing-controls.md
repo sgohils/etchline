@@ -4,6 +4,10 @@
 
 Run `etchline apply PROJECT REVISION BATCH.json --dry-run` or add `"dry_run":true` to an MCP `apply` request. CLI `route` and `reroute` also accept a trailing `--dry-run`. The preview validates the expected revision and runs the same edit and routing logic against a snapshot. It returns added and removed ERC, DRC, and placement findings, plus before and after ratsnest counts and distances. The reply keeps the snapshot's revision and reports whether the board would change. It identifies changed tracks and vias by stable IDs, with a `copper.by_net` breakdown for affected nets, newly stale and cleared routes, and per-net connectivity changes. The preview creates no project, lock, or report files. A later apply still checks its expected revision.
 
+## Add circular copper tracks
+
+Use `arc_track` for an outer copper face or `inner_arc_track` for a configured inner layer. Each edit gives `from`, `mid`, and `to` points in millimeters plus the track width. All three points must define a non-degenerate circle on the native micrometer grid. Geometry checks, connectivity, routing obstacles, and previews use deterministic tessellation with at most 10 µm chord sagitta. Strokes expand by that bound so checks remain conservative; near-boundary connectivity and clearance can therefore report up to 10 µm of extra overlap. KiCad board and fabrication exports currently reject boards with these tracks until their writers support native arcs.
+
 ## Inspect unfinished nets
 
 Call MCP `inspect` with `{"view":"ratsnest"}`. Add `"net":"SDA"` for one net. The reply gives a link count, affected net IDs, missing-pad net IDs, and a JSON report path. Each report entry contains placed pad groups and the suggested links between them, with endpoint IDs and coordinates in micrometers. A net with three placed groups needs two links. Unplaced endpoints appear separately. Etchline uses the same groups for the DRC `unconnected` issue, including plated pads, explicit tracks, vias, and electrical contacts from valid copper fills.

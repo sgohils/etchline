@@ -176,6 +176,10 @@ fn full_tools() -> Value {
         edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
         edit("inner_track",json!({"id":name,"net":name,"layer":name,"from":point,"to":point,"width":dimension}),
             &["id","net","layer","from","to","width"]),
+        edit("inner_arc_track",json!({"id":name,"net":name,"layer":name,"from":point,"mid":point,"to":point,"width":dimension}),
+            &["id","net","layer","from","mid","to","width"]),
+        edit("arc_track",json!({"id":name,"net":name,"side":side,"from":point,"mid":point,"to":point,"width":dimension}),
+            &["id","net","side","from","mid","to","width"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
         edit("silk_line",json!({"id":text,"side":side,"from":point,"to":point,"width":dimension,
@@ -393,7 +397,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. inspect auto_place returns deterministic, read-only candidate edits; max_placements, sides and rotations limit the search. Unsatisfied candidates are listed. Pass the same options as an auto_place object on apply to commit atomically. Add trial_route and optionally search_nodes to route both copies."
+            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. Use arc_track or inner_arc_track with start, midpoint and end to add a native circular trace. Fab and KiCad exports diagnose arcs until those writers support them. inspect auto_place returns deterministic, read-only candidate edits; max_placements, sides and rotations limit the search. Unsatisfied candidates are listed. Pass the same options as an auto_place object on apply to commit atomically. Add trial_route and optionally search_nodes to route both copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},

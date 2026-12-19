@@ -12,6 +12,11 @@ use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    if board.tracks.values().any(|track| track.arc.is_some()) {
+        return Err(
+            "KiCad board export cannot faithfully encode native circular copper tracks yet".into(),
+        );
+    }
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }

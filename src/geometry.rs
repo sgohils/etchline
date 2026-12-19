@@ -2,7 +2,7 @@ use crate::model::{
     ANNULUS, Board, CLEARANCE, EDGE, Keepout, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CopperLayer {
@@ -197,32 +197,46 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             });
         }
     }
-    result.extend(board.tracks.iter().map(|(id, track)| {
-        Item {
-            id: format!("track/{id}"),
-            net: Some(&track.net),
-            copper: Copper {
-                land: None,
-                a: track.a,
-                b: track.b,
-                radius: f64::from(track.width) / 2.0,
-                layers: match &track.layer {
-                    crate::model::TrackLayer::Outer { side } => LayerSet::on_face(*side),
-                    crate::model::TrackLayer::Inner { layer } => {
-                        LayerSet::Single(CopperLayer::Inner(
-                            board
-                                .inner_copper_layers
-                                .iter()
-                                .position(|name| name == layer)
-                                .expect("validated track layer"),
-                        ))
-                    }
+    for (id, track) in &board.tracks {
+        let centerline = track
+            .arc
+            .as_ref()
+            .map_or_else(
+                || Ok(vec![track.a, track.b]),
+                |arc| crate::profile::tessellate_arc(track.a, arc.mid, track.b),
+            )
+            .expect("validated track arc");
+        let sagitta = if track.arc.is_some() {
+            crate::profile::ARC_TOLERANCE_UM
+        } else {
+            0.0
+        };
+        let layers = match &track.layer {
+            crate::model::TrackLayer::Outer { side } => LayerSet::on_face(*side),
+            crate::model::TrackLayer::Inner { layer } => LayerSet::Single(CopperLayer::Inner(
+                board
+                    .inner_copper_layers
+                    .iter()
+                    .position(|name| name == layer)
+                    .expect("validated track layer"),
+            )),
+        };
+        for chord in centerline.windows(2) {
+            result.push(Item {
+                id: format!("track/{id}"),
+                net: Some(&track.net),
+                copper: Copper {
+                    land: None,
+                    a: chord[0],
+                    b: chord[1],
+                    radius: f64::from(track.width) / 2.0 + sagitta,
+                    layers,
                 },
-            },
-            drill: None,
-            slot: None,
+                drill: None,
+                slot: None,
+            });
         }
-    }));
+    }
     result.extend(board.vias.iter().map(|(id, via)| Item {
         id: format!("via/{id}"),
         net: Some(&via.net),
@@ -585,7 +599,12 @@ pub(crate) fn check_snapshot(
         let rules = first
             .net
             .map_or(crate::rules::DEFAULT_CLASS, |net| board.net_rules(net));
-        if first.id.starts_with("track/") && copper.radius * 2.0 < f64::from(rules.trace_width) {
+        if first.id.starts_with("track/")
+            && board
+                .tracks
+                .get(first.id.trim_start_matches("track/"))
+                .is_some_and(|track| track.width < rules.trace_width)
+        {
             add("trace_width", first.net, vec![first.id.clone()]);
         }
         if first
@@ -670,5 +689,19 @@ pub(crate) fn check_snapshot(
     issues.extend(crate::apertures::via_mask_issues(board, items));
     issues.extend(crate::silk::issues(board, artwork));
     issues.extend(crate::placement::courtyards(board).issues);
+    let arc_ids: BTreeSet<_> = board
+        .tracks
+        .iter()
+        .filter(|(_, track)| track.arc.is_some())
+        .map(|(id, _)| format!("track/{id}"))
+        .collect();
+    let mut seen_arc_issues = BTreeSet::new();
+    issues.retain(|issue| {
+        if issue.items.iter().any(|item| arc_ids.contains(item)) {
+            serde_json::to_string(issue).is_ok_and(|serialized| seen_arc_issues.insert(serialized))
+        } else {
+            true
+        }
+    });
     issues
 }

@@ -529,6 +529,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTrans
                 Track {
                     a,
                     b,
+                    arc: None,
                     layer: match side {
                         CopperLayer::Top => crate::model::TrackLayer::Outer { side: Side::Top },
                         CopperLayer::Bottom => {

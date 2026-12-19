@@ -537,6 +537,10 @@ fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
     Ok(points)
 }
 
+pub(crate) fn tessellate_arc(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
+    arc_points(start, mid, end)
+}
+
 /// Contours include their closing vertex when supplied by callers.
 pub(crate) fn validate(mut contour: Vec<Point>) -> Result<Vec<Point>> {
     if contour.len() < 4 || contour.first() != contour.last() {
