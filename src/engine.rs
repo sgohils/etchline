@@ -14,6 +14,7 @@ use std::path::{Component, Path, PathBuf};
 mod dry_run;
 mod library;
 
+#[derive(Clone)]
 pub struct Engine {
     project: PathBuf,
     artifacts: PathBuf,
@@ -295,6 +296,10 @@ impl Engine {
         Ok(self)
     }
 
+    pub(crate) fn project_path(&self) -> &Path {
+        &self.project
+    }
+
     pub(crate) fn has_catalogs(&self) -> bool {
         !self.catalogs.is_empty()
     }
@@ -335,6 +340,7 @@ impl Engine {
 
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
+            "viewer" => crate::viewer::call(self, args(input)?),
             "library" => self.library(args(input)?),
             "find" => {
                 let catalogs = self.open_catalogs()?;

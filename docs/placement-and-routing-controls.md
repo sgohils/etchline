@@ -70,6 +70,10 @@ The placement estimate is the minimum spanning tree of placed pad centers. The r
 
 Add deterministic through vias to filled top and bottom pours with `{"op":"stitch_vias","id_prefix":"GND-STITCH","net":"GND","pitch_mm":5,"clearance_mm":0.25,"edge_setback_mm":1,"avoid_keepouts":true}`. Stitching requires a matching pour for the net on both outer copper layers and a permitted through-via span. Candidate points follow the board-origin pitch grid and are kept only where both resolved fills contain the point, board-edge setback and copper clearances pass, and (by default) no keepout intersects the via. Via land and drill use the net's configured routing-via dimensions. IDs use the requested prefix and a stable increasing suffix. If no candidate qualifies, the edit fails atomically. Stitching does not generate links between inner-layer planes or choose blind/buried vias.
 
+## Local board viewer
+
+Run `etchline view PROJECT` to start the offline viewer on `127.0.0.1:8765`, or pass a port and artifact directory. The page shows the current revision's top and bottom copper SVGs; reload the page after a project update. MCP clients can call `viewer` with `{"action":"start","port":0}` to choose an available loopback port and `{"action":"stop"}` when finished. The service accepts a small fixed set of same-host GET routes, has no external assets, and shuts down with the stop action or the CLI session.
+
 Both move previews and revision comparisons can route disposable copies of the before and after boards under the same search limits. The report gives connection counts, added copper, physical DRC findings, unresolved endpoint groups, and retry outcomes for each side. Use the `placement` or `compare` help topic for trial options.
 
 The CLI accepts the same JSON inspect requests through `etchline inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]`. For syntax at the tool, use `inspect` with a help topic such as `ratsnest`, `placement`, or `compare`. The CLI form is `etchline inspect PROJECT --help-topic compare`.

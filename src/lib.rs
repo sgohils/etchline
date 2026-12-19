@@ -25,4 +25,5 @@ pub mod rules;
 pub mod schematic;
 pub mod silk;
 mod stitch;
+pub mod viewer;
 mod visual;

@@ -29,6 +29,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step [--board-only] | --blend [--board-only])\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
+    view PROJECT [PORT [ARTIFACT_DIR]]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
 
@@ -79,6 +80,22 @@ fn run() -> Result<()> {
             std::io::stdout().lock(),
             full_schema,
         );
+    }
+    if let ["view", project, tail @ ..] = args.as_slice() {
+        if tail.len() > 2 {
+            return Err(USAGE.into());
+        }
+        let port = tail
+            .first()
+            .map_or(Ok(8765), |value| value.parse::<u16>())?;
+        let engine =
+            Engine::new(*project, tail.get(1).map(PathBuf::from)).with_catalogs(catalogs)?;
+        let started = engine.call("viewer", json!({"action":"start","port":port}))?;
+        println!("{}\nPress Enter to stop the local viewer.", started["url"]);
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+        engine.call("viewer", json!({"action":"stop"}))?;
+        return Ok(());
     }
     if let ["render", project, tail @ ..] = args.as_slice() {
         let split = tail

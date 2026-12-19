@@ -298,6 +298,9 @@ fn full_tools() -> Value {
             ]}},
         {"name":"inspect", "description":"Reports and help.",
             "inputSchema":selected},
+        {"name":"viewer", "description":"Start or stop the local-only loopback board viewer.",
+            "inputSchema":object(json!({"action":{"enum":["start","stop"]},
+                "port":{"type":"integer","minimum":0,"maximum":65535,"description":"Loopback port; zero selects an available port."}}), &["action"])},
         {"name":"tx", "description":"Read status or manage checkpoints and undo.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
@@ -409,7 +412,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
@@ -427,6 +430,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "schema":schema("export")["properties"]["render"],
             "example":{"format":"glb","revision":2,"render":{"preset":"high","view":"isometric","solder_mask":"matte_black","surface_finish":"enig","transparent":true,"width":3840,"height":2160}},
             "details":"Render writes GLB and a scene settings report. Blender is optional for stills and render-ready scenes."
+        }),
+        "viewer" => json!({
+            "schema":schema("viewer"),
+            "start":{"action":"start","port":0},
+            "stop":{"action":"stop"},
+            "details":"The server binds only to 127.0.0.1. It serves the current revision's board SVG locally and accepts only bounded same-host GET requests."
         }),
         "schematics" => json!({
             "examples":[

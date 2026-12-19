@@ -1,0 +1,122 @@
+#[path = "support/mcp.rs"]
+mod mcp;
+
+use etchline::engine::Engine;
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "etchline-viewer-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn project(&self) -> PathBuf {
+        self.0.join("board.etch")
+    }
+
+    fn initialize(&self) {
+        let edits: Value =
+            serde_json::from_str(include_str!("../fixtures/placement-controls.json")).unwrap();
+        Engine::new(self.project(), None)
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+}
+
+fn request(url: &str, request: &str) -> String {
+    let address = url.strip_prefix("http://").unwrap();
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
+}
+
+#[test]
+fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
+    let work = Workspace::new();
+    work.initialize();
+    let mut server = mcp::Session::spawn(BIN, &work.project(), &work.0.join("artifacts"), None);
+    let started = server.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    assert_eq!(started["host"], "127.0.0.1");
+    let page = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(page.starts_with("HTTP/1.1 200 OK"));
+    assert!(page.contains("Content-Security-Policy:"));
+    assert!(page.contains("Local board viewer"));
+
+    let svg = request(
+        url,
+        &format!(
+            "GET /board.svg?side=bottom HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(svg.starts_with("HTTP/1.1 200 OK"));
+    assert!(svg.contains("<svg"));
+
+    let bad_host = request(url, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n");
+    assert!(bad_host.starts_with("HTTP/1.1 403 Forbidden"));
+    let bad_origin = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\nOrigin: http://example.com\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(bad_origin.starts_with("HTTP/1.1 403 Forbidden"));
+    let post = request(
+        url,
+        &format!(
+            "POST / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(post.starts_with("HTTP/1.1 405 Method Not Allowed"));
+    let stopped = server.tool("viewer", json!({"action":"stop"})).0;
+    assert_eq!(stopped["stopped"], true);
+    server.close();
+
+    let cli = Command::new(BIN)
+        .args(["view", work.project().to_str().unwrap(), "0"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert!(String::from_utf8_lossy(&cli.stdout).contains("http://127.0.0.1:"));
+}
