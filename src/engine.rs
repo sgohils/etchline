@@ -1210,6 +1210,7 @@ impl Engine {
             .map(&mut run)
             .transpose()
             .map_err(|error| route_error(&error))?;
+        board.schematic.validate(board)?;
         Ok(ApplyOutcome {
             unresolved,
             references,

@@ -1050,6 +1050,10 @@ fn sheet_ports_report_net_and_direction_mismatches() {
         .call("apply", json!({"revision":3,"edits":[{"op":"schematic_port","sheet":"unknown","name":"SUPPLY","net":"VBUS","direction":"input"}]}))
         .is_err());
     assert_eq!(fs::read(&project).unwrap(), before);
+    assert!(engine
+        .call("apply", json!({"revision":3,"edits":[{"op":"disconnect_pins","net":"GND","pins":["C2.1","C2.2"]}]}))
+        .is_err());
+    assert_eq!(fs::read(&project).unwrap(), before);
 }
 
 #[test]
