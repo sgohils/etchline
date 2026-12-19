@@ -1,5 +1,5 @@
 use super::access;
-use crate::geometry::{Copper, Item, hole_extent, intersects_keepout, items};
+use crate::geometry::{Copper, Item, LayerSet, hole_extent, intersects_keepout, items, pad_copper};
 use crate::model::{Board, CLEARANCE, Keepout};
 use crate::ratsnest::{Net, Ratsnest};
 use serde::Serialize;
@@ -73,13 +73,20 @@ fn diagnose(
         let points: Vec<_> = pads
             .iter()
             .filter_map(|id| board.pad(id).ok())
-            .flat_map(|pad| access(pad, trace_width))
+            .flat_map(|pad| {
+                access(
+                    pad,
+                    trace_width,
+                    pad_copper(pad).layers,
+                    board.inner_copper_layers.len(),
+                )
+            })
             .collect();
         let local = |point, side| Copper {
             a: point,
             b: point,
             land: None,
-            layers: crate::geometry::LayerSet::on_face(side),
+            layers: LayerSet::Single(side),
             radius: f64::from(trace_width) / 2.0,
         };
         let mut blockers = BTreeSet::new();

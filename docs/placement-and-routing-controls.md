@@ -42,6 +42,8 @@ The JSON report includes candidate courtyard bounds and findings, moved pad and 
 
 Call `inspect` with `{"view":"compare","against":1,"revision":2}`. The reply describes the older selection under `before` and the selected revision under `after`. Both revision numbers may refer to historical snapshots. Omitting `revision` selects head. The report lists footprint additions, removals, and changes, before and after courtyard findings, and per-net link counts and signed length deltas.
 
+The router searches all configured copper layers. It creates through vias for layer transitions and can join existing copper only on the layers that copper reaches.
+
 The placement estimate is the minimum spanning tree of placed pad centers. The remaining estimate uses the same algorithm with each electrically connected group contracted to one node. An edge between groups uses their closest pair of pad centers under the integer octile distance `max(dx,dy) + floor(414 * min(dx,dy) / 1000)`, measured in micrometers. Equal-length candidates are ordered by pad ID, with the first group chosen by pad ID. Both estimates omit missing pads, obstacles, layer changes, and via costs.
 
 Both move previews and revision comparisons can route disposable copies of the before and after boards under the same search limits. The report gives connection counts, added copper, physical DRC findings, unresolved endpoint groups, and retry outcomes for each side. Use the `placement` or `compare` help topic for trial options.

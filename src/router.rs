@@ -1,5 +1,6 @@
 use crate::geometry::{
-    Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within_profile,
+    Connectivity, Copper, CopperLayer, Item, LayerSet, drill_gap, hole_extent, intersects_keepout,
+    items, within_profile,
 };
 use crate::model::{
     Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
@@ -31,7 +32,20 @@ const DIRECTIONS: [Point; 8] = [
     [-1, -1],
     [1, -1],
 ];
-type Node = (Point, Side);
+type Node = (Point, CopperLayer);
+
+fn face_layer(side: Side) -> CopperLayer {
+    match side {
+        Side::Top => CopperLayer::Top,
+        Side::Bottom => CopperLayer::Bottom,
+    }
+}
+
+fn routing_layers(inner_count: usize) -> impl Iterator<Item = CopperLayer> {
+    [CopperLayer::Top, CopperLayer::Bottom]
+        .into_iter()
+        .chain((0..inner_count).map(CopperLayer::Inner))
+}
 type Path = Vec<Node>;
 
 pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
@@ -57,6 +71,7 @@ struct Space<'a> {
     tiles: HashMap<Point, Vec<usize>>,
     net: &'a str,
     trace_width: i32,
+    inner_count: usize,
     via: [i32; 2],
     budget: &'a Budget,
     dense: bool,
@@ -156,13 +171,13 @@ impl Space<'_> {
             })
     }
 
-    fn trace(&self, a: Point, b: Point, side: Side) -> bool {
+    fn trace(&self, a: Point, b: Point, layer: CopperLayer) -> bool {
         self.allowed(
             Copper {
                 land: None,
                 a,
                 b,
-                layers: crate::geometry::LayerSet::on_face(side),
+                layers: LayerSet::Single(layer),
                 radius: f64::from(self.trace_width) / 2.0,
             },
             None,
@@ -297,7 +312,9 @@ impl Space<'_> {
                         drill_gap(prior, self.via[1], p, self.via[1]) >= CLEARANCE - 1e-7
                     }))
             {
-                add((p, side.other()), 2500, Some(p));
+                for layer in routing_layers(self.inner_count).filter(|&layer| layer != side) {
+                    add((p, layer), 2500, Some(p));
+                }
             }
         }
         Err("no_path")
@@ -321,7 +338,7 @@ fn path_cost(path: &[Node]) -> i32 {
         .sum()
 }
 
-fn access(pad: &Pad, trace_width: i32) -> Vec<Node> {
+fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> Vec<Node> {
     let mut points = vec![
         pad.a,
         pad.b,
@@ -357,13 +374,11 @@ fn access(pad: &Pad, trace_width: i32) -> Vec<Node> {
     points
         .into_iter()
         .flat_map(|p| {
-            [(p, pad.side), (p, pad.side.other())].into_iter().take(
-                if pad.drill.is_some() || pad.slot.is_some() {
-                    2
-                } else {
-                    1
-                },
-            )
+            [face_layer(pad.side), face_layer(pad.side.other())]
+                .into_iter()
+                .chain((0..inner_count).map(CopperLayer::Inner))
+                .filter(move |&layer| layers.includes(layer))
+                .map(move |layer| (p, layer))
         })
         .collect()
 }
@@ -396,7 +411,7 @@ fn follow_waypoint(
     };
     let mut reason = "waypoint_blocked";
     let mut paths = Vec::new();
-    for side in [Side::Top, Side::Bottom] {
+    for side in routing_layers(space.inner_count) {
         let through = &[(waypoint, side)];
         match leg(starts, through).and_then(|mut first| {
             first.extend(leg(through, ends)?.into_iter().skip(1));
@@ -442,7 +457,11 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
     for pair in path.windows(2) {
         let [(a, side), (b, next_side)] = [pair[0], pair[1]];
         if side != next_side {
-            if !board.vias.values().any(|v| v.at == a && v.net == net) {
+            if !board
+                .vias
+                .values()
+                .any(|v| v.at == a && v.net == net && v.span.is_none())
+            {
                 let id = unique_id(&board.vias, &mut via_id);
                 board.automatic_copper.insert(format!("via/{id}"));
                 board.vias.insert(
@@ -465,7 +484,15 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                 Track {
                     a,
                     b,
-                    layer: crate::model::TrackLayer::Outer { side },
+                    layer: match side {
+                        CopperLayer::Top => crate::model::TrackLayer::Outer { side: Side::Top },
+                        CopperLayer::Bottom => {
+                            crate::model::TrackLayer::Outer { side: Side::Bottom }
+                        }
+                        CopperLayer::Inner(index) => crate::model::TrackLayer::Inner {
+                            layer: board.inner_copper_layers[index].clone(),
+                        },
+                    },
                     width,
                     net: net.into(),
                 },
@@ -483,6 +510,7 @@ fn route_net(
     budget: &Budget,
 ) -> Option<&'static str> {
     let dense = budget.dense && board.nets[net].len() <= 8;
+    let inner_count = board.inner_copper_layers.len();
     loop {
         let copper = items(board);
         let trace_width = board.net_rules(net).trace_width;
@@ -502,6 +530,8 @@ fn route_net(
                         access(
                             board.pad(&item.id).expect("assigned pad exists"),
                             trace_width,
+                            item.copper.layers,
+                            inner_count,
                         ),
                     ))
                 } else {
@@ -534,6 +564,8 @@ fn route_net(
                                 aperture_overrides: Default::default(),
                             },
                             trace_width,
+                            item.copper.layers,
+                            inner_count,
                         ),
                     ));
                 }
@@ -577,6 +609,7 @@ fn route_net(
             tiles: HashMap::new(),
             net,
             trace_width,
+            inner_count,
             via: board.routing_via(net),
             budget,
             dense,

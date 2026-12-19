@@ -511,7 +511,6 @@ fn inner_layer_tracks_report_real_layer_and_check_its_clearance() {
     for arguments in [
         json!({"revision":2,"edits":[{"op":"set_copper_layers","inner":["plane"]}]}),
         json!({"revision":2,"edits":[{"op":"inner_track","id":"bad","net":"A","layer":"unknown","from":[6,8],"to":[14,8],"width":0.2}]}),
-        json!({"revision":2,"route":"route"}),
     ] {
         let (bad, _) = session.request("tools/call", json!({"name":"apply","arguments":arguments}));
         assert_eq!(bad["isError"], true, "{bad}");
@@ -817,6 +816,62 @@ fn partial_vias_connect_and_project_only_their_declared_layers() {
     assert_eq!(
         std::fs::read(cli_reply["zip"].as_str().unwrap()).unwrap(),
         std::fs::read(archive_path).unwrap()
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn router_uses_inner_copper_when_both_outer_faces_are_blocked() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-inner-route-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,7],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[20,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SDA","pads":["R1.2","R2.1"]},
+        {"op":"connect","net":"WALL","pads":["R1.1"]},
+        {"op":"track","id":"top-wall","net":"WALL","side":"top","from":[11,0.35],"to":[11,15.65],"width":0.2},
+        {"op":"track","id":"bottom-wall","net":"WALL","side":"bottom","from":[11,0.35],"to":[11,15.65],"width":0.2},
+        {"op":"lock_copper","objects":["track/top-wall","track/bottom-wall"]}
+    ]}));
+    let input = std::fs::read(&project).unwrap();
+    let cli_project = directory.join("cli.etch");
+    std::fs::write(&cli_project, &input).unwrap();
+    let (reply, _) = session.tool("apply", json!({"revision":1,"route":"route SDA"}));
+    assert_eq!(reply["unresolved"], json!([]), "{reply}");
+    let (drc, _) = session.tool("inspect", json!({"revision":2}));
+    assert_eq!(drc["issue_count"], 0, "{drc}");
+    etchline::project::with_project(&project, false, |project| {
+        let before = project.board(1)?;
+        let after = project.board(2)?;
+        assert_eq!(after.tracks["top-wall"], before.tracks["top-wall"]);
+        assert_eq!(after.tracks["bottom-wall"], before.tracks["bottom-wall"]);
+        assert_eq!(after.vias.len(), 2);
+        assert!(after.vias.values().all(|via| via.span.is_none()));
+        assert!(after.tracks.values().any(|track| track.net == "SDA" &&
+            matches!(&track.layer, etchline::model::TrackLayer::Inner { layer } if layer == "signal" || layer == "plane")));
+        Ok(())
+    }).unwrap();
+    let output = Command::new(bin)
+        .arg("route")
+        .arg(&cli_project)
+        .arg("1")
+        .arg("SDA")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        std::fs::read(&cli_project).unwrap(),
+        std::fs::read(&project).unwrap()
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
