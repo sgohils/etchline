@@ -592,6 +592,17 @@ fn dry_run_matches_cli_and_leaves_project_and_artifacts_untouched() {
             .all(|id| { id.as_str().unwrap().starts_with("track/") })
     );
     assert_ne!(route["copper"]["tracks"]["added"], json!([]));
+    assert_ne!(
+        route["copper"]["by_net"]["VIN"]["tracks"]["added"],
+        json!([])
+    );
+    assert!(
+        route["copper"]["by_net"]["VIN"]["tracks"]["added"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|id| id.as_str().unwrap().starts_with("track/"))
+    );
     assert_eq!(route["copper"]["tracks"]["removed"], json!([]));
     assert_eq!(route["unresolved"], json!([]));
     assert_eq!(cli(&["route", "1", "--dry-run"]), route);

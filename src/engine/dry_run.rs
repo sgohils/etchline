@@ -30,6 +30,7 @@ impl Engine {
                 (old != new).then(|| (name, json!({"before":old,"after":new})))
             })
             .collect();
+        let copper_by_net = copper_delta_by_net(before, &after);
         let mut report = json!({
             "revision": revision,
             "dry_run": true,
@@ -38,7 +39,8 @@ impl Engine {
             "drc": issue_delta(crate::geometry::check(before), crate::geometry::check(&after))?,
             "copper": {
                 "tracks": object_delta("track", &before.tracks, &after.tracks),
-                "vias": object_delta("via", &before.vias, &after.vias)
+                "vias": object_delta("via", &before.vias, &after.vias),
+                "by_net": copper_by_net
             },
             "stale_routes": {
                 "added": after.stale_routes.difference(&before.stale_routes).collect::<Vec<_>>(),
@@ -61,6 +63,59 @@ impl Engine {
         }
         Ok(report)
     }
+}
+
+fn copper_delta_by_net(before: &crate::model::Board, after: &crate::model::Board) -> Value {
+    let nets: BTreeSet<_> = before
+        .tracks
+        .values()
+        .map(|track| track.net.as_str())
+        .chain(after.tracks.values().map(|track| track.net.as_str()))
+        .chain(before.vias.values().map(|via| via.net.as_str()))
+        .chain(after.vias.values().map(|via| via.net.as_str()))
+        .collect();
+    let mut result = serde_json::Map::new();
+    for net in nets {
+        let tracks = object_delta_for_net("track", &before.tracks, &after.tracks, net, |track| {
+            track.net.as_str()
+        });
+        let vias = object_delta_for_net("via", &before.vias, &after.vias, net, |via| {
+            via.net.as_str()
+        });
+        if tracks != json!({"added":[],"removed":[],"modified":[]})
+            || vias != json!({"added":[],"removed":[],"modified":[]})
+        {
+            result.insert(net.to_owned(), json!({"tracks":tracks,"vias":vias}));
+        }
+    }
+    Value::Object(result)
+}
+
+fn object_delta_for_net<T: PartialEq>(
+    prefix: &str,
+    before: &BTreeMap<String, T>,
+    after: &BTreeMap<String, T>,
+    net: &str,
+    object_net: impl Fn(&T) -> &str,
+) -> Value {
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut modified = Vec::new();
+    for (id, value) in after {
+        match before.get(id) {
+            None if object_net(value) == net => added.push(format!("{prefix}/{id}")),
+            Some(old) if old != value && (object_net(old) == net || object_net(value) == net) => {
+                modified.push(format!("{prefix}/{id}"));
+            }
+            _ => {}
+        }
+    }
+    for (id, value) in before {
+        if !after.contains_key(id) && object_net(value) == net {
+            removed.push(format!("{prefix}/{id}"));
+        }
+    }
+    json!({"added":added,"removed":removed,"modified":modified})
 }
 
 fn object_delta<T: PartialEq>(
