@@ -325,6 +325,10 @@ pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
     svg::save(&Sheet::new(board), path)
 }
 
+pub(crate) fn issues(board: &Board) -> Vec<serde_json::Value> {
+    erc::collect(board, &Sheet::new(board)).issues
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,

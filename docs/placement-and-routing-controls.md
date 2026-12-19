@@ -1,5 +1,9 @@
 # Placement and routing controls
 
+## Preview an edit batch
+
+Run `etchline apply PROJECT REVISION BATCH.json --dry-run` or add `"dry_run":true` to an MCP `apply` request. CLI `route` and `reroute` also accept a trailing `--dry-run`. The preview validates the expected revision and runs the same edit and routing logic against a snapshot. It returns added and removed ERC, DRC, and placement findings, plus before and after ratsnest counts and distances. The reply keeps the snapshot's revision and reports whether the board would change. The preview creates no project, lock, or report files. A later apply still checks its expected revision.
+
 ## Inspect unfinished nets
 
 Call MCP `inspect` with `{"view":"ratsnest"}`. Add `"net":"SDA"` for one net. The reply gives a link count, affected net IDs, missing-pad net IDs, and a JSON report path. Each report entry contains placed pad groups and the suggested links between them, with endpoint IDs and coordinates in micrometers. A net with three placed groups needs two links. Unplaced endpoints appear separately. Etchline uses the same groups for the DRC `unconnected` issue, including plated pads, explicit tracks, vias, and electrical contacts from valid copper fills.

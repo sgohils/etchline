@@ -532,3 +532,78 @@ fn apply_validation_and_report_failure_preserve_checkpointed_project() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn dry_run_matches_cli_and_leaves_project_and_artifacts_untouched() {
+    let dir = temporary("dry-run");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json")).unwrap();
+    let (preview, _) = session.tool("apply", json!({"revision":0,"edits":edits,"dry_run":true}));
+    assert_eq!(preview["revision"], 0);
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["changed"], true);
+    assert_eq!(preview["ratsnest"]["connections_delta"], 3);
+    for section in ["erc", "drc", "placement"] {
+        assert!(preview[section]["added"].is_array());
+        assert!(preview[section]["removed"].is_array());
+    }
+    let cli = |arguments: &[&str]| {
+        let mut command = Command::new(BIN);
+        let output = command
+            .arg(arguments[0])
+            .arg(&project)
+            .args(&arguments[1..])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(
+        cli(&["apply", "0", "fixtures/led.json", "--dry-run"]),
+        preview
+    );
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    session.tool("apply", json!({"revision":0,"edits":edits}));
+    session.tool(
+        "tx",
+        json!({"action":"checkpoint","revision":1,"name":"before"}),
+    );
+    let before = std::fs::read(&project).unwrap();
+    let (route, _) = session.tool(
+        "apply",
+        json!({"revision":1,"route":"route","dry_run":true}),
+    );
+    assert_eq!(route["ratsnest"]["connections_delta"], -3);
+    assert_eq!(route["unresolved"], json!([]));
+    assert_eq!(cli(&["route", "1", "--dry-run"]), route);
+    let (edge, _) = session.tool(
+        "apply",
+        json!({"revision":1,"dry_run":true,"edits":[
+            {"op":"move_component","id":"R1","at":[0.2,5],"rotation":0,"side":"bottom"}
+        ]}),
+    );
+    assert!(
+        edge["drc"]["added"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "board_edge")
+    );
+    for (revision, code) in [(0, "stale_revision"), (1, "invalid_edit")] {
+        let (error, _) = session.request("tools/call", json!({
+            "name":"apply","arguments":{"revision":revision,"dry_run":true,"edits":[{"op":"invalid"}]}
+        }));
+        assert_eq!(error["isError"], true);
+        assert!(error.to_string().contains(code), "{error}");
+    }
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    assert!(!artifacts.exists());
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

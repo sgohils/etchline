@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-pub(super) fn report(
-    board: &Board,
-    sheet: &Sheet<'_>,
-    revision: u64,
-    view: &str,
-    path: &Path,
-) -> Result<(usize, usize)> {
+pub(super) struct Checks {
+    pub issues: Vec<Value>,
+    unknown: Vec<String>,
+    pins: BTreeMap<String, Value>,
+}
+
+pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     let mut issues = Vec::new();
     let mut unknown = Vec::new();
     let mut drivers = BTreeMap::<_, Vec<_>>::new();
@@ -93,6 +93,25 @@ pub(super) fn report(
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
         }
     }
+    Checks {
+        issues,
+        unknown,
+        pins,
+    }
+}
+
+pub(super) fn report(
+    board: &Board,
+    sheet: &Sheet<'_>,
+    revision: u64,
+    view: &str,
+    path: &Path,
+) -> Result<(usize, usize)> {
+    let Checks {
+        issues,
+        unknown,
+        pins,
+    } = collect(board, sheet);
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()

@@ -208,8 +208,8 @@ fn full_tools() -> Value {
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
-        {"name":"apply", "description":"Edit or route atomically.",
-            "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
+        {"name":"apply", "description":"Apply or preview edits and routes.",
+            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
         {"name":"import", "description":"Import local assets.",
             "inputSchema":{"type":"object","oneOf":[
@@ -326,6 +326,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
         }),
         "edits" => json!({
+            "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
             "operations":operations.iter().map(|edit| &edit["properties"]["op"]["const"]).collect::<Vec<_>>(),
             "lookup":{"topic":"edit:place"}

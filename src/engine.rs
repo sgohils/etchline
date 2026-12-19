@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+mod dry_run;
 mod library;
 
 pub struct Engine {
@@ -35,6 +36,8 @@ struct Apply {
     edits: Value,
     #[serde(default)]
     route: Value,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 struct ApplyOutcome {
@@ -321,13 +324,18 @@ impl Engine {
                     revision,
                     edits,
                     route,
+                    dry_run,
                 } = args(input)
                     .map_err(|error| CallError::new("invalid_arguments", error).at("arguments"))?;
                 let revision = revision.as_u64().ok_or_else(|| {
                     CallError::new("invalid_arguments", "Expected a nonnegative integer.")
                         .at("revision")
                 })?;
-                self.apply(revision, edits, route)
+                if dry_run {
+                    self.dry_run(revision, edits, route)
+                } else {
+                    self.apply(revision, edits, route)
+                }
             }
             "import" => match args(input)? {
                 Import::Native(NativeImport {

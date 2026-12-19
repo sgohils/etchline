@@ -7,13 +7,13 @@ use std::path::PathBuf;
 const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
-    apply PROJECT REVISION BATCH.json\n\
+    apply PROJECT REVISION BATCH.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
-    route PROJECT REVISION [NET [through X,Y]]\n\
-    reroute PROJECT REVISION NET [NET ...]\n\
+    route PROJECT REVISION [NET [through X,Y]] [--dry-run]\n\
+    reroute PROJECT REVISION NET [NET ...] [--dry-run]\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stackup]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
@@ -218,11 +218,11 @@ fn run() -> Result<()> {
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
         ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
         ["library", path, file] => ("library", *path, None, read_json(file)?),
-        ["apply", path, rev, batch] => (
+        ["apply", path, rev, batch] | ["apply", path, rev, batch, "--dry-run"] => (
             "apply",
             *path,
             None,
-            json!({"revision":revision(rev)?,"edits":read_json(batch)
+            json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(batch)
                 .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
         ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
@@ -259,6 +259,9 @@ fn run() -> Result<()> {
             ("import", *path, None, args)
         }
         [operation @ ("route" | "reroute"), path, rev, selector @ ..] => {
+            let (selector, dry_run) = selector
+                .strip_suffix(&["--dry-run"])
+                .map_or((selector, false), |selector| (selector, true));
             let command = [*operation]
                 .into_iter()
                 .chain(selector.iter().copied())
@@ -268,7 +271,7 @@ fn run() -> Result<()> {
                 "apply",
                 *path,
                 None,
-                json!({"revision":revision(rev)?,"route":command}),
+                json!({"revision":revision(rev)?,"route":command,"dry_run":dry_run}),
             )
         }
         ["inspect", path, "--help-topic", topic] => {
