@@ -12,11 +12,6 @@ use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
-    if board.tracks.values().any(|track| track.arc.is_some()) {
-        return Err(
-            "KiCad board export cannot faithfully encode native circular copper tracks yet".into(),
-        );
-    }
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
@@ -177,10 +172,19 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         } else {
             ""
         };
-        writeln!(
-            out,
-            "  (segment (start {a}) (end {b}) (width {width}) (layer \"{layer}\") (net {net}){locked})"
-        )?;
+        if let Some(arc) = &track.arc {
+            let mid = coordinates(arc.mid);
+            let locked = if locked.is_empty() { "" } else { " (locked)" };
+            writeln!(
+                out,
+                "  (arc (start {a}) (mid {mid}) (end {b}) (width {width}) (layer \"{layer}\") (net {net}){locked})"
+            )?;
+        } else {
+            writeln!(
+                out,
+                "  (segment (start {a}) (end {b}) (width {width}) (layer \"{layer}\") (net {net}){locked})"
+            )?;
+        }
     }
     for (name, via) in &board.vias {
         let net = nets

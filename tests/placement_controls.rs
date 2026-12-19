@@ -438,19 +438,15 @@ fn native_arc_tracks_connect_and_detect_curve_crossings() {
         .unwrap();
     assert!(copper.contains("G02*"));
 
-    {
-        let format = "kicad_pcb";
-        let (reply, _) = session.request(
-            "tools/call",
-            json!({"name":"export","arguments":{"revision":1,"format":format}}),
-        );
-        assert_eq!(reply["isError"], true);
-        assert!(
-            reply
-                .to_string()
-                .contains("faithfully encode native circular copper tracks")
-        );
-    }
+    let kicad = session
+        .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .0;
+    assert!(path(&kicad, "kicad_pcb").is_file());
+    assert!(
+        fs::read_to_string(path(&kicad, "kicad_pcb"))
+            .unwrap()
+            .contains("(arc (start 5 10) (mid 10 15) (end 15 10)")
+    );
 
     let before = demo.bytes();
     let failed = fail(

@@ -494,6 +494,87 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
 }
 
 #[test]
+fn kicad_copper_arcs_round_trip_geometry_and_locks() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let source = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source = source.replace(
+        "(segment (start 10 8) (end 14 8) (width 0.25) (layer \"F.Cu\") (net 1) (locked yes))",
+        "(arc (start 10 8) (mid 12 10) (end 14 8) (width 0.25) (layer \"F.Cu\") (net 1) (locked))",
+    );
+    assert_ne!(
+        source,
+        fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap()
+    );
+    let input = dir.asset("arcs.kicad_pcb", &source);
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &input, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+
+    let malformed = source.replace("(mid 12 10)", "(mid 12 8)");
+    let malformed = dir.asset("malformed-arc.kicad_pcb", &malformed);
+    let preview = engine
+        .call("import", asset(1, "kicad_pcb", &malformed, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false, "{preview}");
+    let report: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        report["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("non-collinear"))
+    );
+
+    with_project(&project, false, |current| {
+        let board = current.board(1)?;
+        let (id, track) = board
+            .tracks
+            .iter()
+            .find(|(_, track)| track.arc.is_some())
+            .ok_or("imported arc track missing")?;
+        assert_eq!(track.a, [10_000, 8_000]);
+        assert_eq!(track.arc.as_ref().unwrap().mid, [12_000, 10_000]);
+        assert_eq!(track.b, [14_000, 8_000]);
+        assert!(board.locked_copper.contains(&format!("track/{id}")));
+        Ok(())
+    })
+    .unwrap();
+
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let board_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let board_text = fs::read_to_string(board_path).unwrap();
+    assert!(
+        board_text.contains("(arc (start 10 8) (mid 12 10) (end 14 8)"),
+        "{board_text}"
+    );
+    assert!(board_text.contains("(locked)"));
+
+    let copy = dir.0.join("roundtrip.etch");
+    Engine::new(&copy, None)
+        .call("import", asset(0, "kicad_pcb", board_path, false))
+        .unwrap();
+    with_project(&project, false, |before| {
+        with_project(&copy, false, |after| {
+            let a = before.board(1)?;
+            let b = after.board(1)?;
+            assert_eq!(a.tracks, b.tracks);
+            assert_eq!(a.locked_copper, b.locked_copper);
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
 fn blocks_unsupported_kicad_board_geometry_and_nonempty_destinations() {
     let dir = Workspace::new();
     let project = dir.project();

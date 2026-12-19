@@ -84,13 +84,11 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 index,
                 apertures,
             ),
-            ("segment" | "via", _) => {
+            ("segment" | "arc" | "via", _) => {
                 copper_objects += 1;
                 routed(&mut board, &nets, node, copper_objects, board_tenting)
             }
-            ("arc" | "zone", _) => {
-                Err(format!("{tag} copper geometry cannot be represented").into())
-            }
+            ("zone", _) => Err(format!("{tag} copper geometry cannot be represented").into()),
             ("gr_line" | "gr_rect" | "gr_poly", Some("Edge.Cuts")) => edge(node, &mut edges),
             ("gr_arc", Some("Edge.Cuts")) => outline_arc(node).map(|arc| arcs.push(arc)),
             (_, Some("Edge.Cuts")) => {
@@ -256,6 +254,20 @@ fn routed(
                 span: None,
             },
             format!("via/{name}"),
+        )
+    } else if node.tag() == Some("arc") {
+        let side = side(atom(field(node, "layer")?, 1)?)?;
+        (
+            Edit::ArcTrack {
+                id: name.clone(),
+                net,
+                side,
+                from: xy(field(node, "start")?)?,
+                mid: xy(field(node, "mid")?)?,
+                to: xy(field(node, "end")?)?,
+                width: number(field(node, "width")?, 1)?,
+            },
+            format!("track/{name}"),
         )
     } else {
         let side = side(atom(field(node, "layer")?, 1)?)?;
