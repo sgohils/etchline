@@ -30,6 +30,8 @@ pub struct Rules {
     pub trace_current_temperature_rise_milli_c: Option<i32>,
     pub microstrip_reference_plane_distance_um: Option<i32>,
     pub microstrip_relative_permittivity_milli: Option<i32>,
+    pub stripline_plane_separation_um: Option<i32>,
+    pub stripline_relative_permittivity_milli: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -61,6 +63,10 @@ pub struct RuleOverrides {
     pub microstrip_reference_plane_distance_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub microstrip_relative_permittivity_milli: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stripline_plane_separation_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stripline_relative_permittivity_milli: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -79,6 +85,8 @@ pub struct RuleOverridesInput {
     trace_current_temperature_rise_c: Option<f64>,
     microstrip_reference_plane_distance_mm: Option<f64>,
     microstrip_relative_permittivity: Option<f64>,
+    stripline_plane_separation_mm: Option<f64>,
+    stripline_relative_permittivity: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -115,6 +123,14 @@ impl RuleOverridesInput {
                 .microstrip_relative_permittivity
                 .map(relative_permittivity_milli)
                 .transpose()?,
+            stripline_plane_separation_um: self
+                .stripline_plane_separation_mm
+                .map(size)
+                .transpose()?,
+            stripline_relative_permittivity_milli: self
+                .stripline_relative_permittivity
+                .map(relative_permittivity_milli)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -136,6 +152,8 @@ impl RuleOverrides {
             && self.trace_current_temperature_rise_milli_c.is_none()
             && self.microstrip_reference_plane_distance_um.is_none()
             && self.microstrip_relative_permittivity_milli.is_none()
+            && self.stripline_plane_separation_um.is_none()
+            && self.stripline_relative_permittivity_milli.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -153,6 +171,8 @@ impl RuleOverrides {
             self.trace_current_temperature_rise_milli_c,
             self.microstrip_reference_plane_distance_um,
             self.microstrip_relative_permittivity_milli,
+            self.stripline_plane_separation_um,
+            self.stripline_relative_permittivity_milli,
         ]
         .into_iter()
         .flatten()
@@ -187,6 +207,23 @@ impl RuleOverrides {
         {
             return Err(
                 "microstrip relative permittivity must be greater than 1 and no more than 128"
+                    .into(),
+            );
+        }
+        if self.stripline_plane_separation_um.is_some()
+            != self.stripline_relative_permittivity_milli.is_some()
+        {
+            return Err(
+                "stripline plane separation and relative permittivity must be configured together"
+                    .into(),
+            );
+        }
+        if self
+            .stripline_relative_permittivity_milli
+            .is_some_and(|value| value <= 1000 || value > 128_000)
+        {
+            return Err(
+                "stripline relative permittivity must be greater than 1 and no more than 128"
                     .into(),
             );
         }
@@ -230,6 +267,12 @@ impl RuleOverrides {
         }
         if let Some(permittivity) = self.microstrip_relative_permittivity_milli {
             rules.microstrip_relative_permittivity_milli = Some(permittivity);
+        }
+        if let Some(separation) = self.stripline_plane_separation_um {
+            rules.stripline_plane_separation_um = Some(separation);
+        }
+        if let Some(permittivity) = self.stripline_relative_permittivity_milli {
+            rules.stripline_relative_permittivity_milli = Some(permittivity);
         }
         rules
     }
@@ -471,6 +514,8 @@ impl Preset {
                 trace_current_temperature_rise_milli_c: None,
                 microstrip_reference_plane_distance_um: None,
                 microstrip_relative_permittivity_milli: None,
+                stripline_plane_separation_um: None,
+                stripline_relative_permittivity_milli: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -486,6 +531,8 @@ impl Preset {
                 trace_current_temperature_rise_milli_c: None,
                 microstrip_reference_plane_distance_um: None,
                 microstrip_relative_permittivity_milli: None,
+                stripline_plane_separation_um: None,
+                stripline_relative_permittivity_milli: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -501,6 +548,8 @@ impl Preset {
                 trace_current_temperature_rise_milli_c: None,
                 microstrip_reference_plane_distance_um: None,
                 microstrip_relative_permittivity_milli: None,
+                stripline_plane_separation_um: None,
+                stripline_relative_permittivity_milli: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -516,6 +565,8 @@ impl Preset {
                 trace_current_temperature_rise_milli_c: None,
                 microstrip_reference_plane_distance_um: None,
                 microstrip_relative_permittivity_milli: None,
+                stripline_plane_separation_um: None,
+                stripline_relative_permittivity_milli: None,
             },
         }
     }
@@ -558,6 +609,13 @@ impl Preset {
         ) {
             report["microstrip_impedance_estimates"] =
                 microstrip_estimates(board, plane_distance_um, relative_permittivity_milli);
+        }
+        if let (Some(plane_separation_um), Some(relative_permittivity_milli)) = (
+            rules.stripline_plane_separation_um,
+            rules.stripline_relative_permittivity_milli,
+        ) {
+            report["stripline_impedance_estimates"] =
+                stripline_estimates(board, plane_separation_um, relative_permittivity_milli);
         }
         report
     }
@@ -706,6 +764,44 @@ fn microstrip_estimates(board: &Board, plane_distance_um: i32, epsilon_r_milli: 
         "track_count":tracks.len(),"tracks":tracks,"diagnostics":diagnostics})
 }
 
+fn stripline_impedance(width_um: i32, plane_separation_um: i32, epsilon_r: f64) -> f64 {
+    let ratio = f64::from(width_um) / f64::from(plane_separation_um);
+    let effective_ratio = if ratio < 0.35 {
+        ratio - (0.35 - ratio).powi(2)
+    } else {
+        ratio
+    };
+    30.0 * std::f64::consts::PI / (epsilon_r.sqrt() * (effective_ratio + 0.441))
+}
+
+fn stripline_estimates(board: &Board, plane_separation_um: i32, epsilon_r_milli: i32) -> Value {
+    let epsilon_r = f64::from(epsilon_r_milli) / 1000.0;
+    let mut tracks = Vec::new();
+    let mut diagnostics = Vec::new();
+    for (id, track) in &board.tracks {
+        match &track.layer {
+            crate::model::TrackLayer::Outer { .. } => diagnostics.push(json!({
+                "track":id,"reason":"stripline estimate applies to inner-layer tracks only"
+            })),
+            crate::model::TrackLayer::Inner { layer } => {
+                let impedance = stripline_impedance(track.width, plane_separation_um, epsilon_r);
+                tracks.push(json!({"track":id,"layer":layer,"width_um":track.width,
+                    "width_to_plane_separation_milli":(1000.0*f64::from(track.width)/f64::from(plane_separation_um)).round() as i64,
+                    "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64}));
+            }
+        }
+    }
+    json!({"model":"symmetric zero-thickness stripline approximation",
+        "plane_separation_um":plane_separation_um,"relative_permittivity_milli":epsilon_r_milli,
+        "formula":"Z0 = 30*pi / (sqrt(epsilon_r) * (W_eff/b + 0.441)); W_eff/b = W/b when W/b >= 0.35, else W/b - (0.35 - W/b)^2",
+        "assumptions":["trace centered between two continuous parallel reference planes",
+            "homogeneous dielectric between planes","zero conductor thickness"],
+        "limitations":["does not model off-center traces, copper thickness, dielectric asymmetry, loss, dispersion, roughness, vias or discontinuities",
+            "not an impedance guarantee; verify controlled-impedance geometry with the fabricator or a field solver"],
+        "reference":"https://www.electronics.org/system/files/technical_resource/E6%26S21_04.pdf#page=15",
+        "track_count":tracks.len(),"tracks":tracks,"diagnostics":diagnostics})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -766,6 +862,29 @@ mod tests {
     }
 
     #[test]
+    fn stripline_estimate_matches_symmetric_reference_geometry() {
+        let mut board = Board::default();
+        board.tracks.insert(
+            "inner-test".into(),
+            Track {
+                a: [0, 0],
+                b: [1000, 0],
+                arc: None,
+                layer: TrackLayer::Inner { layer: "L2".into() },
+                width: 500,
+                net: "N".into(),
+            },
+        );
+        let report = stripline_estimates(&board, 1000, 5600);
+        assert_eq!(report["track_count"], 1);
+        assert_eq!(report["tracks"][0]["track"], "inner-test");
+        assert_eq!(
+            report["tracks"][0]["characteristic_impedance_milli_ohm"],
+            42324
+        );
+    }
+
+    #[test]
     fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {
         let rules = serde_json::from_value::<RuleOverridesInput>(json!({
             "minimum_trace_width_mm":0.201,
@@ -775,7 +894,9 @@ mod tests {
             "trace_current_copper_thickness_mm":0.035,
             "trace_current_temperature_rise_c":10,
             "microstrip_reference_plane_distance_mm":0.18,
-            "microstrip_relative_permittivity":4.2
+            "microstrip_relative_permittivity":4.2,
+            "stripline_plane_separation_mm":0.8,
+            "stripline_relative_permittivity":4.2
         }))
         .unwrap()
         .native()
@@ -788,6 +909,8 @@ mod tests {
         assert_eq!(rules.trace_current_temperature_rise_milli_c, Some(10000));
         assert_eq!(rules.microstrip_reference_plane_distance_um, Some(180));
         assert_eq!(rules.microstrip_relative_permittivity_milli, Some(4200));
+        assert_eq!(rules.stripline_plane_separation_um, Some(800));
+        assert_eq!(rules.stripline_relative_permittivity_milli, Some(4200));
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
                 .unwrap()
@@ -812,6 +935,14 @@ mod tests {
         assert!(
             serde_json::from_value::<RuleOverridesInput>(
                 json!({"microstrip_relative_permittivity":4.2})
+            )
+            .unwrap()
+            .native()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(
+                json!({"stripline_plane_separation_mm":0.8})
             )
             .unwrap()
             .native()

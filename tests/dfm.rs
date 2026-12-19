@@ -43,7 +43,7 @@ fn edits(preset: &str) -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[20,15]},
         {"op":"dfm_preset","preset":preset},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2}}
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6}}
     ])
 }
 
@@ -156,6 +156,11 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
             ["maximum"],
         128
     );
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["stripline_relative_permittivity"]
+            ["maximum"],
+        128
+    );
     let cli_rules_schema = cli(&[
         "inspect",
         mcp_project.to_str().unwrap(),
@@ -181,6 +186,10 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     assert_eq!(mcp_report["trace_current_estimates"]["track_count"], 0);
     assert_eq!(
         mcp_report["microstrip_impedance_estimates"]["track_count"],
+        0
+    );
+    assert_eq!(
+        mcp_report["stripline_impedance_estimates"]["track_count"],
         0
     );
     assert_eq!(mcp_report["preset"], "jlcpcb_standard");
@@ -260,6 +269,10 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
         inspected["microstrip_impedance_estimates"],
         mcp_report["microstrip_impedance_estimates"]
     );
+    assert_eq!(
+        inspected["stripline_impedance_estimates"],
+        mcp_report["stripline_impedance_estimates"]
+    );
 }
 
 #[test]
@@ -268,7 +281,7 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let profile_edits = json!([
         {"op":"outline","min":[0,0],"max":[10,10]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2}},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10,"microstrip_reference_plane_distance_mm":0.18,"microstrip_relative_permittivity":4.2,"stripline_plane_separation_mm":1.0,"stripline_relative_permittivity":5.6}},
         {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","assembly":"smd","pads":{"1":{"at":[0,0],"diameter":0.1}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
@@ -312,6 +325,16 @@ fn dfm_findings_match_across_mcp_and_cli() {
             .iter()
             .any(|track| track["track"] == "thin-a"
                 && track["characteristic_impedance_milli_ohm"] == 93603)
+    );
+    assert_eq!(
+        mcp_report["stripline_impedance_estimates"]["track_count"],
+        0
+    );
+    assert!(
+        !mcp_report["stripline_impedance_estimates"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .is_empty()
     );
     assert!(
         mcp_report["trace_current_estimates"]["tracks"]
