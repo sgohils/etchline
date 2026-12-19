@@ -158,6 +158,23 @@ pub struct Item<'a> {
     pub slot: Option<crate::pad_geometry::Slot>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeepoutClass {
+    Pad,
+    Track,
+    Via,
+}
+
+fn item_keepout_class(item: &Item<'_>) -> KeepoutClass {
+    if item.id.starts_with("track/") {
+        KeepoutClass::Track
+    } else if item.id.starts_with("via/") {
+        KeepoutClass::Via
+    } else {
+        KeepoutClass::Pad
+    }
+}
+
 impl Item<'_> {
     pub(crate) fn bore(&self) -> Option<Copper> {
         self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
@@ -399,6 +416,16 @@ pub fn intersects_keepout(copper: &Copper, keepout: &Keepout) -> bool {
             intersects_polygon_keepout(copper, polygon.points())
         }
     }
+}
+
+pub fn intersects_keepout_class(copper: &Copper, keepout: &Keepout, class: KeepoutClass) -> bool {
+    let restrictions = keepout.restrictions();
+    let enabled = match class {
+        KeepoutClass::Pad => restrictions.pads,
+        KeepoutClass::Track => restrictions.tracks,
+        KeepoutClass::Via => restrictions.vias,
+    };
+    enabled && intersects_keepout(copper, keepout)
 }
 
 fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {
@@ -691,7 +718,7 @@ pub(crate) fn check_snapshot(
             add("board_edge", first.net, vec![first.id.clone()]);
         }
         for (name, keepout) in &board.keepouts {
-            if intersects_keepout(copper, keepout) {
+            if intersects_keepout_class(copper, keepout, item_keepout_class(first)) {
                 add("keepout", first.net, vec![first.id.clone(), name.clone()]);
             }
         }

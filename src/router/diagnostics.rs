@@ -1,5 +1,7 @@
 use super::access;
-use crate::geometry::{Copper, Item, LayerSet, hole_extent, intersects_keepout, items, pad_copper};
+use crate::geometry::{
+    Copper, Item, KeepoutClass, LayerSet, hole_extent, intersects_keepout_class, items, pad_copper,
+};
 use crate::model::{Board, CLEARANCE, Keepout};
 use crate::ratsnest::{Net, Ratsnest};
 use serde::Serialize;
@@ -111,7 +113,9 @@ fn diagnose(
             let keepouts: Vec<_> = board
                 .keepouts
                 .iter()
-                .filter(|(_, keepout)| intersects_keepout(&probe, keepout))
+                .filter(|(_, keepout)| {
+                    intersects_keepout_class(&probe, keepout, KeepoutClass::Track)
+                })
                 .map(|(id, _)| format!("keepout/{id}"))
                 .collect();
             all_locked &= !locked.is_empty();
@@ -135,7 +139,8 @@ fn diagnose(
             land: None,
             radius: f64::from(board.net_rules(net).trace_width) / 2.0,
         };
-        let margins = |keepout: &Keepout| intersects_keepout(&corridor, keepout);
+        let margins =
+            |keepout: &Keepout| intersects_keepout_class(&corridor, keepout, KeepoutClass::Track);
         let keepouts: Vec<_> = board
             .keepouts
             .iter()

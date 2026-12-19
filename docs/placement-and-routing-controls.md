@@ -26,11 +26,13 @@ etchline export $project 2 --side bottom --ratsnest
 
 ## Keepouts
 
-Use `apply` with a `keepout` edit to reserve routing and copper space. The original rectangle shorthand accepts `min` and `max` in millimeters. Add a simple polygon with `polygon` as a point list; repeat the first point or omit the repeated closing vertex. Polygon coordinates are stored as native top-view micrometers and must be simple, non-self-intersecting, and free of zero-length or overlapping edges. Concave polygons keep their openings usable because routing, pours, and DRC use the actual contour rather than its bounding box.
+Use `apply` with a `keepout` edit to reserve routing and copper space. The original rectangle shorthand accepts `min` and `max` in millimeters. Add a simple polygon with `polygon` as a point list; repeat the first point or omit the repeated closing vertex. Polygon coordinates are stored as native top-view micrometers and must be simple, non-self-intersecting, and free of zero-length or overlapping edges. Concave polygons keep their openings usable because routing and DRC use the actual contour rather than its bounding box.
 
 ```json
 {"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
 ```
+
+Optional `restrictions` fields default to `true`. Set `tracks`, `vias`, or `pads` to `false` to let that copper class cross or occupy the keepout; DRC, routing, and via stitching honor these settings. `pours` and `components` must remain `true` until their checks support scoped restrictions. Unsupported values reject the full edit atomically. Existing `.etch` keepouts retain their prior behavior.
 
 Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{"topic":"keepout"}` for the edit schema and examples. PNG previews hatch keepouts. SVG previews hatch polygonal keepouts; legacy rectangle-only SVG exports stay byte-identical.
 
@@ -70,7 +72,7 @@ The placement estimate is the minimum spanning tree of placed pad centers. The r
 
 ## Plane via stitching
 
-Add deterministic through vias to filled top and bottom pours with `{"op":"stitch_vias","id_prefix":"GND-STITCH","net":"GND","pitch_mm":5,"clearance_mm":0.25,"edge_setback_mm":1,"avoid_keepouts":true}`. Stitching requires a matching pour for the net on both outer copper layers and a permitted through-via span. Candidate points follow the board-origin pitch grid and are kept only where both resolved fills contain the point, board-edge setback and copper clearances pass, and (by default) no keepout intersects the via. Via land and drill use the net's configured routing-via dimensions. IDs use the requested prefix and a stable increasing suffix. If no candidate qualifies, the edit fails atomically. Stitching does not generate links between inner-layer planes or choose blind/buried vias.
+Add deterministic through vias to filled top and bottom pours with `{"op":"stitch_vias","id_prefix":"GND-STITCH","net":"GND","pitch_mm":5,"clearance_mm":0.25,"edge_setback_mm":1,"avoid_keepouts":true}`. Stitching requires a matching pour for the net on both outer copper layers and a permitted through-via span. Candidate points follow the board-origin pitch grid and are kept only where both resolved fills contain the point, board-edge setback and copper clearances pass, and (by default) no via-restricting keepout intersects the via. Via land and drill use the net's configured routing-via dimensions. IDs use the requested prefix and a stable increasing suffix. If no candidate qualifies, the edit fails atomically. Stitching does not generate links between inner-layer planes or choose blind/buried vias.
 
 ## Local board viewer
 

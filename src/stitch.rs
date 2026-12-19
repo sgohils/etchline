@@ -96,10 +96,13 @@ impl ViaStitchEdit {
                         .is_some_and(|identity| fills.contains_net(identity, layer, at))
                 });
                 let in_keepout = self.avoid_keepouts
-                    && board
-                        .keepouts
-                        .values()
-                        .any(|keepout| crate::geometry::intersects_keepout(&copper, keepout));
+                    && board.keepouts.values().any(|keepout| {
+                        crate::geometry::intersects_keepout_class(
+                            &copper,
+                            keepout,
+                            crate::geometry::KeepoutClass::Via,
+                        )
+                    });
                 let minimum =
                     f64::from(clearance).max(board.copper_clearance(Some(&self.net), None));
                 let clear_of_board = items.iter().all(|item| {

@@ -120,9 +120,18 @@ fn full_tools() -> Value {
     board_profile["oneOf"] = json!([{"required":["outer"]},{"required":["outer_segments"]}]);
     let polygon = json!({"type":"array","minItems":3,"items":point,
         "description":"Simple closed polygon in mm; repeat the first point or omit the repeated closing vertex."});
+    let keepout_restrictions = json!({"type":"object","additionalProperties":false,
+    "properties":{
+        "tracks":{"type":"boolean","default":true},
+        "vias":{"type":"boolean","default":true},
+        "pads":{"type":"boolean","default":true},
+        "pours":{"type":"boolean","default":true,"description":"Must remain true until pour restrictions are supported."},
+        "components":{"type":"boolean","default":true,"description":"Must remain true until component restrictions are supported."}
+    }});
     let mut keepout = edit(
         "keepout",
-        json!({"id":name,"min":point,"max":point,"polygon":polygon}),
+        json!({"id":name,"min":point,"max":point,"polygon":polygon,
+            "restrictions":keepout_restrictions}),
         &["id"],
     );
     keepout["oneOf"] = json!([
@@ -595,8 +604,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",
             "rectangle":{"revision":1,"edits":[{"op":"keepout","id":"wall","min":[4,4],"max":[6,6]}]},
             "polygon":{"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]},
-            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range.",
-            "geometry":"Routing, pours, and DRC use the actual keepout contour with the 0.15 mm copper clearance. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
+            "scoped":{"revision":2,"edits":[{"op":"keepout","id":"tracks-only","min":[4,4],"max":[6,6],"restrictions":{"tracks":true,"vias":false,"pads":false}}]},
+            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range. restrictions defaults every class to true. tracks, vias, and pads can be disabled. pours and components must remain true until their consumers support scoped restrictions.",
+            "geometry":"Enabled track, via, and pad restrictions apply in DRC and routing with the 0.15 mm copper clearance. Via stitching respects via restrictions. Pour and component restrictions are not supported yet. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({

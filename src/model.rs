@@ -1041,6 +1041,8 @@ pub enum Edit {
         #[serde(default)]
         max: Option<[f64; 2]>,
         polygon: Option<Vec<[f64; 2]>>,
+        #[serde(default)]
+        restrictions: KeepoutRestrictions,
     },
     Footprint {
         id: String,
@@ -1784,10 +1786,31 @@ pub(crate) fn edit_with_report(
             min,
             max,
             polygon,
+            restrictions,
         } => {
+            if !restrictions.pours || !restrictions.components {
+                return Err("pour and component keepout restrictions are not supported yet; keep pours and components true".into());
+            }
             let keepout = match (min, max, polygon) {
-                (Some(min), Some(max), None) => Keepout::Rectangle(Rect::from_mm(min, max)?),
-                (None, None, Some(points)) => Keepout::Polygon(Polygon::from_mm(points)?),
+                (Some(min), Some(max), None) => {
+                    let rect = Rect::from_mm(min, max)?;
+                    if restrictions.is_default() {
+                        Keepout::Rectangle(rect)
+                    } else {
+                        Keepout::RestrictedRectangle { rect, restrictions }
+                    }
+                }
+                (None, None, Some(points)) => {
+                    let polygon = Polygon::from_mm(points)?;
+                    if restrictions.is_default() {
+                        Keepout::Polygon(polygon)
+                    } else {
+                        Keepout::RestrictedPolygon {
+                            polygon,
+                            restrictions,
+                        }
+                    }
+                }
                 (Some(_), Some(_), Some(_)) => {
                     return Err("keepout accepts either min and max or polygon, not both".into());
                 }

@@ -1,6 +1,6 @@
 use crate::geometry::{
-    Connectivity, Copper, CopperLayer, Item, LayerSet, drill_gap, hole_extent, intersects_keepout,
-    items, within_profile,
+    Connectivity, Copper, CopperLayer, Item, KeepoutClass, LayerSet, drill_gap, hole_extent,
+    intersects_keepout_class, items, within_profile,
 };
 use crate::model::{
     Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, ViaSpan,
@@ -148,10 +148,17 @@ impl Space<'_> {
 
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
         within_profile(&copper, self.outline, self.profile)
-            && !self
-                .keepouts
-                .values()
-                .any(|keepout| intersects_keepout(&copper, keepout))
+            && !self.keepouts.values().any(|keepout| {
+                intersects_keepout_class(
+                    &copper,
+                    keepout,
+                    if drill.is_some() {
+                        KeepoutClass::Via
+                    } else {
+                        KeepoutClass::Track
+                    },
+                )
+            })
             && !self.holes.values().any(|hole| {
                 let extent = hole_extent(hole);
                 copper.near(&extent, CLEARANCE) && copper.gap(&extent) < CLEARANCE - 1e-7

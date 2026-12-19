@@ -206,6 +206,98 @@ fn keepout_deserialization_rejects_null_mixed_and_unknown_fields() {
 }
 
 #[test]
+fn keepout_edit_enforces_supported_restriction_classes_only() {
+    let mut board = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[10,10]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1","R2.1"]},
+            {"op":"track","id":"cross","net":"N","side":"top","from":[2,5],"to":[8,5],"width":0.2},
+            {"op":"via","id":"cross","net":"N","at":[5,5],"diameter":0.6,"drill":0.3},
+            {"op":"keepout","id":"scope","min":[1,1],"max":[9,9]}
+        ]"#,
+    );
+    let issues = geometry::check(&board);
+    let keepout_items = |issues: &[etchline::geometry::Issue]| {
+        issues
+            .iter()
+            .filter(|issue| {
+                issue.code == "keepout" && issue.items.last().is_some_and(|id| id == "scope")
+            })
+            .map(|issue| issue.items[0].clone())
+            .collect::<BTreeSet<_>>()
+    };
+    assert!(keepout_items(&issues).contains("track/cross"));
+    assert!(keepout_items(&issues).contains("via/cross"));
+    assert!(keepout_items(&issues).contains("R1.1"));
+
+    let update = |tracks, vias, pads| {
+        serde_json::from_value::<Keepout>(json!({
+            "min":[1000,1000],"max":[9000,9000],
+            "restrictions":{"tracks":tracks,"vias":vias,"pads":pads}
+        }))
+        .unwrap()
+    };
+    board
+        .keepouts
+        .insert("scope".into(), update(false, true, false));
+    assert_eq!(
+        keepout_items(&geometry::check(&board)),
+        BTreeSet::from(["via/cross".to_owned()])
+    );
+    board
+        .keepouts
+        .insert("scope".into(), update(true, false, false));
+    assert_eq!(
+        keepout_items(&geometry::check(&board)),
+        BTreeSet::from(["track/cross".to_owned()])
+    );
+    board
+        .keepouts
+        .insert("scope".into(), update(false, false, true));
+    let pad_issues = keepout_items(&geometry::check(&board));
+    assert!(pad_issues.contains("R1.1"));
+    assert!(!pad_issues.contains("track/cross"));
+    assert!(!pad_issues.contains("via/cross"));
+
+    let probe = track([5000, 5000], [5000, 5000]);
+    board
+        .keepouts
+        .insert("scope".into(), update(false, false, false));
+    assert!(!geometry::intersects_keepout_class(
+        &probe,
+        &board.keepouts["scope"],
+        etchline::geometry::KeepoutClass::Via
+    ));
+    board
+        .keepouts
+        .insert("scope".into(), update(true, true, true));
+    assert!(geometry::intersects_keepout_class(
+        &probe,
+        &board.keepouts["scope"],
+        etchline::geometry::KeepoutClass::Via
+    ));
+
+    for restrictions in [json!({"pours":false}), json!({"components":false})] {
+        let input = json!({"op":"keepout","id":"unsupported","min":[1,1],"max":[2,2],"restrictions":restrictions});
+        let result = serde_json::from_value::<Edit>(input).unwrap();
+        let mut empty = Board::default();
+        let error = edit(&mut empty, result, parts::get)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("pour and component keepout restrictions are not supported yet"));
+    }
+    for malformed in [
+        json!({"op":"keepout","id":"x","min":[1,1],"max":[2,2],"restrictions":null}),
+        json!({"op":"keepout","id":"x","min":[1,1],"max":[2,2],"restrictions":{"tracks":"false"}}),
+        json!({"op":"keepout","id":"x","min":[1,1],"max":[2,2],"restrictions":{"unknown":false}}),
+    ] {
+        assert!(serde_json::from_value::<Edit>(malformed).is_err());
+    }
+}
+
+#[test]
 fn malformed_and_overlapping_polygon_keepouts_are_rejected() {
     for invalid in [
         r#"{"op":"keepout","id":"x","polygon":[[0,0],[1,0]]}"#,
@@ -310,6 +402,47 @@ fn polygon_keepout_routes_around_concave_outline() {
 }
 
 #[test]
+fn disabled_track_restriction_allows_route_through_keepout() {
+    let mut board = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[24,16]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,7],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[20,7],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SDA","pads":["R1.2","R2.1"]},
+            {"op":"keepout","id":"wall","min":[10,4],"max":[14,10],"restrictions":{"tracks":false}}
+        ]"#,
+    );
+    let unresolved = etchline::router::route(&mut board, "route SDA").unwrap();
+    assert!(unresolved.is_empty(), "{unresolved:?}");
+    assert!(board.tracks.values().any(|track| {
+        track.a[0].min(track.b[0]) < 10_000
+            && track.a[0].max(track.b[0]) > 14_000
+            && (track.a[1] + track.b[1]) / 2 >= 4_000
+            && (track.a[1] + track.b[1]) / 2 <= 10_000
+    }));
+    assert!(geometry::check(&board).iter().all(|issue| {
+        issue.code != "keepout" || issue.items.last().is_none_or(|id| id != "wall")
+    }));
+}
+
+#[test]
+fn enabled_track_restriction_blocks_route_without_partial_copper() {
+    let mut board = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[24,16]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,8],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[20,8],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SDA","pads":["R1.2","R2.1"]},
+            {"op":"keepout","id":"wall","min":[11,0],"max":[13,16]}
+        ]"#,
+    );
+    let before = board.tracks.clone();
+    let unresolved = etchline::router::route(&mut board, "route SDA").unwrap();
+    assert!(!unresolved.is_empty());
+    assert_eq!(board.tracks, before);
+}
+
+#[test]
 fn polygon_keepout_clips_pours_and_keeps_concave_opening_filled() {
     let board = board(
         r#"[
@@ -373,14 +506,28 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
         .find(|schema| schema["properties"]["op"]["const"] == "keepout")
         .unwrap();
     assert_eq!(schema["properties"]["polygon"]["type"], "array");
+    assert_eq!(
+        schema["properties"]["restrictions"]["additionalProperties"],
+        false
+    );
+    assert_eq!(
+        schema["properties"]["restrictions"]["properties"]["tracks"]["default"],
+        true
+    );
     let (formed, _) = session.tool(
         "apply",
         json!({"revision":0,"edits":[
             {"op":"outline","min":[0,0],"max":[10,10]},
-            {"op":"keepout","id":"notch","polygon":[[2,2],[6,2],[6,4],[4,4],[4,6],[2,6]]}
+            {"op":"keepout","id":"notch","polygon":[[2,2],[6,2],[6,4],[4,4],[4,6],[2,6]],"restrictions":{"tracks":false}}
         ]}),
     );
     assert_eq!(formed["revision"], 1);
+    let saved: Project = serde_json::from_slice(&fs::read(&project_path).unwrap()).unwrap();
+    assert!(
+        !saved.board(1).unwrap().keepouts["notch"]
+            .restrictions()
+            .tracks
+    );
 
     let before = fs::read(&project_path).unwrap();
     let (failed, _) = session.request(
@@ -397,10 +544,25 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
     let saved: Project = serde_json::from_slice(&fs::read(&project_path).unwrap()).unwrap();
     assert!(!saved.board(1).unwrap().keepouts.contains_key("ok"));
 
+    let (unsupported, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[{
+            "op":"keepout","id":"unsupported","min":[1,1],"max":[2,2],
+            "restrictions":{"pours":false}
+        }]}}),
+    );
+    assert_eq!(unsupported["isError"], true);
+    assert!(
+        unsupported
+            .to_string()
+            .contains("pour and component keepout restrictions are not supported yet")
+    );
+    assert_eq!(fs::read(&project_path).unwrap(), before);
+
     let input = directory.join("valid.json");
     fs::write(
         &input,
-        br#"[{"op":"keepout","id":"notch2","polygon":[[7,2],[9,2],[9,5],[7,5]]}]"#,
+        br#"[{"op":"keepout","id":"notch2","polygon":[[7,2],[9,2],[9,5],[7,5]],"restrictions":{"tracks":false}}]"#,
     )
     .unwrap();
     let output = Command::new(BIN)
@@ -419,6 +581,12 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
     );
     let applied: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(applied["revision"], 2);
+    let cli_saved: Project = serde_json::from_slice(&fs::read(&project_path).unwrap()).unwrap();
+    assert!(
+        !cli_saved.board(2).unwrap().keepouts["notch2"]
+            .restrictions()
+            .tracks
+    );
 
     let invalid = directory.join("invalid.json");
     fs::write(
@@ -437,6 +605,27 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+    assert_eq!(fs::read(&project_path).unwrap(), after);
+    let unsupported_file = directory.join("unsupported.json");
+    fs::write(
+        &unsupported_file,
+        br#"[{"op":"keepout","id":"bad","min":[1,1],"max":[2,2],"restrictions":{"components":false}}]"#,
+    )
+    .unwrap();
+    let output = Command::new(BIN)
+        .args([
+            "apply",
+            project_path.to_str().unwrap(),
+            "2",
+            unsupported_file.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("pour and component keepout restrictions are not supported yet")
+    );
     assert_eq!(fs::read(&project_path).unwrap(), after);
     let (status, _) = session.tool("tx", json!({"action":"status"}));
     assert_eq!(status["revision"], 2);
