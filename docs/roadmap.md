@@ -69,6 +69,18 @@ The planned coupled-search improvement needs a terminal-matching rule. Current p
 
 Steps 152–155 stay blocked until endpoint matching and its tolerance are chosen. Inner-layer pours and other independent roadmap work can proceed.
 
+### Cross-sheet net identity
+
+Step 172 also needs a net-identity decision. Sheet ports currently point to board-global net names, so same-name parent and child ports already share connectivity. Supporting different local names requires a defined binding model before edits can change the netlist or invalidate routes.
+
+| Option | Behavior | Consequence |
+| --- | --- | --- |
+| Merge board nets on binding | Map child-local net assignments into the parent net when a binding is created. | Reuses existing net strings, but requires deterministic conflict handling, revisioned reassignment, and route invalidation. |
+| Add a resolved binding layer | Keep sheet-local names and resolve a shared electrical identity for routing, DRC, fabrication, and reports. | Preserves local names, but every net consumer must use the resolver and reports must distinguish local from resolved names. |
+| Require identical global names | Keep current behavior and reject or diagnose mismatched parent/child names. | No model migration; does not provide distinct local net names across sheets. |
+
+Step 172 stays blocked until the maintainer selects a behavior. Hierarchical sheet instance work in step 173 depends on this choice; unrelated phases may proceed.
+
 Leave license and copyright unchanged. Do not add a license file without the maintainer's SPDX identifier and copyright line.
 
 ## Phase 12 — KiCad mechanical slot interchange
