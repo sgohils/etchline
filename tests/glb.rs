@@ -301,7 +301,7 @@ fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
 }
 
 #[test]
-fn revisioned_copper_stack_preserves_order_and_guards_unmapped_kicad_export() {
+fn revisioned_copper_stack_preserves_order_for_kicad_export() {
     let directory =
         std::env::temp_dir().join(format!("etchline-copper-stack-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
@@ -375,13 +375,152 @@ fn revisioned_copper_stack_preserves_order_and_guards_unmapped_kicad_export() {
         assert_eq!(reply["isError"], true, "{reply}");
         assert_eq!(std::fs::read(&project).unwrap(), baseline);
     }
-    let (reply, _) = session.request(
-        "tools/call",
-        json!({"name":"export","arguments":{"revision":5,"format":"kicad_pcb"}}),
+    let (reply, _) = session.tool("export", json!({"revision":5,"format":"kicad_pcb"}));
+    let kicad = std::fs::read_to_string(reply["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(kicad.contains("(6 \"In6.Cu\" signal \"signal-c\") (31 \"B.Cu\" signal)"));
+    let (legacy, _) = session.tool("export", json!({"revision":1,"format":"kicad_pcb"}));
+    assert!(
+        std::fs::read_to_string(legacy["kicad_pcb"].as_str().unwrap())
+            .unwrap()
+            .contains("(layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)")
     );
-    assert_eq!(reply["isError"], true, "{reply}");
-    assert!(reply.to_string().contains("inner copper layers"), "{reply}");
-    session.tool("export", json!({"revision":1,"format":"kicad_pcb"}));
+    session.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn multilayer_history_replays_across_interfaces_and_keeps_fabrication_deterministic() {
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-multilayer-history-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    let (initial, _) = session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"footprint","id":"terminal","revision":1,"description":"Terminal","source":"Replay test",
+                "pads":{"1":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"A","part":"terminal","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"terminal","library_revision":1,"at":[16,6],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["A.1","B.1"]},
+            {"op":"inner_track","id":"bridge","net":"N","layer":"signal","from":[4,6],"to":[16,6],"width":0.2}
+        ]}),
+    );
+    assert_eq!(initial["revision"], 1);
+
+    let cli_stackup = Command::new(bin)
+        .arg("inspect")
+        .arg(&project)
+        .args(["1", "--stackup"])
+        .output()
+        .unwrap();
+    assert!(cli_stackup.status.success());
+    let cli_stackup: Value = serde_json::from_slice(&cli_stackup.stdout).unwrap();
+    assert_eq!(
+        cli_stackup["copper_layers"],
+        json!(["top", "signal", "plane", "bottom"])
+    );
+
+    let (historical, _) = session.tool("export", json!({"revision":1,"format":"fab"}));
+    let historical_bytes = std::fs::read(historical["zip"].as_str().unwrap()).unwrap();
+    let historical_layer = {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&historical_bytes)).unwrap();
+        let mut layer = String::new();
+        archive
+            .by_name("copper-L2.gbr")
+            .unwrap()
+            .read_to_string(&mut layer)
+            .unwrap();
+        layer
+    };
+    let parsed =
+        gerber_parser::parse(std::io::BufReader::new(historical_layer.as_bytes())).unwrap();
+    assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+    assert!(historical_layer.contains("%TF.FileFunction,Copper,L2,Inr*%"));
+
+    let thickness = directory.join("thickness.json");
+    std::fs::write(
+        &thickness,
+        br#"[{"op":"set_board_thickness","thickness_mm":2.0}]"#,
+    )
+    .unwrap();
+    let applied = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("1")
+        .arg(&thickness)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&applied.stdout).unwrap()["revision"],
+        2
+    );
+
+    let (undone, _) = session.tool("tx", json!({"revision":2,"action":"undo"}));
+    assert_eq!(undone["revision"], 3);
+    let bytes_before_failure = std::fs::read(&project).unwrap();
+    let (failed, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":3,"edits":[
+            {"op":"set_copper_layers","inner":["plane"]}
+        ]}}),
+    );
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert_eq!(std::fs::read(&project).unwrap(), bytes_before_failure);
+
+    let restored_stackup = Command::new(bin)
+        .arg("inspect")
+        .arg(&project)
+        .args(["3", "--stackup"])
+        .output()
+        .unwrap();
+    assert!(restored_stackup.status.success());
+    let restored_stackup: Value = serde_json::from_slice(&restored_stackup.stdout).unwrap();
+    assert_eq!(
+        restored_stackup["copper_layers"],
+        cli_stackup["copper_layers"]
+    );
+    assert_eq!(restored_stackup["thickness_um"], 1600);
+
+    let (restored, _) = session.tool("export", json!({"revision":3,"format":"fab"}));
+    let restored_bytes = std::fs::read(restored["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&restored_bytes)).unwrap();
+    let mut restored_layer = String::new();
+    archive
+        .by_name("copper-L2.gbr")
+        .unwrap()
+        .read_to_string(&mut restored_layer)
+        .unwrap();
+    assert_eq!(restored_layer, historical_layer);
+
+    let cli_export = Command::new(bin)
+        .arg("export")
+        .arg(&project)
+        .arg("3")
+        .arg(directory.join("cli"))
+        .arg("--fab")
+        .output()
+        .unwrap();
+    assert!(
+        cli_export.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_export.stderr)
+    );
+    let cli_export: Value = serde_json::from_slice(&cli_export.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(cli_export["zip"].as_str().unwrap()).unwrap(),
+        restored_bytes
+    );
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }

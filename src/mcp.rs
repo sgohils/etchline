@@ -210,13 +210,13 @@ fn full_tools() -> Value {
         &[],
     );
     json!({"tools":[
-        {"name":"find", "description":"Find parts.",
+        {"name":"find", "description":"Search parts.",
             "inputSchema":object(json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
-        {"name":"apply", "description":"Apply or preview edits, routes, or a suggested initial placement.",
+        {"name":"apply", "description":"Apply edits, routes, or initial placement; supports dry-run.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,
                 "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},
                     object(json!({"max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
@@ -224,7 +224,7 @@ fn full_tools() -> Value {
                         "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true}}), &[])]},
                 "route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
-        {"name":"import", "description":"Import local assets.",
+        {"name":"import", "description":"Import assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_pcb","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
@@ -237,9 +237,9 @@ fn full_tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Reports and help. See quickstart.",
+        {"name":"inspect", "description":"Reports and help.",
             "inputSchema":selected},
-        {"name":"tx", "description":"Read status, checkpoint, restore, or undo.",
+        {"name":"tx", "description":"Read status or manage checkpoints and undo.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
@@ -250,7 +250,7 @@ fn full_tools() -> Value {
                     "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
                     "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
                     "additionalProperties":false}}), &[])},
-        {"name":"library", "description":"Publish a part or preview, import and export local packs. See inspect topic library.",
+        {"name":"library", "description":"Manage parts and local packs. See inspect topic library.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
@@ -277,15 +277,27 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
         for tool in tools {
             match tool["name"].as_str() {
                 Some("apply") => {
-                    tool["inputSchema"]["properties"]["edits"]["items"] = json!({"type":"object"});
-                    tool["inputSchema"]["properties"]["route"] = json!({"type":"string"});
+                    tool["inputSchema"] = object(
+                        json!({"revision":{"type":"integer"},"edits":{"type":"array","items":{"type":"object"}},
+                            "route":{"type":"string"},"dry_run":{"type":"boolean"},"auto_place":{"type":"object"}}),
+                        &["revision"],
+                    );
                 }
                 Some("export") => {
-                    tool["inputSchema"]["properties"]["render"] =
-                        json!({"type":"object","description":"See inspect topic rendering."});
+                    tool["inputSchema"] = object(
+                        json!({"revision":{"type":"integer"},"format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
+                            "render":{"type":"object"},"variant":{"type":"string"}}),
+                        &[],
+                    );
                 }
                 Some("inspect") => {
-                    tool["inputSchema"]["properties"]["movement"] = json!({"type":"object"});
+                    tool["inputSchema"] = object(
+                        json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup"]},
+                            "topic":{"type":"string"},"net":{"type":"string"},
+                            "movement":{"type":"object"},"against":{"type":"integer"},
+                            "copper_diff":{"type":"string"},"trial_route":{"type":"boolean"}}),
+                        &[],
+                    );
                 }
                 Some("import") => {
                     let schema = &mut tool["inputSchema"];
@@ -397,7 +409,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. Use arc_track or inner_arc_track with start, midpoint and end to add a native circular trace. Fabrication Gerber preserves arcs when their centers fit the 4.6 coordinate grid; unrepresentable centers produce a diagnostic. KiCad board export diagnoses arc tracks until it supports them. inspect auto_place returns deterministic, read-only candidate edits; max_placements, sides and rotations limit the search. Unsatisfied candidates are listed. Pass the same options as an auto_place object on apply to commit atomically. Add trial_route and optionally search_nodes to route both copies."
+            "details":"Rotations accept millidegrees. Courtyard previews check edges, cutouts, keepouts, connectivity and locked copper. arc_track and inner_arc_track add circular traces. Gerber preserves representable arcs; KiCad supports copper arcs. auto_place previews deterministic candidates or applies them atomically. trial_route compares disposable routes."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
@@ -465,7 +477,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "stackup" => json!({
             "inspect":{"view":"stackup"},
             "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4},{"op":"set_copper_layers","inner":["plane-gnd","plane-power"]}]},
-            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports. Copper order starts at top, lists the named inner layers in request order, and ends at bottom. Use inner_track for straight manual traces on a named inner layer. Use inner_layer to select an inner-layer SVG or PNG preview. Vias default to through holes. A via span from an earlier layer to a later layer limits connectivity to that inclusive interval. Fabrication separates drill files by span. Engineering GLB shows nominal blind and buried depths. Fabrication outputs use the configured copper order. Automatic routing searches configured copper layers using through vias by default. Use set_via_spans to allow exact partial transitions (for example top to signal, or signal to plane); when spans are configured for a net, only those transitions are permitted for its autorouted vias. KiCad board export currently requires two copper layers."
+            "details":"Thickness defaults to 1.6 mm (0.1–10 mm, 1 µm precision). Copper order is top, named inner layers, then bottom. Inner tracks require configured layers. Vias default through; explicit spans restrict connectivity and split fabrication drill files. Engineering GLB estimates blind and buried depths. KiCad maps ordered layers and supported spans; microvias remain unsupported."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",
@@ -476,7 +488,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({
-            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour. Use outer_segments to list the outer contour as connected line ({type,start,end}) and circular arc ({type,start,mid,end}) segments in order; each arc retains its exact ordered start, midpoint and end. The server tessellates arcs once for routing, DRC, pours, PNG previews and solid meshes, targeting 10 um chord error with at most 512 chords per arc. Add an ordered segment loop for each curved opening with cutout_segments or use the add_rounded_cutout edit for a circle or capsule. SVG preserves native arc commands. Gerber retains arcs with centers exactly encodable in the Gerber coordinate grid. KiCad Edge.Cuts round-trips circular outer arcs. Experimental STEP rejects native board-edge arcs with an explicit diagnostic.",
+            "details":"Contours use millimeters at micrometer precision. Cutouts must be inside and disjoint. outer_segments and cutout_segments accept ordered lines and arcs with exact start/mid/end data. Geometry uses deterministic tessellation (10 µm target, at most 512 chords). SVG, Gerber and KiCad Edge.Cuts preserve supported arcs; experimental STEP reports unsupported curves.",
             "inspect":{"view":"profile"},
             "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]},
             "arc_example":{"revision":0,"edits":[{"op":"board_profile","outer_segments":[
