@@ -2,6 +2,14 @@ use etchline::engine::Engine;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[path = "support/mcp.rs"]
+mod mcp;
+#[path = "support/report.rs"]
+mod report;
+
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
 
 struct Cases {
     dir: PathBuf,
@@ -227,4 +235,314 @@ fn svg_and_dxf_import_the_same_profile_with_two_cutouts() {
         );
     }
     assert_eq!(profiles[0], profiles[1]);
+}
+
+fn svg(body: &str) -> String {
+    format!(r#"<svg width="38mm" height="27mm" viewBox="0 0 38 27">{body}</svg>"#)
+}
+
+fn signed_area(points: &Value) -> i64 {
+    let points: Vec<[i64; 2]> = points
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| [p[0].as_i64().unwrap(), p[1].as_i64().unwrap()])
+        .collect();
+    (0..points.len())
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % points.len()]);
+            a[0] * b[1] - a[1] * b[0]
+        })
+        .sum()
+}
+
+#[test]
+fn profile_topology_rejects_outside_touching_crossing_and_nested_contours() {
+    let cases = Cases::new("topology");
+    let valid = cases.preview(
+        "svg",
+        &svg(r#"<path d="M2 2 H34 V25 H2 Z M10 8 H16 V14 H10 Z"/>"#),
+    );
+    assert_eq!(valid["ready"], true, "{valid}");
+    assert_eq!(
+        valid["preview"]["objects"][0]["cutouts_mm"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    for (body, reason) in [
+        (
+            r#"<path d="M2 2 H34 V25 H2 Z M30 5 H37 V10 H30 Z"/>"#,
+            "cutout must be strictly inside the outer contour without touching it",
+        ),
+        (
+            r#"<path d="M2 2 H34 V25 H2 Z M35 5 H37 V10 H35 Z"/>"#,
+            "cutout must be strictly inside the outer contour without touching it",
+        ),
+        (
+            r#"<path d="M2 2 H34 V25 H2 Z M30 12 H34 V16 H30 Z"/>"#,
+            "cutout must be strictly inside the outer contour without touching it",
+        ),
+        (
+            r#"<path d="M2 2 H34 V25 H2 Z M30 20 L34 25 L30 25 Z"/>"#,
+            "open, branched, or touching profile contours",
+        ),
+        (
+            r#"<path d="M0 0 H38 V27 H0 Z M5 5 H15 V15 H5 Z M10 10 H20 V20 H10 Z"/>"#,
+            "cutouts must not touch or overlap",
+        ),
+        (
+            r#"<path d="M0 0 H38 V27 H0 Z M4 4 H24 V24 H4 Z M10 10 H15 V15 H10 Z"/>"#,
+            "cutouts must not touch or overlap",
+        ),
+    ] {
+        cases.reject("svg", &svg(body), reason);
+    }
+}
+
+#[test]
+fn profile_import_normalizes_contour_winding_and_closure() {
+    let cases = Cases::new("winding");
+    let canonical = cases.preview(
+        "svg",
+        &fs::read_to_string("fixtures/imports/broader-board.svg").unwrap(),
+    );
+    assert_eq!(canonical["ready"], true, "{canonical}");
+    let expected = canonical["preview"]["objects"][0].clone();
+    for contour in
+        std::iter::once(&expected["outer_mm"]).chain(expected["cutouts_mm"].as_array().unwrap())
+    {
+        let points = contour.as_array().unwrap();
+        assert_eq!(points.first(), points.last(), "{contour}");
+    }
+
+    let preview = cases.preview(
+        "svg",
+        &svg(
+            r#"<path d="M29 27 V17 H38 V0 H19 H0 V27 Z M12 7 V14 H17 V7 Z M21 18 V22 H25 V18 Z"/>"#,
+        ),
+    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert_eq!(preview["preview"]["objects"][0], expected);
+
+    let path = cases.dir.join("outline.svg");
+    cases
+        .engine
+        .call("import", json!({"revision":0,"format":"svg","path":path}))
+        .unwrap();
+    let project: Value =
+        serde_json::from_slice(&fs::read(cases.dir.join("board.etch")).unwrap()).unwrap();
+    let profile = &project["revisions"][1]["board"]["profile"];
+    assert_eq!(
+        profile["outer"],
+        json!([
+            [0, 0],
+            [38000, 0],
+            [38000, 17000],
+            [29000, 17000],
+            [29000, 27000],
+            [0, 27000]
+        ])
+    );
+    assert_eq!(
+        profile["cutouts"],
+        json!([
+            [[12000, 7000], [17000, 7000], [17000, 14000], [12000, 14000]],
+            [
+                [21000, 18000],
+                [25000, 18000],
+                [25000, 22000],
+                [21000, 22000]
+            ]
+        ])
+    );
+    let outer = profile["outer"].as_array().unwrap();
+    assert!(outer.first() != outer.last());
+    assert!(signed_area(&profile["outer"]) > 0);
+    for cutout in profile["cutouts"].as_array().unwrap() {
+        let points = cutout.as_array().unwrap();
+        assert!(points.first() != points.last());
+        assert!(signed_area(cutout) > 0, "{cutout}");
+    }
+
+    let original = fs::read(cases.dir.join("board.etch")).unwrap();
+    for edits in [
+        json!([{"op":"board_profile","outer":[[0,0],[12,0],[12,12],[0,12]]}]),
+        json!([{
+            "op":"board_profile",
+            "outer":[[0,0],[12,0],[12,12],[0,12],[0,0]],
+            "cutouts":[[[2,2],[5,2],[5,5],[2,5]]]
+        }]),
+    ] {
+        let error = cases
+            .engine
+            .call("apply", json!({"revision":1,"edits":edits}))
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("profile contour must be closed with at least three vertices"),
+            "{error}"
+        );
+        assert_eq!(fs::read(cases.dir.join("board.etch")).unwrap(), original);
+    }
+    assert_eq!(
+        cases.engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        1
+    );
+}
+
+#[test]
+fn profile_topology_failures_are_atomic_through_cli_and_mcp() {
+    let cases = Cases::new("atomicity");
+    let project = cases.dir.join("board.etch");
+    let seed = Command::new(BIN)
+        .arg("import")
+        .arg(&project)
+        .args(["0", "svg", "fixtures/imports/broader-board.svg"])
+        .output()
+        .unwrap();
+    assert!(
+        seed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&seed.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&seed.stdout).unwrap()["revision"],
+        1
+    );
+    let baseline = fs::read(&project).unwrap();
+
+    let bad = cases.dir.join("crossing.svg");
+    fs::write(
+        &bad,
+        svg(r#"<path d="M0 0 H38 V27 H0 Z M5 5 H15 V15 H5 Z M10 10 H20 V20 H10 Z"/>"#),
+    )
+    .unwrap();
+    let edits = json!([{
+        "op":"board_profile",
+        "outer":[[0,0],[20,0],[20,20],[0,20],[0,0]],
+        "cutouts":[
+            [[10,10],[15,10],[15,15],[10,15],[10,10]],
+            [[12,12],[17,12],[17,17],[12,17],[12,12]]
+        ]
+    }]);
+
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("artifacts"), None);
+    let preview = report::read(
+        session
+            .tool(
+                "import",
+                json!({"revision":1,"format":"svg","path":bad,"preview":true}),
+            )
+            .0,
+    );
+    assert_eq!(preview["ready"], false, "{preview}");
+    assert!(
+        preview["preview"]
+            .to_string()
+            .contains("cutouts must not touch or overlap"),
+        "{preview}"
+    );
+    let (reply, _) = session.request(
+        "tools/call",
+        json!({"name":"import","arguments":{"revision":1,"format":"svg","path":bad}}),
+    );
+    assert_eq!(reply["isError"], true, "{reply}");
+    let error: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(error["code"], "import_blocked");
+    assert_eq!(error["current_revision"], 1);
+    let blocked = report::read(error);
+    assert_eq!(blocked["ready"], false, "{blocked}");
+    assert!(
+        blocked["preview"]
+            .to_string()
+            .contains("cutouts must not touch or overlap"),
+        "{blocked}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), baseline);
+    assert_eq!(
+        session.tool("tx", json!({"action":"status"})).0["revision"],
+        1
+    );
+
+    let (reply, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":edits}}),
+    );
+    assert_eq!(reply["isError"], true, "{reply}");
+    let diagnostic: Value =
+        serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(diagnostic["code"], "invalid_edit");
+    assert_eq!(diagnostic["edit_index"], 0);
+    assert_eq!(diagnostic["current_revision"], 1);
+    assert!(
+        diagnostic["message"]
+            .to_string()
+            .contains("cutouts must not touch or overlap"),
+        "{diagnostic}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), baseline);
+    session.close();
+
+    let preview = Command::new(BIN)
+        .arg("import")
+        .arg(&project)
+        .args(["1", "svg"])
+        .arg(&bad)
+        .arg("--preview")
+        .output()
+        .unwrap();
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview = report::read(serde_json::from_slice(&preview.stdout).unwrap());
+    assert_eq!(preview["ready"], false, "{preview}");
+    assert!(
+        preview["preview"]
+            .to_string()
+            .contains("cutouts must not touch or overlap"),
+        "{preview}"
+    );
+
+    let failed = Command::new(BIN)
+        .arg("import")
+        .arg(&project)
+        .args(["1", "svg"])
+        .arg(&bad)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("import_blocked"),
+        "{}",
+        String::from_utf8_lossy(&failed.stderr)
+    );
+    assert_eq!(fs::read(&project).unwrap(), baseline);
+
+    let batch = cases.dir.join("invalid-profile.json");
+    fs::write(&batch, edits.to_string()).unwrap();
+    let failed = Command::new(BIN)
+        .arg("apply")
+        .arg(&project)
+        .args(["1"])
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(stderr.contains("invalid_edit"), "{stderr}");
+    assert!(
+        stderr.contains("cutouts must not touch or overlap"),
+        "{stderr}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), baseline);
+    assert_eq!(
+        cases.engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        1
+    );
 }
