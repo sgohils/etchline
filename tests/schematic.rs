@@ -1004,6 +1004,25 @@ fn sheet_ports_report_net_and_direction_mismatches() {
             .iter()
             .any(|code| code == "sheet_port_direction_mismatch")
     );
+    let root_export = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"schematic","sheet":"root"}),
+        )
+        .unwrap();
+    let root_svg = fs::read_to_string(root_export["svg"].as_str().unwrap()).unwrap();
+    assert!(root_svg.contains("SUPPLY"));
+    assert!(root_svg.contains("VBUS"));
+    assert!(root_svg.contains("output"));
+    let child_export = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"schematic","sheet":"power"}),
+        )
+        .unwrap();
+    let child_svg = fs::read_to_string(child_export["svg"].as_str().unwrap()).unwrap();
+    assert!(child_svg.contains("SUPPLY"));
+    assert!(child_svg.contains("input"));
 
     apply(
         &engine,

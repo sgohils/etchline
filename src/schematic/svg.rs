@@ -762,6 +762,21 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
         bounds.include(draw.bounds.max);
         artwork.push_str(&draw.xml);
     }
+    let port_bounds = bounds.unwrap_or_else(|| Bounds::at([0, 0]));
+    if let Some(ports) = sheet.data.ports.get(&sheet.id) {
+        for (index, (name, port)) in ports.iter().enumerate() {
+            let x = port_bounds.max[0] + 52;
+            let y = port_bounds.min[1] + 24 + index as i32 * 28;
+            let label = format!("{name} · {} · {}", direction_name(port.direction), port.net);
+            let mut drawing = Drawing::new([x - 40, y], false);
+            drawing.line([x - 40, y], [x - 8, y], NET);
+            drawing.text([x, y + 4], &label, 12, 1, NET, "sheet-port");
+            let current = bounds.get_or_insert(drawing.bounds);
+            current.include(drawing.bounds.min);
+            current.include(drawing.bounds.max);
+            artwork.push_str(&drawing.xml);
+        }
+    }
     let Bounds {
         min: [x, y],
         max: [right, bottom],
@@ -785,7 +800,7 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
             result,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {width} {height}" width="{width}" height="{height}" role="img" aria-label="Etchline schematic">
 <rect x="{left}" y="{top}" width="{width}" height="{height}" fill="{PAPER}"/>
-<style>.sheet-title,.reference{{font-weight:700}}.pin-number{{fill:#506776}}.wire{{stroke-width:2}}</style>
+<style>.sheet-title,.reference{{font-weight:700}}.pin-number{{fill:#506776}}.wire{{stroke-width:2}}.sheet-port{{font-weight:700}}</style>
 <line x1="{x}" y1="{rule_y}" x2="{header_right}" y2="{rule_y}" stroke="#c9d5da"/>
 <g font-family="Consolas,monospace" stroke-width="1.65" stroke-linecap="round">
 {}{}</g>
@@ -794,6 +809,14 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
         )
         .expect("writing schematic SVG to a string");
     result
+}
+
+fn direction_name(direction: super::PortDirection) -> &'static str {
+    match direction {
+        super::PortDirection::Input => "input",
+        super::PortDirection::Output => "output",
+        super::PortDirection::Bidirectional => "bidirectional",
+    }
 }
 
 pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
