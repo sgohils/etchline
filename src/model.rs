@@ -580,6 +580,13 @@ pub enum Edit {
         id: String,
     },
     GenerateSilkRefs,
+    AddRoundedCutout {
+        center: [f64; 2],
+        width: f64,
+        length: Option<f64>,
+        #[serde(default)]
+        rotation: f64,
+    },
     BoardSlot {
         id: String,
         slot: crate::pad_geometry::SlotInput,
@@ -876,6 +883,25 @@ pub(crate) fn edit_with_report(
             board.outline = Some(profile.bounds());
             board.profile =
                 (profile.outer_segments.is_some() || !profile.rectangle()).then_some(profile);
+        }
+        Edit::AddRoundedCutout {
+            center,
+            width,
+            length,
+            rotation,
+        } => {
+            let profile = if let Some(profile) = &board.profile {
+                profile.clone()
+            } else {
+                let rect = board.outline.ok_or("rounded cutout requires an outline")?;
+                let [x, y] = rect.min;
+                let [u, v] = rect.max;
+                crate::profile::Profile::new(
+                    vec![[x, y], [u, y], [u, v], [x, v], [x, y]],
+                    Vec::new(),
+                )?
+            };
+            board.profile = Some(profile.with_rounded_cutout(center, width, length, rotation)?);
         }
         Edit::BoardSlot { id, slot } => {
             let slot = slot.resolve()?;

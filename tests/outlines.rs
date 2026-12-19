@@ -943,3 +943,82 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
     assert_eq!(fs::read(&project).unwrap(), before);
     mcp.close();
 }
+
+#[test]
+fn rounded_cutout_edit_appends_exact_circles_and_capsules() {
+    let cases = Cases::new("rounded-cutouts");
+    let project = cases.dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    let first = session
+        .tool(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"add_rounded_cutout","center":[5,5],"width":2}
+            ]}),
+        )
+        .0;
+    assert_eq!(first["revision"], 1);
+    let batch = cases.dir.join("capsule.json");
+    fs::write(
+        &batch,
+        br#"[{"op":"add_rounded_cutout","center":[14,12],"width":2,"length":6,"rotation":90}]"#,
+    )
+    .unwrap();
+    let output = Command::new(BIN)
+        .arg("apply")
+        .arg(&project)
+        .arg("1")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let profile = |session: &mut mcp::Session, revision| {
+        report::read(
+            session
+                .tool("inspect", json!({"view":"profile","revision":revision}))
+                .0,
+        )
+    };
+    let before_cutouts = profile(&mut session, 1);
+    let after_cutouts = profile(&mut session, 2);
+    assert_eq!(before_cutouts["arc_count"], 2);
+    assert_eq!(after_cutouts["arc_count"], 4);
+    assert_eq!(
+        after_cutouts["cutout_segments_um"]["0"],
+        before_cutouts["cutout_segments_um"]["0"]
+    );
+    assert_eq!(
+        after_cutouts["cutout_segments_um"]["1"],
+        json!([
+            {"type":"line","start":[15000,10000],"end":[15000,14000]},
+            {"type":"arc","start":[15000,14000],"mid":[14000,15000],"end":[13000,14000]},
+            {"type":"line","start":[13000,14000],"end":[13000,10000]},
+            {"type":"arc","start":[13000,10000],"mid":[14000,9000],"end":[15000,10000]}
+        ])
+    );
+    let baseline = fs::read(&project).unwrap();
+    for (center, width, length, error) in [
+        ([5, 5], 2, 2, "touch or overlap"),
+        ([1, 1], 4, 4, "strictly inside"),
+        ([10, 10], 4, 2, "at least its width"),
+    ] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({
+                "name":"apply","arguments":{"revision":2,"edits":[
+                    {"op":"add_rounded_cutout","center":center,"width":width,"length":length}
+                ]}
+            }),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(reply.to_string().contains(error), "{reply}");
+        assert_eq!(fs::read(&project).unwrap(), baseline);
+    }
+    session.close();
+}

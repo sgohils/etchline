@@ -166,6 +166,7 @@ fn full_tools() -> Value {
             &["id","text","at","side","rotation","height","width"]),
         edit("delete_silk",json!({"id":text}), &["id"]),
         edit("generate_silk_refs",json!({}), &[]),
+        edit("add_rounded_cutout",json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}), &["center","width"]),
         edit("board_slot",json!({"id":name,"slot":slot}), &["id","slot"]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
@@ -423,7 +424,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({
-            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour. Use outer_segments to list the outer contour as connected line ({type,start,end}) and circular arc ({type,start,mid,end}) segments in order; each arc retains its exact ordered start, midpoint and end. The server tessellates arcs once for routing, DRC, pours, PNG previews and solid meshes, targeting 10 um chord error with at most 512 chords per arc. Add an ordered segment loop for each curved opening with cutout_segments. SVG preserves native arc commands. Gerber retains arcs with centers exactly encodable in the Gerber coordinate grid. KiCad Edge.Cuts round-trips circular outer arcs. Experimental STEP rejects native board-edge arcs with an explicit diagnostic.",
+            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour. Use outer_segments to list the outer contour as connected line ({type,start,end}) and circular arc ({type,start,mid,end}) segments in order; each arc retains its exact ordered start, midpoint and end. The server tessellates arcs once for routing, DRC, pours, PNG previews and solid meshes, targeting 10 um chord error with at most 512 chords per arc. Add an ordered segment loop for each curved opening with cutout_segments or use the add_rounded_cutout edit for a circle or capsule. SVG preserves native arc commands. Gerber retains arcs with centers exactly encodable in the Gerber coordinate grid. KiCad Edge.Cuts round-trips circular outer arcs. Experimental STEP rejects native board-edge arcs with an explicit diagnostic.",
             "inspect":{"view":"profile"},
             "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]},
             "arc_example":{"revision":0,"edits":[{"op":"board_profile","outer_segments":[

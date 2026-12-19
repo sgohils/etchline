@@ -199,8 +199,12 @@ impl Profile {
             contour.push(contour[0]);
             contour
         };
+        let mut exact: BTreeMap<_, _> = self
+            .cutout_segments
+            .into_iter()
+            .map(|(index, segments)| (self.cutouts[index].clone(), segments))
+            .collect();
         let mut cutouts: Vec<_> = self.cutouts.into_iter().map(close).collect();
-        let mut exact = BTreeMap::new();
         for segments in curved {
             let derived = close(tessellate(&segments)?);
             exact.insert(validate(derived.clone())?, segments);
@@ -215,6 +219,80 @@ impl Profile {
             }
         }
         Ok(profile)
+    }
+
+    pub(crate) fn with_rounded_cutout(
+        self,
+        center: [f64; 2],
+        width: f64,
+        length: Option<f64>,
+        rotation: f64,
+    ) -> Result<Self> {
+        let center = point(center)?;
+        let angle = crate::pad_geometry::angle(rotation)?;
+        let width = crate::model::size(width)?;
+        let length = length.map(crate::model::size).transpose()?.unwrap_or(width);
+        if length < width {
+            return Err("rounded cutout length must be at least its width".into());
+        }
+        let radius = f64::from(width) / 2.0;
+        let half_run = f64::from(length - width) / 2.0;
+        let at = |local| -> Result<Point> {
+            let rotated = crate::pad_geometry::rotated(local, angle);
+            point(std::array::from_fn(|i| {
+                (rotated[i] + f64::from(center[i])) / 1000.0
+            }))
+            .map_err(|error| format!("rounded cutout control point: {error}").into())
+        };
+        let segments = if length == width {
+            // A circle has no preferred orientation. Cardinal control points
+            // keep its representation independent of the rotation.
+            let circle_point = |delta: [f64; 2]| {
+                point(std::array::from_fn(|i| {
+                    (delta[i] + f64::from(center[i])) / 1000.0
+                }))
+            };
+            let left = circle_point([-radius, 0.0])?;
+            let right = circle_point([radius, 0.0])?;
+            vec![
+                Segment::Arc {
+                    start: left,
+                    mid: circle_point([0.0, -radius])?,
+                    end: right,
+                },
+                Segment::Arc {
+                    start: right,
+                    mid: circle_point([0.0, radius])?,
+                    end: left,
+                },
+            ]
+        } else {
+            let upper_left = at([-half_run, -radius])?;
+            let upper_right = at([half_run, -radius])?;
+            let lower_left = at([-half_run, radius])?;
+            let lower_right = at([half_run, radius])?;
+            vec![
+                Segment::Line {
+                    start: upper_left,
+                    end: upper_right,
+                },
+                Segment::Arc {
+                    start: upper_right,
+                    mid: at([half_run + radius, 0.0])?,
+                    end: lower_right,
+                },
+                Segment::Line {
+                    start: lower_right,
+                    end: lower_left,
+                },
+                Segment::Arc {
+                    start: lower_left,
+                    mid: at([-half_run - radius, 0.0])?,
+                    end: upper_left,
+                },
+            ]
+        };
+        self.with_curved_cutouts(vec![segments])
     }
 
     pub fn contours(&self) -> impl Iterator<Item = &[Point]> {

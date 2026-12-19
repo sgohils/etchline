@@ -44,6 +44,8 @@ Ask `inspect PROJECT --help-topic board_profile` for an example. MCP `inspect` w
 
 The Gerber, PNG, SVG, and mesh writers share the rounded-rectangle contour at micrometer resolution. Router and DRC distance checks use the analytic shape. Ask `inspect PROJECT --help-topic board_profile` or `inspect PROJECT --help-topic pad_geometry` for examples. MCP `inspect` views `profile` and `pads` write reports with native coordinates, placed land geometry, and slot centerline endpoints.
 
+Use an `add_rounded_cutout` edit with `center` and `width` to add a circular opening to the current profile. For a capsule, add an end-to-end `length` greater than the width and optionally a clockwise `rotation` in degrees. Both forms must fit the native micrometer grid exactly. For example, `{"op":"add_rounded_cutout","center":[14,12],"width":2,"length":6,"rotation":90}` adds a vertical capsule to the selected board revision. Existing cutouts are retained, and the batch fails if the new opening touches the outline or another cutout.
+
 Gerber `outline.gbr` writes supported outer arcs using multi-quadrant circular interpolation. The exporter uses the Gerber 4.6 millimeter format, so exact center offsets must fit the nanometer coordinate grid and the format's field width. Polygonal cutouts continue using linear interpolation. Circular cutouts follow the same exact center rules as the exterior. [Ucamco Gerber Layer Format Specification](https://www.ucamco.com/files/downloads/file_en/456/gerber-layer-format-specification-revision-2023-08_en.pdf#page=83).
 
 ## Verification
