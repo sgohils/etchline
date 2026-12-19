@@ -471,22 +471,52 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
     edits.push(
         json!({"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top",
-        "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid","clearance":0.6}),
+        "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],
+        "cutouts":[[[2,8],[4,8],[4,10],[2,10]]],"connection":"solid","clearance":0.6}),
     );
     let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
     assert_eq!(applied["revision"], 1, "{applied}");
+    let (help, _) = session.tool("inspect", json!({"topic":"edit:copper_pour"}));
+    assert_eq!(
+        help["help"]["schema"]["properties"]["cutouts"]["type"],
+        "array"
+    );
     let archive: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(archive["format"], 5);
     assert_eq!(
         archive["revisions"][1]["board"]["pours"]["ground-plane"]["layer"],
         "top"
     );
+    let old_format = run.dir.join("pour-cutout-format4.etch");
+    let mut old_archive = archive.clone();
+    old_archive["format"] = json!(4);
+    fs::write(&old_format, serde_json::to_vec(&old_archive).unwrap()).unwrap();
+    let unsupported = Process::new(BIN)
+        .args([
+            "inspect",
+            old_format.to_str().unwrap(),
+            "1",
+            run.dir.join("old-format-report").to_str().unwrap(),
+            "--pour",
+        ])
+        .output()
+        .unwrap();
+    assert!(!unsupported.status.success());
+    assert!(
+        String::from_utf8_lossy(&unsupported.stderr)
+            .contains("polygonal copper pour cutouts require Etchline project format 5")
+    );
     assert_eq!(applied["pour"]["failure"], Value::Null, "{applied}");
 
-    let (mcp_archive, gerber, _, board) = preview_and_fab(&mut session, 1, Side::Top, true);
+    let (mcp_archive, gerber, png, board) = preview_and_fab(&mut session, 1, Side::Top, true);
     let polygon_pour = &board.pours["ground-plane"];
     assert_eq!(polygon_pour.id.as_deref(), Some("ground-plane"));
     assert!(polygon_pour.polygon.is_some());
+    assert_eq!(polygon_pour.cutouts.len(), 1);
     assert!(gerber_at(&gerber.regions, 5000.0, 5000.5));
+    assert!(!gerber_at(&gerber.regions, 3000.0, 9000.5));
+    assert_eq!(pixel(&png, &board, Side::Top, [5000, 5000]), [225, 161, 83]);
+    assert_eq!(pixel(&png, &board, Side::Top, [3000, 9000]), [26, 52, 51]);
     assert!(!gerber_at(&gerber.regions, 10000.0, 10000.5));
 
     let svg = session
@@ -494,6 +524,18 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         .0;
     let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
     assert!(svg.contains("data-item=\"pour\""));
+    assert!(svg.contains("fill-rule=\"evenodd\""));
+    let (unsupported_kicad, _) = session.request(
+        "tools/call",
+        json!({"name":"export","arguments":{"revision":1,"format":"kicad_pcb"}}),
+    );
+    assert_eq!(unsupported_kicad["isError"], true);
+    assert!(
+        unsupported_kicad["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cannot preserve copper zone ground-plane cutouts")
+    );
 
     let before = fs::read(&project).unwrap();
     let (rejected, _) = session.request(
@@ -505,6 +547,29 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
     );
     assert_eq!(rejected["isError"], true, "{rejected}");
     assert_eq!(fs::read(&project).unwrap(), before);
+    for cutout in [
+        json!([[[20, 20], [22, 20], [22, 22], [20, 22]]]),
+        json!([[[1, 8], [3, 8], [3, 10], [1, 10]]]),
+        json!([
+            [[2, 8], [4, 8], [4, 10], [2, 10]],
+            [[3, 9], [5, 9], [5, 11], [3, 11]]
+        ]),
+        json!([
+            [[2, 8], [6, 8], [6, 12], [2, 12]],
+            [[3, 9], [5, 9], [5, 11], [3, 11]]
+        ]),
+    ] {
+        let (rejected, _) = session.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":1,"edits":[
+                {"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top",
+                    "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],
+                    "cutouts":cutout,"connection":"solid"}
+            ]}}),
+        );
+        assert_eq!(rejected["isError"], true, "{rejected}");
+        assert_eq!(fs::read(&project).unwrap(), before);
+    }
     let (rejected, _) = session.request(
         "tools/call",
         json!({"name":"apply","arguments":{"revision":1,"edits":[
@@ -544,6 +609,24 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         .output()
         .unwrap();
     assert!(!rejected.status.success());
+    assert_eq!(fs::read(&cli_project).unwrap(), cli_before);
+    let bad_cutouts = run.dir.join("bad-cutout-edits.json");
+    fs::write(
+        &bad_cutouts,
+        br#"[{"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top","polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"cutouts":[[[1,8],[3,8],[3,10],[1,10]]],"connection":"solid"}]"#,
+    )
+    .unwrap();
+    let rejected = Process::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            bad_cutouts.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("strictly inside"));
     assert_eq!(fs::read(&cli_project).unwrap(), cli_before);
     let cli_export = cli(
         BIN,

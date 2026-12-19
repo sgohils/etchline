@@ -47,6 +47,9 @@ fn write_zone(
     board: &Board,
     nets: &BTreeMap<&str, usize>,
 ) -> Result<()> {
+    if !pour.cutouts.is_empty() {
+        return Err(format!("KiCad export cannot preserve copper zone {id} cutouts").into());
+    }
     let net = nets
         .get(pour.net.as_str())
         .ok_or("copper zone net is not declared")?;

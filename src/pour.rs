@@ -34,6 +34,15 @@ fn is_zero_priority(priority: &i32) -> bool {
     *priority == 0
 }
 
+fn close_contour(mut contour: Contour) -> Contour {
+    if contour.first() != contour.last()
+        && let Some(&first) = contour.first()
+    {
+        contour.push(first);
+    }
+    contour
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -46,6 +55,8 @@ pub struct Pour {
     pub bounds: Rect,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cutouts: Vec<Vec<Point>>,
     #[serde(default, skip_serializing_if = "is_zero_priority")]
     pub priority: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -66,6 +77,8 @@ pub struct PourEdit {
     min: Option<[f64; 2]>,
     max: Option<[f64; 2]>,
     polygon: Option<Vec<[f64; 2]>>,
+    #[serde(default)]
+    cutouts: Vec<Vec<[f64; 2]>>,
     #[serde(default)]
     priority: i32,
     clearance: Option<f64>,
@@ -104,6 +117,23 @@ impl PourEdit {
             }
             _ => return Err("set either min/max bounds or a polygon contour".into()),
         };
+        let cutouts = self
+            .cutouts
+            .into_iter()
+            .map(|contour| {
+                crate::model::Polygon::from_mm(contour)
+                    .map(|polygon| close_contour(polygon.points().to_vec()))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let cutouts = if cutouts.is_empty() {
+            cutouts
+        } else {
+            if self.id.is_none() {
+                return Err("copper pour cutouts require a named pour id".into());
+            }
+            let outer = polygon.clone().unwrap_or_else(|| corners(bounds).to_vec());
+            crate::profile::Profile::new(close_contour(outer), cutouts)?.cutouts
+        };
         if let Some(id) = &self.id {
             crate::model::id(id)?;
         }
@@ -114,6 +144,7 @@ impl PourEdit {
             inner_layer_name,
             bounds,
             polygon,
+            cutouts,
             priority: self.priority,
             clearance_um: self.clearance.map(size).transpose()?,
             connection: self.connection,
@@ -180,6 +211,22 @@ impl Pour {
             );
             if bounds != self.bounds || self.id.is_none() {
                 return Err("saved polygonal pour has inconsistent bounds or no id".into());
+            }
+        }
+        if !self.cutouts.is_empty() {
+            if self.id.is_none() {
+                return Err("saved copper pour cutouts have no named pour id".into());
+            }
+            let outer = self
+                .polygon
+                .clone()
+                .unwrap_or_else(|| corners(self.bounds).to_vec());
+            let profile = crate::profile::Profile::new(
+                close_contour(outer),
+                self.cutouts.iter().cloned().map(close_contour).collect(),
+            )?;
+            if profile.cutouts != self.cutouts {
+                return Err("saved copper pour cutouts are not normalized".into());
             }
         }
         self.dimensions(board)?;
@@ -734,9 +781,23 @@ fn compute(
     let thermal = config.dimensions(board)?;
     let area_path = corners(area).to_vec();
     let domains = if let Some(polygon) = &config.polygon {
-        boolean([polygon], [&area_path], OverlayRule::Intersect)
+        let mut contours = vec![polygon.clone()];
+        contours.extend(
+            config
+                .cutouts
+                .iter()
+                .map(|cutout| close_contour(cutout.iter().rev().copied().collect())),
+        );
+        boolean(contours.iter(), [&area_path], OverlayRule::Intersect)
     } else {
-        vec![vec![area_path]]
+        let mut contours = vec![corners(area).to_vec()];
+        contours.extend(
+            config
+                .cutouts
+                .iter()
+                .map(|cutout| close_contour(cutout.iter().rev().copied().collect())),
+        );
+        boolean(contours.iter(), [&area_path], OverlayRule::Intersect)
     };
     if domains.is_empty() {
         return Err("polygonal pour does not intersect the board edge setback");
@@ -767,6 +828,12 @@ fn compute(
         )
         .map(|path| (None, Obstacle::new(path)))
         .collect();
+    hard.extend(
+        config
+            .cutouts
+            .iter()
+            .map(|cutout| (None, Obstacle::new(close_contour(cutout.clone())))),
+    );
     hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
         bore(config, item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));

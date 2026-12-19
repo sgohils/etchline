@@ -501,6 +501,7 @@ fn zone(
                 },
                 bounds,
                 polygon: Some(polygon.points().to_vec()),
+                cutouts: Vec::new(),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
                 connection,

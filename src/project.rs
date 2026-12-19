@@ -11,6 +11,7 @@ const TWO_LAYER_FORMAT: u32 = 1;
 const MULTILAYER_FORMAT: u32 = 2;
 const NATIVE_ARC_TRACK_FORMAT: u32 = 3;
 const INNER_COPPER_POUR_FORMAT: u32 = 4;
+const POLYGONAL_POUR_CUTOUT_FORMAT: u32 = 5;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -80,12 +81,19 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
+        let has_pour_cutouts = board
+            .pour
+            .iter()
+            .chain(board.pours.values())
+            .any(|pour| !pour.cutouts.is_empty());
         let has_inner_pours = board
             .pour
             .iter()
             .chain(board.pours.values())
             .any(|pour| pour.inner_layer_name.is_some());
-        if self.format >= INNER_COPPER_POUR_FORMAT || has_inner_pours {
+        if self.format >= POLYGONAL_POUR_CUTOUT_FORMAT || has_pour_cutouts {
+            self.format = POLYGONAL_POUR_CUTOUT_FORMAT;
+        } else if self.format >= INNER_COPPER_POUR_FORMAT || has_inner_pours {
             self.format = INNER_COPPER_POUR_FORMAT;
         } else if board.tracks.values().any(|track| track.arc.is_some()) {
             self.format = NATIVE_ARC_TRACK_FORMAT;
@@ -140,7 +148,17 @@ impl Project {
                 .chain(entry.board.pours.values())
                 .any(|pour| pour.inner_layer_name.is_some())
         });
-        selected.format = if has_inner_pours {
+        let has_pour_cutouts = selected.revisions.iter().any(|entry| {
+            entry
+                .board
+                .pour
+                .iter()
+                .chain(entry.board.pours.values())
+                .any(|pour| !pour.cutouts.is_empty())
+        });
+        selected.format = if has_pour_cutouts {
+            POLYGONAL_POUR_CUTOUT_FORMAT
+        } else if has_inner_pours {
             INNER_COPPER_POUR_FORMAT
         } else if has_arcs {
             NATIVE_ARC_TRACK_FORMAT
@@ -181,6 +199,7 @@ impl Project {
                 | MULTILAYER_FORMAT
                 | NATIVE_ARC_TRACK_FORMAT
                 | INNER_COPPER_POUR_FORMAT
+                | POLYGONAL_POUR_CUTOUT_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -205,6 +224,18 @@ impl Project {
             })
         {
             return Err("inner-layer copper pours require Etchline project format 4".into());
+        }
+        if project.format < POLYGONAL_POUR_CUTOUT_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .pour
+                    .iter()
+                    .chain(entry.board.pours.values())
+                    .any(|pour| !pour.cutouts.is_empty())
+            })
+        {
+            return Err("polygonal copper pour cutouts require Etchline project format 5".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
