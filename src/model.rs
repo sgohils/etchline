@@ -909,6 +909,16 @@ pub enum Edit {
         id: String,
         sheet: String,
     },
+    SchematicPort {
+        sheet: String,
+        name: String,
+        net: String,
+        direction: crate::schematic::PortDirection,
+    },
+    DeleteSchematicPort {
+        sheet: String,
+        name: String,
+    },
     DefineSymbol {
         id: String,
         name: String,
@@ -1298,6 +1308,15 @@ pub(crate) fn edit_with_report(
         Edit::DeleteSchematicSheet { id } => crate::schematic::delete_sheet(board, &id)?,
         Edit::AssignSymbolSheet { id, sheet } => {
             crate::schematic::assign_symbol_sheet(board, &id, &sheet)?
+        }
+        Edit::SchematicPort {
+            sheet,
+            name,
+            net,
+            direction,
+        } => crate::schematic::put_port(board, sheet, name, net, direction)?,
+        Edit::DeleteSchematicPort { sheet, name } => {
+            crate::schematic::delete_port(board, &sheet, &name)?
         }
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {

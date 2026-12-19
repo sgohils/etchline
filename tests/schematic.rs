@@ -962,6 +962,97 @@ fn revisioned_schematic_sheet_ownership_is_validated_and_cli_visible() {
 }
 
 #[test]
+fn sheet_ports_report_net_and_direction_mismatches() {
+    let run = Run::new("sheet-ports", false);
+    let project = run.root.join("ports.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"VBUS","pins":["C1.1","C1.2"]},
+            {"op":"connect_pins","net":"GND","pins":["C2.1","C2.2"]},
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
+            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"}
+        ]),
+    );
+    let inspect = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"erc"}))
+                .unwrap(),
+        )
+    };
+    let codes = |value: &Value| {
+        value["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|issue| issue["code"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        !codes(&inspect(1))
+            .iter()
+            .any(|code| code == "sheet_port_net_mismatch")
+    );
+    assert!(
+        !codes(&inspect(1))
+            .iter()
+            .any(|code| code == "sheet_port_direction_mismatch")
+    );
+
+    apply(
+        &engine,
+        1,
+        json!([{"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"GND","direction":"input"}]),
+    );
+    let all = inspect(2);
+    assert!(
+        codes(&all)
+            .iter()
+            .any(|code| code == "sheet_port_net_mismatch")
+    );
+    assert!(
+        !codes(&all)
+            .iter()
+            .any(|code| code == "sheet_port_direction_mismatch")
+    );
+    let selected = report(
+        &engine
+            .call(
+                "inspect",
+                json!({"revision":2,"view":"erc","sheet":"power"}),
+            )
+            .unwrap(),
+    );
+    assert!(
+        codes(&selected)
+            .iter()
+            .any(|code| code == "sheet_port_net_mismatch")
+    );
+
+    apply(
+        &engine,
+        2,
+        json!([{"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"GND","direction":"output"}]),
+    );
+    assert!(
+        codes(&inspect(3))
+            .iter()
+            .any(|code| code == "sheet_port_direction_mismatch")
+    );
+    let before = fs::read(&project).unwrap();
+    assert!(engine
+        .call("apply", json!({"revision":3,"edits":[{"op":"schematic_port","sheet":"unknown","name":"SUPPLY","net":"VBUS","direction":"input"}]}))
+        .is_err());
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+#[test]
 fn changed_assignments_require_route_resolution() {
     let run = Run::new("stale", false);
     let file = run.root.join("stale.etch");

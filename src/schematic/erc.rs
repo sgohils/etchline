@@ -110,6 +110,44 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
         }
     }
+    let mut ports = BTreeMap::<&str, Vec<(&str, &super::Port)>>::new();
+    for (sheet_id, entries) in &sheet.data.ports {
+        for (name, port) in entries {
+            ports.entry(name).or_default().push((sheet_id, port));
+        }
+    }
+    for (name, entries) in ports.into_iter().filter(|(_, entries)| entries.len() > 1) {
+        let relevant =
+            sheet.id == "all" || entries.iter().any(|(sheet_id, _)| *sheet_id == sheet.id);
+        if !relevant {
+            continue;
+        }
+        let endpoints: Vec<_> = entries
+            .iter()
+            .map(|(sheet_id, _)| format!("{sheet_id}/{name}"))
+            .collect();
+        if entries.iter().any(|(_, port)| port.net != entries[0].1.net) {
+            issues.push(
+                json!({"code":"sheet_port_net_mismatch","port":name,"ports":endpoints,
+                "nets":entries.iter().map(|(_, port)| &port.net).collect::<Vec<_>>() }),
+            );
+        }
+        let has_input = entries
+            .iter()
+            .any(|(_, port)| port.direction == super::PortDirection::Input);
+        let has_output = entries
+            .iter()
+            .any(|(_, port)| port.direction == super::PortDirection::Output);
+        let all_bidirectional = entries
+            .iter()
+            .all(|(_, port)| port.direction == super::PortDirection::Bidirectional);
+        if !all_bidirectional && !(has_input && has_output) {
+            issues.push(
+                json!({"code":"sheet_port_direction_mismatch","port":name,"ports":endpoints,
+                "directions":entries.iter().map(|(_, port)| port.direction).collect::<Vec<_>>() }),
+            );
+        }
+    }
     Checks {
         issues,
         unknown,
@@ -143,6 +181,11 @@ pub(super) fn report(
             "saved":sheet.data.sheets,
             "symbol_ownership":sheet.data.symbol_sheets
         });
+        result["ports"] = if sheet.id == "all" {
+            json!(sheet.data.ports)
+        } else {
+            json!({sheet.id.clone():sheet.data.ports.get(&sheet.id).cloned().unwrap_or_default()})
+        };
         result["label_positions"] = json!(sheet.labels);
         result["no_connects"] = json!(sheet.no_connects);
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);

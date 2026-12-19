@@ -317,6 +317,8 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         "rename_schematic_sheet",
         "delete_schematic_sheet",
         "assign_symbol_sheet",
+        "schematic_port",
+        "delete_schematic_port",
     ] {
         assert!(
             variants
@@ -330,6 +332,13 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         .tool("inspect", json!({"topic":"edit:add_schematic_sheet"}))
         .0;
     assert!(sheet_help["help"]["schema"]["properties"]["name"].is_object());
+    let port_help = session
+        .tool("inspect", json!({"topic":"edit:schematic_port"}))
+        .0;
+    assert_eq!(
+        port_help["help"]["schema"]["properties"]["direction"]["enum"],
+        json!(["input", "output", "bidirectional"])
+    );
     let import = session.tool("inspect", json!({"topic":"import:kicad"})).0;
     assert_eq!(
         import["help"]["schema"],

@@ -21,6 +21,23 @@ pub struct Schematic {
     sheets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     symbol_sheets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    ports: BTreeMap<String, BTreeMap<String, Port>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortDirection {
+    Input,
+    Output,
+    Bidirectional,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Port {
+    net: String,
+    direction: PortDirection,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -199,6 +216,15 @@ impl Schematic {
                 return Err(format!("unknown assigned schematic sheet {sheet:?}").into());
             }
         }
+        for (sheet, ports) in &self.ports {
+            if sheet != "root" && !self.sheets.contains_key(sheet) {
+                return Err(format!("unknown port sheet {sheet:?} in saved project").into());
+            }
+            for (name, port) in ports {
+                id(name)?;
+                board.require_net(&port.net)?;
+            }
+        }
         Ok(())
     }
 }
@@ -273,6 +299,42 @@ pub(crate) fn assign_symbol_sheet(board: &mut Board, reference: &str, sheet: &st
             .schematic
             .symbol_sheets
             .insert(reference.into(), sheet.into());
+    }
+    Ok(())
+}
+
+pub(crate) fn put_port(
+    board: &mut Board,
+    sheet: String,
+    name: String,
+    net: String,
+    direction: PortDirection,
+) -> Result<()> {
+    if sheet != "root" && !board.schematic.sheets.contains_key(&sheet) {
+        return Err(format!("unknown schematic sheet {sheet:?}").into());
+    }
+    id(&name)?;
+    board.require_net(&net)?;
+    board
+        .schematic
+        .ports
+        .entry(sheet)
+        .or_default()
+        .insert(name, Port { net, direction });
+    Ok(())
+}
+
+pub(crate) fn delete_port(board: &mut Board, sheet: &str, name: &str) -> Result<()> {
+    let ports = board
+        .schematic
+        .ports
+        .get_mut(sheet)
+        .ok_or_else(|| format!("unknown schematic sheet {sheet:?}"))?;
+    if ports.remove(name).is_none() {
+        return Err(format!("unknown schematic port {sheet}/{name}").into());
+    }
+    if ports.is_empty() {
+        board.schematic.ports.remove(sheet);
     }
     Ok(())
 }
