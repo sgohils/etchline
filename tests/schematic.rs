@@ -1229,6 +1229,38 @@ fn cli_can_create_and_inspect_nested_schematic_sheets() {
 }
 
 #[test]
+fn schematic_reports_power_output_conflicts_with_logic_outputs() {
+    let run = Run::new("mixed-driver-erc", false);
+    let project = run.root.join("mixed-driver.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-TEST","revision":1,"description":"ERC test","source":"test",
+              "pads":{"1":{"at":[0,0],"diameter":1},"2":{"at":[2,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-TEST","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Mixed drivers","pins":[
+                {"number":"1","pad":"1","label":"OUT","at":[-80,0],"kind":"output"},
+                {"number":"2","pad":"2","label":"PWR_OUT","at":[80,0],"kind":"power_out"}
+            ]},
+            {"op":"connect_pins","net":"DRIVEN","pins":["U1.1","U1.2"]}
+        ]),
+    );
+
+    let reply = engine
+        .call("inspect", json!({"revision":1,"view":"erc"}))
+        .unwrap();
+    let issues = report(&reply)["issues"].as_array().unwrap().clone();
+    assert!(issues.iter().any(|issue| {
+        issue["code"] == "pin_direction_conflict"
+            && issue["net"] == "DRIVEN"
+            && issue["pins"] == json!(["U1.1", "U1.2"])
+            && issue["directions"] == json!(["output", "power_out"])
+    }));
+}
+
+#[test]
 fn power_flags_and_power_outputs_resolve_power_input_erc() {
     let run = Run::new("power-erc", false);
     let project = run.root.join("power.etch");
