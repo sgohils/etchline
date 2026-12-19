@@ -79,7 +79,7 @@ Step 172 also needs a net-identity decision. Sheet ports currently point to boar
 | Add a resolved binding layer | Keep sheet-local names and resolve a shared electrical identity for routing, DRC, fabrication, and reports. | Preserves local names, but every net consumer must use the resolver and reports must distinguish local from resolved names. |
 | Require identical global names | Keep current behavior and reject or diagnose mismatched parent/child names. | No model migration; does not provide distinct local net names across sheets. |
 
-Step 172 stays blocked until the maintainer selects a behavior. Hierarchical sheet instance work in step 173 depends on this choice; unrelated phases may proceed.
+**Selected:** Add a resolved binding layer. Preserve sheet-local names while resolving parent/child ports to one electrical identity. Step 172 is unblocked; instance work in step 173 depends on its completed resolver and consumer integration.
 
 Leave license and copyright unchanged. Do not add a license file without the maintainer's SPDX identifier and copyright line.
 
@@ -123,8 +123,8 @@ These steps are prerequisites discovered while reviewing polygon-land and scoped
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 186 | `refactor(geometry): borrow copper land data` | 161 | Change land-dependent `Copper` APIs and consumers to borrow or clone geometry rather than relying on value copies; preserve current land variants, serialization, and byte output. Test legacy geometry, project revision replay, and deterministic exports. |
-| 187 | `fix(drc): detect pair branches across via layers` | 151 | Count track degree across copper layers only at same-net via locations and within each via's stackup span; retain separate same-coordinate copper when no via connects it. Test branch-through-via, excluded layers, disjoint blind spans, and CLI/MCP parity. |
+| 186 | `refactor(geometry): borrow copper land data` | 161 | **Complete in `5516901`.** Copper geometry APIs and consumers borrow values; existing serialized lands and geometry output remain unchanged. |
+| 187 | `fix(drc): detect pair branches across via layers` | 151 | **Complete in `ee0fe79`.** Branch degree aggregates only across each same-net via's span; same-coordinate copper without a connecting via remains separate. CLI/MCP tests cover via branches, excluded layers, and disjoint blind spans. |
 | 188 | `feat(model): store backward-compatible keepout restrictions` | Existing polygonal keepouts | Add revisioned per-class restriction settings while preserving legacy rectangle/polygon encoding and treating old records as all-copper restrictions. Test old fixtures, new serialization, revision replay, malformed values, and rollback. |
 | 189 | `feat(keepout): apply scoped copper restrictions` | 188 | Enforce track, via, and pad restrictions in shared DRC and routing checks; legacy records retain current all-copper behavior. Test each restriction, route rollback, and legacy project loading. |
 | 190 | `feat(keepout): apply scoped pour and placement restrictions` | 188 | Enforce pour restrictions in fill resolution and placement restrictions against component courtyards. Test each consumer, polygon topology, deterministic fills, and atomic placement rejection. |
