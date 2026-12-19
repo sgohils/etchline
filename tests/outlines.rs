@@ -601,7 +601,63 @@ fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
         .0;
     assert!(Path::new(mesh["glb"].as_str().unwrap()).is_file());
 
-    for format in ["fab", "kicad_pcb", "step"] {
+    let fab = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    let mut zip =
+        zip::ZipArchive::new(fs::File::open(fab["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let parsed =
+        gerber_parser::parse(std::io::BufReader::new(zip.by_name("outline.gbr").unwrap())).unwrap();
+    use gerber_parser::gerber_types::{
+        Command as Gerber, DCode, FunctionCode, GCode, InterpolationMode, Operation,
+    };
+    assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+    let arcs: Vec<_> = parsed
+        .commands()
+        .iter()
+        .filter_map(|command| {
+            let Gerber::FunctionCode(FunctionCode::DCode(DCode::Operation(
+                Operation::Interpolate(Some(end), Some(offset)),
+            ))) = command
+            else {
+                return None;
+            };
+            Some((
+                f64::from(end.x.unwrap()),
+                f64::from(end.y.unwrap()),
+                f64::from(offset.x.unwrap()),
+                f64::from(offset.y.unwrap()),
+            ))
+        })
+        .collect();
+    assert_eq!(arcs, [(10.0, 5.0, 5.0, 0.0)]);
+    assert!(
+        parsed
+            .commands()
+            .contains(&&Gerber::FunctionCode(FunctionCode::GCode(
+                GCode::InterpolationMode(InterpolationMode::ClockwiseCircular),
+            )))
+    );
+    let cli_fab = Command::new(BIN)
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .arg(cases.dir.join("cli-fab"))
+        .arg("--fab")
+        .output()
+        .unwrap();
+    assert!(
+        cli_fab.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_fab.stderr)
+    );
+    let cli_fab: Value = serde_json::from_slice(&cli_fab.stdout).unwrap();
+    assert_eq!(
+        fs::read(fab["zip"].as_str().unwrap()).unwrap(),
+        fs::read(cli_fab["zip"].as_str().unwrap()).unwrap()
+    );
+
+    for format in ["kicad_pcb", "step"] {
         let mut args = json!({"revision":1,"format":format});
         if format == "step" {
             args["experimental"] = json!(true);
@@ -615,10 +671,29 @@ fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
     invalid[0]["outer_segments"][0]["mid"] = json!([5, 5]);
     let (reply, _) = session.request(
         "tools/call",
-        json!({"name":"apply","arguments":{"revision":1,"edits":invalid}}),
+        json!({"name":"apply","arguments":{"revision":1,"edits":invalid.clone()}}),
     );
     assert_eq!(reply["isError"], true, "{reply}");
     assert!(reply.to_string().contains("non-collinear"), "{reply}");
     assert_eq!(fs::read(&project).unwrap(), before);
+    invalid[0]["outer_segments"][0]["mid"] = json!([4, -2]);
+    assert_eq!(
+        session
+            .tool("apply", json!({"revision":1,"edits":invalid}))
+            .0["revision"],
+        2
+    );
+    let artifacts = cases.dir.join("unsupported-fab");
+    let failed = Command::new(BIN)
+        .arg("export")
+        .arg(&project)
+        .arg("2")
+        .arg(&artifacts)
+        .arg("--fab")
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("cannot be faithfully quantized"));
+    assert!(!artifacts.exists() || fs::read_dir(artifacts).unwrap().next().is_none());
     session.close();
 }

@@ -1,8 +1,9 @@
 use super::{Frame, mm};
 use crate::apertures::Opening;
 use crate::geometry::{self, Copper, Item};
-use crate::model::{Board, Point, Rect, Side};
+use crate::model::{Board, Point, Rect, Result, Side};
 use crate::pour::Fill;
+use crate::profile::{Profile, Segment, circular_arc};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -66,13 +67,97 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
     write(frame, "Profile,NP", "Positive", &edges)
 }
 
-pub(super) fn polygonal_profile(profile: &crate::profile::Profile, frame: Frame) -> String {
+pub(super) fn polygonal_profile(profile: &Profile, frame: Frame) -> String {
     let edges: Vec<_> = profile
         .contours()
         .flat_map(crate::profile::edges)
         .map(|(a, b)| Stroke { a, b, width: 100 })
         .collect();
     write(frame, "Profile,NP", "Positive", &edges)
+}
+
+const GERBER_FIXED_MAX: u64 = 9_999_999_999;
+const ARC_CENTER_ERROR: &str =
+    "Gerber outline arc center cannot be faithfully quantized to the 4.6 coordinate format";
+
+// The native arc parameters are grid integers. Check center representability
+// separately so writing an artifact cannot change the persisted tessellation.
+fn center_offset_nm(start: Point, mid: Point, end: Point) -> Option<[i64; 2]> {
+    let offset = |point: Point| {
+        std::array::from_fn::<_, 2, _>(|i| i128::from(point[i]) - i128::from(start[i]))
+    };
+    let [mx, my] = offset(mid);
+    let [ex, ey] = offset(end);
+    let denominator = 2 * (mx * ey - my * ex);
+    if denominator == 0 {
+        return None;
+    }
+    let m2 = mx * mx + my * my;
+    let e2 = ex * ex + ey * ey;
+    let numerators = [m2 * ey - my * e2, mx * e2 - m2 * ex];
+    let mut center = [0; 2];
+    for (value, numerator) in center.iter_mut().zip(numerators) {
+        let numerator = numerator * 1000;
+        if numerator % denominator != 0 {
+            return None;
+        }
+        *value = i64::try_from(numerator / denominator).ok()?;
+    }
+    Some(center)
+}
+
+fn fixed_point(frame: Frame, point: Point) -> [i64; 2] {
+    frame.point(point).map(|um| um * 1000)
+}
+
+fn emit_move(output: &mut String, linear: &mut bool, frame: Frame, point: Point) {
+    if !*linear {
+        output.push_str("G01*\n");
+        *linear = true;
+    }
+    let [x, y] = fixed_point(frame, point);
+    writeln!(output, "X{x}Y{y}D02*").unwrap();
+}
+
+pub(super) fn arc_profile(profile: &Profile, frame: Frame) -> Result<String> {
+    let mut output = String::from(
+        "%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,Profile,NP*%\n%TF.FilePolarity,Positive*%\n%LPD*%\nG01*\n",
+    );
+    writeln!(output, "%ADD10C,{}*%", mm(100)).unwrap();
+    output.push_str("D10*\nG75*\n");
+    let mut linear = true;
+    for segment in profile.segments() {
+        match segment {
+            Segment::Line { start, end } => {
+                emit_move(&mut output, &mut linear, frame, start);
+                let [end_x, end_y] = fixed_point(frame, end);
+                writeln!(output, "X{end_x}Y{end_y}D01*").unwrap();
+            }
+            Segment::Arc { start, mid, end } => {
+                let arc = circular_arc(start, mid, end)?;
+                let offset = center_offset_nm(start, mid, end).ok_or(ARC_CENTER_ERROR)?;
+                let i = offset[0];
+                let j = offset[1].checked_neg().ok_or(ARC_CENTER_ERROR)?;
+                if i.unsigned_abs() > GERBER_FIXED_MAX || j.unsigned_abs() > GERBER_FIXED_MAX {
+                    return Err(ARC_CENTER_ERROR.into());
+                }
+                emit_move(&mut output, &mut linear, frame, start);
+                output.push_str(if arc.sweep > 0.0 { "G02*\n" } else { "G03*\n" });
+                linear = false;
+                let [end_x, end_y] = fixed_point(frame, end);
+                writeln!(output, "X{end_x}Y{end_y}I{i}J{j}D01*").unwrap();
+            }
+        }
+    }
+    for cutout in &profile.cutouts {
+        for (start, end) in crate::profile::edges(cutout) {
+            emit_move(&mut output, &mut linear, frame, start);
+            let [end_x, end_y] = fixed_point(frame, end);
+            writeln!(output, "X{end_x}Y{end_y}D01*").unwrap();
+        }
+    }
+    output.push_str("M02*\n");
+    Ok(output)
 }
 
 pub fn mask(board: &Board, frame: Frame, side: Side) -> String {

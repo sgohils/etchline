@@ -76,13 +76,6 @@ impl Bundle {
 
     pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
-        if board
-            .profile
-            .as_ref()
-            .is_some_and(crate::profile::Profile::has_arcs)
-        {
-            return Err("Gerber outline export does not support native board-edge arcs".into());
-        }
         let variant = assembly::Variant::select(board, options.variant)?;
         let stencil = options
             .stencil
@@ -120,16 +113,19 @@ impl Bundle {
                 "no_silkscreen_geometry",
             );
         }
+        let outline = match board.outline {
+            Some(outline) => Some(match board.profile.as_ref() {
+                Some(profile) if profile.has_arcs() => gerber::arc_profile(profile, frame)?,
+                Some(profile) => gerber::polygonal_profile(profile, frame),
+                None => gerber::profile(outline, frame),
+            }),
+            None => None,
+        };
         record(
             &mut files,
             &mut omitted,
             "outline.gbr",
-            board.outline.map(|outline| {
-                board.profile.as_ref().map_or_else(
-                    || gerber::profile(outline, frame),
-                    |profile| gerber::polygonal_profile(profile, frame),
-                )
-            }),
+            outline,
             "missing_board_outline",
         );
 
