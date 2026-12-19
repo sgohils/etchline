@@ -15,8 +15,10 @@ use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+static WORKSPACE_ID: AtomicUsize = AtomicUsize::new(0);
 const SVG: &str = "fixtures/imports/broader-board.svg";
 const DXF: &str = "fixtures/imports/broader-board.dxf";
 const CONNECTOR: &str = "fixtures/imports/broader-connector.kicad_mod";
@@ -30,8 +32,9 @@ struct Workspace {
 impl Workspace {
     fn new() -> Self {
         let selected = std::env::var_os("ETCHLINE_BROADER_DEMO_DIR");
+        let id = WORKSPACE_ID.fetch_add(1, Ordering::Relaxed);
         let path = selected.as_ref().map_or_else(
-            || std::env::temp_dir().join(format!("etchline-broader-{}", std::process::id())),
+            || std::env::temp_dir().join(format!("etchline-broader-{}-{id}", std::process::id())),
             PathBuf::from,
         );
         fs::create_dir(&path).expect("use a fresh verification directory");
@@ -476,6 +479,78 @@ fn broader_geometry_workflow() {
     println!(
         "Verified CLI parity, atomic failure, undo, historical export, and deterministic archives"
     );
+}
+
+#[test]
+fn polygon_land_exports_agree_across_previews_gerber_and_mesh() {
+    let workspace = Workspace::new();
+    let project = workspace.path.join("polygon.etch");
+    let paths = workspace.path.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &paths, None);
+    let applied = session
+        .tool(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]},
+                {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",
+                 "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,-1],[-1,-1],[-1,2],[-2,2]]}}}},
+                {"op":"place","id":"P1","part":"POLY","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+                {"op":"connect","net":"SIGNAL","pads":["P1.1"]}
+            ]}),
+        )
+        .0;
+    assert_eq!(applied["revision"], 1, "{applied}");
+
+    let preview = session.tool("export", json!({"revision":1})).0;
+    let svg = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    let fab = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    let glb = session
+        .tool("export", json!({"revision":1,"format":"glb"}))
+        .0;
+    assert_eq!(fab["check_status"], "pass", "{fab}");
+
+    let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
+    let board = model.board(1).unwrap();
+    let pad = &board.components["P1"].pads["1"];
+    let svg = String::from_utf8(artifact(&svg, "svg")).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let land = doc
+        .descendants()
+        .find(|node| node.attribute("data-item") == Some("P1.1"))
+        .unwrap();
+    assert_eq!(
+        readers::svg_points(land.attribute("d").unwrap())[0].len(),
+        6
+    );
+
+    let archive = readers::zip(&artifact(&fab, "zip"));
+    let (_, regions) = readers::gerber(&archive["copper-top.gbr"], board);
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].len(), 6);
+    let path = std::path::Path::new(glb["glb"].as_str().unwrap());
+    let mesh = glb::Glb::open(path);
+    mesh.bounds_mm("Board", [0.0, -0.8, 0.0], [20.0, 0.8, 12.0]);
+    assert!(pad.shape.as_ref().unwrap().polygon.is_some());
+
+    let png = File::open(preview["png"].as_str().unwrap()).unwrap();
+    let mut decoder = png::Decoder::new(BufReader::new(png)).read_info().unwrap();
+    let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+    let info = decoder.next_frame(&mut pixels).unwrap();
+    assert!(info.width > 0 && info.height > 0);
+    let scale = (1040.0 / 20_000.0_f64).min(0.045);
+    let board_width = (20_000.0 * scale).ceil() as usize;
+    let sample = |[x, y]: Point| {
+        let x = (f64::from(x) * scale).round() as usize + (info.width as usize - board_width) / 2;
+        let y = (f64::from(y) * scale).round() as usize + 24;
+        &pixels[(y * info.width as usize + x) * 3..][..3]
+    };
+    assert_eq!(sample([2500, 5500]), [247, 216, 151]);
+    assert_eq!(sample([5000, 6000]), [26, 52, 51]);
+    session.close();
 }
 
 #[test]

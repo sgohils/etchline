@@ -384,6 +384,18 @@ fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> 
         pad.b,
         [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2],
     ];
+    if let Some(land) = &pad.shape
+        && land.polygon.is_some()
+        && let contour = land.contour(pad.a)
+    {
+        points.extend(contour.windows(2).filter_map(|edge| {
+            let midpoint = [
+                (i64::from(edge[0][0]) + i64::from(edge[1][0])).div_euclid(2) as i32,
+                (i64::from(edge[0][1]) + i64::from(edge[1][1])).div_euclid(2) as i32,
+            ];
+            (land.signed_distance(pad.a, midpoint) <= 0.0).then_some(midpoint)
+        }));
+    }
     if let Some(slot) = pad.slot {
         let bore = slot.bore();
         let land = crate::geometry::pad_copper(pad);

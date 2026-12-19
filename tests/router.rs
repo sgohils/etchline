@@ -37,6 +37,51 @@ fn both_fixtures_route_cleanly_and_repeat_exactly() {
     }
 }
 
+#[test]
+fn polygon_pad_routes_and_clearance_uses_its_concave_contour() {
+    let mut board = board(
+        r#"[
+      {"op":"outline","min":[0,0],"max":[20,12]},
+      {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",
+        "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,-1],[-1,-1],[-1,2],[-2,2]]}}}},
+      {"op":"footprint","id":"ROUND","revision":1,"description":"Round land","source":"test",
+        "pads":{"1":{"at":[0,0],"diameter":1}}},
+      {"op":"place","id":"P1","part":"POLY","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+      {"op":"place","id":"P2","part":"ROUND","library_revision":1,"at":[16,5],"rotation":0,"side":"top"},
+      {"op":"place","id":"P3","part":"ROUND","library_revision":1,"at":[8,9],"rotation":0,"side":"top"},
+      {"op":"connect","net":"SIGNAL","pads":["P1.1","P2.1"]},
+      {"op":"connect","net":"OTHER","pads":["P3.1"]},
+      {"op":"track","id":"notch","net":"OTHER","side":"top","from":[5.8,6.8],"to":[6.2,6.8],"width":0.2}
+    ]"#,
+    );
+
+    let issues = geometry::check(&board);
+    assert!(
+        issues.iter().all(|issue| issue.code != "short"),
+        "a foreign track inside the polygon notch must remain clear: {issues:?}"
+    );
+    assert!(
+        router::route(&mut board, "route SIGNAL")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(geometry::check(&board).is_empty());
+    assert!(board.tracks.values().any(|track| track.net == "SIGNAL"));
+
+    change(
+        &mut board,
+        r#"{"op":"copper_pour","id":"signal-plane","net":"SIGNAL","layer":"top",
+          "polygon":[[1,1],[19,1],[19,11],[1,11]],"connection":"solid"}"#,
+    );
+    let fill = etchline::pour::fill(&board).unwrap();
+    assert_eq!(fill.failure, None);
+    assert_eq!(
+        fill.connected_pads,
+        ["P1.1".to_owned(), "P2.1".to_owned()].into()
+    );
+    assert!(geometry::check(&board).is_empty());
+}
+
 const TEST_BOARD: &str = r#"[
   {"op":"outline","min":[0,0],"max":[24,16]},
   {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,7],"rotation":0,"side":"top"},
