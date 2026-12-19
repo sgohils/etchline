@@ -87,11 +87,11 @@ pub struct Copper {
 }
 
 impl Copper {
-    pub fn layers_overlap(self, other: Self) -> bool {
+    pub fn layers_overlap(&self, other: &Self) -> bool {
         self.layers.intersects(other.layers)
     }
 
-    pub fn gap(self, other: Self) -> f64 {
+    pub fn gap(&self, other: &Self) -> f64 {
         if self.land.is_some() || other.land.is_some() {
             let (a, n) = self.core();
             let (b, m) = other.core();
@@ -100,7 +100,7 @@ impl Copper {
         segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
     }
 
-    pub fn near(self, other: Self, clearance: f64) -> bool {
+    pub fn near(&self, other: &Self, clearance: f64) -> bool {
         let limit = self.radius + other.radius + clearance;
         if self.land.is_some() || other.land.is_some() {
             let (a_min, a_max) = self.core_bounds();
@@ -113,7 +113,7 @@ impl Copper {
         })
     }
 
-    pub(crate) fn core(self) -> ([[f64; 2]; 4], usize) {
+    pub(crate) fn core(&self) -> ([[f64; 2]; 4], usize) {
         match self.land {
             Some(land) => (land.core(self.a), 4),
             None => {
@@ -123,7 +123,7 @@ impl Copper {
         }
     }
 
-    pub(crate) fn core_bounds(self) -> ([f64; 2], [f64; 2]) {
+    pub(crate) fn core_bounds(&self) -> ([f64; 2], [f64; 2]) {
         let (core, len) = self.core();
         core[..len]
             .iter()
@@ -136,14 +136,14 @@ impl Copper {
             })
     }
 
-    pub(crate) fn signed_distance(self, p: Point) -> f64 {
+    pub(crate) fn signed_distance(&self, p: Point) -> f64 {
         self.land.map_or_else(
             || point_distance(p, self.a, self.b) - self.radius,
             |land| land.signed_distance(self.a, p),
         )
     }
 
-    pub(crate) fn contour(self) -> Option<Vec<Point>> {
+    pub(crate) fn contour(&self) -> Option<Vec<Point>> {
         self.land.map(|land| land.contour(self.a))
     }
 }
@@ -331,7 +331,7 @@ pub(crate) fn edge_clearance(
         .contours()
         .flat_map(crate::profile::edges)
         .map(|(start, end)| {
-            copper.gap(Copper {
+            copper.gap(&Copper {
                 land: None,
                 a: start,
                 b: end,
@@ -354,7 +354,7 @@ pub(crate) fn clear_profile(
             .contours()
             .flat_map(crate::profile::edges)
             .all(|(a, b)| {
-                copper.gap(Copper {
+                copper.gap(&Copper {
                     land: None,
                     a,
                     b,
@@ -402,7 +402,7 @@ fn intersects_rectangle_keepout(copper: Copper, rect: Rect) -> bool {
         radius: 0.0,
         layers: LayerSet::All,
     };
-    copper.near(extent, CLEARANCE)
+    copper.near(&extent, CLEARANCE)
         && ([copper.a, copper.b]
             .into_iter()
             .any(|p| (0..2).all(|i| p[i] >= rect.min[i] && p[i] <= rect.max[i]))
@@ -481,9 +481,9 @@ impl Connectivity {
             for (j, second) in items[..i].iter().enumerate() {
                 if first.net.is_some()
                     && first.net == second.net
-                    && first.copper.layers_overlap(second.copper)
-                    && first.copper.near(second.copper, 0.0)
-                    && first.copper.gap(second.copper) <= 1e-7
+                    && first.copper.layers_overlap(&second.copper)
+                    && first.copper.near(&second.copper, 0.0)
+                    && first.copper.gap(&second.copper) <= 1e-7
                 {
                     connectivity.join(i, j);
                 }
@@ -637,7 +637,7 @@ pub(crate) fn check_snapshot(
             add("drill_rule", None, vec![id.clone()]);
         }
         for (other, previous) in board.holes.range::<String, _>(..name) {
-            if extent.gap(hole_extent(previous)) < CLEARANCE - 1e-7 {
+            if extent.gap(&hole_extent(previous)) < CLEARANCE - 1e-7 {
                 add(
                     "drill_clearance",
                     None,
@@ -646,7 +646,7 @@ pub(crate) fn check_snapshot(
             }
         }
         for item in items {
-            if extent.near(item.copper, CLEARANCE) && extent.gap(item.copper) < CLEARANCE - 1e-7 {
+            if extent.near(&item.copper, CLEARANCE) && extent.gap(&item.copper) < CLEARANCE - 1e-7 {
                 add(
                     "hole_copper_clearance",
                     item.net,
@@ -655,7 +655,7 @@ pub(crate) fn check_snapshot(
             }
             if item
                 .bore()
-                .is_some_and(|bore| extent.gap(bore) < CLEARANCE - 1e-7)
+                .is_some_and(|bore| extent.gap(&bore) < CLEARANCE - 1e-7)
             {
                 add("drill_clearance", None, vec![id.clone(), item.id.clone()]);
             }
@@ -708,7 +708,7 @@ pub(crate) fn check_snapshot(
             // on either face, but its copper should stop at the slot wall.
             if let Some(slot) = second.slot.filter(|_| first.id.starts_with("track/")) {
                 let bore = slot.bore();
-                if copper.near(bore, 0.0) && copper.gap(bore) < -1e-7 {
+                if copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7 {
                     add(
                         "slot_track_overlap",
                         first.net,
@@ -717,9 +717,9 @@ pub(crate) fn check_snapshot(
                 }
             }
             if let (Some(a), Some(b)) = (bore, second.bore())
-                && a.layers_overlap(b)
-                && a.near(b, CLEARANCE)
-                && a.gap(b) < CLEARANCE - 1e-7
+                && a.layers_overlap(&b)
+                && a.near(&b, CLEARANCE)
+                && a.gap(&b) < CLEARANCE - 1e-7
             {
                 add(
                     "drill_clearance",
@@ -729,10 +729,10 @@ pub(crate) fn check_snapshot(
             }
             let clearance = board.copper_clearance(first.net, second.net);
             if (first.net.is_none() || first.net != second.net)
-                && copper.layers_overlap(second.copper)
-                && copper.near(second.copper, clearance)
+                && copper.layers_overlap(&second.copper)
+                && copper.near(&second.copper, clearance)
             {
-                let gap = copper.gap(second.copper);
+                let gap = copper.gap(&second.copper);
                 if let (Some(first_net), Some(second_net)) = (first.net, second.net)
                     && let Some((pair_id, spacing)) = board.paired_spacing(first_net, second_net)
                     && gap < f64::from(spacing) - 1e-7

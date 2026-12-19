@@ -407,11 +407,11 @@ pub(crate) fn via_mask_issues(board: &Board, items: &[Item<'_>]) -> Vec<Issue> {
             for (other_index, other) in openings.iter().enumerate() {
                 if index == other_index
                     || (other_index < index && other.id.starts_with("via/"))
-                    || !opening.shape.near(other.shape, MIN_WEB_UM)
+                    || !opening.shape.near(&other.shape, MIN_WEB_UM)
                 {
                     continue;
                 }
-                let gap = opening.shape.gap(other.shape);
+                let gap = opening.shape.gap(&other.shape);
                 let same_net = net.is_some()
                     && net.as_deref() == nets.get(other.id.as_str()).copied().flatten();
                 // Copper on a common net can use a shared aperture.

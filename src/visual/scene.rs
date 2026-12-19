@@ -127,7 +127,7 @@ pub(super) fn build(
                 .as_ref()
                 .is_some_and(|profile| !geometry::clear_profile(bore, profile, 0.001))
             || accepted.iter().any(|&(previous, [bottom, top])| {
-                low <= top && high >= bottom && bore.gap(previous) <= 0.0
+                low <= top && high >= bottom && bore.gap(&previous) <= 0.0
             })
         {
             omitted_drills.push(drill.id);

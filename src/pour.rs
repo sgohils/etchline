@@ -561,7 +561,7 @@ fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
         radius: 0.0,
         layers: crate::geometry::LayerSet::All,
     };
-    if !copper.near(box_extent(extent), limit) {
+    if !copper.near(&box_extent(extent), limit) {
         return f64::INFINITY;
     }
     if [copper.a, copper.b].into_iter().any(|point| {
@@ -584,8 +584,8 @@ fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
             radius: 0.0,
             layers: crate::geometry::LayerSet::All,
         })
-        .filter(|edge| copper.near(*edge, limit))
-        .map(|edge| copper.gap(edge))
+        .filter(|edge| copper.near(edge, limit))
+        .map(|edge| copper.gap(&edge))
         .fold(f64::INFINITY, f64::min)
 }
 

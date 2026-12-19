@@ -111,11 +111,11 @@ impl ViaStitchEdit {
                     } else {
                         minimum
                     };
-                    !copper.near(item.copper, required)
-                        || copper.gap(item.copper) >= required - 1e-7
+                    !copper.near(&item.copper, required)
+                        || copper.gap(&item.copper) >= required - 1e-7
                 }) && board.holes.values().all(|hole| {
                     let bore = crate::geometry::hole_extent(hole);
-                    !copper.near(bore, minimum) || copper.gap(bore) >= minimum - 1e-7
+                    !copper.near(&bore, minimum) || copper.gap(&bore) >= minimum - 1e-7
                 }) && additions.iter().all(|(_, via)| {
                     let center = crate::geometry::Copper {
                         a: via.at,
@@ -123,8 +123,8 @@ impl ViaStitchEdit {
                         radius: f64::from(via.diameter) / 2.0,
                         ..copper
                     };
-                    !copper.near(center, f64::from(clearance))
-                        || copper.gap(center) >= f64::from(clearance) - 1e-7
+                    !copper.near(&center, f64::from(clearance))
+                        || copper.gap(&center) >= f64::from(clearance) - 1e-7
                 });
                 if in_profile && in_fills && !in_keepout && clear_of_board {
                     let mut sequence = additions.len() + 1;

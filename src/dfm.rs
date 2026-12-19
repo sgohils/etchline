@@ -367,12 +367,12 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
     let items = geometry::items(board);
     for (index, first) in items.iter().enumerate() {
         for second in &items[..index] {
-            if !first.copper.layers_overlap(second.copper)
+            if !first.copper.layers_overlap(&second.copper)
                 || (first.net.is_some() && first.net == second.net)
             {
                 continue;
             }
-            let actual = first.copper.gap(second.copper).round() as i32;
+            let actual = first.copper.gap(&second.copper).round() as i32;
             if actual < rules.minimum_trace_spacing_um {
                 issues.push(Issue {
                     code: "trace_spacing",
@@ -433,10 +433,10 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
             let openings: Vec<_> = crate::apertures::mask(board, side).collect();
             for (index, opening) in openings.iter().enumerate() {
                 for other in &openings[..index] {
-                    if !opening.shape.near(other.shape, f64::from(minimum)) {
+                    if !opening.shape.near(&other.shape, f64::from(minimum)) {
                         continue;
                     }
-                    let actual = opening.shape.gap(other.shape).round() as i32;
+                    let actual = opening.shape.gap(&other.shape).round() as i32;
                     if actual < minimum {
                         issues.push(Issue {
                             code: "mask_web",
@@ -692,7 +692,7 @@ fn paste_aperture_web_report(
             for (side, openings) in &stencil.layers {
                 for i in 0..openings.len() {
                     for j in i + 1..openings.len() {
-                        let gap = openings[i].shape.gap(openings[j].shape).round() as i32;
+                        let gap = openings[i].shape.gap(&openings[j].shape).round() as i32;
                         if gap < minimum_web_um {
                             issues.push(json!({"code":"paste_aperture_web",
                                 "items":[openings[i].id,openings[j].id],"side":side,

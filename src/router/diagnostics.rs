@@ -99,8 +99,8 @@ fn diagnose(
                 .filter(|item| {
                     board.locked_copper.contains(&item.id)
                         && item.net != Some(net)
-                        && probe.layers_overlap(item.copper)
-                        && probe.gap(item.copper)
+                        && probe.layers_overlap(&item.copper)
+                        && probe.gap(&item.copper)
                             < board.copper_clearance(Some(net), item.net) - 1e-7
                 })
                 .map(|item| item.id.clone())
@@ -160,7 +160,7 @@ fn diagnose(
             board
                 .holes
                 .iter()
-                .filter(|(_, hole)| corridor.gap(hole_extent(hole)) < CLEARANCE)
+                .filter(|(_, hole)| corridor.gap(&hole_extent(hole)) < CLEARANCE)
                 .map(|(id, _)| format!("hole/{id}")),
         );
         nearby_objects.extend(
@@ -168,7 +168,7 @@ fn diagnose(
                 .iter()
                 .filter(|item| {
                     item.net != Some(net)
-                        && corridor.gap(item.copper) < board.copper_clearance(Some(net), item.net)
+                        && corridor.gap(&item.copper) < board.copper_clearance(Some(net), item.net)
                 })
                 .map(|item| item.id.clone()),
         );

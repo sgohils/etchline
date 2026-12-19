@@ -154,7 +154,7 @@ impl Space<'_> {
                 .any(|keepout| intersects_keepout(copper, keepout))
             && !self.holes.values().any(|hole| {
                 let extent = hole_extent(hole);
-                copper.near(extent, CLEARANCE) && copper.gap(extent) < CLEARANCE - 1e-7
+                copper.near(&extent, CLEARANCE) && copper.gap(&extent) < CLEARANCE - 1e-7
                     || drill.is_some_and(|diameter| {
                         crate::geometry::point_distance(copper.a, extent.a, extent.b)
                             - f64::from(diameter + hole.diameter) / 2.0
@@ -171,13 +171,13 @@ impl Space<'_> {
                 let (item, clearance) = &self.items[index];
                 if let Some(slot) = item.slot {
                     let bore = slot.bore();
-                    if copper.near(bore, 0.0) && copper.gap(bore) < -1e-7 {
+                    if copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7 {
                         return true;
                     }
                 }
                 if let (Some(a), Some(b)) = (drill, item.bore())
-                    && b.layers_overlap(copper)
-                    && b.gap(Copper {
+                    && b.layers_overlap(&copper)
+                    && b.gap(&Copper {
                         land: None,
                         radius: f64::from(a) / 2.0,
                         ..copper
@@ -186,9 +186,9 @@ impl Space<'_> {
                     return true;
                 }
                 item.net != Some(self.net)
-                    && copper.layers_overlap(item.copper)
-                    && copper.near(item.copper, *clearance)
-                    && copper.gap(item.copper) < *clearance - 1e-7
+                    && copper.layers_overlap(&item.copper)
+                    && copper.near(&item.copper, *clearance)
+                    && copper.gap(&item.copper) < *clearance - 1e-7
             })
     }
 
@@ -396,7 +396,7 @@ fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> 
                     radius,
                     layers: crate::geometry::LayerSet::on_face(pad.side),
                 };
-                if trace.gap(bore) >= 0.0 && trace.gap(land) < 0.0 {
+                if trace.gap(&bore) >= 0.0 && trace.gap(&land) < 0.0 {
                     points.push(at);
                 }
             }

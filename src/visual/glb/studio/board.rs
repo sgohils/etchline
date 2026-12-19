@@ -104,7 +104,7 @@ pub(super) fn add(
                 .is_some_and(|profile| !geometry::clear_profile(shape, profile, 0.001))
             || accepted
                 .iter()
-                .any(|(_, previous, _)| shape.gap(*previous) <= 0.0)
+                .any(|(_, previous, _)| shape.gap(previous) <= 0.0)
         {
             omitted.push(drill.id);
         } else {

@@ -29,7 +29,7 @@ fn beyond_edge(line: &SilkLine, outline: Rect) -> Option<Point> {
 fn near_opening(line: Copper, opening: &Opening) -> bool {
     std::iter::once(opening.shape)
         .chain(opening.bore)
-        .any(|area| line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7)
+        .any(|area| line.near(&area, MASK_GAP) && line.gap(&area) < MASK_GAP - 1e-7)
 }
 
 pub(super) struct Rules {

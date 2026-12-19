@@ -316,10 +316,10 @@ fn dense_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String>
             .iter()
             .filter(|other| {
                 other.net != Some(net)
-                    && pad.copper.layers_overlap(other.copper)
-                    && pad.copper.near(other.copper, 1000.0)
+                    && pad.copper.layers_overlap(&other.copper)
+                    && pad.copper.near(&other.copper, 1000.0)
             })
-            .map(|other| pad.copper.gap(other.copper).round() as i32)
+            .map(|other| pad.copper.gap(&other.copper).round() as i32)
             .min()
             .unwrap_or(1000);
         let min = access.entry(net).or_insert(1000);

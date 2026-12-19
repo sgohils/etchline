@@ -347,8 +347,8 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
     let check = |label: &str, copper: Copper, clearance: f64| {
         let minimum = boundaries
             .iter()
-            .filter(|&&edge| copper.near(edge, clearance))
-            .map(|&edge| copper.gap(edge))
+            .filter(|&&edge| copper.near(&edge, clearance))
+            .map(|&edge| copper.gap(&edge))
             .fold(f64::INFINITY, f64::min);
         assert!(
             minimum >= clearance - 1e-7,
