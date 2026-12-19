@@ -517,6 +517,11 @@ fn arbitrary_component_rotation_is_revisioned_and_used_for_pad_geometry() {
         let kicad = session
             .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
             .0;
+        assert!(kicad["omissions"].as_array().unwrap().iter().any(|item| {
+            item.as_str()
+                .unwrap()
+                .contains("rounded to KiCad's 1 µm grid")
+        }));
         let kicad_board = fs::read_to_string(path(&kicad, "kicad_pcb")).unwrap();
         assert!(kicad_board.contains("(at 10 10 -45.000)"), "{kicad_board}");
         let fab = session
@@ -540,6 +545,30 @@ fn arbitrary_component_rotation_is_revisioned_and_used_for_pad_geometry() {
             .tool("inspect", json!({"revision":1,"view":"pads"}))
             .0;
         let initial_pads = report::read(pad_report)["pads"].clone();
+        let roundtrip = Demo::new(&format!("kicad-rotation-{side}"), None);
+        let mut imported = roundtrip.connect();
+        let import_reply = imported
+            .tool(
+                "import",
+                json!({"revision":0,"format":"kicad_pcb","path":path(&kicad,"kicad_pcb")}),
+            )
+            .0;
+        assert_eq!(import_reply["revision"], 1);
+        let imported_pads =
+            report::read(imported.tool("inspect", json!({"view":"pads"})).0)["pads"].clone();
+        assert_eq!(
+            imported_pads["A1.A"]["land_um"],
+            initial_pads["A1.A"]["land_um"]
+        );
+        assert_eq!(
+            imported_pads["A1.B"]["land_um"],
+            initial_pads["A1.B"]["land_um"]
+        );
+        assert_eq!(
+            imported_pads["A1.B"]["slot_um"],
+            initial_pads["A1.B"]["slot_um"]
+        );
+        imported.close();
         let silk = report::read(session.tool("inspect", json!({"view":"silkscreen"})).0);
         assert_eq!(silk["text"]["angled-label"]["rotation_mdeg"], 33333);
         assert!(

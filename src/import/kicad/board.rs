@@ -367,9 +367,6 @@ fn component(
     let at = field(node, "at")?;
     let placement_angle = if at.len() > 3 { number(at, 3)? } else { 0.0 };
     let angle = pad_geometry::angle(-placement_angle)?;
-    if angle % 90_000 != 0 {
-        return Err(format!("{reference} placement requires a quarter-turn rotation").into());
-    }
     let side = side(atom(field(node, "layer")?, 1)?)?;
     let pads: Vec<_> = nodes
         .iter()

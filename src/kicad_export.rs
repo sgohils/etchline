@@ -59,6 +59,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     for (name, index) in &nets {
         writeln!(out, "  (net {index} {})", quoted(name))?;
     }
+    let mut omissions = vec![
+        "Native schematics, routing rules, and assembly variants are outside KiCad board export."
+            .to_owned(),
+    ];
     let mut consumed_holes = BTreeSet::new();
     for (reference, component) in &board.components {
         let frame = Frame {
@@ -73,6 +77,19 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
             .unwrap_or(&component.part);
         let layer = copper(component.side);
         let at = coordinates(component.at);
+        if component.rotation_mdeg.is_some()
+            && component.pads.values().any(|pad| {
+                frame.rounds_position(pad.a.map(f64::from))
+                    || frame.rounds_position(pad.b.map(f64::from))
+                    || pad
+                        .slot
+                        .is_some_and(|slot| frame.rounds_position(slot.center.map(f64::from)))
+            })
+        {
+            omissions.push(format!(
+                "Component {reference} local pad coordinates were rounded to KiCad's 1 µm grid."
+            ));
+        }
         let angle = component.rotation_mdeg.map_or_else(
             || (-component.rotation).to_string(),
             |rotation| format!("{:.3}", -f64::from(rotation) / 1000.0),
@@ -221,14 +238,12 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     }
     out.push_str(")\n");
     publish_atomic(path, |writer| Ok(writer.write_all(out.as_bytes())?))?;
-    let mut omissions = vec![
-        "Native schematics, routing rules, and assembly variants are outside KiCad board export.",
-    ];
     if !board.keepouts.is_empty() {
-        omissions.push("Etchline routing keepouts are absent from the KiCad board.");
+        omissions.push("Etchline routing keepouts are absent from the KiCad board.".to_owned());
     }
     if !board.locked_components.is_empty() {
-        omissions.push("Etchline component placement locks are absent from the KiCad board.");
+        omissions
+            .push("Etchline component placement locks are absent from the KiCad board.".to_owned());
     }
     Ok(json!({"revision":revision,"kicad_pcb":path,"omissions":omissions}))
 }

@@ -41,12 +41,22 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    fn position(self, p: [f64; 2]) -> String {
-        let [x, y] = rotated(
+    fn local_um(self, p: [f64; 2]) -> [f64; 2] {
+        rotated(
             std::array::from_fn(|i| p[i] - f64::from(self.at[i])),
             -self.rotation_mdeg,
-        );
-        format!("{:.6} {:.6}", x / 1000.0, y / 1000.0)
+        )
+    }
+
+    pub(super) fn rounds_position(self, p: [f64; 2]) -> bool {
+        self.local_um(p)
+            .into_iter()
+            .any(|value| (value - value.round()).abs() > 1e-7)
+    }
+
+    fn position(self, p: [f64; 2]) -> String {
+        let [x, y] = self.local_um(p);
+        format!("{:.6} {:.6}", x.round() / 1000.0, y.round() / 1000.0)
     }
 }
 
