@@ -442,6 +442,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_assignments: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub differential_pairs: BTreeMap<String, crate::pairs::DifferentialPair>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_via_tenting: BTreeMap<String, crate::apertures::ViaTenting>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub via_spans: BTreeMap<String, Vec<ViaSpan>>,
@@ -699,6 +701,10 @@ pub enum Edit {
     AssignNetClass {
         net: String,
         class: String,
+    },
+    DifferentialPair(crate::pairs::DifferentialPairEdit),
+    DeleteDifferentialPair {
+        id: String,
     },
     CopperPour(crate::pour::PourEdit),
     DeleteCopperPour,
@@ -1013,6 +1019,8 @@ pub(crate) fn edit_with_report(
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
+        Edit::DifferentialPair(pair) => pair.put(board)?,
+        Edit::DeleteDifferentialPair { id } => crate::pairs::remove(board, &id)?,
         Edit::CopperPour(pour) => pour.put(board)?,
         Edit::DeleteCopperPour => board.pour = None,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
@@ -1455,6 +1463,16 @@ pub(crate) fn edit_with_report(
                 .ok_or_else(|| format!("unknown net {net}"))?;
             if pads.is_empty() || pads.iter().any(|pad| !existing.contains(pad)) {
                 return Err(format!("disconnect requires pads assigned to {net}").into());
+            }
+            if pads.iter().collect::<BTreeSet<_>>().len() == existing.len()
+                && let Some((pair, _)) = board
+                    .differential_pairs
+                    .iter()
+                    .find(|(_, pair)| pair.nets.contains(&net))
+            {
+                return Err(
+                    format!("delete differential pair {pair} before removing net {net}").into(),
+                );
             }
             for pad in pads {
                 existing.remove(&pad);

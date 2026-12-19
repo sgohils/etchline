@@ -155,6 +155,14 @@ fn full_tools() -> Value {
             "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
         edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
+        edit("differential_pair",json!({"id":name,
+            "nets":json!({"type":"array","minItems":2,"maxItems":2,"items":name,
+                "description":"Two distinct known nets"}),
+            "spacing_mm":dimension,"width_mm":dimension,
+            "max_length_mm":dimension,
+            "max_skew_mm":json!({"type":"number","minimum":0})}),
+            &["id","nets","spacing_mm","width_mm"]),
+        edit("delete_differential_pair",json!({"id":name}), &["id"]),
         edit("copper_pour",json!({"net":name,"layer":side,"min":point,"max":point,
             "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
             &["net","layer","min","max","connection"]),
@@ -315,7 +323,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -388,6 +396,17 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "reroute":{"revision":5,"route":"reroute SDA SCL"},
             "unlock":{"revision":5,"edits":[{"op":"unlock_copper","objects":["track/power"]},{"op":"delete_copper","id":"track/power"}]},
             "details":"Use track/ID and via/ID from the copper report. Clears and selected reroutes report retained objects. To replace copper, unlock, delete, and add it in the same edit batch."
+        }),
+        "differential_pairs" => json!({
+            "units":"Edit dimensions are millimeters with micrometer precision; spacing is edge to edge. The rules report uses micrometers.",
+            "define":{"revision":1,"edits":[
+                {"op":"differential_pair","id":"USB","nets":["USB_DP","USB_DM"],
+                    "spacing_mm":0.2,"width_mm":0.2,"max_length_mm":100,"max_skew_mm":0.05}]},
+            "delete":{"revision":2,"edits":[
+                {"op":"delete_differential_pair","id":"USB"}]},
+            "review":{"view":"rules"},
+            "details":"List positive and negative nets in that order. Both nets must exist, and each net may belong to one pair. Delete a pair before replacing it or removing either net. These fields record the routing targets and limits for inspection.",
+            "topics":["edit:differential_pair","edit:delete_differential_pair"]
         }),
         "net_classes" => json!({
             "units":"Edit dimensions are in mm. The rules report is in micrometers.",

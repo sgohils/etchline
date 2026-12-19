@@ -381,3 +381,60 @@ fn move_coordinate_checks_reject_boundary_without_saving() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn differential_pair_rules_are_revisioned_and_validate_net_lifecycle() {
+    let demo = Demo::new("pair-rules", None);
+    let mut session = demo.fixture();
+    let pair = json!({"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+        "spacing_mm":0.2,"width_mm":0.25,"max_length_mm":250.5,"max_skew_mm":0});
+    assert_eq!(cli_apply(&demo, 1, &json!([pair.clone()]))["revision"], 2);
+    let rules = cli_inspect_report(&demo, &json!({"view":"rules","revision":2}));
+    assert_eq!(
+        rules["differential_pairs"]["BUS"],
+        json!({
+            "nets":["POWER","SIGNAL"],"spacing_um":200,"width_um":250,
+            "max_length_um":250500,"max_skew_um":0
+        })
+    );
+    let (schema, _) = session.tool("inspect", json!({"topic":"edit:differential_pair"}));
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["nets"]["maxItems"],
+        2
+    );
+    let disconnect = json!({"op":"disconnect","net":"SIGNAL","pads":["U.P","S.P","B.P"]});
+    let before = demo.bytes();
+    for bad in [
+        disconnect.clone(),
+        pair,
+        json!({"op":"differential_pair","id":"OTHER","nets":["GND","SIGNAL"],"spacing_mm":0.2,"width_mm":0.2}),
+        json!({"op":"differential_pair","id":"OTHER","nets":["GND","unknown"],"spacing_mm":0.2,"width_mm":0.2}),
+        json!({"op":"differential_pair","id":"OTHER","nets":["GND","GND"],"spacing_mm":0.2,"width_mm":0.2}),
+    ] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({
+                "name":"apply","arguments":{"revision":2,"edits":[bad]}
+            }),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(demo.bytes(), before);
+    }
+    apply(
+        &mut session,
+        2,
+        json!([{"op":"delete_differential_pair","id":"BUS"},disconnect]),
+    );
+    assert!(
+        report::read(
+            session
+                .tool("inspect", json!({"view":"rules","revision":3}))
+                .0
+        )
+        .get("differential_pairs")
+        .is_none()
+    );
+    session.tool("tx", json!({"action":"undo","revision":3}));
+    assert_eq!(demo.read().board(2).unwrap(), demo.read().board(4).unwrap());
+    session.close();
+}

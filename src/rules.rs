@@ -139,13 +139,19 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
             )
         })
         .collect();
+    let mut value = json!({"revision":revision,"nets":nets,
+        "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues});
+    if !board.differential_pairs.is_empty() {
+        value["differential_pairs"] = json!(board.differential_pairs);
+    }
     crate::project::publish_atomic(path, |out| {
-        serde_json::to_writer_pretty(
-            out,
-            &json!({"revision":revision,"nets":nets,
-            "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues}),
-        )?;
+        serde_json::to_writer_pretty(out, &value)?;
         Ok(())
     })?;
-    Ok(json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":path}))
+    let mut summary =
+        json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":path});
+    if !board.differential_pairs.is_empty() {
+        summary["differential_pairs"] = json!(board.differential_pairs.len());
+    }
+    Ok(summary)
 }

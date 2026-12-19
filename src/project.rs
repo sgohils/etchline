@@ -169,6 +169,7 @@ impl Project {
             for net in entry.board.net_via_tenting.keys() {
                 entry.board.require_net(net)?;
             }
+            entry.board.validate_pairs()?;
             if let Some(id) = entry
                 .board
                 .locked_components
