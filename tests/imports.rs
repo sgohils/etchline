@@ -494,6 +494,96 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
 }
 
 #[test]
+fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let source = format!(
+        "{}(zone (net 1) (net_name \"GND\") (layers \"F.Cu\") (priority 2)\n\
+            (connect_pads (yes (thermal_gap 0.3) (thermal_bridge_width 0.25)))\n\
+            (clearance 0.25) (polygon (pts (xy 1 1) (xy 30 1) (xy 30 22) (xy 1 22)))))",
+        fixture.trim_end().strip_suffix(')').unwrap()
+    );
+    let input = dir.asset("zone.kicad_pcb", &source);
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &input, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    let preview: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(preview["preview"]["objects"][0]["kind"], "board");
+    assert_eq!(preview["preview"]["objects"][0]["pours"], 1);
+    assert!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|object| object["kind"] == "copper_zone")
+    );
+    assert!(
+        preview["preview"]["omissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("fill is recalculated"))
+    );
+    let inner_source = source.replace(
+        "(layers \"F.Cu\") (priority 2)",
+        "(layers \"In1.Cu\") (priority 2)",
+    );
+    let inner_input = dir.asset("inner-zone.kicad_pcb", &inner_source);
+    let unsupported = engine
+        .call("import", asset(0, "kicad_pcb", &inner_input, true))
+        .unwrap();
+    assert_eq!(unsupported["ready"], false, "{unsupported}");
+    let unsupported: Value =
+        serde_json::from_slice(&fs::read(unsupported["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(
+        unsupported["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item
+                .as_str()
+                .unwrap()
+                .contains("layer In1.Cu is not supported"))
+    );
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.pours.len(), 1);
+        let (id, pour) = board.pours.iter().next().unwrap();
+        assert!(id.starts_with("kicad-zone-") && id.ends_with("-top"));
+        assert_eq!(pour.net, "GND");
+        assert_eq!(pour.priority, 2);
+        assert_eq!(pour.clearance_um, Some(250));
+        assert_eq!(pour.thermal_gap, Some(300));
+        assert_eq!(pour.spoke_width, Some(250));
+        Ok(())
+    })
+    .unwrap();
+    let fill = engine
+        .call("inspect", json!({"revision":1,"view":"pour"}))
+        .unwrap();
+    let fill: Value =
+        serde_json::from_slice(&fs::read(fill["report"].as_str().unwrap()).unwrap()).unwrap();
+    let summaries = fill["fills"].as_object().unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries.values().next().unwrap()["failure"], Value::Null);
+    assert_eq!(
+        summaries.values().next().unwrap()["connected_pads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn kicad_copper_arcs_round_trip_geometry_and_locks() {
     let dir = Workspace::new();
     let project = dir.project();

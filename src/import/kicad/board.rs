@@ -1,6 +1,7 @@
 use super::{Expr, Options, atom, field, legend, nets::Nets, number, parse_footprint, sexpr, xy};
 use crate::import::{Plan, Preview, outline};
-use crate::model::{Board, Edit, Point, Result, Side, ViaSpan, edit, id, point};
+use crate::model::{Board, Edit, Point, Rect, Result, Side, ViaSpan, edit, id, point, size};
+use crate::pour::{Connection, Pour};
 use crate::{pad_geometry, parts};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,7 +137,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 copper_objects += 1;
                 routed(&mut board, &nets, node, copper_objects, board_tenting)
             }
-            ("zone", _) => Err(format!("{tag} copper geometry cannot be represented").into()),
+            ("zone", _) => zone(&mut board, &mut preview, &nets, node, index),
             ("gr_line" | "gr_rect" | "gr_poly", Some("Edge.Cuts")) => edge(node, &mut edges),
             ("gr_arc", Some("Edge.Cuts")) => outline_arc(node).map(|arc| arcs.push(arc)),
             (_, Some("Edge.Cuts")) => {
@@ -206,7 +207,8 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         0,
         json!({"kind":"board","bounds_um":board.outline,
         "components":board.components.len(),"nets":board.nets.len(),"tracks":board.tracks.len(),
-        "vias":board.vias.len(),"holes":board.holes.len(),"legend_strokes":board.silk.len()}),
+        "vias":board.vias.len(),"pours":board.pours.len(),"holes":board.holes.len(),
+        "legend_strokes":board.silk.len()}),
     );
     preview.omissions.push(
         "KiCad project settings, custom rules and stackup metadata are outside board import".into(),
@@ -225,6 +227,124 @@ fn outline_arc(node: &Expr) -> Result<crate::profile::Segment> {
         mid: at("mid")?,
         end: at("end")?,
     })
+}
+
+fn zone(
+    board: &mut Board,
+    preview: &mut Preview,
+    nets: &Nets,
+    node: &Expr,
+    index: usize,
+) -> Result<()> {
+    if node.field("keepout").is_some() {
+        return Err("KiCad keepout zones are not copper pours".into());
+    }
+    let net = nets
+        .get(node)?
+        .ok_or("KiCad copper zone must reference a declared net")?
+        .to_owned();
+    let layer_names: Vec<_> = field(node, "layers")?[1..]
+        .iter()
+        .map(Expr::atom)
+        .collect::<Result<_>>()?;
+    if layer_names.is_empty() {
+        return Err("KiCad zone has no copper layers".into());
+    }
+    let mut layers = Vec::new();
+    for layer_name in layer_names {
+        let layer = match layer_name {
+            "F.Cu" => Side::Top,
+            "B.Cu" => Side::Bottom,
+            _ => return Err(format!("KiCad zone layer {layer_name} is not supported").into()),
+        };
+        if !layers.contains(&layer) {
+            layers.push(layer);
+        }
+    }
+    let contours: Vec<_> = field(node, "polygon")?
+        .iter()
+        .filter(|entry| entry.tag() == Some("pts"))
+        .collect();
+    let [polygon] = contours.as_slice() else {
+        return Err("KiCad zone requires exactly one explicit polygon contour".into());
+    };
+    let points: Vec<Point> = polygon.list()?[1..]
+        .iter()
+        .map(|entry| point(xy(entry.list()?)?))
+        .collect::<Result<_>>()?;
+    let polygon = crate::model::Polygon::new(points)?;
+    let bounds = polygon.points().iter().fold(
+        Rect {
+            min: polygon.points()[0],
+            max: polygon.points()[0],
+        },
+        |mut bounds, point| {
+            for axis in 0..2 {
+                bounds.min[axis] = bounds.min[axis].min(point[axis]);
+                bounds.max[axis] = bounds.max[axis].max(point[axis]);
+            }
+            bounds
+        },
+    );
+    let connections = field(node, "connect_pads")?;
+    let connection_node = connections
+        .get(1)
+        .ok_or("KiCad zone has no explicit pad connection mode")?;
+    let connection = match connection_node.tag() {
+        Some("yes") => Connection::Thermal,
+        Some("no") => return Err("KiCad zone disables pad connections".into()),
+        Some(other) => {
+            return Err(format!("KiCad pad connection mode {other} is unsupported").into());
+        }
+        None => return Err("KiCad pad connection mode is malformed".into()),
+    };
+    let dimensions = |name: &str| -> Result<i32> {
+        let value = connection_node
+            .field(name)
+            .ok_or_else(|| format!("KiCad thermal zone requires {name}"))?;
+        size(number(value, 1)?)
+    };
+    let thermal_gap = dimensions("thermal_gap")?;
+    let spoke_width = dimensions("thermal_bridge_width")?;
+    let clearance_um = node
+        .field("clearance")
+        .map(|value| size(number(value, 1)?))
+        .transpose()?;
+    let priority = node
+        .field("priority")
+        .map(|value| -> Result<i32> { Ok(atom(value, 1)?.parse::<i32>()?) })
+        .transpose()?;
+    for layer in &layers {
+        let suffix = match layer {
+            Side::Top => "top",
+            Side::Bottom => "bottom",
+        };
+        let id = format!("kicad-zone-{index}-{suffix}");
+        board.pours.insert(
+            id.clone(),
+            Pour {
+                id: Some(id),
+                net: net.clone(),
+                layer: *layer,
+                bounds,
+                polygon: Some(polygon.points().to_vec()),
+                priority: priority.unwrap_or_default(),
+                clearance_um,
+                connection,
+                thermal_gap: Some(thermal_gap),
+                spoke_width: Some(spoke_width),
+                thermal_spokes: None,
+            },
+        );
+    }
+    preview
+        .objects
+        .push(json!({"kind":"copper_zone","source_index":index,
+        "net":net,"layers":layers,"polygon_um":polygon.points()}));
+    preview.omissions.push(format!(
+        "KiCad zone {index} fill is recalculated by Etchline; vendor-specific fill settings are not imported."
+    ));
+    Ok(())
 }
 
 fn edge(node: &Expr, edges: &mut Vec<outline::Segment>) -> Result<()> {

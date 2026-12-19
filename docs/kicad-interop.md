@@ -26,7 +26,7 @@ Supported circular outer and cutout edges round-trip as KiCad `gr_arc` objects. 
 
 KiCad copper layers use their ordered canonical IDs (`F.Cu`, `In1.Cu` through `In30.Cu`, and `B.Cu`). Etchline maps those positions to its ordered inner layers and reads or writes an optional KiCad inner-layer user name when it is a valid Etchline identifier. Partial KiCad via spans map to Etchline restricted spans; through spans remain through vias. Microvias and spans whose endpoints are inactive or out of order are diagnosed. [KiCad layer and via records](https://dev-docs.kicad.org/en/file-formats/sexpr-pcb/#_track_via).
 
-KiCad zones block migration because their fill connectivity and rules need a separate mapping. The import carries board data and reports omitted project settings. Keep the `.kicad_pro` settings, schematic, and external libraries with the source project.
+KiCad zones with one explicit polygon contour, an assigned net, an outer copper layer, and explicit thermal pad-connection dimensions import as named polygon pours. Etchline recalculates the fill; the preview reports that vendor-specific fill settings are omitted. Keep the `.kicad_pro` settings, schematic, and external libraries with the source project. Keepout zones, inner-layer zones, implicit pad-connection defaults, and zones with disabled pad connections receive unsupported-geometry diagnostics.
 
 ## Import schematic connectivity
 
