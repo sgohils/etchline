@@ -363,6 +363,64 @@ fn open_cascade_reads_polygon_profile_with_cutout_and_drill() {
 
 #[test]
 #[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
+fn open_cascade_reads_tessellated_outer_and_cutout_arcs() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-arc-occt-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let engine = Engine::new(root.join("board.etch"), Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"board_profile","outer_segments":[
+                {"type":"arc","start":[0,5],"mid":[5,0],"end":[10,5]},
+                {"type":"line","start":[10,5],"end":[10,10]},
+                {"type":"line","start":[10,10],"end":[0,10]},
+                {"type":"line","start":[0,10],"end":[0,5]}
+            ],"cutout_segments":[[
+                {"type":"arc","start":[4,7],"mid":[5,6],"end":[6,7]},
+                {"type":"arc","start":[6,7],"mid":[5,8],"end":[4,7]}
+            ]]}]}),
+        )
+        .unwrap();
+    let export = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .unwrap();
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").unwrap();
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(export["step"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 1);
+    let bounds: [[f64; 3]; 2] = serde_json::from_value(report["bounds"].clone()).unwrap();
+    assert!(bounds[0].iter().all(|value| value.abs() < 1e-8));
+    assert!(
+        bounds[1]
+            .iter()
+            .zip([10.0, 10.0, 1.6])
+            .all(|(a, b)| (a - b).abs() < 1e-8)
+    );
+    let volume = report["volume"].as_f64().unwrap();
+    let expected = (50.0 + std::f64::consts::PI * 25.0 / 2.0 - std::f64::consts::PI) * 1.6;
+    assert!((volume - expected).abs() < 0.01, "{volume} vs {expected}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
 fn open_cascade_reads_straight_slot_bore() {
     let root = std::env::temp_dir().join(format!(
         "etchline-step-slot-occt-{}-{}",
