@@ -580,6 +580,45 @@ fn through_vias_and_pads_connect_inner_layers_of_a_multilayer_board() {
         item["id"] == "via/transition"
             && item["layers"] == json!(["top", "signal", "plane", "bottom"])
     }));
+    let (engineering, _) = session.tool("export", json!({"revision":2,"format":"glb"}));
+    let mesh = Glb::open(Path::new(engineering["glb"].as_str().unwrap()));
+    mesh.bounds_mm(
+        "inner/signal/track/bridge",
+        [7.9, 0.2492, 5.9],
+        [16.1, 0.2842, 6.1],
+    );
+    mesh.bounds_mm(
+        "inner/plane/via/transition",
+        [7.7, -0.2842, 5.7],
+        [8.3, -0.2492, 6.3],
+    );
+    let report: Value = serde_json::from_reader(
+        std::fs::File::open(engineering["report"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let depths = report["inner_copper_layers"].as_array().unwrap();
+    assert_eq!(depths[0]["name"], "signal");
+    assert_eq!(depths[1]["name"], "plane");
+    assert!((depths[0]["center_y_m"].as_f64().unwrap() - 0.0016 / 6.0).abs() < 1e-12);
+    assert!((depths[1]["center_y_m"].as_f64().unwrap() + 0.0016 / 6.0).abs() < 1e-12);
+    let output = Command::new(bin)
+        .arg("export")
+        .arg(&project)
+        .arg("2")
+        .arg(directory.join("cli"))
+        .arg("--glb")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(cli["glb"].as_str().unwrap()).unwrap(),
+        std::fs::read(engineering["glb"].as_str().unwrap()).unwrap()
+    );
     let (fabrication, _) = session.tool("export", json!({"revision":2,"format":"fab"}));
     let archive = std::fs::File::open(fabrication["zip"].as_str().unwrap()).unwrap();
     let mut bundle = zip::ZipArchive::new(archive).unwrap();

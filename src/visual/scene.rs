@@ -14,6 +14,20 @@ pub(super) fn board_half_m(board: &Board) -> f64 {
     metres(f64::from(board.thickness_um())) / 2.0
 }
 
+pub(super) fn inner_layers(board: &Board) -> impl Iterator<Item = (&str, f64, f64)> {
+    let half = board_half_m(board);
+    let pitch = 2.0 * half / (board.inner_copper_layers.len() + 1) as f64;
+    let thickness = COPPER.min(pitch / 2.0);
+    board
+        .inner_copper_layers
+        .iter()
+        .enumerate()
+        .map(move |(index, name)| {
+            let center = half - pitch * (index + 1) as f64;
+            (name.as_str(), center, thickness)
+        })
+}
+
 mod bodies;
 
 pub(super) struct Material {
@@ -63,6 +77,7 @@ impl Scene {
 pub(super) fn build(
     board: &Board,
     board_only: bool,
+    include_inner_copper: bool,
     catalogs: &[Catalog],
 ) -> Result<(Scene, Frame)> {
     if board.vias.values().any(|via| via.span.is_some()) {
@@ -129,6 +144,8 @@ pub(super) fn build(
     }
     let top = scene.material("Top copper", [0.9, 0.48, 0.13, 1.0], 0.42);
     let bottom = scene.material("Bottom copper", [0.15, 0.44, 0.83, 1.0], 0.42);
+    let inner_material = (include_inner_copper && !board.inner_copper_layers.is_empty())
+        .then(|| scene.material("Inner copper", [0.76, 0.46, 0.18, 1.0], 0.62));
     let mut omitted_copper = Vec::new();
     for item in items {
         let a = at(item.copper.a);
@@ -162,6 +179,26 @@ pub(super) fn build(
                     material,
                     volume(outer.clone(), inner.clone(), low, high)?,
                 );
+            }
+        }
+        if let Some(material) = inner_material {
+            for (index, (name, center, thickness)) in inner_layers(board).enumerate() {
+                if item
+                    .copper
+                    .layers
+                    .includes(geometry::CopperLayer::Inner(index))
+                {
+                    scene.mesh(
+                        &format!("inner/{name}/{}", item.id),
+                        material,
+                        volume(
+                            outer.clone(),
+                            inner.clone(),
+                            center - thickness / 2.0,
+                            center + thickness / 2.0,
+                        )?,
+                    );
+                }
             }
         }
     }

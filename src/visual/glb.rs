@@ -18,7 +18,7 @@ pub(crate) fn save(
     report: &Path,
     catalogs: &[Catalog],
 ) -> Result<()> {
-    let (geometry, frame) = scene::build(board, false, catalogs)?;
+    let (geometry, frame) = scene::build(board, false, true, catalogs)?;
     let mut scene = container::Scene::default();
     let laminate = scene.material(
         "Laminate edges and drill walls",
@@ -60,11 +60,13 @@ pub(crate) fn save(
                 .partition(|[a, b, c]| a[1] == b[1] && a[1] == c[1]);
             scene.mesh_parts(&mesh.name, [(mask, faces), (laminate, walls)])?;
         } else {
-            let (_, item) = mesh
+            let (face, item) = mesh
                 .name
                 .split_once('/')
                 .expect("a populated mesh has a side");
-            let material = if let Some(reference) = item.strip_prefix("body/") {
+            let material = if face == "inner" {
+                copper
+            } else if let Some(reference) = item.strip_prefix("body/") {
                 match board.components[reference].part.as_str() {
                     "C-0805" => ceramic,
                     "LED-5MM" => red,
@@ -107,6 +109,17 @@ pub(crate) fn save(
         "omitted_board_drills":geometry.omitted_drills,
         "omitted_copper":geometry.omitted_copper
     });
+    if !board.inner_copper_layers.is_empty() {
+        report_json["inner_copper_layers"] = json!(scene::inner_layers(board)
+            .map(|(name, center, thickness)| json!({"name":name,"center_y_m":center,"thickness_m":thickness}))
+            .collect::<Vec<_>>());
+        report_json["approximations"]
+            .as_array_mut()
+            .expect("approximation list")
+            .push(json!(
+                "inner copper depths are evenly spaced between the substrate faces"
+            ));
+    }
     if !geometry.exact.is_empty() {
         report_json["exact_component_models"] = json!(geometry.exact);
     }
