@@ -558,6 +558,21 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
         Ok(())
     })
     .unwrap();
+    let saved = fs::read(dir.project()).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.1}}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("does not support expanded mask or paste apertures")
+    );
+    assert_eq!(fs::read(dir.project()).unwrap(), saved);
     engine
         .call(
             "apply",
