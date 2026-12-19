@@ -75,10 +75,15 @@ impl Board {
     }
 
     pub fn net_rules(&self, net: &str) -> NetClass {
-        self.net_classes
+        let mut rules = self
+            .net_classes
             .get(self.class_name(net))
             .copied()
-            .unwrap_or(DEFAULT_CLASS)
+            .unwrap_or(DEFAULT_CLASS);
+        if let Some(width) = self.paired_width(net) {
+            rules.trace_width = rules.trace_width.max(width);
+        }
+        rules
     }
 
     pub fn routing_via(&self, net: &str) -> [i32; 2] {
@@ -145,6 +150,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
                     | "differential_pair_max_length"
                     | "differential_pair_spacing"
                     | "differential_pair_skew"
+                    | "differential_pair_width"
             )
         })
         .collect();

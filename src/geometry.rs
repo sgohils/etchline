@@ -763,7 +763,7 @@ pub(crate) fn check_snapshot(
     issues.extend(crate::apertures::via_mask_issues(board, items));
     issues.extend(crate::silk::issues(board, artwork));
     issues.extend(crate::placement::courtyards(board).issues);
-    issues.extend(crate::pairs::length_issues(board, items, &connectivity));
+    issues.extend(crate::pairs::drc_issues(board, items, &connectivity));
     let arc_ids: BTreeSet<_> = board
         .tracks
         .iter()

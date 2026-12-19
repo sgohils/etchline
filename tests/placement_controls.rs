@@ -809,7 +809,7 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
         &mut session,
         1,
         json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
-            "spacing_mm":5,"width_mm":0.25,"max_length_mm":10,"max_skew_mm":1}]),
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
     );
     let edits = json!([
         {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
@@ -823,6 +823,14 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
             .unwrap()
             .copper_clearance(Some("POWER"), Some("SIGNAL")),
         5000.0
+    );
+    assert_eq!(
+        demo.read()
+            .board(3)
+            .unwrap()
+            .net_rules("SIGNAL")
+            .trace_width,
+        600
     );
 
     for issues in [
@@ -859,6 +867,18 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
                 issue["code"] == "differential_pair_spacing"
                     && issue["limit_um"] == 5000
                     && issue["actual_um"].as_i64().unwrap() < 5000
+                    && issue["items"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("pair/BUS"))
+            }),
+            "{issues}"
+        );
+        assert!(
+            issues.as_array().unwrap().iter().any(|issue| {
+                issue["code"] == "differential_pair_width"
+                    && issue["actual_um"].as_i64().unwrap() < 600
+                    && issue["limit_um"] == 600
                     && issue["items"]
                         .as_array()
                         .unwrap()

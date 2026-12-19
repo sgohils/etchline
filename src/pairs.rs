@@ -89,6 +89,13 @@ pub(crate) fn remove(board: &mut Board, pair_id: &str) -> Result<()> {
 }
 
 impl Board {
+    pub(crate) fn paired_width(&self, net: &str) -> Option<i32> {
+        self.differential_pairs
+            .values()
+            .find(|pair| pair.nets.iter().any(|member| member == net))
+            .map(|pair| pair.width_um)
+    }
+
     pub(crate) fn paired_spacing(&self, first: &str, second: &str) -> Option<(&str, i32)> {
         self.differential_pairs.iter().find_map(|(id, pair)| {
             ((pair.nets[0] == first && pair.nets[1] == second)
@@ -108,13 +115,33 @@ impl Board {
     }
 }
 
-pub(crate) fn length_issues(
+pub(crate) fn drc_issues(
     board: &Board,
     items: &[crate::geometry::Item<'_>],
     connectivity: &crate::geometry::Connectivity,
 ) -> Vec<crate::geometry::Issue> {
     let mut issues = Vec::new();
     for (id, pair) in &board.differential_pairs {
+        for net in &pair.nets {
+            for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
+                if track.width < pair.width_um {
+                    issues.push(crate::geometry::Issue {
+                        code: "differential_pair_width",
+                        net: Some(net.clone()),
+                        items: vec![format!("pair/{id}"), format!("track/{track_id}")],
+                        at_um: None,
+                        side: track.layer.face(),
+                        layer: match &track.layer {
+                            crate::model::TrackLayer::Inner { layer } => Some(layer.clone()),
+                            crate::model::TrackLayer::Outer { .. } => None,
+                        },
+                        reason: None,
+                        actual_um: Some(i64::from(track.width)),
+                        limit_um: Some(i64::from(pair.width_um)),
+                    });
+                }
+            }
+        }
         if pair.nets.iter().any(|net| board.stale_routes.contains(net)) {
             continue;
         }
