@@ -36,7 +36,7 @@ A via defaults to a through hole. To make a blind or buried via, include e.g. `"
 
 Add `--experimental` explicitly. Both writers run offline in Rust and both formats stay outside regular MCP discovery.
 
-- `etchline export PROJECT REVISION ARTIFACT_DIR --experimental --step --board-only` writes an AP214 rectangular substrate with planar faces and analytic cylindrical bores in millimeters. Each bore uses two half-cylinder faces joined along two vertical edges. The command returns an error for native board-edge arcs, a polygonal profile, cutouts, slots, or an assembled export.
+- `etchline export PROJECT REVISION ARTIFACT_DIR --experimental --step --board-only` writes an AP214 substrate with planar faces and analytic cylindrical bores in millimeters. Straight polygon profiles and polygon cutouts are represented as planar boundary faces; circular bores use two half-cylinder faces joined along two vertical edges. The command returns an error for native board-edge arcs, plated or non-plated slots, or an assembled export. The independent Open CASCADE readback test currently covers the legacy rectangular substrate.
 - `etchline export PROJECT REVISION ARTIFACT_DIR --experimental --blend [--board-only]` writes a Blender 3.3.21 scene with native meshes, material slots, and metric units. It accepts the substrate and pad geometry described above and uses the mesh frame with meters per Blender unit. The workspace is minimal. Rendering, viewport layout, and other Blender versions are outside the verified subset.
 
 See [Milestone 4 verification](mesh-release-verification.md) for the reference-board workflow, independent readers, and results.

@@ -59,9 +59,6 @@ impl Format {
         {
             return Err("experimental STEP does not support native board-edge arcs".into());
         }
-        if matches!(self, Self::Step) && board.profile.is_some() {
-            return Err("experimental STEP requires a rectangular profile without cutouts".into());
-        }
         if matches!(self, Self::Step)
             && board
                 .components
@@ -109,7 +106,24 @@ impl Format {
                     .iter()
                     .map(|&([x, z], r)| ([x * 1000.0, size[1] - z * 1000.0], r * 1000.0))
                     .collect();
-                let data = step::encode(size, f64::from(board.thickness_um()) / 1000.0, &holes);
+                let height = f64::from(board.thickness_um()) / 1000.0;
+                let data = if let Some(profile) = &board.profile {
+                    let contours: Vec<_> = profile
+                        .contours()
+                        .map(|contour| {
+                            contour
+                                .iter()
+                                .map(|&point| {
+                                    let [x, y] = frame.position(point);
+                                    [x / 1000.0, size[1] - y / 1000.0]
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    step::encode_profile(height, &contours, &holes)
+                } else {
+                    step::encode(size, height, &holes)
+                };
                 publish(path, data.as_bytes())?;
             }
             Self::Obj => {

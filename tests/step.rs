@@ -1,7 +1,10 @@
 #[path = "support/experimental.rs"]
 mod experimental;
 
+use etchline::engine::Engine;
 use serde_json::Value;
+use serde_json::json;
+use std::fs;
 use std::process::Command;
 
 const READER: &str = r#"
@@ -47,6 +50,50 @@ print(json.dumps(dict(version=OCP.__version__, roots=transferred,
     bounds=[bounds.CornerMin().Coord(), bounds.CornerMax().Coord()],
     volume=properties.Mass(), cylinders=cylinders)))
 "#;
+
+#[test]
+fn straight_polygon_profile_with_cutouts_exports_deterministically() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-profile-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let project = root.join("board.etch");
+    let artifacts = root.join("artifacts");
+    let engine = Engine::new(&project, Some(artifacts));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[12,10]},
+                {"op":"board_profile","outer":[[0,0],[12,0],[10,10],[0,10],[0,0]],
+                    "cutouts":[[[2,2],[4,2],[4,4],[2,4],[2,2]]]},
+                {"op":"hole","id":"mount","at":[8,5],"diameter":0.8}
+            ]}),
+        )
+        .unwrap();
+    let export = || {
+        let reply = engine
+            .call(
+                "export",
+                json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+            )
+            .unwrap();
+        fs::read(reply["step"].as_str().unwrap()).unwrap()
+    };
+    let first = export();
+    let second = export();
+    assert_eq!(first, second);
+    let text = String::from_utf8(first).unwrap();
+    assert!(text.contains("MANIFOLD_SOLID_BREP('Board'"));
+    assert!(text.contains("CIRCLE(''"));
+    assert!(text.matches("FACE_BOUND").count() >= 3);
+    fs::remove_dir_all(root).unwrap();
+}
 
 #[test]
 #[ignore = "requires an independent Open CASCADE reader and the retained USB-to-UART project"]

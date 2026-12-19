@@ -335,7 +335,10 @@ fn broader_geometry_workflow() {
         "arguments":{"revision":4,"format":"step","board_only":true,"experimental":true}}),
     );
     assert_eq!(step["isError"], true);
-    assert!(step.to_string().contains("without cutouts"), "{step}");
+    assert!(
+        step.to_string().contains("plated slots are unsupported"),
+        "{step}"
+    );
     let model: Project = serde_json::from_slice(&artifact(&preview, "native")).unwrap();
     let board = model.board(4).unwrap();
     let profile = session

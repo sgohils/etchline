@@ -216,3 +216,158 @@ pub(super) fn encode([width, depth]: [f64; 2], height: f64, holes: &[([f64; 2], 
     step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     step.text
 }
+
+pub(super) fn encode_profile(
+    height: f64,
+    contours: &[Vec<[f64; 2]>],
+    holes: &[([f64; 2], f64)],
+) -> String {
+    let mut step = Step {
+        text: HEADER.into(),
+        next: 1,
+    };
+    let z_up = [0.0, 0.0, 1.0];
+    let x_right = [1.0, 0.0, 0.0];
+    let mut layers = Vec::with_capacity(contours.len());
+    for contour in contours {
+        let contour = contour.strip_suffix(&[contour[0]]).unwrap_or(contour);
+        let lower: Vec<_> = contour
+            .iter()
+            .map(|&[x, y]| step.vertex([x, y, 0.0]))
+            .collect();
+        let upper: Vec<_> = contour
+            .iter()
+            .map(|&[x, y]| step.vertex([x, y, height]))
+            .collect();
+        let bottom = (0..contour.len())
+            .map(|index| {
+                let [x, y] = contour[index];
+                let [next_x, next_y] = contour[(index + 1) % contour.len()];
+                step.line(
+                    lower[index],
+                    lower[(index + 1) % contour.len()],
+                    [next_x - x, next_y - y, 0.0],
+                )
+            })
+            .collect::<Vec<_>>();
+        let top = (0..contour.len())
+            .map(|index| {
+                let [x, y] = contour[index];
+                let [next_x, next_y] = contour[(index + 1) % contour.len()];
+                step.line(
+                    upper[index],
+                    upper[(index + 1) % contour.len()],
+                    [next_x - x, next_y - y, 0.0],
+                )
+            })
+            .collect::<Vec<_>>();
+        let risers = (0..contour.len())
+            .map(|index| step.line(lower[index], upper[index], z_up))
+            .collect::<Vec<_>>();
+        layers.push((bottom, top, risers));
+    }
+
+    let mut faces = Vec::new();
+    for (contour_index, contour) in contours.iter().enumerate() {
+        let contour = contour.strip_suffix(&[contour[0]]).unwrap_or(contour);
+        let (bottom, top, risers) = &layers[contour_index];
+        for index in 0..contour.len() {
+            let next = (index + 1) % contour.len();
+            let [x, y] = contour[index];
+            let [next_x, next_y] = contour[next];
+            let dx = next_x - x;
+            let dy = next_y - y;
+            let length = dx.hypot(dy);
+            let direction = [dx / length, dy / length, 0.0];
+            let normal_sign = if contour_index == 0 { 1.0 } else { -1.0 };
+            let surface = step.plane(
+                [x, y, 0.0],
+                [normal_sign * dy / length, -normal_sign * dx / length, 0.0],
+                direction,
+            );
+            let bound = step.bound(
+                [
+                    (bottom[index], true),
+                    (risers[next], true),
+                    (top[index], false),
+                    (risers[index], false),
+                ],
+                true,
+            );
+            faces.push(step.face(&[bound], surface, true));
+        }
+    }
+
+    let (outer_bottom, outer_top, _) = &layers[0];
+    let mut bottom = vec![step.bound(
+        outer_bottom.iter().rev().copied().map(|edge| (edge, false)),
+        true,
+    )];
+    let mut top = vec![step.bound(outer_top.iter().copied().map(|edge| (edge, true)), true)];
+    for (cutout_bottom, cutout_top, _) in layers.iter().skip(1) {
+        bottom.push(step.bound(
+            cutout_bottom.iter().copied().map(|edge| (edge, true)),
+            false,
+        ));
+        top.push(step.bound(
+            cutout_top.iter().rev().copied().map(|edge| (edge, false)),
+            false,
+        ));
+    }
+    for &([x, y], radius) in holes {
+        let verts = [0.0, height].map(|z| {
+            [
+                step.vertex([x + radius, y, z]),
+                step.vertex([x - radius, y, z]),
+            ]
+        });
+        let circles = [0.0, height].map(|z| {
+            let axis = step.axis([x, y, z], z_up, x_right);
+            step.entity(format_args!("CIRCLE('',#{axis},{})", real(radius)))
+        });
+        let arcs = std::array::from_fn::<_, 2, _>(|layer| {
+            [0, 1].map(|index| {
+                step.edge(
+                    verts[layer][index].0,
+                    verts[layer][1 - index].0,
+                    circles[layer],
+                )
+            })
+        });
+        let seams = [0, 1].map(|index| step.line(verts[0][index], verts[1][index], z_up));
+        bottom.push(step.bound(arcs[0].iter().copied().map(|edge| (edge, true)), false));
+        top.push(step.bound(
+            arcs[1].iter().rev().copied().map(|edge| (edge, false)),
+            false,
+        ));
+        for index in 0..2 {
+            let radial = if index == 0 {
+                x_right
+            } else {
+                [-1.0, 0.0, 0.0]
+            };
+            let axis = step.axis([x, y, 0.0], z_up, radial);
+            let surface = step.entity(format_args!(
+                "CYLINDRICAL_SURFACE('',#{axis},{})",
+                real(radius)
+            ));
+            let bound = step.bound(
+                [
+                    (arcs[0][index], false),
+                    (seams[index], true),
+                    (arcs[1][index], true),
+                    (seams[1 - index], false),
+                ],
+                true,
+            );
+            faces.push(step.face(&[bound], surface, false));
+        }
+    }
+    let underside = step.plane([0.0; 3], [0.0, 0.0, -1.0], x_right);
+    let upperside = step.plane([0.0, 0.0, height], z_up, x_right);
+    faces.push(step.face(&bottom, underside, true));
+    faces.push(step.face(&top, upperside, true));
+    step.product(&faces);
+    step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
+    step.text
+}
