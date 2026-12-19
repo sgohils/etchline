@@ -865,3 +865,81 @@ fn dxf_arc_entities_and_polyline_bulges_preserve_the_same_outer_curve() {
     assert_eq!(fs::read(&project).unwrap(), baseline);
     session.close();
 }
+
+#[test]
+fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
+    let cases = Cases::new("curved-cutout");
+    let project = cases.dir.join("board.etch");
+    let mut mcp = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    let cutout = json!([
+        {"type":"arc","start":[8,6],"mid":[10,4],"end":[12,6]},
+        {"type":"arc","start":[12,6],"mid":[10,8],"end":[8,6]}
+    ]);
+    assert_eq!(mcp.tool("apply", json!({"revision":0,"edits":[
+        {"op":"board_profile","outer":[[0,0],[20,0],[20,15],[0,15],[0,0]],"cutout_segments":[cutout]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[16,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"TEST","pads":["R1.2","R2.1"]},
+        {"op":"track","id":"crossing","net":"TEST","side":"top","from":[5,6],"to":[15,6],"width":0.2}
+    ]})).0["revision"], 1);
+    let detail = report::read(
+        mcp.tool("inspect", json!({"revision":1,"view":"profile"}))
+            .0,
+    );
+    assert_eq!(detail["arc_count"], 2);
+    assert_eq!(
+        detail["cutout_segments_um"]["0"],
+        json!([
+            {"type":"arc","start":[8000,6000],"mid":[10000,4000],"end":[12000,6000]},
+            {"type":"arc","start":[12000,6000],"mid":[10000,8000],"end":[8000,6000]}
+        ])
+    );
+    let drc = report::read(mcp.tool("inspect", json!({"revision":1})).0);
+    assert!(drc["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "board_edge" && issue["items"] == json!(["track/crossing"])
+    }));
+    let svg = mcp.tool("export", json!({"revision":1,"format":"svg"})).0;
+    let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("M 8 6 A 2 2 0 0 1 12 6 A 2 2 0 0 1 8 6 Z"));
+    let fab = mcp.tool("export", json!({"revision":1,"format":"fab"})).0;
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(fab["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let parser = gerber_parser::parse(std::io::BufReader::new(
+        archive.by_name("outline.gbr").unwrap(),
+    ))
+    .unwrap();
+    assert!(parser.errors().is_empty(), "{:?}", parser.errors());
+    assert_eq!(
+        parser
+            .commands()
+            .iter()
+            .filter(|command| {
+                use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
+                matches!(
+                    command,
+                    Command::FunctionCode(FunctionCode::DCode(DCode::Operation(
+                        Operation::Interpolate(_, Some(_))
+                    )))
+                )
+            })
+            .count(),
+        2
+    );
+    let before = fs::read(&project).unwrap();
+    let (failed, _) = mcp.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"board_profile","outer":[[0,0],[20,0],[20,15],[0,15],[0,0]],
+                "cutouts":[[[9,5],[11,5],[11,7],[9,7],[9,5]]],"cutout_segments":[cutout]}
+        ]}}),
+    );
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert!(
+        failed
+            .to_string()
+            .contains("cutouts must not touch or overlap"),
+        "{failed}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+    mcp.close();
+}

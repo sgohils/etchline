@@ -179,23 +179,20 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         )
     };
     if let Some(profile) = &board.profile {
-        for segment in profile.segments() {
-            match segment {
-                crate::profile::Segment::Line { start, end } => line(&mut out, start, end)?,
-                crate::profile::Segment::Arc { start, mid, end } => {
-                    writeln!(
-                        out,
-                        "  (gr_arc (start {}) (mid {}) (end {}) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\"))",
-                        coordinates(start),
-                        coordinates(mid),
-                        coordinates(end),
-                    )?;
+        for segments in profile.segment_contours() {
+            for segment in segments {
+                match segment {
+                    crate::profile::Segment::Line { start, end } => line(&mut out, start, end)?,
+                    crate::profile::Segment::Arc { start, mid, end } => {
+                        writeln!(
+                            out,
+                            "  (gr_arc (start {}) (mid {}) (end {}) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\"))",
+                            coordinates(start),
+                            coordinates(mid),
+                            coordinates(end),
+                        )?;
+                    }
                 }
-            }
-        }
-        for cutout in &profile.cutouts {
-            for (a, b) in crate::profile::edges(cutout) {
-                line(&mut out, a, b)?;
             }
         }
     } else {

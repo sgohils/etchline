@@ -126,34 +126,29 @@ pub(super) fn arc_profile(profile: &Profile, frame: Frame) -> Result<String> {
     writeln!(output, "%ADD10C,{}*%", mm(100)).unwrap();
     output.push_str("D10*\nG75*\n");
     let mut linear = true;
-    for segment in profile.segments() {
-        match segment {
-            Segment::Line { start, end } => {
-                emit_move(&mut output, &mut linear, frame, start);
-                let [end_x, end_y] = fixed_point(frame, end);
-                writeln!(output, "X{end_x}Y{end_y}D01*").unwrap();
-            }
-            Segment::Arc { start, mid, end } => {
-                let arc = circular_arc(start, mid, end)?;
-                let offset = center_offset_nm(start, mid, end).ok_or(ARC_CENTER_ERROR)?;
-                let i = offset[0];
-                let j = offset[1].checked_neg().ok_or(ARC_CENTER_ERROR)?;
-                if i.unsigned_abs() > GERBER_FIXED_MAX || j.unsigned_abs() > GERBER_FIXED_MAX {
-                    return Err(ARC_CENTER_ERROR.into());
+    for segments in profile.segment_contours() {
+        for segment in segments {
+            match segment {
+                Segment::Line { start, end } => {
+                    emit_move(&mut output, &mut linear, frame, start);
+                    let [end_x, end_y] = fixed_point(frame, end);
+                    writeln!(output, "X{end_x}Y{end_y}D01*").unwrap();
                 }
-                emit_move(&mut output, &mut linear, frame, start);
-                output.push_str(if arc.sweep > 0.0 { "G02*\n" } else { "G03*\n" });
-                linear = false;
-                let [end_x, end_y] = fixed_point(frame, end);
-                writeln!(output, "X{end_x}Y{end_y}I{i}J{j}D01*").unwrap();
+                Segment::Arc { start, mid, end } => {
+                    let arc = circular_arc(start, mid, end)?;
+                    let offset = center_offset_nm(start, mid, end).ok_or(ARC_CENTER_ERROR)?;
+                    let i = offset[0];
+                    let j = offset[1].checked_neg().ok_or(ARC_CENTER_ERROR)?;
+                    if i.unsigned_abs() > GERBER_FIXED_MAX || j.unsigned_abs() > GERBER_FIXED_MAX {
+                        return Err(ARC_CENTER_ERROR.into());
+                    }
+                    emit_move(&mut output, &mut linear, frame, start);
+                    output.push_str(if arc.sweep > 0.0 { "G02*\n" } else { "G03*\n" });
+                    linear = false;
+                    let [end_x, end_y] = fixed_point(frame, end);
+                    writeln!(output, "X{end_x}Y{end_y}I{i}J{j}D01*").unwrap();
+                }
             }
-        }
-    }
-    for cutout in &profile.cutouts {
-        for (start, end) in crate::profile::edges(cutout) {
-            emit_move(&mut output, &mut linear, frame, start);
-            let [end_x, end_y] = fixed_point(frame, end);
-            writeln!(output, "X{end_x}Y{end_y}D01*").unwrap();
         }
     }
     output.push_str("M02*\n");

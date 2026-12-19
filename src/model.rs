@@ -448,6 +448,8 @@ pub enum Edit {
         cutouts: Vec<Vec<[f64; 2]>>,
         #[serde(default)]
         outer_segments: Option<Vec<crate::profile::SegmentInput>>,
+        #[serde(default)]
+        cutout_segments: Vec<Vec<crate::profile::SegmentInput>>,
     },
     Keepout {
         id: String,
@@ -848,6 +850,7 @@ pub(crate) fn edit_with_report(
             outer,
             cutouts,
             outer_segments,
+            cutout_segments,
         } => {
             let profile = match (outer, outer_segments) {
                 (Some(outer), None) => crate::profile::Profile::from_mm(outer, cutouts)?,
@@ -860,6 +863,16 @@ pub(crate) fn edit_with_report(
                     );
                 }
             };
+            let cutout_segments = cutout_segments
+                .into_iter()
+                .map(|contour| {
+                    contour
+                        .into_iter()
+                        .map(crate::profile::SegmentInput::resolve)
+                        .collect()
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let profile = profile.with_curved_cutouts(cutout_segments)?;
             board.outline = Some(profile.bounds());
             board.profile =
                 (profile.outer_segments.is_some() || !profile.rectangle()).then_some(profile);

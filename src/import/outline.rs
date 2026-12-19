@@ -124,17 +124,19 @@ pub(super) fn segmented_profile(segments: Vec<NativeSegment>) -> Result<Profile>
         .ok_or("no outline geometry found")?;
     let (_, outer) = contours.swap_remove(exterior);
     let mut cutouts = Vec::new();
+    let mut curved = Vec::new();
     for (mut points, segments) in contours {
         if segments
             .iter()
             .any(|segment| matches!(segment, NativeSegment::Arc { .. }))
         {
-            return Err("curved board cutouts cannot be represented".into());
+            curved.push(segments);
+        } else {
+            points.push(points[0]);
+            cutouts.push(points);
         }
-        points.push(points[0]);
-        cutouts.push(points);
     }
-    Profile::from_segments(outer, cutouts)
+    Profile::from_segments(outer, cutouts)?.with_curved_cutouts(curved)
 }
 
 fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -> Plan {
@@ -177,7 +179,7 @@ fn plan_profile(
                     let cutouts: Vec<_> = profile.cutouts.iter().map(|p| closed_mm(p)).collect();
                     object["outer_mm"] = json!(outer);
                     object["cutouts_mm"] = json!(cutouts);
-                    let outer_segments = profile.outer_segments.as_ref().map(|segments| {
+                    let input_segments = |segments: &[NativeSegment]| {
                         segments
                             .iter()
                             .map(|&segment| match segment {
@@ -191,15 +193,29 @@ fn plan_profile(
                                     end: mm(end),
                                 },
                             })
-                            .collect()
-                    });
+                            .collect::<Vec<_>>()
+                    };
+                    let outer_segments = profile.outer_segments.as_deref().map(input_segments);
                     if let Some(segments) = &profile.outer_segments {
                         object["outer_segments_um"] = json!(segments);
                     }
+                    if !profile.cutout_segments.is_empty() {
+                        object["cutout_segments_um"] = json!(profile.cutout_segments);
+                    }
                     plan.edits.push(Edit::BoardProfile {
                         outer: outer_segments.is_none().then_some(outer),
-                        cutouts,
+                        cutouts: cutouts
+                            .into_iter()
+                            .enumerate()
+                            .filter(|(i, _)| !profile.cutout_segments.contains_key(i))
+                            .map(|(_, cutout)| cutout)
+                            .collect(),
                         outer_segments,
+                        cutout_segments: profile
+                            .cutout_segments
+                            .values()
+                            .map(|segments| input_segments(segments))
+                            .collect(),
                     });
                 }
                 plan.preview.objects.push(object);

@@ -38,26 +38,25 @@ fn profile(
         return Ok(false);
     };
     let mut path = String::new();
-    if let Some(segments) = &profile.outer_segments {
-        use crate::profile::{Segment, circular_arc};
-        let [x, y] = at(segments[0].start());
-        write!(path, "M {x} {y} ")?;
-        for &segment in segments {
-            let [x, y] = at(segment.end());
-            match segment {
-                Segment::Line { .. } => write!(path, "L {x} {y} ")?,
-                Segment::Arc { start, mid, end } => {
-                    let arc = circular_arc(start, mid, end)?;
-                    let radius = mm(arc.radius);
-                    let large = u8::from(arc.sweep.abs() > std::f64::consts::PI);
-                    let sweep = u8::from((arc.sweep > 0.0) ^ mirrored);
-                    write!(path, "A {radius} {radius} 0 {large} {sweep} {x} {y} ")?;
+    if profile.has_arcs() {
+        for segments in profile.segment_contours() {
+            use crate::profile::{Segment, circular_arc};
+            let [x, y] = at(segments[0].start());
+            write!(path, "M {x} {y} ")?;
+            for segment in segments {
+                let [x, y] = at(segment.end());
+                match segment {
+                    Segment::Line { .. } => write!(path, "L {x} {y} ")?,
+                    Segment::Arc { start, mid, end } => {
+                        let arc = circular_arc(start, mid, end)?;
+                        let radius = mm(arc.radius);
+                        let large = u8::from(arc.sweep.abs() > std::f64::consts::PI);
+                        let sweep = u8::from((arc.sweep > 0.0) ^ mirrored);
+                        write!(path, "A {radius} {radius} 0 {large} {sweep} {x} {y} ")?;
+                    }
                 }
             }
-        }
-        path.push_str("Z ");
-        for contour in &profile.cutouts {
-            contour_path(&mut path, contour, &at)?;
+            path.push_str("Z ");
         }
     } else {
         for contour in profile.contours() {

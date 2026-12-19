@@ -142,6 +142,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 outer: corners(outline).to_vec(),
                 cutouts: Vec::new(),
                 outer_segments: None,
+                cutout_segments: BTreeMap::new(),
             })
     });
     for (id, component) in &board.components {

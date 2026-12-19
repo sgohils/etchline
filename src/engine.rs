@@ -440,15 +440,20 @@ impl Engine {
                                 "bounds_um":board.outline,
                                 "profile_um":board.profile,
                             });
-                            if let Some(profile) = &board.profile
-                                && let Some(segments) = &profile.outer_segments
-                            {
-                                report["outer_segments_um"] = json!(segments);
-                                report["arc_count"] = json!(profile.arc_count());
-                                report["tessellation"] = json!({
-                                    "tolerance_um":crate::profile::ARC_TOLERANCE_UM,
-                                    "max_chords_per_arc":crate::profile::MAX_ARC_CHORDS,
-                                });
+                            if let Some(profile) = &board.profile {
+                                if let Some(segments) = &profile.outer_segments {
+                                    report["outer_segments_um"] = json!(segments);
+                                }
+                                if !profile.cutout_segments.is_empty() {
+                                    report["cutout_segments_um"] = json!(profile.cutout_segments);
+                                }
+                                if profile.has_arcs() {
+                                    report["arc_count"] = json!(profile.arc_count());
+                                    report["tessellation"] = json!({
+                                        "tolerance_um":crate::profile::ARC_TOLERANCE_UM,
+                                        "max_chords_per_arc":crate::profile::MAX_ARC_CHORDS,
+                                    });
+                                }
                             }
                             let report = self.write_report(
                                 "profile",
@@ -458,7 +463,7 @@ impl Engine {
                             let mut reply = json!({"revision":revision,"report":report,
                                 "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())});
                             if let Some(profile) = &board.profile
-                                && profile.outer_segments.is_some()
+                                && profile.has_arcs()
                             {
                                 reply["arc_count"] = json!(profile.arc_count());
                             }

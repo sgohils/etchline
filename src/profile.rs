@@ -1,5 +1,6 @@
 use crate::model::{LIMIT, Point, Rect, Result, point};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Target maximum chord sagitta for native arc tessellation, in micrometers.
 pub const ARC_TOLERANCE_UM: f64 = 10.0;
@@ -71,6 +72,8 @@ pub struct Profile {
     pub cutouts: Vec<Vec<Point>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outer_segments: Option<Vec<Segment>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cutout_segments: BTreeMap<usize, Vec<Segment>>,
 }
 
 impl Profile {
@@ -111,6 +114,13 @@ impl Profile {
             let derived = validate(close(&derived))?;
             if derived != self.outer {
                 return Err("saved profile segments do not match its outer contour".into());
+            }
+        }
+        for (&index, segments) in &self.cutout_segments {
+            let derived = tessellate(segments)?;
+            let derived = validate(close(&derived))?;
+            if self.cutouts.get(index) != Some(&derived) {
+                return Err("saved cutout segments do not match the cutout contour".into());
             }
         }
         if bounds != Some(rebuilt.bounds()) {
@@ -177,7 +187,34 @@ impl Profile {
             outer,
             cutouts,
             outer_segments: None,
+            cutout_segments: BTreeMap::new(),
         })
+    }
+
+    pub(crate) fn with_curved_cutouts(self, curved: Vec<Vec<Segment>>) -> Result<Self> {
+        if curved.is_empty() {
+            return Ok(self);
+        }
+        let close = |mut contour: Vec<Point>| {
+            contour.push(contour[0]);
+            contour
+        };
+        let mut cutouts: Vec<_> = self.cutouts.into_iter().map(close).collect();
+        let mut exact = BTreeMap::new();
+        for segments in curved {
+            let derived = close(tessellate(&segments)?);
+            exact.insert(validate(derived.clone())?, segments);
+            cutouts.push(derived);
+        }
+
+        let mut profile = Self::new(close(self.outer), cutouts)?;
+        profile.outer_segments = self.outer_segments;
+        for (index, cutout) in profile.cutouts.iter().enumerate() {
+            if let Some(segments) = exact.remove(cutout) {
+                profile.cutout_segments.insert(index, segments);
+            }
+        }
+        Ok(profile)
     }
 
     pub fn contours(&self) -> impl Iterator<Item = &[Point]> {
@@ -193,12 +230,20 @@ impl Profile {
         })
     }
 
+    pub(crate) fn segment_contours(&self) -> impl Iterator<Item = Vec<Segment>> + '_ {
+        std::iter::once(self.segments()).chain(self.cutouts.iter().enumerate().map(
+            |(i, cutout)| {
+                self.cutout_segments.get(&i).cloned().unwrap_or_else(|| {
+                    edges(cutout)
+                        .map(|(start, end)| Segment::Line { start, end })
+                        .collect()
+                })
+            },
+        ))
+    }
+
     pub fn has_arcs(&self) -> bool {
-        self.outer_segments.as_ref().is_some_and(|segments| {
-            segments
-                .iter()
-                .any(|segment| matches!(segment, Segment::Arc { .. }))
-        })
+        self.arc_count() > 0
     }
 
     pub(crate) fn with_tessellation_margin(&self, clearance: f64) -> f64 {
@@ -210,12 +255,12 @@ impl Profile {
     }
 
     pub fn arc_count(&self) -> usize {
-        self.outer_segments.as_ref().map_or(0, |segments| {
-            segments
-                .iter()
-                .filter(|segment| matches!(segment, Segment::Arc { .. }))
-                .count()
-        })
+        self.outer_segments
+            .iter()
+            .chain(self.cutout_segments.values())
+            .flatten()
+            .filter(|segment| matches!(segment, Segment::Arc { .. }))
+            .count()
     }
 
     pub fn bounds(&self) -> Rect {
