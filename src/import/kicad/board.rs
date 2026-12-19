@@ -52,6 +52,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         }
     }
     let mut edges = Vec::new();
+    let mut arcs = Vec::new();
     let mut copper_objects = 0;
     let mut markings = 0;
     for (index, node) in nodes.iter().enumerate().skip(1) {
@@ -78,6 +79,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 Err(format!("{tag} copper geometry cannot be represented").into())
             }
             ("gr_line" | "gr_rect" | "gr_poly", Some("Edge.Cuts")) => edge(node, &mut edges),
+            ("gr_arc", Some("Edge.Cuts")) => outline_arc(node).map(|arc| arcs.push(arc)),
             (_, Some("Edge.Cuts")) => {
                 Err(format!("{tag} outline geometry cannot be represented").into())
             }
@@ -120,7 +122,21 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 .push(format!("{tag} object {index}: {error}"));
         }
     }
-    match outline::profile(edges) {
+    let profile = if arcs.is_empty() {
+        outline::profile(edges)
+    } else {
+        edges
+            .into_iter()
+            .try_for_each(|[a, b]| -> Result<()> {
+                arcs.push(crate::profile::Segment::Line {
+                    start: point(a)?,
+                    end: point(b)?,
+                });
+                Ok(())
+            })
+            .and_then(|()| outline::segmented_profile(arcs))
+    };
+    match profile {
         Ok(profile) => {
             board.outline = Some(profile.bounds());
             board.profile = (!profile.rectangle()).then_some(profile);
@@ -140,6 +156,15 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         preview,
         board: Some(Box::new(board)),
         ..Plan::default()
+    })
+}
+
+fn outline_arc(node: &Expr) -> Result<crate::profile::Segment> {
+    let at = |name| point(xy(field(node, name)?)?);
+    Ok(crate::profile::Segment::Arc {
+        start: at("start")?,
+        mid: at("mid")?,
+        end: at("end")?,
     })
 }
 

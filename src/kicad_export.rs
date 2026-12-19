@@ -18,13 +18,6 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     if !board.stale_routes.is_empty() {
         return Err("resolve stale routes before exporting a KiCad board".into());
     }
-    if board
-        .profile
-        .as_ref()
-        .is_some_and(crate::profile::Profile::has_arcs)
-    {
-        return Err("KiCad Edge.Cuts export does not support native board-edge arcs".into());
-    }
     let rect = board.outline.ok_or("KiCad export requires an outline")?;
     let thickness = mm(board.thickness_um());
     let mut out = format!(
@@ -172,23 +165,42 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     }
     let [[x, y], [u, v]] = [rect.min, rect.max];
     let rectangle = [[x, y], [u, y], [u, v], [x, v]];
-    let contours: Vec<_> = board.profile.as_ref().map_or_else(
-        || vec![rectangle.as_slice()],
-        |profile| profile.contours().collect(),
-    );
-    for contour in contours {
-        for (a, b) in crate::profile::edges(contour) {
-            artwork(
-                &mut out,
-                "gr_line",
-                "Edge.Cuts",
-                &SilkLine {
-                    a,
-                    b,
-                    width: 50,
-                    side: Side::Top,
-                },
-            )?;
+    let line = |out: &mut String, a, b| {
+        artwork(
+            out,
+            "gr_line",
+            "Edge.Cuts",
+            &SilkLine {
+                a,
+                b,
+                width: 50,
+                side: Side::Top,
+            },
+        )
+    };
+    if let Some(profile) = &board.profile {
+        for segment in profile.segments() {
+            match segment {
+                crate::profile::Segment::Line { start, end } => line(&mut out, start, end)?,
+                crate::profile::Segment::Arc { start, mid, end } => {
+                    writeln!(
+                        out,
+                        "  (gr_arc (start {}) (mid {}) (end {}) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\"))",
+                        coordinates(start),
+                        coordinates(mid),
+                        coordinates(end),
+                    )?;
+                }
+            }
+        }
+        for cutout in &profile.cutouts {
+            for (a, b) in crate::profile::edges(cutout) {
+                line(&mut out, a, b)?;
+            }
+        }
+    } else {
+        for (a, b) in crate::profile::edges(&rectangle) {
+            line(&mut out, a, b)?;
         }
     }
     for marking in crate::silk::artwork(board) {

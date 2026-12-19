@@ -657,16 +657,33 @@ fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
         fs::read(cli_fab["zip"].as_str().unwrap()).unwrap()
     );
 
-    for format in ["kicad_pcb", "step"] {
-        let mut args = json!({"revision":1,"format":format});
-        if format == "step" {
-            args["experimental"] = json!(true);
-            args["board_only"] = json!(true);
-        }
-        let (reply, _) = session.request("tools/call", json!({"name":"export","arguments":args}));
-        assert_eq!(reply["isError"], true, "{reply}");
-        assert!(reply.to_string().contains("board-edge arcs"), "{reply}");
-    }
+    let kicad = session
+        .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .0;
+    let path = kicad["kicad_pcb"].as_str().unwrap();
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains("(gr_arc (start 0 5) (mid 5 0) (end 10 5)"));
+    let imported_project = cases.dir.join("imported.etch");
+    let mut imported =
+        mcp::Session::spawn(BIN, &imported_project, &cases.dir.join("imported"), None);
+    let import_request = json!({"revision":0,"format":"kicad_pcb","path":path});
+    let mut preview = import_request.clone();
+    preview["preview"] = json!(true);
+    assert_eq!(imported.tool("import", preview).0["ready"], true);
+    assert_eq!(imported.tool("import", import_request).0["revision"], 1);
+    let actual = report::read(
+        imported
+            .tool("inspect", json!({"revision":1,"view":"profile"}))
+            .0,
+    );
+    assert_eq!(actual["profile_um"], detail["profile_um"]);
+    imported.close();
+
+    let (reply, _) = session.request("tools/call", json!({
+        "name":"export","arguments":{"revision":1,"format":"step","experimental":true,"board_only":true}
+    }));
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert!(reply.to_string().contains("board-edge arcs"), "{reply}");
     let mut invalid = edits;
     invalid[0]["outer_segments"][0]["mid"] = json!([5, 5]);
     let (reply, _) = session.request(

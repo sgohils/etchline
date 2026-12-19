@@ -28,7 +28,7 @@ The output contains the MCP request and response transcript `mcp.jsonl` and sepa
 | PNG, SVG previews | Outlines and cutout openings, shaped lands, round drills, and slots. The bottom view mirrors the display. |
 | GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
 | Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, slots, assembly, or native board-edge arcs. |
-| KiCad board export | Straight `Edge.Cuts` profile lines. Native board-edge arcs are rejected with an explicit diagnostic until a later mapping retains them. |
+| KiCad board export | Straight `Edge.Cuts` lines and exact circular outer arcs. Curved cutouts remain unsupported. |
 
 ### Non-plated board slots
 
@@ -38,7 +38,7 @@ Use a `board_slot` edit with an ID and `slot` containing its center, width, end-
 
 Use a `board_profile` edit with `outer_segments`: an ordered closed loop of `{"type":"line","start":...,"end":...}` and `{"type":"arc","start":...,"mid":...,"end":...}` segments in millimeters. The three arc points uniquely determine the circular arc and are stored in that exact order in micrometers. Cutouts continue to use closed polygonal point lists; curved cutouts are deferred. A linear profile edit keeps the existing serialization and artifact bytes.
 
-The server validates segment continuity, closure, finite non-collinear circular arcs, tessellated contour topology, bounds, and saved-history consistency. Existing consumers share one deterministic tessellation of each arc targeting a 10 µm maximum chord sagitta with a hard cap of 512 chords per arc. Coordinates are rounded to native micrometers. Edge-clearance calculations add 11 µm on curved profiles to account for chord and grid error. Circles whose required chord count exceeds the cap, or whose arc geometry leaves the native coordinate range, are documented limits; writers that need exact arcs (KiCad `Edge.Cuts` and experimental STEP) diagnose the unsupported mapping instead of silently emitting chords.
+The server validates segment continuity, closure, finite non-collinear circular arcs, tessellated contour topology, bounds, and saved-history consistency. Existing consumers share one deterministic tessellation of each arc targeting a 10 µm maximum chord sagitta with a hard cap of 512 chords per arc. Coordinates are rounded to native micrometers. Edge-clearance calculations add 11 µm on curved profiles to account for chord and grid error. Circles whose required chord count exceeds the cap, or whose arc geometry leaves the native coordinate range, are documented limits; writers that need exact arcs (experimental STEP) diagnose the unsupported mapping instead of silently emitting chords.
 
 Ask `inspect PROJECT --help-topic board_profile` for an example. MCP `inspect` with `{"view":"profile"}` reports `outer_segments_um`, `arc_count`, and the tessellation tolerances for arc profiles.
 

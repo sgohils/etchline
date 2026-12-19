@@ -1,6 +1,6 @@
 use super::{Plan, Preview};
 use crate::model::{Edit, Point, Result, point};
-use crate::profile::{Profile, area2};
+use crate::profile::{Profile, Segment as NativeSegment, area2, tessellate};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -70,6 +70,71 @@ pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
         .unwrap();
     let outer = contours.swap_remove(index);
     Profile::new(outer, contours)
+}
+
+pub(super) fn segmented_profile(segments: Vec<NativeSegment>) -> Result<Profile> {
+    let mut links = BTreeMap::<Point, Vec<usize>>::new();
+    for (index, segment) in segments.iter().enumerate() {
+        if segment.start() == segment.end() {
+            return Err("zero-length outline segment".into());
+        }
+        links.entry(segment.start()).or_default().push(index);
+        links.entry(segment.end()).or_default().push(index);
+    }
+    if segments.is_empty() || links.values().any(|at| at.len() != 2) {
+        return Err("open, branched, or touching profile contours".into());
+    }
+
+    let mut unused: BTreeSet<_> = (0..segments.len()).collect();
+    let mut contours = Vec::new();
+    while let Some(first) = unused.pop_first() {
+        let start = segments[first].start();
+        let mut at = segments[first].end();
+        let mut contour = vec![segments[first]];
+        while at != start {
+            let index = links[&at]
+                .iter()
+                .find(|index| unused.remove(index))
+                .ok_or("outline segments do not form closed contours")?;
+            let segment = segments[*index];
+            let forward = if segment.start() == at {
+                segment
+            } else {
+                match segment {
+                    NativeSegment::Line { start, end } => NativeSegment::Line {
+                        start: end,
+                        end: start,
+                    },
+                    NativeSegment::Arc { start, mid, end } => NativeSegment::Arc {
+                        start: end,
+                        mid,
+                        end: start,
+                    },
+                }
+            };
+            at = forward.end();
+            contour.push(forward);
+        }
+        contours.push((tessellate(&contour)?, contour));
+    }
+
+    // The exterior contains all other contours, so it must have the largest area.
+    let exterior = (0..contours.len())
+        .max_by_key(|&i| area2(&contours[i].0).abs())
+        .ok_or("no outline geometry found")?;
+    let (_, outer) = contours.swap_remove(exterior);
+    let mut cutouts = Vec::new();
+    for (mut points, segments) in contours {
+        if segments
+            .iter()
+            .any(|segment| matches!(segment, NativeSegment::Arc { .. }))
+        {
+            return Err("curved board cutouts cannot be represented".into());
+        }
+        points.push(points[0]);
+        cutouts.push(points);
+    }
+    Profile::from_segments(outer, cutouts)
 }
 
 fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -> Plan {

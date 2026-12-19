@@ -15,10 +15,12 @@ Use an empty Etchline revision. Preview reports mapped nets and components, unsu
 | --- | --- |
 | Front and back copper, straight traces, and locked traces and vias | Two copper layers and through vias only. Curved traces, extra copper layers, and custom copper artwork block migration. |
 | Components on either side, net assignments, supported pads, circular holes, and plated slots | Placements use quarter turns. Custom pads, non-plated slots, and conductive footprint graphics block migration. |
-| Polygonal board edges, cutouts, and supported silkscreen strokes | Curved edges block migration. Preview lists unsupported nonconductive artwork such as board text. |
+| Straight and circular outer board edges, polygonal cutouts, and supported silkscreen strokes | Circular outer arcs use KiCad’s start, midpoint, and end. Curved cutouts and unsupported curve types block migration. Preview lists unsupported nonconductive artwork such as board text. |
 | Supported front and back footprint courtyards | Closed straight-sided contours, including rectangles and polygons. Preview reports open contours and unsupported curves. |
 | Pad mask and paste layer presence and absolute margins | Relative paste ratios and side-specific through-hole apertures block migration. Etchline uses tented routing vias. |
 | Native identifiers from valid KiCad names | Other net names receive deterministic aliases such as `KiCadNet1`, with original names in the preview. Repeated or incompatible pad identifiers receive distinct native endpoints. |
+
+Supported circular outer edges round-trip as KiCad `gr_arc` objects. Etchline uses the ordered start, midpoint, and end fields and validates the resulting closed contour. [KiCad graphical arc format](https://dev-docs.kicad.org/en/file-formats/sexpr-intro/#_graphical_arc).
 
 KiCad zones block migration because their fill connectivity and rules need a separate mapping. The import carries board data and reports omitted project settings. Keep the `.kicad_pro` settings, schematic, and external libraries with the source project.
 
