@@ -411,7 +411,7 @@ pub(crate) fn initial_preview(
         if placements.len() == max_placements || evaluated == MAX_CANDIDATES {
             break;
         }
-        let mut chosen = None;
+        let mut chosen: Option<(u64, Board, i32, i32, f64, Side)> = None;
         'search: for y in (outline.min[1]..=outline.max[1]).step_by(GRID_UM as usize) {
             for x in (outline.min[0]..=outline.max[0]).step_by(GRID_UM as usize) {
                 for side in [Side::Top, Side::Bottom] {
@@ -467,17 +467,19 @@ pub(crate) fn initial_preview(
                         if placement_conflict || physical_conflict {
                             continue;
                         }
-                        chosen = Some((trial, x, y, rotation, side));
-                        break 'search;
+                        let score = net_proximity_score(&trial, id);
+                        if chosen.as_ref().is_none_or(|best| score < best.0) {
+                            chosen = Some((score, trial, x, y, rotation, side));
+                        }
                     }
                 }
             }
         }
-        if let Some((trial, x, y, rotation, side)) = chosen {
+        if let Some((score, trial, x, y, rotation, side)) = chosen {
             candidate_board = trial;
             placements.push(serde_json::json!({
                 "id":id,"part":part.part,"library_revision":part.library_revision,
-                "at_um":[x,y],"rotation":rotation,"side":side,
+                "at_um":[x,y],"rotation":rotation,"side":side,"net_proximity_score_um":score,
                 "edit":{"op":"place_component","id":id,"at":[f64::from(x)/1000.0,f64::from(y)/1000.0],"rotation":rotation,"side":side}
             }));
         }
@@ -488,6 +490,40 @@ pub(crate) fn initial_preview(
         "evaluated_candidates":evaluated,"candidate_limit":MAX_CANDIDATES,
         "locked_components":board.locked_components
     }))
+}
+
+fn net_proximity_score(board: &Board, reference: &str) -> u64 {
+    let prefix = format!("{reference}.");
+    board
+        .nets
+        .values()
+        .map(|endpoints| {
+            let candidates: Vec<_> = endpoints
+                .iter()
+                .filter(|endpoint| endpoint.starts_with(&prefix))
+                .filter_map(|endpoint| board.pad(endpoint).ok())
+                .collect();
+            let peers: Vec<_> = endpoints
+                .iter()
+                .filter(|endpoint| !endpoint.starts_with(&prefix))
+                .filter_map(|endpoint| board.pad(endpoint).ok())
+                .collect();
+            candidates
+                .iter()
+                .filter_map(|pad| {
+                    peers
+                        .iter()
+                        .map(|other| {
+                            let dx = i64::from(pad.a[0]).abs_diff(i64::from(other.a[0]));
+                            let dy = i64::from(pad.a[1]).abs_diff(i64::from(other.a[1]));
+                            let (large, small) = (dx.max(dy), dx.min(dy));
+                            large + 414 * small / 1000
+                        })
+                        .min()
+                })
+                .sum::<u64>()
+        })
+        .sum()
 }
 
 pub(crate) fn initial_edits(

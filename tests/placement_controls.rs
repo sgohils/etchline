@@ -266,6 +266,40 @@ fn initial_placement_apply_is_revision_checked_and_atomic() {
     blocked_session.close();
 }
 
+#[test]
+fn initial_placement_uses_net_proximity_with_stable_ties() {
+    let demo = Demo::new("initial-place-net-score", None);
+    let mut session = demo.connect();
+    apply(
+        &mut session,
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[40,30]},
+            {"op":"footprint","id":"tiny","revision":1,"description":"net proximity","source":"Etchline control verification",
+             "courtyard":{"min":[-0.5,-0.5],"max":[0.5,0.5]},"pads":{"A":{"at":[0,0],"diameter":0.8}}},
+            {"op":"place","id":"C","part":"tiny","library_revision":1,"at":[20,15],"rotation":0,"side":"top"},
+            {"op":"add_component","id":"D","part":"tiny","library_revision":1},
+            {"op":"connect","net":"SIG","pads":["C.A","D.A"]}
+        ]),
+    );
+    let request = json!({"view":"auto_place","max_placements":1});
+    let first = session.tool("inspect", request.clone()).0;
+    let again = session.tool("inspect", request).0;
+    assert_eq!(first, again);
+    let placement = &first["placements"][0];
+    assert!(placement["net_proximity_score_um"].as_u64().unwrap() < 10_000);
+    let [x, y] = placement["at_um"].as_array().unwrap().as_slice() else {
+        panic!("expected placement coordinates")
+    };
+    let dx = (x.as_i64().unwrap() - 20_000).abs();
+    let dy = (y.as_i64().unwrap() - 15_000).abs();
+    assert!(
+        dx.max(dy) < 10_000,
+        "placement is not near SIG peer: {placement}"
+    );
+    session.close();
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }
