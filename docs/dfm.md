@@ -6,7 +6,7 @@ Set a revisioned informational profile with dfm_preset:
 {"op":"dfm_preset","preset":"jlcpcb_standard"}
 ```
 
-Read its supported minimum dimensions with CLI inspect PROJECT REVISION --dfm or MCP inspect using {"view":"dfm"}. The report includes source links and units in micrometers.
+Read its supported minimum dimensions and findings with CLI inspect PROJECT REVISION --dfm or MCP inspect using {"view":"dfm"}. The report includes source links and units in micrometers. Current checks cover trace width, copper spacing, drill size, annular ring, and copper-to-edge clearance. Findings are separate from the existing DRC result.
 
 | Preset | Trace width | Trace spacing | Drill | Annular ring | Copper to edge |
 | --- | ---: | ---: | ---: | ---: | ---: |

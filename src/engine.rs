@@ -557,7 +557,7 @@ impl Engine {
                             );
                         }
                         Some(InspectView::Dfm) => {
-                            return Ok(board.dfm_preset.report(revision));
+                            return Ok(board.dfm_preset.report(revision, board));
                         }
                         None | Some(InspectView::Board) => None,
                     };

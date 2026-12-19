@@ -1,3 +1,5 @@
+use crate::geometry::{self, Item};
+use crate::model::Board;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -18,6 +20,102 @@ pub struct Rules {
     pub minimum_drill_um: i32,
     pub minimum_annular_ring_um: i32,
     pub minimum_copper_edge_clearance_um: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Issue {
+    pub code: &'static str,
+    pub items: Vec<String>,
+    pub actual_um: i32,
+    pub minimum_um: i32,
+}
+
+pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
+    let rules = preset.rules();
+    let mut issues = Vec::new();
+    for (id, track) in &board.tracks {
+        if track.width < rules.minimum_trace_width_um {
+            issues.push(Issue {
+                code: "trace_width",
+                items: vec![format!("track/{id}")],
+                actual_um: track.width,
+                minimum_um: rules.minimum_trace_width_um,
+            });
+        }
+    }
+    let items = geometry::items(board);
+    for (index, first) in items.iter().enumerate() {
+        for second in &items[..index] {
+            if !first.copper.layers_overlap(second.copper)
+                || (first.net.is_some() && first.net == second.net)
+            {
+                continue;
+            }
+            let actual = first.copper.gap(second.copper).round() as i32;
+            if actual < rules.minimum_trace_spacing_um {
+                issues.push(Issue {
+                    code: "trace_spacing",
+                    items: ordered_items(first, second),
+                    actual_um: actual,
+                    minimum_um: rules.minimum_trace_spacing_um,
+                });
+            }
+        }
+        if let Some(drill) = first.drill {
+            if drill < rules.minimum_drill_um {
+                issues.push(Issue {
+                    code: "drill_size",
+                    items: vec![first.id.clone()],
+                    actual_um: drill,
+                    minimum_um: rules.minimum_drill_um,
+                });
+            }
+            let annular = ((-first.copper.signed_distance(first.copper.a) * 2.0 - f64::from(drill))
+                / 2.0)
+                .round() as i32;
+            if annular < rules.minimum_annular_ring_um {
+                issues.push(Issue {
+                    code: "annular_ring",
+                    items: vec![first.id.clone()],
+                    actual_um: annular,
+                    minimum_um: rules.minimum_annular_ring_um,
+                });
+            }
+        }
+        if let (Some(clearance), Some(bounds)) =
+            (rules.minimum_copper_edge_clearance_um, board.outline)
+        {
+            let actual = geometry::edge_clearance(first.copper, bounds, board.profile.as_ref())
+                .round() as i32;
+            if actual < clearance {
+                issues.push(Issue {
+                    code: "copper_to_edge",
+                    items: vec![first.id.clone()],
+                    actual_um: actual,
+                    minimum_um: clearance,
+                });
+            }
+        }
+    }
+    for (id, hole) in &board.holes {
+        if hole.diameter < rules.minimum_drill_um {
+            issues.push(Issue {
+                code: "drill_size",
+                items: vec![format!("hole/{id}")],
+                actual_um: hole.diameter,
+                minimum_um: rules.minimum_drill_um,
+            });
+        }
+    }
+    issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
+    issues.dedup();
+    issues
+}
+
+fn ordered_items(first: &Item<'_>, second: &Item<'_>) -> Vec<String> {
+    let mut items = [first.id.clone(), second.id.clone()];
+    items.sort();
+    items.into()
 }
 
 impl Preset {
@@ -66,13 +164,16 @@ impl Preset {
         }
     }
 
-    pub fn report(self, revision: u64) -> Value {
+    pub fn report(self, revision: u64, board: &Board) -> Value {
+        let issues = evaluate(board, self);
         json!({
             "revision":revision,
             "preset":self,
             "informational":true,
             "rules_um":self.rules(),
             "sources":self.sources(),
+            "issue_count":issues.len(),
+            "issues":issues,
             "limitations":[
                 "Preset values cover only listed dimensions.",
                 "Check selected vendor process, stackup, board thickness, and order options before fabrication.",
@@ -85,10 +186,12 @@ impl Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via};
+    use std::collections::BTreeMap;
 
     #[test]
     fn presets_report_only_published_dimensions_and_sources() {
-        let report = Preset::JlcpcbStandard.report(4);
+        let report = Preset::JlcpcbStandard.report(4, &crate::model::Board::default());
         assert_eq!(report["revision"], 4);
         assert_eq!(report["informational"], true);
         assert_eq!(report["rules_um"]["minimum_trace_width_um"], 127);
@@ -115,5 +218,66 @@ mod tests {
             serde_json::from_value::<crate::model::Board>(value).unwrap(),
             board
         );
+    }
+
+    #[test]
+    fn selected_profile_checks_trace_spacing_drill_ring_and_board_edge() {
+        let mut board = crate::model::Board {
+            outline: Some(Rect {
+                min: [0, 0],
+                max: [10_000, 10_000],
+            }),
+            ..crate::model::Board::default()
+        };
+        let track = |a: [i32; 2], b: [i32; 2], net: &str| Track {
+            a,
+            b,
+            arc: None,
+            layer: TrackLayer::Outer { side: Side::Top },
+            width: 100,
+            net: net.into(),
+        };
+        board.tracks = BTreeMap::from([
+            ("first".into(), track([1000, 1000], [9000, 1000], "A")),
+            ("second".into(), track([1000, 1100], [9000, 1100], "B")),
+            ("edge".into(), track([1000, 200], [9000, 200], "C")),
+        ]);
+        board.vias.insert(
+            "small-ring".into(),
+            Via {
+                at: [5000, 5000],
+                diameter: 300,
+                drill: 150,
+                net: "A".into(),
+                span: None,
+                tenting: crate::apertures::ViaTentingOverride::default(),
+            },
+        );
+        board.holes.insert(
+            "small-drill".into(),
+            MechanicalHole {
+                at: [7000, 7000],
+                diameter: 100,
+                slot: None,
+            },
+        );
+        let issues = evaluate(&board, Preset::JlcpcbStandard);
+        let counts = issues.iter().fold(BTreeMap::new(), |mut counts, issue| {
+            *counts.entry(issue.code).or_insert(0) += 1;
+            counts
+        });
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("annular_ring", 1),
+                ("copper_to_edge", 1),
+                ("drill_size", 1),
+                ("trace_spacing", 1),
+                ("trace_width", 3),
+            ])
+        );
+        assert!(issues.iter().any(|issue| {
+            issue.code == "trace_spacing" && issue.actual_um == 0 && issue.minimum_um == 127
+        }));
     }
 }

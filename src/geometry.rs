@@ -288,7 +288,43 @@ pub(crate) fn within_profile(
     bounds: Rect,
     profile: Option<&crate::profile::Profile>,
 ) -> bool {
-    within(copper, bounds) && profile.is_none_or(|profile| clear_profile(copper, profile, EDGE))
+    edge_clearance(copper, bounds, profile) >= EDGE
+}
+
+pub(crate) fn edge_clearance(
+    copper: Copper,
+    bounds: Rect,
+    profile: Option<&crate::profile::Profile>,
+) -> f64 {
+    let (minimum, maximum) = copper.core_bounds();
+    let rectangular = (0..2)
+        .map(|axis| {
+            (minimum[axis] - f64::from(bounds.min[axis]))
+                .min(f64::from(bounds.max[axis]) - maximum[axis])
+        })
+        .fold(f64::INFINITY, f64::min)
+        - copper.radius;
+    let Some(profile) = profile else {
+        return rectangular;
+    };
+    if !profile.contains(copper.a) || !profile.contains(copper.b) {
+        return -1.0;
+    }
+    let profile_margin = profile.with_tessellation_margin(0.0);
+    let contour = profile
+        .contours()
+        .flat_map(crate::profile::edges)
+        .map(|(start, end)| {
+            copper.gap(Copper {
+                land: None,
+                a: start,
+                b: end,
+                radius: 0.0,
+                layers: LayerSet::All,
+            }) - profile_margin
+        })
+        .fold(f64::INFINITY, f64::min);
+    rectangular.min(contour)
 }
 
 pub(crate) fn clear_profile(
