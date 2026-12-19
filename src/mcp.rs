@@ -88,11 +88,22 @@ fn full_tools() -> Value {
         &["id", "revision", "description", "source", "pads"],
     );
     let contour = json!({"type":"array","minItems":4,"items":point});
+    let polygon = json!({"type":"array","minItems":3,"items":point,
+        "description":"Simple closed polygon in mm; repeat the first point or omit the repeated closing vertex."});
+    let mut keepout = edit(
+        "keepout",
+        json!({"id":name,"min":point,"max":point,"polygon":polygon}),
+        &["id"],
+    );
+    keepout["oneOf"] = json!([
+        {"required":["min","max"],"not":{"required":["polygon"]}},
+        {"required":["polygon"],"not":{"anyOf":[{"required":["min"]},{"required":["max"]}]}}
+    ]);
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
         edit("board_profile",json!({"outer":contour,"cutouts":{"type":"array","items":contour}}), &["outer"]),
-        edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
+        keepout,
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
@@ -271,7 +282,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -384,6 +395,14 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"stackup"},
             "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4}]},
             "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports."
+        }),
+        "keepout" => json!({
+            "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",
+            "rectangle":{"revision":1,"edits":[{"op":"keepout","id":"wall","min":[4,4],"max":[6,6]}]},
+            "polygon":{"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]},
+            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range.",
+            "geometry":"Routing, pours, and DRC use the actual keepout contour with the 0.15 mm copper clearance. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
+            "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({
             "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",

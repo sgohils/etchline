@@ -2,7 +2,7 @@ use crate::geometry::{
     Connectivity, Copper, Item, drill_gap, hole_extent, intersects_keepout, items, within_profile,
 };
 use crate::model::{
-    Board, CLEARANCE, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
+    Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
 };
 mod diagnostics;
 mod plan;
@@ -51,7 +51,7 @@ pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
 struct Space<'a> {
     outline: Rect,
     profile: Option<&'a crate::profile::Profile>,
-    keepouts: &'a BTreeMap<String, Rect>,
+    keepouts: &'a BTreeMap<String, Keepout>,
     holes: &'a BTreeMap<String, MechanicalHole>,
     items: Vec<(Item<'a>, f64)>,
     tiles: HashMap<Point, Vec<usize>>,
@@ -116,7 +116,7 @@ impl Space<'_> {
             && !self
                 .keepouts
                 .values()
-                .any(|rect| intersects_keepout(copper, *rect))
+                .any(|keepout| intersects_keepout(copper, keepout))
             && !self.holes.values().any(|hole| {
                 let extent = hole_extent(hole);
                 copper.near(extent, CLEARANCE) && copper.gap(extent) < CLEARANCE - 1e-7

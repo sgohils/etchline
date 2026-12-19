@@ -36,6 +36,18 @@ impl Raster {
         ]
     }
 
+    fn contains(&self, contour: &[Point], x: i32, y: i32) -> bool {
+        let origin = self.view.outline.min;
+        let mut point = [
+            origin[0] + ((f64::from(x - self.offset[0]) / self.scale).round() as i32),
+            origin[1] + ((f64::from(y - self.offset[1]) / self.scale).round() as i32),
+        ];
+        if self.view.side == Some(Side::Bottom) {
+            point[0] = self.view.outline.min[0] + self.view.outline.max[0] - point[0];
+        }
+        crate::profile::contains(contour, point)
+    }
+
     fn pixel(&mut self, x: i32, y: i32, color: [u8; 3]) {
         if x >= 0 && y >= 0 && x < self.width as i32 && y < self.height as i32 {
             let offset = (y as usize * self.width as usize + x as usize) * 3;
@@ -249,11 +261,18 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         }
         None
     };
-    for rect in board.keepouts.values() {
-        let [left, top, right, bottom] = bounds(&canvas, *rect);
+    for keepout in board.keepouts.values() {
+        let [left, top, right, bottom] = bounds(&canvas, keepout.bounds());
         for y in top.max(y0)..=bottom.min(y1) {
             for x in left.max(x0)..=right.min(x1) {
-                if (x + y).rem_euclid(10) < 2 {
+                if (x + y).rem_euclid(10) < 2
+                    && match keepout {
+                        crate::model::Keepout::Rectangle(_) => true,
+                        crate::model::Keepout::Polygon(polygon) => {
+                            canvas.contains(polygon.points(), x, y)
+                        }
+                    }
+                {
                     canvas.pixel(x, y, [149, 100, 101]);
                 }
             }

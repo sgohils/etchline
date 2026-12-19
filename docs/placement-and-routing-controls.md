@@ -12,6 +12,16 @@ etchline export $project 2 --svg --ratsnest
 etchline export $project 2 --side bottom --ratsnest
 ```
 
+## Keepouts
+
+Use `apply` with a `keepout` edit to reserve routing and copper space. The original rectangle shorthand accepts `min` and `max` in millimeters. Add a simple polygon with `polygon` as a point list; repeat the first point or omit the repeated closing vertex. Polygon coordinates are stored as native top-view micrometers and must be simple, non-self-intersecting, and free of zero-length or overlapping edges. Concave polygons keep their openings usable because routing, pours, and DRC use the actual contour rather than its bounding box.
+
+```json
+{"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
+```
+
+Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{"topic":"keepout"}` for the edit schema and examples. PNG previews hatch keepouts. SVG previews hatch polygonal keepouts; legacy rectangle-only SVG exports stay byte-identical.
+
 ## Review or move a component
 
 KiCad footprint import preserves closed line loops, rectangles, and straight-sided polygons on `F.CrtYd` and `B.CrtYd`. Import preview identifies open contours and unsupported primitives such as arcs and circles. For an explicit rectangular courtyard, set `courtyard` in footprint-local millimeters on a native footprint or in KiCad import options.

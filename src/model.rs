@@ -96,6 +96,104 @@ impl RectInput {
     }
 }
 
+/// A routing keepout. Rectangles retain the original serialized shape while
+/// polygons store a simple contour in native micrometers.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Keepout {
+    Rectangle(Rect),
+    Polygon(Polygon),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Polygon {
+    polygon: Vec<Point>,
+}
+
+impl<'de> Deserialize<'de> for Polygon {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            polygon: Vec<Point>,
+        }
+        let raw = Raw::deserialize(deserializer)?;
+        Self::new(raw.polygon).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Polygon {
+    pub fn new(mut points: Vec<Point>) -> Result<Self> {
+        if points
+            .iter()
+            .flatten()
+            .any(|&value| !(-LIMIT..=LIMIT).contains(&value))
+        {
+            return Err("keepout polygon coordinate outside native range".into());
+        }
+        if points.first() != points.last()
+            && let Some(&first) = points.first()
+        {
+            points.push(first);
+        }
+        Ok(Self {
+            polygon: crate::profile::validate(points)?,
+        })
+    }
+
+    fn from_mm(points: Vec<[f64; 2]>) -> Result<Self> {
+        Self::new(points.into_iter().map(point).collect::<Result<_>>()?)
+    }
+
+    pub fn points(&self) -> &[Point] {
+        &self.polygon
+    }
+}
+
+impl Keepout {
+    pub fn bounds(&self) -> Rect {
+        match self {
+            Self::Rectangle(rect) => *rect,
+            Self::Polygon(polygon) => polygon.points().iter().fold(
+                Rect {
+                    min: polygon.points()[0],
+                    max: polygon.points()[0],
+                },
+                |mut rect, point| {
+                    for (axis, &value) in point.iter().enumerate() {
+                        rect.min[axis] = rect.min[axis].min(value);
+                        rect.max[axis] = rect.max[axis].max(value);
+                    }
+                    rect
+                },
+            ),
+        }
+    }
+
+    pub fn contains(&self, point: Point) -> bool {
+        match self {
+            Self::Rectangle(rect) => {
+                (0..2).all(|axis| (rect.min[axis]..=rect.max[axis]).contains(&point[axis]))
+            }
+            Self::Polygon(polygon) => crate::profile::contains(polygon.points(), point),
+        }
+    }
+
+    pub fn contours(&self) -> Vec<Vec<Point>> {
+        match self {
+            Self::Rectangle(rect) => vec![vec![
+                rect.min,
+                [rect.max[0], rect.min[1]],
+                rect.max,
+                [rect.min[0], rect.max[1]],
+            ]],
+            Self::Polygon(polygon) => vec![polygon.points().to_vec()],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Pad {
     pub a: Point,
@@ -250,7 +348,7 @@ pub struct Board {
     pub thickness_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
-    pub keepouts: BTreeMap<String, Rect>,
+    pub keepouts: BTreeMap<String, Keepout>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub library: BTreeMap<String, BTreeMap<u32, crate::library::Part>>,
@@ -336,8 +434,11 @@ pub enum Edit {
     },
     Keepout {
         id: String,
-        min: [f64; 2],
-        max: [f64; 2],
+        #[serde(default)]
+        min: Option<[f64; 2]>,
+        #[serde(default)]
+        max: Option<[f64; 2]>,
+        polygon: Option<Vec<[f64; 2]>>,
     },
     Footprint {
         id: String,
@@ -681,8 +782,25 @@ pub(crate) fn edit_with_report(
                 ..EditReport::default()
             });
         }
-        Edit::Keepout { id, min, max } => {
-            unique(&mut board.keepouts, id, Rect::from_mm(min, max)?)?
+        Edit::Keepout {
+            id,
+            min,
+            max,
+            polygon,
+        } => {
+            let keepout = match (min, max, polygon) {
+                (Some(min), Some(max), None) => Keepout::Rectangle(Rect::from_mm(min, max)?),
+                (None, None, Some(points)) => Keepout::Polygon(Polygon::from_mm(points)?),
+                (Some(_), Some(_), Some(_)) => {
+                    return Err("keepout accepts either min and max or polygon, not both".into());
+                }
+                _ => {
+                    return Err(
+                        "keepout requires min and max for a rectangle, or a polygon outline".into(),
+                    );
+                }
+            };
+            unique(&mut board.keepouts, id, keepout)?
         }
         Edit::Footprint {
             id: name,

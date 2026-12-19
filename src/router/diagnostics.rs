@@ -1,6 +1,6 @@
 use super::access;
 use crate::geometry::{Copper, Item, hole_extent, intersects_keepout, items};
-use crate::model::{Board, CLEARANCE, Rect};
+use crate::model::{Board, CLEARANCE, Keepout};
 use crate::ratsnest::{Net, Ratsnest};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -101,7 +101,7 @@ fn diagnose(
             let keepouts: Vec<_> = board
                 .keepouts
                 .iter()
-                .filter(|(_, rect)| intersects_keepout(probe, **rect))
+                .filter(|(_, keepout)| intersects_keepout(probe, keepout))
                 .map(|(id, _)| format!("keepout/{id}"))
                 .collect();
             all_locked &= !locked.is_empty();
@@ -125,14 +125,17 @@ fn diagnose(
             land: None,
             radius: f64::from(board.net_rules(net).trace_width) / 2.0,
         };
-        let margins = |rect: &Rect| intersects_keepout(corridor, *rect);
+        let margins = |keepout: &Keepout| intersects_keepout(corridor, keepout);
         let keepouts: Vec<_> = board
             .keepouts
             .iter()
-            .filter(|(_, rect)| margins(rect))
+            .filter(|(_, keepout)| margins(keepout))
             .collect();
         let barrier = board.outline.is_some_and(|outline| {
-            keepouts.iter().any(|(_, rect)| {
+            keepouts.iter().any(|(_, keepout)| {
+                let Keepout::Rectangle(rect) = keepout else {
+                    return false;
+                };
                 (0..2).any(|axis| {
                     let across = 1 - axis;
                     rect.min[across] <= outline.min[across]

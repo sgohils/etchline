@@ -1,5 +1,5 @@
 use crate::model::{
-    ANNULUS, Board, CLEARANCE, EDGE, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
+    ANNULUS, Board, CLEARANCE, EDGE, Keepout, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -225,7 +225,14 @@ pub fn within(copper: Copper, rect: Rect) -> bool {
     })
 }
 
-pub fn intersects_keepout(copper: Copper, rect: Rect) -> bool {
+pub fn intersects_keepout(copper: Copper, keepout: &Keepout) -> bool {
+    match keepout {
+        Keepout::Rectangle(rect) => intersects_rectangle_keepout(copper, *rect),
+        Keepout::Polygon(polygon) => intersects_polygon_keepout(copper, polygon.points()),
+    }
+}
+
+fn intersects_rectangle_keepout(copper: Copper, rect: Rect) -> bool {
     let [x1, y1] = rect.min;
     let [x2, y2] = rect.max;
     let corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
@@ -249,6 +256,35 @@ pub fn intersects_keepout(copper: Copper, rect: Rect) -> bool {
                 segment_distance(copper.a, copper.b, corners[i], corners[(i + 1) % 4])
                     < copper.radius + CLEARANCE
             }))
+}
+
+fn intersects_polygon_keepout(copper: Copper, polygon: &[Point]) -> bool {
+    let limit = copper.radius + CLEARANCE;
+    if copper.land.is_some() {
+        let (core, n) = copper.core();
+        let core_inside = core[..n]
+            .iter()
+            .any(|&p| crate::profile::contains(polygon, p.map(|value| value.round() as i32)));
+        if core_inside {
+            return true;
+        }
+        let shape: Vec<_> = polygon.iter().map(|p| p.map(f64::from)).collect();
+        return crate::land::core_gap(&core[..n], &shape) < limit;
+    }
+    if [copper.a, copper.b]
+        .into_iter()
+        .any(|p| crate::profile::contains(polygon, p))
+    {
+        return true;
+    }
+    (0..polygon.len()).any(|i| {
+        segment_distance(
+            copper.a,
+            copper.b,
+            polygon[i],
+            polygon[(i + 1) % polygon.len()],
+        ) < limit
+    })
 }
 
 pub fn drill_gap(a: Point, a_drill: i32, b: Point, b_drill: i32) -> f64 {
@@ -432,8 +468,8 @@ pub(crate) fn check_snapshot(
         {
             add("board_edge", first.net, vec![first.id.clone()]);
         }
-        for (name, rect) in &board.keepouts {
-            if intersects_keepout(copper, *rect) {
+        for (name, keepout) in &board.keepouts {
+            if intersects_keepout(copper, keepout) {
                 add("keepout", first.net, vec![first.id.clone(), name.clone()]);
             }
         }

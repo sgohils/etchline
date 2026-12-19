@@ -1,7 +1,7 @@
 pub(crate) mod polygon;
 
 use crate::geometry::{self, Connectivity, Copper, Item, hole_extent};
-use crate::model::{Board, CLEARANCE, EDGE, Rect, Result, Side, size};
+use crate::model::{Board, CLEARANCE, EDGE, Keepout, Rect, Result, Side, size};
 use i_overlay::core::overlay_rule::OverlayRule;
 use polygon::{Path as Contour, Shape, boolean, bounds, corners, edges, obstacle, overlaps};
 use serde::{Deserialize, Serialize};
@@ -272,6 +272,36 @@ pub fn fill(board: &Board) -> Option<Fill> {
     fill_items(board, &geometry::items(board))
 }
 
+fn keepout_paths(keepout: &Keepout) -> Vec<Contour> {
+    match keepout {
+        Keepout::Rectangle(rect) => vec![
+            corners(Rect {
+                min: rect.min.map(|v| v - CLEARANCE as i32),
+                max: rect.max.map(|v| v + CLEARANCE as i32),
+            })
+            .to_vec(),
+        ],
+        Keepout::Polygon(polygon) => {
+            let points = polygon.points();
+            let mut paths = Vec::with_capacity(points.len() + 1);
+            paths.push(points.to_vec());
+            for i in 0..points.len() {
+                paths.push(obstacle(
+                    Copper {
+                        land: None,
+                        a: points[i],
+                        b: points[(i + 1) % points.len()],
+                        radius: 0.0,
+                        side: None,
+                    },
+                    CLEARANCE,
+                ));
+            }
+            paths
+        }
+    }
+}
+
 fn compute(
     board: &Board,
     config: &Pour,
@@ -294,13 +324,7 @@ fn compute(
         );
         paths
     });
-    let keepouts = board.keepouts.values().map(|rect| {
-        corners(Rect {
-            min: rect.min.map(|v| v - CLEARANCE as i32),
-            max: rect.max.map(|v| v + CLEARANCE as i32),
-        })
-        .to_vec()
-    });
+    let keepouts = board.keepouts.values().flat_map(keepout_paths);
     let mut hard: Vec<_> = keepouts
         .chain(
             board

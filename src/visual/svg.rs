@@ -50,6 +50,39 @@ fn profile(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> R
     Ok(true)
 }
 
+fn keepouts(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<()> {
+    // Keep legacy rectangle-only SVG exports byte-identical.
+    if !board
+        .keepouts
+        .values()
+        .any(|keepout| matches!(keepout, crate::model::Keepout::Polygon(_)))
+    {
+        return Ok(());
+    }
+    writeln!(
+        svg,
+        r##"<defs><pattern id="keepout-hatch" width="0.5" height="0.5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="0.5" stroke="#956465" stroke-width="0.1"/></pattern></defs>"##
+    )?;
+    writeln!(
+        svg,
+        r##"<g id="keepouts" fill="url(#keepout-hatch)" stroke="#956465" stroke-width="0.05">"##
+    )?;
+    for (id, keepout) in &board.keepouts {
+        let mut d = String::new();
+        for contour in keepout.contours() {
+            contour_path(&mut d, &contour, &at)?;
+        }
+        writeln!(
+            svg,
+            r#"<path data-item="keepout/{}" d="{}" fill-rule="evenodd"/>"#,
+            escape(id),
+            d.trim_end()
+        )?;
+    }
+    svg.push_str("</g>\n");
+    Ok(())
+}
+
 pub(crate) fn save_apertures(
     board: &Board,
     path: &Path,
@@ -149,6 +182,7 @@ pub(crate) fn save(
             r#"<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#
         )?;
     }
+    keepouts(&mut svg, board, at)?;
     let items = geometry::items(board);
     let fill = board
         .pour
