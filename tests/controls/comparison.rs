@@ -158,3 +158,58 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     assert_eq!(cli_svg, svg);
     session.close();
 }
+
+#[test]
+fn silkscreen_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
+    let demo = Demo::new("silk-diff", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"silk_line","id":"marker","side":"top","from":[3,4],"to":[6,4],"width":0.2},
+            {"op":"silk_text","id":"label","text":"REV","at":[3,6],"side":"top","rotation":0,"height":1,"width":0.15}
+        ]),
+    );
+    let request = json!({"view":"compare","against":1,"revision":2,"silk_diff":"top"});
+    let first = session.tool("inspect", request.clone()).0;
+    let second = session.tool("inspect", request).0;
+    assert_eq!(first, second);
+    let svg = fs::read_to_string(path(&first, "silk_diff_svg")).unwrap();
+    assert!(svg.contains("data-view=\"silkscreen-diff\""));
+    assert!(svg.contains("data-state=\"added\" data-item=\"silk/marker\""));
+    assert!(svg.contains("data-state=\"added\" data-item=\"silk-text/label/0000\""));
+    let detail = report::read(first.clone());
+    assert_eq!(detail["silk_diff"]["side"], "top");
+    let added = detail["silk_diff"]["added"].as_array().unwrap();
+    assert!(added.iter().any(|item| item["id"] == "silk/marker"));
+    assert!(
+        added
+            .iter()
+            .any(|item| item["id"] == "silk-text/label/0000")
+    );
+
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("2")
+        .arg("--silk-diff")
+        .arg("1")
+        .arg("top")
+        .arg(demo.root.join("cli-artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let cli_detail = report::read(cli_reply.clone());
+    assert_eq!(cli_detail["silk_diff"], detail["silk_diff"]);
+    assert_eq!(
+        fs::read_to_string(path(&cli_reply, "silk_diff_svg")).unwrap(),
+        svg
+    );
+    session.close();
+}

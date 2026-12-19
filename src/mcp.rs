@@ -224,7 +224,7 @@ fn full_tools() -> Value {
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
-            "against":revision,"copper_diff":text,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
             "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
             "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},
@@ -317,7 +317,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                         json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},
-                            "copper_diff":{"type":"string"},"trial_route":{"type":"boolean"}}),
+                            "copper_diff":{"type":"string"},"silk_diff":{"enum":["top","bottom"]},"trial_route":{"type":"boolean"}}),
                         &[],
                     );
                 }
@@ -442,6 +442,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
             "copper_diff":{"view":"compare","against":3,"revision":4,"copper_diff":"top"},
+            "silk_diff":{"view":"compare","against":3,"revision":4,"silk_diff":"top"},
             "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
             "trial":"Trials reroute disposable copies under the same search limits. Set search_nodes with trial_route to override nodes per search on both sides. CLI accepts the same inspect object through --request."
         }),
