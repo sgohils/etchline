@@ -691,6 +691,8 @@ fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
         side: Some(side),
         layer: None,
         reason: None,
+        actual_um: None,
+        limit_um: None,
     }
 }
 

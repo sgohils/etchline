@@ -371,6 +371,8 @@ pub(crate) fn via_mask_issues(board: &Board, items: &[Item<'_>]) -> Vec<Issue> {
                     side: Some(side),
                     layer: None,
                     reason: None,
+                    actual_um: None,
+                    limit_um: None,
                 })
             };
             if let Some(bounds) = board.outline

@@ -525,6 +525,10 @@ pub struct Issue {
     pub layer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actual_um: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_um: Option<i64>,
 }
 
 pub fn check(board: &Board) -> Vec<Issue> {
@@ -560,6 +564,8 @@ pub(crate) fn check_snapshot(
             side: Some(pour.layer),
             layer: None,
             reason: Some(reason),
+            actual_um: None,
+            limit_um: None,
         });
     }
     let mut add = |code, net: Option<&str>, items: Vec<String>| {
@@ -578,6 +584,8 @@ pub(crate) fn check_snapshot(
             side: None,
             layer,
             reason: None,
+            actual_um: None,
+            limit_um: None,
         })
     };
     if board.outline.is_none() {
@@ -733,6 +741,7 @@ pub(crate) fn check_snapshot(
     issues.extend(crate::apertures::via_mask_issues(board, items));
     issues.extend(crate::silk::issues(board, artwork));
     issues.extend(crate::placement::courtyards(board).issues);
+    issues.extend(crate::pairs::length_issues(board, items, &connectivity));
     let arc_ids: BTreeSet<_> = board
         .tracks
         .iter()

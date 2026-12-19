@@ -136,6 +136,8 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
                     | "short"
                     | "drill_clearance"
                     | "hole_copper_clearance"
+                    | "differential_pair_max_length"
+                    | "differential_pair_skew"
             )
         })
         .collect();

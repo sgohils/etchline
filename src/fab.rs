@@ -170,6 +170,8 @@ impl Bundle {
             side: None,
             layer: None,
             reason: None,
+            actual_um: None,
+            limit_um: None,
         }));
         let tables = assembly::variant_tables(board, frame, variant);
         files.insert("bom.csv".into(), tables.bom);

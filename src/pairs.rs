@@ -99,3 +99,80 @@ impl Board {
         Ok(())
     }
 }
+
+pub(crate) fn length_issues(
+    board: &Board,
+    items: &[crate::geometry::Item<'_>],
+    connectivity: &crate::geometry::Connectivity,
+) -> Vec<crate::geometry::Issue> {
+    let mut issues = Vec::new();
+    for (id, pair) in &board.differential_pairs {
+        if pair.nets.iter().any(|net| board.stale_routes.contains(net)) {
+            continue;
+        }
+        let mut lengths = [0.0f64; 2];
+        let mut tracks = [Vec::new(), Vec::new()];
+        let mut complete = true;
+        for (leg, net) in pair.nets.iter().enumerate() {
+            let Some(pads) = board.nets.get(net) else {
+                complete = false;
+                break;
+            };
+            if board.unavailable_pads(pads).next().is_some()
+                || connectivity.pad_groups(items, pads).len() != 1
+            {
+                complete = false;
+                break;
+            }
+            for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
+                let length = track.arc.as_ref().map_or_else(
+                    || f64::from(track.a[0] - track.b[0]).hypot(f64::from(track.a[1] - track.b[1])),
+                    |arc| {
+                        crate::profile::circular_arc(track.a, arc.mid, track.b)
+                            .map_or(0.0, |circle| circle.radius * circle.sweep.abs())
+                    },
+                );
+                lengths[leg] += length;
+                tracks[leg].push(format!("track/{track_id}"));
+            }
+            if tracks[leg].is_empty() {
+                complete = false;
+                break;
+            }
+        }
+        if !complete {
+            continue;
+        }
+        let lengths = [lengths[0].round() as i64, lengths[1].round() as i64];
+        let all_tracks: Vec<_> = tracks.into_iter().flatten().collect();
+        for (code, actual, limit) in [
+            (
+                "differential_pair_max_length",
+                lengths[0].max(lengths[1]),
+                pair.max_length_um.map(i64::from),
+            ),
+            (
+                "differential_pair_skew",
+                (lengths[0] - lengths[1]).abs(),
+                pair.max_skew_um.map(i64::from),
+            ),
+        ] {
+            if let Some(limit) = limit.filter(|limit| actual > *limit) {
+                issues.push(crate::geometry::Issue {
+                    code,
+                    net: None,
+                    items: std::iter::once(format!("pair/{id}"))
+                        .chain(all_tracks.iter().cloned())
+                        .collect(),
+                    at_um: None,
+                    side: None,
+                    layer: None,
+                    reason: None,
+                    actual_um: Some(actual),
+                    limit_um: Some(limit),
+                });
+            }
+        }
+    }
+    issues
+}
