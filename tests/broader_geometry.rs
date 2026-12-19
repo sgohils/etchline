@@ -7,8 +7,9 @@ mod readers;
 #[path = "support/report.rs"]
 mod report;
 
+use etchline::engine::Engine;
 use etchline::model::{Board, Pad, Point};
-use etchline::project::Project;
+use etchline::project::{Project, with_project};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::BufReader;
@@ -538,6 +539,63 @@ fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
         fs::read(kicad_path).unwrap(),
         fs::read(repeated["kicad_pcb"].as_str().unwrap()).unwrap()
     );
+    let imported_project = workspace.path.join("kicad-slot-round-trip.etch");
+    let imported_engine = Engine::new(&imported_project, None);
+    let import_asset = json!({"revision":0,"format":"kicad_pcb","path":kicad_path,"preview":true});
+    let preview = imported_engine
+        .call("import", import_asset.clone())
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    let slot_preview = preview["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["kind"] == "board_slot")
+        .unwrap();
+    assert_eq!(slot_preview["slot_um"]["width"], 800);
+    assert_eq!(slot_preview["slot_um"]["length"], 4000);
+    imported_engine
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":kicad_path}),
+        )
+        .unwrap();
+    with_project(&imported_project, false, |project| {
+        let board = project.board(1)?;
+        let slots: Vec<_> = board.holes.values().filter_map(|hole| hole.slot).collect();
+        assert_eq!(slots.len(), 2);
+        assert_eq!(slots[0].center, [8000, 6000]);
+        assert_eq!(slots[0].width, 800);
+        assert_eq!(slots[0].length, 4000);
+        assert_eq!(slots[1].center, [15000, 10000]);
+        assert!((slots[1].rotation_mdeg - 30_000).abs() <= 20);
+        Ok(())
+    })
+    .unwrap();
+
+    let malformed_path = workspace.path.join("malformed-slot.kicad_pcb");
+    let malformed = fs::read_to_string(kicad_path)
+        .unwrap()
+        .replace("(mid 10 6) (end 9.6 5.6)", "(mid 10 6.1) (end 9.6 5.6)");
+    fs::write(&malformed_path, malformed).unwrap();
+    let invalid_project = workspace.path.join("invalid-kicad-slot.etch");
+    let invalid_engine = Engine::new(&invalid_project, None);
+    let invalid_preview = invalid_engine
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":malformed_path,"preview":true}),
+        )
+        .unwrap();
+    assert_eq!(invalid_preview["ready"], false, "{invalid_preview}");
+    assert!(
+        invalid_engine
+            .call(
+                "import",
+                json!({"revision":0,"format":"kicad_pcb","path":malformed_path})
+            )
+            .is_err()
+    );
+    assert!(!invalid_project.exists());
     let preview = mcp.tool("export", json!({"revision":1,"format":"glb"})).0;
     let glb = glb::Glb::open(Path::new(preview["glb"].as_str().unwrap()));
     for y in [-0.8, 0.8] {

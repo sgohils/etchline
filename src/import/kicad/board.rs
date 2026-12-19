@@ -225,20 +225,50 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 .push(format!("{tag} object {index}: {error}"));
         }
     }
-    let profile = if arcs.is_empty() {
-        outline::profile(edges)
-    } else {
-        edges
-            .into_iter()
-            .try_for_each(|[a, b]| -> Result<()> {
-                arcs.push(crate::profile::Segment::Line {
-                    start: point(a)?,
-                    end: point(b)?,
-                });
-                Ok(())
-            })
-            .and_then(|()| outline::segmented_profile(arcs))
-    };
+    for [a, b] in edges {
+        arcs.push(crate::profile::Segment::Line {
+            start: point(a)?,
+            end: point(b)?,
+        });
+    }
+    let profile = outline::segmented_contours(arcs).and_then(|mut contours| {
+        let exterior = (0..contours.len())
+            .max_by_key(|&i| crate::profile::area2(&contours[i].0).abs())
+            .ok_or("no outline geometry found")?;
+        let (_, outer) = contours.swap_remove(exterior);
+        let mut cutouts = Vec::new();
+        let mut curved = Vec::new();
+        let mut slot_count = 0;
+        for (mut points, segments) in contours {
+            if is_board_slot_contour(&segments) {
+                let slot = board_slot_from_contour(&segments)
+                    .ok_or("Edge.Cuts capsule contour does not match supported slot geometry")?;
+                slot_count += 1;
+                let id = format!("kicad-board-slot-{slot_count}");
+                board.holes.insert(
+                    id,
+                    crate::model::MechanicalHole {
+                        at: slot.center,
+                        diameter: slot.width,
+                        drill_offset: None,
+                        slot: Some(slot),
+                    },
+                );
+                preview
+                    .objects
+                    .push(json!({"kind":"board_slot","slot_um":slot}));
+            } else if segments
+                .iter()
+                .any(|segment| matches!(segment, crate::profile::Segment::Arc { .. }))
+            {
+                curved.push(segments);
+            } else {
+                points.push(points[0]);
+                cutouts.push(points);
+            }
+        }
+        crate::profile::Profile::from_segments(outer, cutouts)?.with_curved_cutouts(curved)
+    });
     match profile {
         Ok(profile) => {
             board.outline = Some(profile.bounds());
@@ -361,6 +391,154 @@ fn outline_arc(node: &Expr) -> Result<crate::profile::Segment> {
         mid: at("mid")?,
         end: at("end")?,
     })
+}
+
+fn board_slot_from_contour(
+    segments: &[crate::profile::Segment],
+) -> Option<crate::pad_geometry::Slot> {
+    // KiCad rounds geometry to a 1 µm grid; allow bounded arc/line fit error.
+    const GEOMETRY_TOLERANCE_UM: f64 = 5.0;
+    use crate::profile::Segment;
+    if segments.len() != 4
+        || segments
+            .iter()
+            .filter(|segment| matches!(segment, Segment::Line { .. }))
+            .count()
+            != 2
+        || segments
+            .iter()
+            .filter(|segment| matches!(segment, Segment::Arc { .. }))
+            .count()
+            != 2
+    {
+        return None;
+    }
+    let circles: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Arc { start, mid, end } => {
+                let geometry = circle(*start, *mid, *end)?;
+                let antipodal = (f64::from(start[0] + end[0]) - 2.0 * geometry.0[0])
+                    .hypot(f64::from(start[1] + end[1]) - 2.0 * geometry.0[1]);
+                (antipodal <= 2.0).then_some(geometry)
+            }
+            Segment::Line { .. } => None,
+        })
+        .collect();
+    let [first, second] = circles.as_slice() else {
+        return None;
+    };
+    let center_gap = (second.0[0] - first.0[0]).hypot(second.0[1] - first.0[1]);
+    if center_gap <= 0.0 || (first.1 - second.1).abs() > GEOMETRY_TOLERANCE_UM {
+        return None;
+    }
+    for segment in segments {
+        if let Segment::Line { start, end } = segment {
+            let length = f64::from(end[0] - start[0]).hypot(f64::from(end[1] - start[1]));
+            if (length - center_gap).abs() > GEOMETRY_TOLERANCE_UM {
+                return None;
+            }
+            let distance = |point: Point, center: [f64; 2]| {
+                (f64::from(point[0]) - center[0]).hypot(f64::from(point[1]) - center[1])
+            };
+            let expected_far = center_gap.hypot(first.1);
+            if [*start, *end].iter().any(|point| {
+                let distances = [distance(*point, first.0), distance(*point, second.0)];
+                let (near, far) = if distances[0] <= distances[1] {
+                    (distances[0], distances[1])
+                } else {
+                    (distances[1], distances[0])
+                };
+                (near - first.1).abs() > GEOMETRY_TOLERANCE_UM
+                    || (far - expected_far).abs() > GEOMETRY_TOLERANCE_UM
+            }) {
+                return None;
+            }
+        }
+    }
+    let centers = [first.0, second.0];
+    let axis = [centers[1][0] - centers[0][0], centers[1][1] - centers[0][1]];
+    let line_sides: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| match segment {
+            Segment::Line { start, end } => {
+                let midpoint = [
+                    (f64::from(start[0]) + f64::from(end[0])) / 2.0,
+                    (f64::from(start[1]) + f64::from(end[1])) / 2.0,
+                ];
+                Some(
+                    axis[0] * (midpoint[1] - centers[0][1])
+                        - axis[1] * (midpoint[0] - centers[0][0]),
+                )
+            }
+            Segment::Arc { .. } => None,
+        })
+        .collect();
+    if line_sides.len() != 2
+        || line_sides[0] * line_sides[1] >= 0.0
+        || (line_sides[0].abs() / center_gap - first.1).abs() > GEOMETRY_TOLERANCE_UM
+        || (line_sides[1].abs() / center_gap - first.1).abs() > GEOMETRY_TOLERANCE_UM
+    {
+        return None;
+    }
+    let width = (first.1 * 2.0).round() as i32;
+    let length = (center_gap + f64::from(width)).round() as i32;
+    let center = [
+        ((first.0[0] + second.0[0]) / 2.0).round() as i32,
+        ((first.0[1] + second.0[1]) / 2.0).round() as i32,
+    ];
+    let degrees = (second.0[1] - first.0[1])
+        .atan2(second.0[0] - first.0[0])
+        .to_degrees();
+    let rotation_mdeg = crate::pad_geometry::angle((degrees * 1000.0).round() / 1000.0)
+        .ok()?
+        .rem_euclid(180_000);
+    let slot = crate::pad_geometry::Slot {
+        center,
+        width,
+        length,
+        rotation_mdeg,
+    };
+    slot.validate().ok()?;
+    Some(slot)
+}
+
+fn is_board_slot_contour(segments: &[crate::profile::Segment]) -> bool {
+    segments.len() == 4
+        && segments
+            .iter()
+            .filter(|segment| matches!(segment, crate::profile::Segment::Line { .. }))
+            .count()
+            == 2
+        && segments
+            .iter()
+            .filter(|segment| matches!(segment, crate::profile::Segment::Arc { .. }))
+            .count()
+            == 2
+}
+
+fn circle(start: Point, mid: Point, end: Point) -> Option<([f64; 2], f64)> {
+    let [ax, ay] = start.map(f64::from);
+    let [bx, by] = mid.map(f64::from);
+    let [cx, cy] = end.map(f64::from);
+    let determinant = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if determinant.abs() < 1e-9 {
+        return None;
+    }
+    let aa = ax * ax + ay * ay;
+    let bb = bx * bx + by * by;
+    let cc = cx * cx + cy * cy;
+    let center = [
+        (aa * (by - cy) + bb * (cy - ay) + cc * (ay - by)) / determinant,
+        (aa * (cx - bx) + bb * (ax - cx) + cc * (bx - ax)) / determinant,
+    ];
+    let radius = (ax - center[0]).hypot(ay - center[1]);
+    if ((bx - center[0]).hypot(by - center[1]) - radius).abs() > 1.0
+        || ((cx - center[0]).hypot(cy - center[1]) - radius).abs() > 1.0
+    {
+        return None;
+    }
+    Some((center, radius))
 }
 
 fn zone(

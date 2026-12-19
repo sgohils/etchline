@@ -73,6 +73,31 @@ pub(super) fn profile(segments: Vec<Segment>) -> Result<Profile> {
 }
 
 pub(super) fn segmented_profile(segments: Vec<NativeSegment>) -> Result<Profile> {
+    let mut contours = segmented_contours(segments)?;
+    // The exterior contains all other contours, so it must have the largest area.
+    let exterior = (0..contours.len())
+        .max_by_key(|&i| area2(&contours[i].0).abs())
+        .ok_or("no outline geometry found")?;
+    let (_, outer) = contours.swap_remove(exterior);
+    let mut cutouts = Vec::new();
+    let mut curved = Vec::new();
+    for (mut points, segments) in contours {
+        if segments
+            .iter()
+            .any(|segment| matches!(segment, NativeSegment::Arc { .. }))
+        {
+            curved.push(segments);
+        } else {
+            points.push(points[0]);
+            cutouts.push(points);
+        }
+    }
+    Profile::from_segments(outer, cutouts)?.with_curved_cutouts(curved)
+}
+
+pub(super) fn segmented_contours(
+    segments: Vec<NativeSegment>,
+) -> Result<Vec<(Vec<Point>, Vec<NativeSegment>)>> {
     let mut links = BTreeMap::<Point, Vec<usize>>::new();
     for (index, segment) in segments.iter().enumerate() {
         if segment.start() == segment.end() {
@@ -118,25 +143,7 @@ pub(super) fn segmented_profile(segments: Vec<NativeSegment>) -> Result<Profile>
         contours.push((tessellate(&contour)?, contour));
     }
 
-    // The exterior contains all other contours, so it must have the largest area.
-    let exterior = (0..contours.len())
-        .max_by_key(|&i| area2(&contours[i].0).abs())
-        .ok_or("no outline geometry found")?;
-    let (_, outer) = contours.swap_remove(exterior);
-    let mut cutouts = Vec::new();
-    let mut curved = Vec::new();
-    for (mut points, segments) in contours {
-        if segments
-            .iter()
-            .any(|segment| matches!(segment, NativeSegment::Arc { .. }))
-        {
-            curved.push(segments);
-        } else {
-            points.push(points[0]);
-            cutouts.push(points);
-        }
-    }
-    Profile::from_segments(outer, cutouts)?.with_curved_cutouts(curved)
+    Ok(contours)
 }
 
 fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -> Plan {
