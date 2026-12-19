@@ -130,4 +130,11 @@ These steps are prerequisites discovered while reviewing polygon-land and scoped
 | 190 | `feat(keepout): apply scoped pour and placement restrictions` | 188 | Enforce pour restrictions in fill resolution and placement restrictions against component courtyards. Test each consumer, polygon topology, deterministic fills, and atomic placement rejection. |
 | 192 | `refactor(pads): remove Copy from land` | 186 | **Complete in this commit.** Removed `Copy` from `Land` and `Copper`; geometry APIs borrow land data and consumers clone only at owned-output boundaries. Serialization and geometry remain unchanged. An exact legacy JSON round-trip test and existing import/geometry tests cover compatibility. |
 
+## Phase 17 — Differential-pair route completeness
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 193 | `fix(pairs): reject detached copper in length checks` | 151, 187 | Ensure every measured pair track belongs to the connected pad-route component; detached same-net tracks report stable IDs as ambiguous/incomplete and suppress length/skew values. Test detached tracks on each leg, normal unbranched measurements, and unchanged spacing checks. |
+| 194 | `fix(pairs): detect interior track junctions` | 151, 187 | Detect same-layer same-net T-junctions where a track endpoint meets the interior of a straight or arc track, even when stored segments are not split at the junction. Report stable ambiguity diagnostics and suppress exact length/skew. Test straight and arc junctions, plus nearby non-touching tracks. |
+
 Do not add steps solely to make the roadmap number equal a commit target. Add further steps only when repository inspection finds a concrete gap with a defined compatibility boundary and verification path.
