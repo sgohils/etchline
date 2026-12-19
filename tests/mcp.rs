@@ -324,10 +324,15 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         footprint["properties"]["pads"]["additionalProperties"]["properties"]["drill_offset"]
             .is_object()
     );
+    assert!(footprint["properties"]["pads"]["additionalProperties"]["properties"]["shape"]["properties"]["trapezoid_delta"].is_object());
     let pad_help = session.tool("inspect", json!({"topic":"pad_geometry"})).0;
     assert_eq!(
         pad_help["help"]["example"]["pads"]["1"]["drill_offset"],
         json!([0.2, -0.1])
+    );
+    assert_eq!(
+        pad_help["help"]["example"]["pads"]["2"]["shape"]["trapezoid_delta"],
+        json!([0.4, 0])
     );
     for operation in [
         "add_schematic_sheet",

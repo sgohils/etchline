@@ -72,7 +72,8 @@ fn full_tools() -> Value {
     );
     let land = object(
         json!({"size":{"type":"array","items":dimension,"minItems":2,"maxItems":2},
-        "corner_radius":{"type":"number","minimum":0},"rotation":{"type":"number"}}),
+        "corner_radius":{"type":"number","minimum":0},"rotation":{"type":"number"},
+        "trapezoid_delta":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}}),
         &["size"],
     );
     let mut pad = object(
@@ -564,11 +565,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             ]}
         }),
         "pad_geometry" => json!({
-            "details":"Use shape.size and an optional corner_radius for rectangular copper. Use a numeric drill for a circular bore and drill_offset for its local center, or slot for a plated slot. Positions are in footprint-local millimeters and rotation is clockwise in the native top view.",
+            "details":"Use shape.size and optional corner_radius for rectangular copper, or trapezoid_delta for an imported trapezoid. Trapezoid mask and paste apertures must not be expanded. Use a numeric drill for a circular bore and drill_offset for its local center, or slot for a plated slot. Positions are in footprint-local millimeters and rotation is clockwise in the native top view.",
             "inspect":{"view":"pads"},
             "example":{"op":"footprint","id":"SLOT","revision":1,"description":"Slotted terminal","source":"Example",
                 "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5],"corner_radius":0.2},"drill":0.8,"drill_offset":[0.2,-0.1],
-                    "slot":{"center":[0.1,0],"width":0.8,"length":2.2,"rotation":0}}}}
+                    "slot":{"center":[0.1,0],"width":0.8,"length":2.2,"rotation":0}},
+                    "2":{"at":[4,0],"shape":{"size":[2,1],"trapezoid_delta":[0.4,0]}}}}
         }),
         "stackup" => json!({
             "inspect":{"view":"stackup"},
