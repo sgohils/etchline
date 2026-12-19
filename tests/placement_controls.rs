@@ -958,6 +958,180 @@ fn differential_pair_ambiguous_branch_skips_length_checks_but_keeps_spacing_drc(
 }
 
 #[test]
+fn differential_pair_detects_branch_across_a_via() {
+    let demo = Demo::new("pair-branch-via", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b1","net":"SIGNAL","side":"bottom","from":[13,9],"to":[18,9],"width":0.32},
+            {"op":"track","id":"sig-b2","net":"SIGNAL","side":"bottom","from":[18,9],"to":[24,9],"width":0.32},
+            {"op":"via","id":"sig-branch-via","net":"SIGNAL","at":[18,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-branch","net":"SIGNAL","side":"top","from":[18,9],"to":[18,11],"width":0.32}
+        ]),
+    );
+
+    let issues = cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    assert!(
+        !issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_max_length"
+                || issue["code"] == "differential_pair_skew"
+        }),
+        "{issues}"
+    );
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(issues, mcp_issues);
+    assert!(
+        issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["net"] == "SIGNAL"
+                && issue["reason"] == "branched_track_graph"
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/sig-branch"))
+        }),
+        "{issues}"
+    );
+    session.close();
+}
+
+#[test]
+fn differential_pair_does_not_join_cross_layer_tracks_without_a_via() {
+    let demo = Demo::new("pair-cross-layer-no-via", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b1","net":"SIGNAL","side":"bottom","from":[13,9],"to":[18,9],"width":0.32},
+            {"op":"track","id":"sig-b2","net":"SIGNAL","side":"bottom","from":[18,9],"to":[24,9],"width":0.32},
+            {"op":"track","id":"unconnected-top","net":"SIGNAL","side":"top","from":[18,9],"to":[18,11],"width":0.32}
+        ]),
+    );
+    let cli_issues =
+        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(cli_issues, mcp_issues);
+    assert!(
+        !cli_issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL"
+        }),
+        "{cli_issues:?}"
+    );
+    session.close();
+}
+
+#[test]
+fn differential_pair_branch_detection_respects_partial_via_spans() {
+    let demo = Demo::new("pair-partial-via-branch", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b1","net":"SIGNAL","side":"bottom","from":[13,9],"to":[18,9],"width":0.32},
+            {"op":"track","id":"sig-b2","net":"SIGNAL","side":"bottom","from":[18,9],"to":[24,9],"width":0.32},
+            {"op":"via","id":"sig-partial","net":"SIGNAL","at":[18,9],"diameter":0.8,"drill":0.4,"span":{"from":"top","to":"signal"}},
+            {"op":"inner_track","id":"unconnected-plane","net":"SIGNAL","layer":"plane","from":[18,9],"to":[18,11],"width":0.32}
+        ]),
+    );
+    let cli_issues =
+        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(cli_issues, mcp_issues);
+    assert!(
+        !cli_issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL"
+        }),
+        "{cli_issues:?}"
+    );
+    session.close();
+}
+
+#[test]
+fn differential_pair_keeps_disjoint_vias_at_one_coordinate_separate() {
+    let demo = Demo::new("pair-disjoint-vias", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.6,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"via","id":"upper-blind","net":"SIGNAL","at":[18,9],"diameter":0.8,"drill":0.4,"span":{"from":"top","to":"signal"}},
+            {"op":"via","id":"lower-blind","net":"SIGNAL","at":[18,9],"diameter":0.8,"drill":0.4,"span":{"from":"plane","to":"bottom"}},
+            {"op":"track","id":"upper-top","net":"SIGNAL","side":"top","from":[18,9],"to":[18,11],"width":0.32},
+            {"op":"inner_track","id":"upper-inner","net":"SIGNAL","layer":"signal","from":[18,9],"to":[20,9],"width":0.32},
+            {"op":"inner_track","id":"lower-inner","net":"SIGNAL","layer":"plane","from":[18,9],"to":[18,11],"width":0.32},
+            {"op":"track","id":"lower-bottom","net":"SIGNAL","side":"bottom","from":[18,9],"to":[20,9],"width":0.32}
+        ]),
+    );
+    let cli_issues =
+        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(cli_issues, mcp_issues);
+    assert!(
+        !cli_issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL"
+        }),
+        "{cli_issues:?}"
+    );
+    session.close();
+}
+
+#[test]
 fn coupled_differential_pair_route_commits_both_legs_on_a_shared_layer() {
     let demo = Demo::new("pair-routing", None);
     let mut session = demo.fixture();

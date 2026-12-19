@@ -165,12 +165,21 @@ pub(crate) fn drc_issues(
             }
             for (track_id, track) in board.tracks.iter().filter(|(_, track)| &track.net == net) {
                 let layer = match &track.layer {
-                    crate::model::TrackLayer::Outer { side } => format!("{side:?}"),
-                    crate::model::TrackLayer::Inner { layer } => layer.clone(),
+                    crate::model::TrackLayer::Outer {
+                        side: crate::model::Side::Top,
+                    } => 0,
+                    crate::model::TrackLayer::Outer {
+                        side: crate::model::Side::Bottom,
+                    } => board.inner_copper_layers.len() + 1,
+                    crate::model::TrackLayer::Inner { layer } => board
+                        .inner_copper_layers
+                        .iter()
+                        .position(|name| name == layer)
+                        .map_or(0, |index| index + 1),
                 };
                 for point in [track.a, track.b] {
                     *endpoint_degrees[leg]
-                        .entry((layer.clone(), point))
+                        .entry((layer, point))
                         .or_insert(0usize) += 1;
                 }
                 let length = track.arc.as_ref().map_or_else(
@@ -192,10 +201,37 @@ pub(crate) fn drc_issues(
             .nets
             .iter()
             .enumerate()
-            .filter(|(leg, _)| endpoint_degrees[*leg].values().any(|degree| *degree > 2))
+            .filter_map(|(leg, net)| {
+                let branched = endpoint_degrees[leg].values().any(|degree| *degree > 2);
+                let via_branch = board
+                    .vias
+                    .values()
+                    .filter(|via| via.net == *net)
+                    .any(|via| {
+                        let Some((from, to)) = via.span.as_ref().map_or_else(
+                            || Some((0, board.inner_copper_layers.len() + 1)),
+                            |span| span.indices(&board.inner_copper_layers).ok(),
+                        ) else {
+                            return false;
+                        };
+                        endpoint_degrees[leg]
+                            .iter()
+                            .filter(|((layer, endpoint), _)| {
+                                *endpoint == via.at && (from..=to).contains(layer)
+                            })
+                            .map(|(_, degree)| degree)
+                            .sum::<usize>()
+                            > 2
+                    });
+                if branched || via_branch {
+                    Some((leg, net, "branched_track_graph"))
+                } else {
+                    None
+                }
+            })
             .collect();
         if !ambiguous.is_empty() {
-            for (leg, net) in ambiguous {
+            for (leg, net, reason) in ambiguous {
                 issues.push(crate::geometry::Issue {
                     code: "differential_pair_route_ambiguous",
                     net: Some(net.clone()),
@@ -205,7 +241,7 @@ pub(crate) fn drc_issues(
                     at_um: None,
                     side: None,
                     layer: None,
-                    reason: Some("branched_track_graph"),
+                    reason: Some(reason),
                     actual_um: None,
                     limit_um: None,
                 });
