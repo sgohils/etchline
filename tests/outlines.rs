@@ -682,8 +682,12 @@ fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
     let (reply, _) = session.request("tools/call", json!({
         "name":"export","arguments":{"revision":1,"format":"step","experimental":true,"board_only":true}
     }));
-    assert_eq!(reply["isError"], true, "{reply}");
-    assert!(reply.to_string().contains("board-edge arcs"), "{reply}");
+    assert_ne!(reply["isError"], true, "{reply}");
+    let step: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(step["tessellated_board_arcs"]["count"], 1);
+    assert_eq!(step["tessellated_board_arcs"]["tolerance_um"], 10.0);
+    let step_bytes = fs::read(step["step"].as_str().unwrap()).unwrap();
+    assert!(step_bytes.starts_with(b"ISO-10303-21;"));
     let mut invalid = edits;
     invalid[0]["outer_segments"][0]["mid"] = json!([5, 5]);
     let (reply, _) = session.request(
