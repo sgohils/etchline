@@ -76,11 +76,6 @@ impl Bundle {
 
     pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
-        if !board.inner_copper_layers.is_empty() {
-            return Err(
-                "fabrication export does not support configured inner copper layers".into(),
-            );
-        }
         let variant = assembly::Variant::select(board, options.variant)?;
         let stencil = options
             .stencil
@@ -93,22 +88,41 @@ impl Bundle {
         let mut issues = geometry::check_snapshot(board, &artwork, &items, fill.as_ref());
         let mut files = BTreeMap::new();
         let mut omitted = BTreeMap::new();
-        for (side, copper, mask, silk) in [
-            (Side::Top, "copper-top.gbr", "mask-top.gbr", "silk-top.gbr"),
-            (
-                Side::Bottom,
-                "copper-bottom.gbr",
-                "mask-bottom.gbr",
-                "silk-bottom.gbr",
-            ),
-        ] {
-            let regions = fill
-                .as_ref()
-                .filter(|_| board.pour.as_ref().is_some_and(|pour| pour.layer == side));
+        let stack: Vec<_> = board.copper_layer_names().collect();
+        let layer_count = stack.len();
+        let mut copper_layers = Vec::new();
+        for (index, name) in stack.into_iter().enumerate() {
+            let ordinal = index + 1;
+            let (layer, filename) = match index {
+                0 => (geometry::CopperLayer::Top, "copper-top.gbr".to_owned()),
+                _ if ordinal == layer_count => (
+                    geometry::CopperLayer::Bottom,
+                    "copper-bottom.gbr".to_owned(),
+                ),
+                _ => (
+                    geometry::CopperLayer::Inner(index - 1),
+                    format!("copper-L{ordinal}.gbr"),
+                ),
+            };
+            let regions = fill.as_ref().filter(|_| {
+                board.pour.as_ref().is_some_and(|pour| {
+                    matches!(
+                        (pour.layer, layer),
+                        (Side::Top, geometry::CopperLayer::Top)
+                            | (Side::Bottom, geometry::CopperLayer::Bottom)
+                    )
+                })
+            });
             files.insert(
-                copper.into(),
-                gerber::copper_layer(&items, frame, side, regions),
+                filename.clone(),
+                gerber::copper_layer(&items, frame, layer, ordinal, regions),
             );
+            copper_layers.push(json!({"name":name,"index":ordinal,"file":filename}));
+        }
+        for (side, mask, silk) in [
+            (Side::Top, "mask-top.gbr", "silk-top.gbr"),
+            (Side::Bottom, "mask-bottom.gbr", "silk-bottom.gbr"),
+        ] {
             files.insert(mask.into(), gerber::mask(board, frame, side));
             record(
                 &mut files,
@@ -135,7 +149,7 @@ impl Bundle {
         );
 
         let drills = drill::Drills::from_board(board);
-        for (group, programs) in drills.files(frame) {
+        for (group, programs) in drills.files(frame, layer_count) {
             if programs.is_empty() {
                 let (filename, reason) = match group {
                     "plated" => ("plated.drl", "no_supported_plated_holes"),
@@ -219,6 +233,9 @@ impl Bundle {
                 "issues": issues,
             },
         });
+        if layer_count > 2 {
+            manifest["copper_layers"] = json!(copper_layers);
+        }
         if fill.is_some() {
             manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
         }

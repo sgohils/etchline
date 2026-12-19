@@ -301,7 +301,7 @@ fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
 }
 
 #[test]
-fn revisioned_copper_stack_preserves_order_and_guards_unmapped_fabrication() {
+fn revisioned_copper_stack_preserves_order_and_guards_unmapped_kicad_export() {
     let directory =
         std::env::temp_dir().join(format!("etchline-copper-stack-{}", std::process::id()));
     std::fs::create_dir(&directory).unwrap();
@@ -375,17 +375,13 @@ fn revisioned_copper_stack_preserves_order_and_guards_unmapped_fabrication() {
         assert_eq!(reply["isError"], true, "{reply}");
         assert_eq!(std::fs::read(&project).unwrap(), baseline);
     }
-    for format in ["fab", "kicad_pcb"] {
-        let (reply, _) = session.request(
-            "tools/call",
-            json!({"name":"export","arguments":{
-                "revision":5,"format":format
-            }}),
-        );
-        assert_eq!(reply["isError"], true, "{reply}");
-        assert!(reply.to_string().contains("inner copper layers"), "{reply}");
-        session.tool("export", json!({"revision":1,"format":format}));
-    }
+    let (reply, _) = session.request(
+        "tools/call",
+        json!({"name":"export","arguments":{"revision":5,"format":"kicad_pcb"}}),
+    );
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert!(reply.to_string().contains("inner copper layers"), "{reply}");
+    session.tool("export", json!({"revision":1,"format":"kicad_pcb"}));
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
@@ -526,6 +522,50 @@ fn through_vias_and_pads_connect_inner_layers_of_a_multilayer_board() {
         item["id"] == "via/transition"
             && item["layers"] == json!(["top", "signal", "plane", "bottom"])
     }));
+    let (fabrication, _) = session.tool("export", json!({"revision":2,"format":"fab"}));
+    let archive = std::fs::File::open(fabrication["zip"].as_str().unwrap()).unwrap();
+    let mut bundle = zip::ZipArchive::new(archive).unwrap();
+    let manifest: Value =
+        serde_json::from_reader(bundle.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(
+        manifest["copper_layers"],
+        json!([
+            {"name":"top","index":1,"file":"copper-top.gbr"},
+            {"name":"signal","index":2,"file":"copper-L2.gbr"},
+            {"name":"plane","index":3,"file":"copper-L3.gbr"},
+            {"name":"bottom","index":4,"file":"copper-bottom.gbr"}
+        ])
+    );
+    for (name, function) in [
+        ("copper-top.gbr", "Copper,L1,Top"),
+        ("copper-L2.gbr", "Copper,L2,Inr"),
+        ("copper-L3.gbr", "Copper,L3,Inr"),
+        ("copper-bottom.gbr", "Copper,L4,Bot"),
+    ] {
+        let mut layer = String::new();
+        bundle
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut layer)
+            .unwrap();
+        assert!(layer.contains(&format!("%TF.FileFunction,{function}*%")));
+        assert_eq!(
+            layer.matches("D01*").count(),
+            usize::from(matches!(name, "copper-top.gbr" | "copper-L2.gbr"))
+        );
+        assert!(layer.contains("X8000000Y9000000D03*"), "{name}");
+        let result = gerber_parser::parse(std::io::BufReader::new(layer.as_bytes())).unwrap();
+        assert!(result.errors().is_empty(), "{name}: {:?}", result.errors());
+    }
+    let mut drill = String::new();
+    bundle
+        .by_name("plated.drl")
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert!(drill.contains("TF.FileFunction,Plated,1,4,PTH"));
+    assert!(drill.contains("X8.000Y9.000"));
+    drop(bundle);
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }

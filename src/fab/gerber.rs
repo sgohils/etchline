@@ -1,6 +1,6 @@
 use super::{Frame, mm};
 use crate::apertures::Opening;
-use crate::geometry::{self, Copper, Item};
+use crate::geometry::{self, Copper, CopperLayer, Item};
 use crate::model::{Board, Point, Rect, Result, Side};
 use crate::pour::Fill;
 use crate::profile::{Profile, Segment, circular_arc};
@@ -21,28 +21,35 @@ pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
         .as_ref()
         .filter(|pour| pour.layer == side)
         .and_then(|_| crate::pour::fill_items(board, &items));
-    copper_layer(&items, frame, side, fill.as_ref())
+    let (layer, ordinal) = match side {
+        Side::Top => (CopperLayer::Top, 1),
+        Side::Bottom => (CopperLayer::Bottom, board.inner_copper_layers.len() + 2),
+    };
+    copper_layer(&items, frame, layer, ordinal, fill.as_ref())
 }
 
 pub(crate) fn copper_layer(
     items: &[Item<'_>],
     frame: Frame,
-    side: Side,
+    layer: CopperLayer,
+    ordinal: usize,
     fill: Option<&Fill>,
 ) -> String {
     let shapes = items
         .iter()
         .map(|item| item.copper)
-        .filter(|copper| copper.layers.includes_face(side));
-    let function = match side {
-        Side::Top => "Copper,L1,Top",
-        Side::Bottom => "Copper,L2,Bot",
+        .filter(|copper| copper.layers.includes(layer));
+    let role = match layer {
+        CopperLayer::Top => "Top",
+        CopperLayer::Bottom => "Bot",
+        CopperLayer::Inner(_) => "Inr",
     };
+    let function = format!("Copper,L{ordinal},{role}");
     let fill = fill
         .into_iter()
         .flat_map(|fill| &fill.regions)
         .flat_map(|region| region.gerber_regions.iter().map(Vec::as_slice));
-    write_shapes(frame, function, "Positive", shapes, fill)
+    write_shapes(frame, &function, "Positive", shapes, fill)
 }
 
 pub fn profile(outline: Rect, frame: Frame) -> String {

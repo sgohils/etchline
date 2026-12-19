@@ -33,6 +33,10 @@ impl LayerSet {
         }
     }
 
+    pub fn includes(self, layer: CopperLayer) -> bool {
+        self == Self::All || self == Self::Single(layer)
+    }
+
     pub fn includes_face(self, side: Side) -> bool {
         self == Self::All || self == Self::on_face(side)
     }

@@ -59,6 +59,10 @@ The reference board routed 57 tracks with zero design-rule issues. The connectiv
 
 The Gerber coordinates follow the current six-digit fractional precision for metric files. The drill program uses the decimal Excellon subset described by XNC. [Ucamco Gerber and XNC specifications](https://www.ucamco.com/en/guest/downloads/gerber-format)
 
+## Multilayer fabrication bundles
+
+The fabrication manifest lists multilayer copper files from the top face to the bottom face. Outer-layer files retain their usual names, and each inner-layer file is named by physical copper ordinal, such as `copper-L2.gbr`. X2 roles identify the top, inner, and bottom layers. Through drills span from copper layer 1 to the last configured layer. Mask, paste and legend artwork remain on the outer faces. [Ucamco FileFunction specification](https://www.ucamco.com/files/downloads/file_en/456/gerber-layer-format-specification-revision-2024-05_en.pdf#page=131).
+
 ## Rust regressions and binary size
 
 ```powershell

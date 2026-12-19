@@ -56,14 +56,20 @@ impl Drills {
     pub fn files(
         &self,
         frame: Frame,
+        copper_layers: usize,
     ) -> impl Iterator<Item = (&'static str, Vec<(String, String)>)> {
         [
-            ("plated", &self.plated, "PLATED", "Plated,1,2,PTH"),
+            (
+                "plated",
+                &self.plated,
+                "PLATED",
+                format!("Plated,1,{copper_layers},PTH"),
+            ),
             (
                 "non-plated",
                 &self.non_plated,
                 "NON_PLATED",
-                "NonPlated,1,2,NPTH",
+                format!("NonPlated,1,{copper_layers},NPTH"),
             ),
         ]
         .into_iter()
@@ -78,7 +84,7 @@ impl Drills {
                     } else {
                         format!("{name}-{}.drl", index + 1)
                     };
-                    (filename, write(frame, batch, plating, function))
+                    (filename, write(frame, batch, plating, &function))
                 })
                 .collect();
             (name, programs)
@@ -146,7 +152,7 @@ mod tests {
         let frame = Frame::new(board.outline);
         let drills = Drills::from_board(&board);
         assert!(drills.unsupported.is_empty());
-        let groups: BTreeMap<_, _> = drills.files(frame).collect();
+        let groups: BTreeMap<_, _> = drills.files(frame, 2).collect();
         let (name, plated) = &groups["plated"][0];
         assert_eq!(name, "plated.drl");
         assert!(plated.starts_with("M48\n; #@! TF.FileFunction,Plated,1,2,PTH\nMETRIC\n"));
@@ -158,7 +164,7 @@ mod tests {
         assert!(non_plated.ends_with("T01\nX8.000Y6.000\nT02\nX4.000Y4.000\nM30\n"));
         assert!(
             Drills::default()
-                .files(frame)
+                .files(frame, 2)
                 .all(|(_, programs)| programs.is_empty())
         );
     }
@@ -171,7 +177,7 @@ mod tests {
                 .collect(),
             ..Drills::default()
         };
-        let groups: BTreeMap<_, _> = drills.files(Frame::new(None)).collect();
+        let groups: BTreeMap<_, _> = drills.files(Frame::new(None), 2).collect();
         let programs = &groups["plated"];
         assert_eq!(programs.len(), 2);
         assert!(programs[0].1.contains("T99C0.348"));
