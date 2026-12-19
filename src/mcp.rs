@@ -210,8 +210,9 @@ fn full_tools() -> Value {
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
-        {"name":"apply", "description":"Apply or preview edits and routes.",
-            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"route":{"type":"string",
+        {"name":"apply", "description":"Apply or preview edits, routes, or a suggested initial placement.",
+            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,
+                "auto_place":{"type":"integer","minimum":1,"maximum":32},"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
         {"name":"import", "description":"Import local assets.",
             "inputSchema":{"type":"object","oneOf":[
@@ -386,7 +387,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. auto_place returns deterministic, read-only candidate edits respecting existing placements, courtyards, board boundaries, keepouts, and locked components. Add trial_route and optionally search_nodes to route both copies."
+            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. inspect auto_place returns deterministic, read-only candidate edits. Pass auto_place on apply with no edits or route to commit those candidates atomically; the response lists placed and remaining references. Add trial_route and optionally search_nodes to route both copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},

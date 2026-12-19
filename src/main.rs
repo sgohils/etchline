@@ -7,7 +7,7 @@ use std::path::PathBuf;
 const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
-    apply PROJECT REVISION BATCH.json [--dry-run]\n\
+    apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
@@ -219,6 +219,28 @@ fn run() -> Result<()> {
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
         ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
         ["library", path, file] => ("library", *path, None, read_json(file)?),
+        ["apply", path, rev, "--auto-place", tail @ ..]
+            if matches!(tail, [] | ["--dry-run"] | [_] | [_, "--dry-run"]) =>
+        {
+            let (limit, dry_run) = match tail {
+                [] => (8, false),
+                ["--dry-run"] => (8, true),
+                [limit] => (
+                    limit.parse().map_err(|_| "invalid auto-place limit")?,
+                    false,
+                ),
+                [limit, "--dry-run"] => {
+                    (limit.parse().map_err(|_| "invalid auto-place limit")?, true)
+                }
+                _ => unreachable!(),
+            };
+            (
+                "apply",
+                *path,
+                None,
+                json!({"revision":revision(rev)?,"auto_place":limit,"dry_run":dry_run}),
+            )
+        }
         ["apply", path, rev, batch] | ["apply", path, rev, batch, "--dry-run"] => (
             "apply",
             *path,

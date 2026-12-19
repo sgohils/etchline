@@ -6,11 +6,23 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    pub(super) fn dry_run(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
+    pub(super) fn dry_run(
+        &self,
+        revision: u64,
+        edits: Value,
+        command: Value,
+        auto_place: Option<usize>,
+    ) -> Result<Value> {
         let project = read_snapshot(&self.project)?;
         project.check_head(revision)?;
         let before = project.board(revision)?;
         let mut after = before.clone();
+        let (edits, placement_summary) = if let Some(limit) = auto_place {
+            let (edits, summary) = crate::placement::initial_edits(before, revision, limit)?;
+            (edits, Some(summary))
+        } else {
+            (edits, None)
+        };
         let outcome = self.evaluate_apply(&mut after, revision, edits, command)?;
         let old_nest = Ratsnest::new(before);
         let new_nest = Ratsnest::new(&after);
@@ -60,6 +72,9 @@ impl Engine {
         });
         if let Some((unresolved, _, _)) = outcome.unresolved {
             report["unresolved"] = json!(unresolved);
+        }
+        if let Some(summary) = placement_summary {
+            report["initial_placement"] = summary;
         }
         Ok(report)
     }

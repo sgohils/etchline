@@ -38,6 +38,7 @@ struct Apply {
     route: Value,
     #[serde(default)]
     dry_run: bool,
+    auto_place: Option<usize>,
 }
 
 struct ApplyOutcome {
@@ -329,16 +330,25 @@ impl Engine {
                     edits,
                     route,
                     dry_run,
+                    auto_place,
                 } = args(input)
                     .map_err(|error| CallError::new("invalid_arguments", error).at("arguments"))?;
                 let revision = revision.as_u64().ok_or_else(|| {
                     CallError::new("invalid_arguments", "Expected a nonnegative integer.")
                         .at("revision")
                 })?;
+                if auto_place.is_some() && (edits != json!([]) || !route.is_null()) {
+                    return Err(CallError::new(
+                        "invalid_arguments",
+                        "auto_place cannot be combined with manual edits or routing.",
+                    )
+                    .at("auto_place")
+                    .into());
+                }
                 if dry_run {
-                    self.dry_run(revision, edits, route)
+                    self.dry_run(revision, edits, route, auto_place)
                 } else {
-                    self.apply(revision, edits, route)
+                    self.apply(revision, edits, route, auto_place)
                 }
             }
             "import" => match args(input)? {
@@ -1095,17 +1105,34 @@ impl Engine {
         })
     }
 
-    fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
+    fn apply(
+        &self,
+        revision: u64,
+        edits: Value,
+        command: Value,
+        auto_place: Option<usize>,
+    ) -> Result<Value> {
+        let mut placement_summary = None;
         with_project(&self.project, true, |p| {
             let ApplyOutcome {
                 unresolved,
                 references,
                 clears,
             } = p.apply(revision, |board| {
+                let edits = if let Some(limit) = auto_place {
+                    let (generated, summary) = placement::initial_edits(board, revision, limit)?;
+                    placement_summary = Some(summary);
+                    generated
+                } else {
+                    edits
+                };
                 self.evaluate_apply(board, revision, edits, command)
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});
+            if let Some(summary) = placement_summary {
+                result["initial_placement"] = summary;
+            }
             if let Some((unresolved, retry, budget)) = unresolved {
                 if retry.attempted > 0 || !unresolved.is_empty() {
                     result["retry"] = json!(retry);

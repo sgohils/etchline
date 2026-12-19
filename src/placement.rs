@@ -490,6 +490,30 @@ pub(crate) fn initial_preview(
     }))
 }
 
+pub(crate) fn initial_edits(
+    board: &Board,
+    revision: u64,
+    max_placements: usize,
+) -> Result<(serde_json::Value, serde_json::Value)> {
+    let preview = initial_preview(board, revision, max_placements)?;
+    let placements = preview["placements"]
+        .as_array()
+        .expect("placement preview array");
+    if placements.is_empty() {
+        return Err("initial placement found no valid candidates".into());
+    }
+    let edits: Vec<_> = placements
+        .iter()
+        .map(|placement| placement["edit"].clone())
+        .collect();
+    let summary = serde_json::json!({
+        "placed":placements.iter().map(|placement| placement["id"].clone()).collect::<Vec<_>>(),
+        "remaining_unplaced":preview["remaining_unplaced"],
+        "evaluated_candidates":preview["evaluated_candidates"]
+    });
+    Ok((serde_json::json!(edits), summary))
+}
+
 fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
     Issue {
         code,

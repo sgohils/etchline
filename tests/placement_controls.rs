@@ -193,6 +193,79 @@ fn initial_placement_preview_is_bounded_deterministic_and_read_only() {
     session.close();
 }
 
+#[test]
+fn initial_placement_apply_is_revision_checked_and_atomic() {
+    let setup = || {
+        json!([
+            {"op":"outline","min":[0,0],"max":[40,30]},
+            {"op":"footprint","id":"auto","revision":1,"description":"initial placement","source":"Etchline control verification",
+             "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"A":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"C","part":"auto","library_revision":1,"at":[20,15],"rotation":0,"side":"top"},
+            {"op":"set_component_lock","id":"C","locked":true},
+            {"op":"add_component","id":"D","part":"auto","library_revision":1}
+        ])
+    };
+
+    let demo = Demo::new("initial-place-apply", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, setup());
+    let before = demo.bytes();
+    let (preview, _) = session.tool("apply", json!({"revision":1,"auto_place":1,"dry_run":true}));
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(preview["initial_placement"]["placed"], json!(["D"]));
+    assert_eq!(demo.bytes(), before);
+
+    let (applied, _) = session.tool("apply", json!({"revision":1,"auto_place":1}));
+    assert_eq!(applied["revision"], 2);
+    assert_eq!(applied["initial_placement"]["placed"], json!(["D"]));
+    assert_eq!(
+        applied["initial_placement"]["remaining_unplaced"],
+        json!([])
+    );
+    let project = demo.read();
+    assert!(project.board(2).unwrap().components.contains_key("D"));
+    assert!(project.board(2).unwrap().locked_components.contains("C"));
+    session.close();
+
+    let cli_demo = Demo::new("initial-place-apply-cli", None);
+    assert_eq!(cli_apply(&cli_demo, 0, &setup())["revision"], 1);
+    let output = Command::new(BIN)
+        .args([
+            "apply",
+            cli_demo.project().to_str().unwrap(),
+            "1",
+            "--auto-place",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cli, applied);
+
+    let blocked = Demo::new("initial-place-blocked", None);
+    let mut blocked_session = blocked.connect();
+    let mut edits = setup();
+    edits
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"op":"keepout","id":"all","min":[0,0],"max":[40,30]}));
+    apply(&mut blocked_session, 0, edits);
+    let before = blocked.bytes();
+    let (error, _) = blocked_session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"auto_place":1}}),
+    );
+    assert_eq!(error["isError"], true);
+    assert!(error.to_string().contains("no valid candidates"));
+    assert_eq!(blocked.bytes(), before);
+    blocked_session.close();
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }
