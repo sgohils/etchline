@@ -144,6 +144,13 @@ pub(super) fn pad(
     paste_default: bool,
     net: Option<(usize, &str)>,
 ) -> Result<()> {
+    if spec
+        .shape
+        .as_ref()
+        .is_some_and(|land| land.polygon.is_some())
+    {
+        return Err("KiCad export does not support custom polygon pad lands".into());
+    }
     let [dx, dy] = std::array::from_fn(|i| f64::from(spec.b[i] - spec.a[i]));
     let center: [f64; 2] =
         std::array::from_fn(|i| (f64::from(spec.a[i]) + f64::from(spec.b[i])) / 2.0);
@@ -324,4 +331,45 @@ pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
     courtyards(&mut out, footprint, Side::Top)?;
     out.push_str(")\n");
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_polygon_lands_instead_of_exporting_them_as_rectangles() {
+        let spec = PadSpec {
+            a: [0, 0],
+            b: [0, 0],
+            diameter: 1000,
+            drill: None,
+            drill_offset: None,
+            slot: None,
+            shape: Some(
+                crate::land::LandInput {
+                    size: None,
+                    corner_radius: 0.0,
+                    rotation: 0.0,
+                    trapezoid_delta: None,
+                    polygon: Some(vec![[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]),
+                }
+                .resolve()
+                .unwrap(),
+            ),
+            opposite: None,
+            apertures: crate::apertures::Settings::default(),
+        };
+        let error = pad(
+            &mut String::new(),
+            "1",
+            &spec,
+            Frame::default(),
+            Side::Top,
+            true,
+            None,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("custom polygon pad lands"));
+    }
 }

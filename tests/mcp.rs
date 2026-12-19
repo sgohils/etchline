@@ -325,6 +325,7 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
             .is_object()
     );
     assert!(footprint["properties"]["pads"]["additionalProperties"]["properties"]["shape"]["properties"]["trapezoid_delta"].is_object());
+    assert!(footprint["properties"]["pads"]["additionalProperties"]["properties"]["shape"]["properties"]["polygon"].is_object());
     let pad_help = session.tool("inspect", json!({"topic":"pad_geometry"})).0;
     assert_eq!(
         pad_help["help"]["example"]["pads"]["1"]["drill_offset"],
@@ -334,6 +335,7 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         pad_help["help"]["example"]["pads"]["2"]["shape"]["trapezoid_delta"],
         json!([0.4, 0])
     );
+    assert!(pad_help["help"]["example"]["pads"]["3"]["shape"]["polygon"].is_array());
     for operation in [
         "add_schematic_sheet",
         "rename_schematic_sheet",

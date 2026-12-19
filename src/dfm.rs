@@ -710,7 +710,7 @@ fn paste_aperture_web_report(
 
 fn paste_area_ratio_milli(shape: &crate::geometry::Copper, thickness_um: i32) -> i32 {
     let (area, perimeter) = if let Some(land) = &shape.land {
-        if land.trapezoid_delta.is_some() {
+        if land.trapezoid_delta.is_some() || land.polygon.is_some() {
             let contour = land.contour(shape.a);
             let mut area = 0_i64;
             let mut perimeter = 0.0;
@@ -995,6 +995,7 @@ mod tests {
                 corner_radius: 0,
                 rotation_mdeg: 0,
                 trapezoid_delta: None,
+                polygon: None,
             }),
             ..circle
         };
@@ -1009,6 +1010,7 @@ mod tests {
                 corner_radius: 0,
                 rotation_mdeg: 0,
                 trapezoid_delta: Some([400, 0]),
+                polygon: None,
             }),
             a: [0, 0],
             b: [0, 0],
@@ -1016,6 +1018,27 @@ mod tests {
             layers: crate::geometry::LayerSet::All,
         };
         assert_eq!(paste_area_ratio_milli(&pad, 1000), 317);
+    }
+
+    #[test]
+    fn polygon_paste_ratio_uses_the_normalized_contour_area() {
+        let land = crate::land::LandInput {
+            size: None,
+            corner_radius: 0.0,
+            rotation: 0.0,
+            trapezoid_delta: None,
+            polygon: Some(vec![[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [0.0, 1.0]]),
+        }
+        .resolve()
+        .unwrap();
+        let pad = crate::geometry::Copper {
+            land: Some(land),
+            a: [0, 0],
+            b: [0, 0],
+            radius: 0.0,
+            layers: crate::geometry::LayerSet::All,
+        };
+        assert_eq!(paste_area_ratio_milli(&pad, 1000), 333);
     }
 
     #[test]

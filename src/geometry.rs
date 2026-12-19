@@ -93,9 +93,7 @@ impl Copper {
 
     pub fn gap(&self, other: &Self) -> f64 {
         if self.land.is_some() || other.land.is_some() {
-            let (a, n) = self.core();
-            let (b, m) = other.core();
-            return crate::land::core_gap(&a[..n], &b[..m]) - self.radius - other.radius;
+            return crate::land::core_gap(&self.core(), &other.core()) - self.radius - other.radius;
         }
         segment_distance(self.a, self.b, other.a, other.b) - self.radius - other.radius
     }
@@ -113,20 +111,19 @@ impl Copper {
         })
     }
 
-    pub(crate) fn core(&self) -> ([[f64; 2]; 4], usize) {
+    pub(crate) fn core(&self) -> Vec<[f64; 2]> {
         match &self.land {
-            Some(land) => (land.core(self.a), 4),
+            Some(land) => land.core(self.a),
             None => {
                 let [a, b] = [self.a, self.b].map(|p| p.map(f64::from));
-                ([a, b, a, b], 2)
+                vec![a, b]
             }
         }
     }
 
     pub(crate) fn core_bounds(&self) -> ([f64; 2], [f64; 2]) {
-        let (core, len) = self.core();
-        core[..len]
-            .iter()
+        let core = self.core();
+        core.iter()
             .fold((core[0], core[0]), |(mut min, mut max), p| {
                 for i in 0..2 {
                     min[i] = min[i].min(p[i]);
@@ -433,9 +430,9 @@ fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {
     let [x2, y2] = rect.max;
     let corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
     if copper.land.is_some() {
-        let (core, n) = copper.core();
+        let core = copper.core();
         let corners = corners.map(|p| p.map(f64::from));
-        return crate::land::core_gap(&core[..n], &corners) < copper.radius + CLEARANCE;
+        return crate::land::core_gap(&core, &corners) < copper.radius + CLEARANCE;
     }
     let extent = Copper {
         land: None,
@@ -457,15 +454,15 @@ fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {
 fn intersects_polygon_keepout(copper: &Copper, polygon: &[Point]) -> bool {
     let limit = copper.radius + CLEARANCE;
     if copper.land.is_some() {
-        let (core, n) = copper.core();
-        let core_inside = core[..n]
+        let core = copper.core();
+        let core_inside = core
             .iter()
             .any(|&p| crate::profile::contains(polygon, p.map(|value| value.round() as i32)));
         if core_inside {
             return true;
         }
         let shape: Vec<_> = polygon.iter().map(|p| p.map(f64::from)).collect();
-        return crate::land::core_gap(&core[..n], &shape) < limit;
+        return crate::land::core_gap(&core, &shape) < limit;
     }
     if [copper.a, copper.b]
         .into_iter()

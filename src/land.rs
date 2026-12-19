@@ -3,6 +3,7 @@ use crate::pad_geometry::{angle, rotated};
 use serde::{Deserialize, Serialize};
 
 type Position = [f64; 2];
+const MAX_POLYGON_VERTICES: usize = 512;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -12,30 +13,78 @@ pub struct Land {
     pub rotation_mdeg: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trapezoid_delta: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<Vec<Point>>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LandInput {
-    pub size: [f64; 2],
+    #[serde(default)]
+    pub size: Option<[f64; 2]>,
     #[serde(default)]
     pub corner_radius: f64,
     #[serde(default)]
     pub rotation: f64,
     #[serde(default)]
     pub trapezoid_delta: Option<[f64; 2]>,
+    #[serde(default)]
+    pub polygon: Option<Vec<[f64; 2]>>,
 }
 
 impl LandInput {
     pub(crate) fn resolve(self) -> Result<Land> {
+        let polygon = self
+            .polygon
+            .map(|contour| -> Result<Vec<Point>> {
+                if contour.len() > MAX_POLYGON_VERTICES {
+                    return Err("polygon pad contour exceeds 512 vertices".into());
+                }
+                let mut points = contour
+                    .into_iter()
+                    .map(|[x, y]| -> Result<Point> { Ok([um(x)?, um(y)?]) })
+                    .collect::<Result<Vec<_>>>()?;
+                if let Some(first) = points
+                    .first()
+                    .copied()
+                    .filter(|_| points.last() != points.first())
+                {
+                    points.push(first);
+                }
+                let normalized = crate::profile::validate(points)?;
+                if normalized
+                    .iter()
+                    .flatten()
+                    .any(|coordinate| coordinate.abs() > LIMIT)
+                {
+                    return Err("polygon pad contour exceeds native local coordinate range".into());
+                }
+                Ok(normalized)
+            })
+            .transpose()?;
+        let dimensions = match (&polygon, self.size) {
+            (Some(_), Some(_)) => {
+                return Err("polygon pad shape cannot also specify rectangular size".into());
+            }
+            (Some(contour), None) => {
+                let min: Point =
+                    std::array::from_fn(|i| contour.iter().map(|p| p[i]).min().unwrap());
+                let max: Point =
+                    std::array::from_fn(|i| contour.iter().map(|p| p[i]).max().unwrap());
+                [max[0] - min[0], max[1] - min[1]]
+            }
+            (None, Some(dimensions)) => [size(dimensions[0])?, size(dimensions[1])?],
+            (None, None) => return Err("pad shape requires size or polygon".into()),
+        };
         let land = Land {
-            size: [size(self.size[0])?, size(self.size[1])?],
+            size: dimensions,
             corner_radius: um(self.corner_radius)?,
             rotation_mdeg: angle(self.rotation)?,
             trapezoid_delta: self
                 .trapezoid_delta
                 .map(|[x, y]| -> Result<Point> { Ok([um(x)?, um(y)?]) })
                 .transpose()?,
+            polygon,
         };
         land.validate()?;
         Ok(land)
@@ -47,6 +96,18 @@ impl Land {
         if let Some(delta) = &mut self.trapezoid_delta {
             delta[0] = -delta[0];
         }
+        if let Some(polygon) = &mut self.polygon {
+            polygon.iter_mut().for_each(|point| point[0] = -point[0]);
+            if let Ok(normalized) = crate::profile::validate(
+                polygon
+                    .iter()
+                    .copied()
+                    .chain(polygon.first().copied())
+                    .collect(),
+            ) {
+                *polygon = normalized;
+            }
+        }
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -54,7 +115,35 @@ impl Land {
             || !(0..=self.width() / 2).contains(&self.corner_radius)
             || !(0..360_000).contains(&self.rotation_mdeg)
         {
-            return Err("rectangular pad needs positive dimensions and a corner radius between zero and half its smaller dimension".into());
+            return Err("pad land needs positive dimensions, a valid corner radius, and a rotation below 360 degrees".into());
+        }
+        if let Some(polygon) = &self.polygon {
+            if polygon.len() > MAX_POLYGON_VERTICES {
+                return Err(
+                    format!("polygon pad contour exceeds {MAX_POLYGON_VERTICES} vertices").into(),
+                );
+            }
+            if self.corner_radius != 0 || self.trapezoid_delta.is_some() {
+                return Err(
+                    "polygon pad shapes cannot combine with rounded corners or trapezoid deltas"
+                        .into(),
+                );
+            }
+            let normalized = crate::profile::validate(
+                polygon
+                    .iter()
+                    .copied()
+                    .chain(polygon.first().copied())
+                    .collect(),
+            )?;
+            if normalized != *polygon {
+                return Err("polygon pad contour must be normalized".into());
+            }
+            let min: Point = std::array::from_fn(|i| polygon.iter().map(|p| p[i]).min().unwrap());
+            let max: Point = std::array::from_fn(|i| polygon.iter().map(|p| p[i]).max().unwrap());
+            if [max[0] - min[0], max[1] - min[1]] != self.size {
+                return Err("polygon pad dimensions do not match its contour".into());
+            }
         }
         if let Some([dx, dy]) = self.trapezoid_delta {
             if self.corner_radius != 0 || (dx != 0 && dy != 0) {
@@ -62,16 +151,20 @@ impl Land {
                     "trapezoid pads require square corners and at most one nonzero delta".into(),
                 );
             }
-            let corners = self.local_corners();
-            if corners
+            if self
+                .local_contour()
                 .iter()
                 .flatten()
                 .any(|value| value.abs() > f64::from(LIMIT))
             {
                 return Err("trapezoid contour exceeds native local coordinate range".into());
             }
-            let closed = corners.map(|[x, y]| [x.round() as i32, y.round() as i32]);
-            crate::profile::validate(closed.into_iter().chain([closed[0]]).collect())?;
+            let contour: Vec<_> = self
+                .local_contour()
+                .into_iter()
+                .map(|[x, y]| [x.round() as i32, y.round() as i32])
+                .collect();
+            crate::profile::validate(contour.iter().copied().chain([contour[0]]).collect())?;
         }
         if self.contour([0, 0]).len() < 3 {
             return Err("pad contour collapses at micrometer precision".into());
@@ -93,6 +186,7 @@ impl Land {
             },
             rotation_mdeg: self.rotation_mdeg,
             trapezoid_delta: self.trapezoid_delta,
+            polygon: self.polygon.clone(),
         }
     }
 
@@ -101,10 +195,13 @@ impl Land {
             .map(|v| f64::from(v) / 2.0 - f64::from(self.corner_radius))
     }
 
-    fn local_corners(&self) -> [Position; 4] {
+    fn local_contour(&self) -> Vec<Position> {
+        if let Some(polygon) = &self.polygon {
+            return polygon.iter().map(|point| point.map(f64::from)).collect();
+        }
         if let Some([dx, dy]) = self.trapezoid_delta {
             let [half_x, half_y] = self.size.map(|value| f64::from(value) / 2.0);
-            return [
+            return vec![
                 [-half_x + f64::from(dy), -half_y - f64::from(dx)],
                 [half_x - f64::from(dy), -half_y + f64::from(dx)],
                 [half_x + f64::from(dy), half_y - f64::from(dx)],
@@ -112,7 +209,7 @@ impl Land {
             ];
         }
         let [x, y] = self.half_core();
-        [[-x, -y], [x, -y], [x, y], [-x, y]]
+        vec![[-x, -y], [x, -y], [x, y], [-x, y]]
     }
 
     fn transform(&self, center: Point, p: Position) -> Position {
@@ -120,15 +217,18 @@ impl Land {
         std::array::from_fn(|i| f64::from(center[i]) + p[i])
     }
 
-    pub(crate) fn core(&self, center: Point) -> [Position; 4] {
-        self.local_corners().map(|p| self.transform(center, p))
+    pub(crate) fn core(&self, center: Point) -> Vec<Position> {
+        self.local_contour()
+            .into_iter()
+            .map(|p| self.transform(center, p))
+            .collect()
     }
 
     pub(crate) fn signed_distance(&self, center: Point, p: Point) -> f64 {
         let delta = std::array::from_fn(|i| f64::from(p[i]) - f64::from(center[i]));
         let local = rotated(delta, -self.rotation_mdeg);
-        if self.trapezoid_delta.is_some() {
-            return polygon_signed_distance(&self.local_corners(), local);
+        if self.trapezoid_delta.is_some() || self.polygon.is_some() {
+            return polygon_signed_distance(&self.local_contour(), local);
         }
         let half = self.half_core();
         let [x, y] = std::array::from_fn(|i| local[i].abs() - half[i]);
@@ -136,7 +236,7 @@ impl Land {
     }
 
     pub(crate) fn contour(&self, center: Point) -> Vec<Point> {
-        let corners = self.local_corners();
+        let corners = self.local_contour();
         let mut points = Vec::new();
         let r = f64::from(self.corner_radius);
         let quarter = std::f64::consts::FRAC_PI_2;
@@ -214,8 +314,15 @@ fn edges(path: &[Position]) -> impl Iterator<Item = (Position, Position)> {
 }
 
 fn contains(path: &[Position], p: Position) -> bool {
-    // Positive crossings on all sides mean strictly inside a nondegenerate core.
-    path.len() == 4 && edges(path).all(|(a, b)| cross(a, b, p) > 1e-7)
+    let mut inside = false;
+    for (a, b) in edges(path) {
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 pub(crate) fn core_gap(first: &[Position], second: &[Position]) -> f64 {
@@ -250,12 +357,91 @@ mod tests {
     use super::*;
 
     #[test]
+    fn polygon_land_input_converts_and_normalizes_its_contour() {
+        let input = serde_json::json!({
+            "polygon": [[1.0, 1.0], [1.0, -1.0], [-1.0, -1.0], [-1.0, 1.0]]
+        });
+        let land: Land = serde_json::from_value::<LandInput>(input)
+            .unwrap()
+            .resolve()
+            .unwrap();
+        let encoded = serde_json::to_value(&land).unwrap();
+        assert_eq!(
+            encoded["polygon"],
+            serde_json::json!([[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]])
+        );
+        assert_eq!(encoded["size"], serde_json::json!([2000, 2000]));
+        assert_eq!(
+            land.contour([0, 0]),
+            vec![[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]]
+        );
+    }
+
+    #[test]
+    fn polygon_land_rejects_self_intersections_and_degenerate_contours() {
+        for polygon in [
+            serde_json::json!([[0, 0], [2, 2], [0, 2], [2, 0]]),
+            serde_json::json!([[0, 0], [1, 0], [2, 0]]),
+            serde_json::json!([[-201, 0], [0, 1], [1, 0]]),
+        ] {
+            let input = serde_json::json!({"polygon": polygon});
+            assert!(
+                serde_json::from_value::<LandInput>(input)
+                    .unwrap()
+                    .resolve()
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn concave_polygon_gap_detects_containment_and_keeps_notches_open() {
+        let polygon = LandInput {
+            size: None,
+            corner_radius: 0.0,
+            rotation: 0.0,
+            trapezoid_delta: None,
+            polygon: Some(vec![
+                [0.0, 0.0],
+                [3.0, 0.0],
+                [3.0, 1.0],
+                [1.0, 1.0],
+                [1.0, 3.0],
+                [0.0, 3.0],
+            ]),
+        }
+        .resolve()
+        .unwrap();
+        let inside_arm = LandInput {
+            size: Some([0.5, 0.5]),
+            corner_radius: 0.0,
+            rotation: 0.0,
+            trapezoid_delta: None,
+            polygon: None,
+        }
+        .resolve()
+        .unwrap();
+        let notch = LandInput {
+            size: Some([0.5, 0.5]),
+            corner_radius: 0.0,
+            rotation: 0.0,
+            trapezoid_delta: None,
+            polygon: None,
+        }
+        .resolve()
+        .unwrap();
+        assert!(core_gap(&polygon.core([0, 0]), &inside_arm.core([500, 2000])) < 0.0);
+        assert!(core_gap(&polygon.core([0, 0]), &notch.core([2000, 2000])) > 0.0);
+    }
+
+    #[test]
     fn trapezoid_delta_changes_land_contour_and_signed_distance() {
         let land = Land {
             size: [2000, 1000],
             corner_radius: 0,
             rotation_mdeg: 0,
             trapezoid_delta: Some([400, 0]),
+            polygon: None,
         };
         land.validate().unwrap();
         assert_eq!(
@@ -273,6 +459,7 @@ mod tests {
             corner_radius: 0,
             rotation_mdeg: 0,
             trapezoid_delta: Some([LIMIT, 0]),
+            polygon: None,
         };
         assert!(
             land.validate()
@@ -289,6 +476,7 @@ mod tests {
             corner_radius: 120,
             rotation_mdeg: 27_500,
             trapezoid_delta: Some([250, 0]),
+            polygon: None,
         };
         let value = serde_json::to_value(&land).unwrap();
         assert_eq!(

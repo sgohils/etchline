@@ -180,7 +180,7 @@ pub(crate) fn validate_land_settings(
     settings: Settings,
     id: &str,
 ) -> Result<()> {
-    if shape.is_some_and(|shape| shape.trapezoid_delta.is_some())
+    if shape.is_some_and(|shape| shape.trapezoid_delta.is_some() || shape.polygon.is_some())
         && (settings.mask_expansion.is_some_and(|value| value != 0)
             || settings.paste_expansion.is_some_and(|value| value != 0)
             || settings
@@ -188,7 +188,7 @@ pub(crate) fn validate_land_settings(
                 .is_some_and(|value| value != 0))
     {
         return Err(format!(
-            "KiCad trapezoid pad {id} does not support expanded mask or paste apertures"
+            "custom polygon pad {id} does not support expanded mask or paste apertures"
         )
         .into());
     }

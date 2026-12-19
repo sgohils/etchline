@@ -477,6 +477,50 @@ fn move_edit(mut movement: Value) -> Value {
     movement
 }
 
+#[test]
+fn polygon_pad_lands_round_trip_through_cli_and_mcp() {
+    let edits = json!([
+        {"op":"footprint","id":"polygon-land","revision":1,"description":"polygon pad verification","source":"Etchline tests","courtyard":{"min":[-2,-2],"max":[4,4]},
+            "pads":{"1":{"at":[0,0],"shape":{"polygon":[[0,0],[3,0],[3,1],[1,1],[1,3],[0,3]]}}}},
+        {"op":"place","id":"P","part":"polygon-land","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}
+    ]);
+    let mcp_demo = Demo::new("polygon-land-mcp", None);
+    let mut session = mcp_demo.connect();
+    let mcp_result = apply(&mut session, 0, edits.clone());
+    assert_eq!(mcp_result["revision"], 1, "{mcp_result}");
+    let mcp_pad = mcp_demo
+        .read()
+        .board(1)
+        .unwrap()
+        .pad("P.1")
+        .unwrap()
+        .clone();
+    session.close();
+
+    let cli_demo = Demo::new("polygon-land-cli", None);
+    let cli_result = cli_apply(&cli_demo, 0, &edits);
+    assert_eq!(cli_result["revision"], 1, "{cli_result}");
+    let cli_pad = cli_demo
+        .read()
+        .board(1)
+        .unwrap()
+        .pad("P.1")
+        .unwrap()
+        .clone();
+    assert_eq!(mcp_pad, cli_pad);
+    assert_eq!(
+        cli_pad.shape.unwrap().polygon,
+        Some(vec![
+            [0, 0],
+            [3000, 0],
+            [3000, 1000],
+            [1000, 1000],
+            [1000, 3000],
+            [0, 3000]
+        ])
+    );
+}
+
 fn shaped_footprint_edits() -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[40,30]},

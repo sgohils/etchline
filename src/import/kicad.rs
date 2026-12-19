@@ -167,6 +167,7 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
                 corner_radius,
                 rotation_mdeg: rotation,
                 trapezoid_delta,
+                polygon: None,
             };
             land.validate()?;
             Some(land)
