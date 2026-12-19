@@ -95,8 +95,7 @@ Stencil generation already exports mask/paste openings and DFM can check apertur
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 183 | `feat(dfm): check stencil thickness and aperture spacing` | Existing DFM profiles and paste geometry | Add explicit profile values for minimum web and supported stencil thickness range; report missing assumptions rather than silently selecting them. Test rectangular, polygonal, collapsed, and too-close apertures through CLI and MCP. |
-| 184 | `feat(fab): include stencil DFM assumptions in reports` | 183 | Add selected profile, supplied thickness, applied limits, and issue codes to stencil/fabrication reports while preserving deterministic bundle contents for boards without opt-in stencil checks. Test repeated export and compatibility. |
+| 183 | `feat(dfm): check minimum paste aperture web` | Existing DFM profiles and resolved paste geometry | Add an opt-in user-supplied minimum web between enabled same-side apertures. Report deterministic pad pairs and measured gaps; exclude DNP and disabled pads. Test overlapping, too-close, opposite-side, disabled, DNP, CLI/MCP behavior, and format-6 gating. Stencil thickness and area-ratio assumptions are already supported. |
 
 ## Phase 15 — Supported external CAD model boundaries
 

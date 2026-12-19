@@ -431,3 +431,108 @@ fn dfm_findings_match_across_mcp_and_cli() {
         cli_report["issues"]
     );
 }
+
+#[test]
+fn paste_aperture_web_is_opt_in_side_aware_and_variant_aware() {
+    let workspace = Workspace::new();
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[10,5]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Paste web test","source":"Etchline test","assembly":"smd","pads":{"1":{"at":[0,0],"diameter":0.6}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,2],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[2.55,2],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[4,2],"rotation":0,"side":"top"},
+        {"op":"place","id":"D","part":"LAND","library_revision":1,"at":[4.7,2],"rotation":0,"side":"top"},
+        {"op":"place","id":"E","part":"LAND","library_revision":1,"at":[2.55,2],"rotation":0,"side":"bottom"},
+        {"op":"place","id":"F","part":"LAND","library_revision":1,"at":[4.5,2],"rotation":0,"side":"top"},
+        {"op":"pad_apertures","pad":"F.1","settings":{"paste_enabled":false}},
+        {"op":"assembly_variant","name":"without-a","populate":{"A":false}},
+        {"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.2}}
+    ]);
+
+    let mcp_project = workspace.path("mcp-paste-web.etch");
+    let mut session = mcp::Session::spawn(
+        BIN,
+        &mcp_project,
+        &workspace.path("mcp-paste-web-artifacts"),
+        None,
+    );
+    let no_rule = session
+        .tool("inspect", json!({"revision":0,"view":"dfm"}))
+        .0;
+    assert!(no_rule.get("paste_aperture_web").is_none());
+    let rules_schema = session.tool("inspect", json!({"topic":"edit:dfm_rules"})).0;
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["minimum_paste_web_mm"]
+            ["type"],
+        "number"
+    );
+    session.tool("apply", json!({"revision":0,"edits":edits}));
+    let mcp_report = session
+        .tool("inspect", json!({"revision":1,"view":"dfm"}))
+        .0;
+    let archive: Value = serde_json::from_slice(&fs::read(&mcp_project).unwrap()).unwrap();
+    assert_eq!(archive["format"], 6);
+    let old_format_project = workspace.path("old-paste-web-format.etch");
+    let mut old_format_archive = archive;
+    old_format_archive["format"] = json!(5);
+    fs::write(
+        &old_format_project,
+        serde_json::to_vec(&old_format_archive).unwrap(),
+    )
+    .unwrap();
+    let old_format_error = Engine::new(&old_format_project, None)
+        .call("inspect", json!({"revision":1,"view":"dfm"}))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        old_format_error.contains("minimum paste aperture web requires Etchline project format 6")
+    );
+    let issues = mcp_report["paste_aperture_web"]["issues"]
+        .as_array()
+        .unwrap();
+    assert_eq!(issues.len(), 2, "{mcp_report}");
+    assert!(
+        issues
+            .iter()
+            .any(|issue| { issue["items"] == json!(["A.1", "B.1"]) && issue["actual_um"] == -50 })
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| { issue["items"] == json!(["C.1", "D.1"]) && issue["actual_um"] == 100 })
+    );
+    assert!(issues.iter().all(|issue| issue["side"] == "top"));
+    let without_a = &mcp_report["paste_aperture_web_variants"]["without-a"];
+    assert_eq!(without_a["issue_count"], 1);
+    assert_eq!(without_a["issues"][0]["items"], json!(["C.1", "D.1"]));
+
+    let before_invalid_edit = fs::read(&mcp_project).unwrap();
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"dfm_rules","rules":{"minimum_paste_web_mm":0}}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(fs::read(&mcp_project).unwrap(), before_invalid_edit);
+
+    session.close();
+    let cli_project = workspace.path("cli-paste-web.etch");
+    let edit_file = workspace.path("paste-web-edits.json");
+    fs::write(&edit_file, serde_json::to_vec(&edits).unwrap()).unwrap();
+    cli(&[
+        "apply",
+        cli_project.to_str().unwrap(),
+        "0",
+        edit_file.to_str().unwrap(),
+    ]);
+    let cli_report = cli(&["inspect", cli_project.to_str().unwrap(), "1", "--dfm"]);
+    assert_eq!(
+        cli_report["paste_aperture_web"],
+        mcp_report["paste_aperture_web"]
+    );
+    assert_eq!(
+        cli_report["paste_aperture_web_variants"],
+        mcp_report["paste_aperture_web_variants"]
+    );
+}

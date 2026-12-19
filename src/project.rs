@@ -12,6 +12,7 @@ const MULTILAYER_FORMAT: u32 = 2;
 const NATIVE_ARC_TRACK_FORMAT: u32 = 3;
 const INNER_COPPER_POUR_FORMAT: u32 = 4;
 const POLYGONAL_POUR_CUTOUT_FORMAT: u32 = 5;
+const PASTE_APERTURE_WEB_FORMAT: u32 = 6;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -81,6 +82,7 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
+        let has_paste_aperture_web = board.dfm_rules.minimum_paste_web_um.is_some();
         let has_pour_cutouts = board
             .pour
             .iter()
@@ -91,7 +93,9 @@ impl Project {
             .iter()
             .chain(board.pours.values())
             .any(|pour| pour.inner_layer_name.is_some());
-        if self.format >= POLYGONAL_POUR_CUTOUT_FORMAT || has_pour_cutouts {
+        if self.format >= PASTE_APERTURE_WEB_FORMAT || has_paste_aperture_web {
+            self.format = PASTE_APERTURE_WEB_FORMAT;
+        } else if self.format >= POLYGONAL_POUR_CUTOUT_FORMAT || has_pour_cutouts {
             self.format = POLYGONAL_POUR_CUTOUT_FORMAT;
         } else if self.format >= INNER_COPPER_POUR_FORMAT || has_inner_pours {
             self.format = INNER_COPPER_POUR_FORMAT;
@@ -156,7 +160,13 @@ impl Project {
                 .chain(entry.board.pours.values())
                 .any(|pour| !pour.cutouts.is_empty())
         });
-        selected.format = if has_pour_cutouts {
+        let has_paste_aperture_web = selected
+            .revisions
+            .iter()
+            .any(|entry| entry.board.dfm_rules.minimum_paste_web_um.is_some());
+        selected.format = if has_paste_aperture_web {
+            PASTE_APERTURE_WEB_FORMAT
+        } else if has_pour_cutouts {
             POLYGONAL_POUR_CUTOUT_FORMAT
         } else if has_inner_pours {
             INNER_COPPER_POUR_FORMAT
@@ -200,6 +210,7 @@ impl Project {
                 | NATIVE_ARC_TRACK_FORMAT
                 | INNER_COPPER_POUR_FORMAT
                 | POLYGONAL_POUR_CUTOUT_FORMAT
+                | PASTE_APERTURE_WEB_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -236,6 +247,14 @@ impl Project {
             })
         {
             return Err("polygonal copper pour cutouts require Etchline project format 5".into());
+        }
+        if project.format < PASTE_APERTURE_WEB_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dfm_rules.minimum_paste_web_um.is_some())
+        {
+            return Err("minimum paste aperture web requires Etchline project format 6".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
@@ -416,6 +435,21 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_revision_uses_its_paste_web_project_format() {
+        let mut project = Project::default();
+        let mut board = Board::default();
+        board.dfm_rules.minimum_paste_web_um = Some(100);
+        project.append(board, Some(0));
+
+        assert_eq!(project.format, PASTE_APERTURE_WEB_FORMAT);
+        assert_eq!(
+            project.selected(1).unwrap().format,
+            PASTE_APERTURE_WEB_FORMAT
+        );
+        assert_eq!(project.selected(0).unwrap().format, TWO_LAYER_FORMAT);
+    }
 
     #[test]
     fn interrupted_archive_write_leaves_existing_final_file_intact() {

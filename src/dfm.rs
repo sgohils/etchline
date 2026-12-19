@@ -24,6 +24,7 @@ pub struct Rules {
     pub minimum_copper_edge_clearance_um: Option<i32>,
     pub minimum_mask_web_um: Option<i32>,
     pub minimum_copper_web_um: Option<i32>,
+    pub minimum_paste_web_um: Option<i32>,
     pub stencil_thickness_um: Option<i32>,
     pub minimum_paste_area_ratio_milli: Option<i32>,
     pub trace_current_copper_thickness_um: Option<i32>,
@@ -52,6 +53,8 @@ pub struct RuleOverrides {
     pub minimum_mask_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_copper_web_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_paste_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stencil_thickness_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -82,6 +85,7 @@ pub struct RuleOverridesInput {
     minimum_copper_edge_clearance_mm: Option<f64>,
     minimum_mask_web_mm: Option<f64>,
     minimum_copper_web_mm: Option<f64>,
+    minimum_paste_web_mm: Option<f64>,
     stencil_thickness_mm: Option<f64>,
     minimum_paste_area_ratio: Option<f64>,
     trace_current_copper_thickness_mm: Option<f64>,
@@ -106,6 +110,7 @@ impl RuleOverridesInput {
                 .transpose()?,
             minimum_mask_web_um: self.minimum_mask_web_mm.map(size).transpose()?,
             minimum_copper_web_um: self.minimum_copper_web_mm.map(size).transpose()?,
+            minimum_paste_web_um: self.minimum_paste_web_mm.map(size).transpose()?,
             stencil_thickness_um: self.stencil_thickness_mm.map(size).transpose()?,
             minimum_paste_area_ratio_milli: self
                 .minimum_paste_area_ratio
@@ -154,6 +159,7 @@ impl RuleOverrides {
             && self.minimum_copper_edge_clearance_um.is_none()
             && self.minimum_mask_web_um.is_none()
             && self.minimum_copper_web_um.is_none()
+            && self.minimum_paste_web_um.is_none()
             && self.stencil_thickness_um.is_none()
             && self.minimum_paste_area_ratio_milli.is_none()
             && self.trace_current_copper_thickness_um.is_none()
@@ -174,6 +180,7 @@ impl RuleOverrides {
             self.minimum_copper_edge_clearance_um,
             self.minimum_mask_web_um,
             self.minimum_copper_web_um,
+            self.minimum_paste_web_um,
             self.stencil_thickness_um,
             self.minimum_paste_area_ratio_milli,
             self.trace_current_copper_thickness_um,
@@ -259,6 +266,9 @@ impl RuleOverrides {
         }
         if let Some(web) = self.minimum_copper_web_um {
             rules.minimum_copper_web_um = Some(web);
+        }
+        if let Some(web) = self.minimum_paste_web_um {
+            rules.minimum_paste_web_um = Some(web);
         }
         if let Some(thickness) = self.stencil_thickness_um {
             rules.stencil_thickness_um = Some(thickness);
@@ -532,6 +542,7 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(250),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
@@ -550,6 +561,7 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(200),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
@@ -568,6 +580,7 @@ impl Preset {
                 minimum_copper_edge_clearance_um: None,
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
@@ -586,6 +599,7 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(381),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
@@ -624,6 +638,21 @@ impl Preset {
             report["stencil_area_ratio"] =
                 stencil_area_ratio_report(board, thickness_um, minimum_ratio_milli);
         }
+        if let Some(minimum_web_um) = rules.minimum_paste_web_um {
+            report["paste_aperture_web"] = paste_aperture_web_report(board, minimum_web_um, None);
+            report["paste_aperture_web_variants"] = json!(
+                board
+                    .assembly_variants
+                    .iter()
+                    .map(|(name, variant)| {
+                        (
+                            name.clone(),
+                            paste_aperture_web_report(board, minimum_web_um, Some(variant)),
+                        )
+                    })
+                    .collect::<serde_json::Map<_, _>>()
+            );
+        }
         if let (Some(copper_thickness_um), Some(temperature_rise_milli_c)) = (
             rules.trace_current_copper_thickness_um,
             rules.trace_current_temperature_rise_milli_c,
@@ -649,6 +678,33 @@ impl Preset {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);
         }
         report
+    }
+}
+
+fn paste_aperture_web_report(
+    board: &Board,
+    minimum_web_um: i32,
+    variant: Option<&crate::fab::assembly::Variant>,
+) -> Value {
+    match crate::apertures::Stencil::build(board, variant) {
+        Ok(stencil) => {
+            let mut issues = Vec::new();
+            for (side, openings) in &stencil.layers {
+                for i in 0..openings.len() {
+                    for j in i + 1..openings.len() {
+                        let gap = openings[i].shape.gap(openings[j].shape).round() as i32;
+                        if gap < minimum_web_um {
+                            issues.push(json!({"code":"paste_aperture_web",
+                                "items":[openings[i].id,openings[j].id],"side":side,
+                                "actual_um":gap,"minimum_um":minimum_web_um}));
+                        }
+                    }
+                }
+            }
+            json!({"minimum_um":minimum_web_um,"issue_count":issues.len(),"issues":issues})
+        }
+        Err(error) => json!({"minimum_um":minimum_web_um,"diagnostic":error.to_string(),
+            "issue_count":0,"issues":[]}),
     }
 }
 
