@@ -96,6 +96,58 @@ fn straight_polygon_profile_with_cutouts_exports_deterministically() {
 }
 
 #[test]
+#[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
+fn open_cascade_reads_polygon_profile_with_cutout_and_drill() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-profile-occt-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let project = root.join("board.etch");
+    let engine = Engine::new(&project, Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[12,10]},
+                {"op":"board_profile","outer":[[0,0],[12,0],[10,10],[0,10],[0,0]],
+                    "cutouts":[[[2,2],[4,2],[4,4],[2,4],[2,2]]]},
+                {"op":"hole","id":"mount","at":[8,5],"diameter":0.8}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .unwrap();
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").unwrap();
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(reply["step"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    assert_eq!(report["roots"], 1);
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 1);
+    assert_eq!(
+        report["bounds"],
+        json!([[0.0, 0.0, 0.0], [12.0, 10.0, 1.6]])
+    );
+    let area = 106.0 - std::f64::consts::PI * 0.4_f64.powi(2);
+    assert!((report["volume"].as_f64().unwrap() - area * 1.6).abs() < 1e-5);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 #[ignore = "requires an independent Open CASCADE reader and the retained USB-to-UART project"]
 fn open_cascade_reads_analytic_usb_board() {
     let (path, board) = experimental::reference_export("step", true);
