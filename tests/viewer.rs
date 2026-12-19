@@ -31,10 +31,19 @@ impl Workspace {
     }
 
     fn initialize(&self) {
-        let edits: Value =
-            serde_json::from_str(include_str!("../fixtures/placement-controls.json")).unwrap();
-        Engine::new(self.project(), None)
+        let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+        let engine = Engine::new(self.project(), None);
+        engine
             .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"add_schematic_sheet","id":"power","name":"Power"},
+                    {"op":"assign_symbol_sheet","id":"U1","sheet":"power"}
+                ]}),
+            )
             .unwrap();
     }
 }
@@ -74,7 +83,7 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(page.starts_with("HTTP/1.1 200 OK"));
     assert!(page.contains("Content-Security-Policy:"));
-    assert!(page.contains("Local board viewer"));
+    assert!(page.contains("Local viewer"));
 
     let svg = request(
         url,
@@ -85,6 +94,25 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(svg.starts_with("HTTP/1.1 200 OK"));
     assert!(svg.contains("<svg"));
+
+    let schematic = request(
+        url,
+        &format!(
+            "GET /schematic.svg?sheet=power HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(schematic.starts_with("HTTP/1.1 200 OK"));
+    assert!(schematic.contains("<svg"));
+    assert!(schematic.contains("U1"));
+    let unknown_sheet = request(
+        url,
+        &format!(
+            "GET /schematic.svg?sheet=unknown HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(unknown_sheet.starts_with("HTTP/1.1 404 Not Found"));
 
     let bad_host = request(url, "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n");
     assert!(bad_host.starts_with("HTTP/1.1 403 Forbidden"));

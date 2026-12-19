@@ -72,7 +72,7 @@ Add deterministic through vias to filled top and bottom pours with `{"op":"stitc
 
 ## Local board viewer
 
-Run `etchline view PROJECT` to start the offline viewer on `127.0.0.1:8765`, or pass a port and artifact directory. The page shows the current revision's top and bottom copper SVGs; reload the page after a project update. MCP clients can call `viewer` with `{"action":"start","port":0}` to choose an available loopback port and `{"action":"stop"}` when finished. The service accepts a small fixed set of same-host GET routes, has no external assets, and shuts down with the stop action or the CLI session.
+Run `etchline view PROJECT` to start the offline viewer on `127.0.0.1:8765`, or pass a port and artifact directory. The page shows the current revision's top and bottom copper SVGs, plus a selected schematic sheet (enter its sheet ID, or `root`); reload the page after a project update. MCP clients can call `viewer` with `{"action":"start","port":0}` to choose an available loopback port and `{"action":"stop"}` when finished. The service accepts a small fixed set of same-host GET routes, has no external assets, and shuts down with the stop action or the CLI session.
 
 Both move previews and revision comparisons can route disposable copies of the before and after boards under the same search limits. The report gives connection counts, added copper, physical DRC findings, unresolved endpoint groups, and retry outcomes for each side. Use the `placement` or `compare` help topic for trial options.
 

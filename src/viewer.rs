@@ -163,6 +163,16 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some(sheet) = schematic_sheet(path) {
+        match schematic_svg(engine, sheet) {
+            Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
+            Err(_) => respond(
+                &mut stream,
+                404,
+                "text/plain",
+                b"schematic sheet unavailable",
+            ),
+        }
     } else {
         respond(&mut stream, 404, "text/plain", b"not found")
     };
@@ -181,6 +191,35 @@ fn board_svg(engine: &Engine, side: &str) -> Result<Vec<u8>> {
         json!({"revision":revision,"format":"svg","side":side}),
     )?;
     let path = output["svg"].as_str().ok_or("SVG export has no path")?;
+    Ok(std::fs::read(path)?)
+}
+
+fn schematic_sheet(path: &str) -> Option<&str> {
+    let sheet = if path == "/schematic.svg" {
+        "root"
+    } else {
+        path.strip_prefix("/schematic.svg?sheet=")?
+    };
+    (!sheet.is_empty()
+        && sheet.len() <= 64
+        && sheet
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)))
+    .then_some(sheet)
+}
+
+fn schematic_svg(engine: &Engine, sheet: &str) -> Result<Vec<u8>> {
+    let status = engine.call("tx", json!({"action":"status"}))?;
+    let revision = status["revision"]
+        .as_u64()
+        .ok_or("project has no readable head revision")?;
+    let output = engine.call(
+        "export",
+        json!({"revision":revision,"format":"schematic","sheet":sheet}),
+    )?;
+    let path = output["svg"]
+        .as_str()
+        .ok_or("schematic export has no path")?;
     Ok(std::fs::read(path)?)
 }
 
@@ -208,4 +247,4 @@ fn respond(
     stream.flush()
 }
 
-const PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline local board</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:#172637;color:white}button{border:1px solid #91a2af;border-radius:4px;padding:.45rem .8rem;background:white;color:#172637;cursor:pointer}main{max-width:1200px;margin:1rem auto;padding:0 1rem}img{width:100%;height:calc(100vh - 100px);object-fit:contain;background:white;border:1px solid #c8d1d8}</style><header><strong>Etchline</strong><span>Local board viewer</span><button onclick="show('top')">Top copper</button><button onclick="show('bottom')">Bottom copper</button><span id="revision"></span></header><main><img id="board" alt="Board copper drawing"></main><script>function show(side){document.getElementById('board').src='/board.svg?side='+side}show('top')</script></html>"#;
+const PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline local viewer</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:#172637;color:white}button,input{border:1px solid #91a2af;border-radius:4px;padding:.45rem .8rem;background:white;color:#172637}button{cursor:pointer}main{max-width:1200px;margin:1rem auto;padding:0 1rem}img{width:100%;height:calc(100vh - 100px);object-fit:contain;background:white;border:1px solid #c8d1d8}</style><header><strong>Etchline</strong><span>Local viewer</span><button onclick="board('top')">Top copper</button><button onclick="board('bottom')">Bottom copper</button><label>Sheet ID <input id="sheet" value="root" maxlength="64"></label><button onclick="schematic()">Schematic</button></header><main><img id="view" alt="Etchline local project view"></main><script>const view=document.getElementById('view');function board(side){view.src='/board.svg?side='+side}function schematic(){const id=document.getElementById('sheet').value;if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;view.src='/schematic.svg?sheet='+id}board('top')</script></html>"#;
