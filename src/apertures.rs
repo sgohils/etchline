@@ -12,6 +12,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) paste_margin_ratio_ppm: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mask_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_enabled: Option<bool>,
@@ -26,6 +28,9 @@ impl Settings {
         Self {
             mask_expansion: self.mask_expansion.or(defaults.mask_expansion),
             paste_expansion: self.paste_expansion.or(defaults.paste_expansion),
+            paste_margin_ratio_ppm: self
+                .paste_margin_ratio_ppm
+                .or(defaults.paste_margin_ratio_ppm),
             mask_enabled: self.mask_enabled.or(defaults.mask_enabled),
             paste_enabled: self.paste_enabled.or(defaults.paste_enabled),
         }
@@ -48,7 +53,15 @@ impl Settings {
             return Err(format!("aperture expansion is out of bounds for pad {id}").into());
         }
         self.validate_mask(width, id)?;
-        if self.paste_enabled != Some(false) && adjusted(width, self.paste_expansion).is_none() {
+        if self
+            .paste_margin_ratio_ppm
+            .is_some_and(|ratio| !(-1_000_000..=1_000_000).contains(&ratio))
+        {
+            return Err(format!("solder-paste margin ratio is out of bounds for pad {id}").into());
+        }
+        if self.paste_enabled != Some(false)
+            && adjusted_ratio(width, self.paste_expansion, self.paste_margin_ratio_ppm).is_none()
+        {
             return Err(format!("invalid solder-paste aperture dimensions for pad {id}").into());
         }
         Ok(())
@@ -60,11 +73,56 @@ fn adjusted(width: i32, expansion: Option<i32>) -> Option<i32> {
     i32::try_from(adjusted).ok().filter(|width| *width > 0)
 }
 
+fn adjusted_ratio(width: i32, expansion: Option<i32>, ratio_ppm: Option<i32>) -> Option<i32> {
+    let factor = 1_000_000_i64 + i64::from(ratio_ppm.unwrap_or_default());
+    let scaled = (i64::from(width) * factor + 500_000) / 1_000_000;
+    let adjusted = scaled + 2 * i64::from(expansion.unwrap_or_default());
+    i32::try_from(adjusted).ok().filter(|width| *width > 0)
+}
+
+fn rounded_div(value: i64, divisor: i64) -> i32 {
+    let rounded = if value < 0 {
+        (value - divisor / 2) / divisor
+    } else {
+        (value + divisor / 2) / divisor
+    };
+    rounded as i32
+}
+
+fn scale_pad(pad: &Pad, ratio_ppm: Option<i32>) -> Option<Pad> {
+    let factor = 1_000_000_i64 + i64::from(ratio_ppm.unwrap_or_default());
+    let scale = |value: i32| -> Option<i32> {
+        let scaled = (i64::from(value) * factor + 500_000) / 1_000_000;
+        i32::try_from(scaled).ok().filter(|value| *value > 0)
+    };
+    let scale_segment = |a: i32, b: i32| {
+        let sum = i64::from(a + b) * 1_000_000;
+        let a_delta = i64::from(a - b) * factor;
+        let b_delta = i64::from(b - a) * factor;
+        [
+            rounded_div(sum + a_delta, 2_000_000),
+            rounded_div(sum + b_delta, 2_000_000),
+        ]
+    };
+    let mut scaled = pad.clone();
+    scaled.a = std::array::from_fn(|axis| scale_segment(pad.a[axis], pad.b[axis])[0]);
+    scaled.b = std::array::from_fn(|axis| scale_segment(pad.a[axis], pad.b[axis])[1]);
+    scaled.diameter = scale(pad.diameter)?;
+    if let Some(shape) = &mut scaled.shape {
+        shape.size = [scale(shape.size[0])?, scale(shape.size[1])?];
+        shape.corner_radius = ((i64::from(shape.corner_radius) * factor + 500_000) / 1_000_000)
+            .try_into()
+            .ok()?;
+    }
+    Some(scaled)
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub(crate) mask_expansion: Option<f64>,
     pub(crate) paste_expansion: Option<f64>,
+    pub(crate) paste_margin_ratio: Option<f64>,
     pub(crate) mask_enabled: Option<bool>,
     pub(crate) paste_enabled: Option<bool>,
 }
@@ -77,9 +135,19 @@ impl Input {
                 .transpose()
                 .map_err(|error| format!("invalid solder-{layer} expansion for pad {id}: {error}"))
         };
+        let paste_margin_ratio_ppm = self
+            .paste_margin_ratio
+            .map(|ratio| {
+                if !ratio.is_finite() || !(-1.0..=1.0).contains(&ratio) {
+                    return Err(format!("invalid solder-paste margin ratio for pad {id}"));
+                }
+                Ok((ratio * 1_000_000.0).round() as i32)
+            })
+            .transpose()?;
         Ok(Settings {
             mask_expansion: expansion(self.mask_expansion, "mask")?,
             paste_expansion: expansion(self.paste_expansion, "paste")?,
+            paste_margin_ratio_ppm,
             mask_enabled: self.mask_enabled,
             paste_enabled: self.paste_enabled,
         })
@@ -97,6 +165,12 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
     settings
         .over(pad.aperture_defaults)
         .validate_mask(pad.diameter, id)?;
+    if settings
+        .paste_margin_ratio_ppm
+        .is_some_and(|ratio| !(-1_000_000..=1_000_000).contains(&ratio))
+    {
+        return Err(format!("solder-paste margin ratio is out of bounds for pad {id}").into());
+    }
     pad.aperture_overrides = settings;
     Ok(())
 }
@@ -369,13 +443,17 @@ impl Stencil {
                     errors.push(format!(
                         "unsupported solder-paste aperture for pad {id}; disable paste explicitly"
                     ));
-                } else if let Some(width) = adjusted(pad.diameter, settings.paste_expansion) {
-                    layers
-                        .entry(pad.side)
-                        .or_default()
-                        .push(opening(id, pad, pad.side, width));
                 } else {
-                    errors.push(format!("invalid solder-paste aperture dimensions for pad {id}; adjust expansion or disable paste explicitly"));
+                    let aperture =
+                        scale_pad(pad, settings.paste_margin_ratio_ppm).and_then(|scaled| {
+                            adjusted(scaled.diameter, settings.paste_expansion)
+                                .map(|width| opening(id.clone(), &scaled, pad.side, width))
+                        });
+                    if let Some(aperture) = aperture {
+                        layers.entry(pad.side).or_default().push(aperture);
+                    } else {
+                        errors.push(format!("invalid solder-paste aperture dimensions for pad {id}; adjust margin or disable paste explicitly"));
+                    }
                 }
             }
         }
@@ -405,6 +483,9 @@ pub(crate) fn inspect(board: &Board) -> Value {
                         "paste_enabled": settings.paste_enabled.unwrap_or(candidate),
                         "paste_eligible": candidate && pad.side == component.side,
                 });
+                if let Some(ratio) = settings.paste_margin_ratio_ppm {
+                    details["paste_margin_ratio"] = json!(f64::from(ratio) / 1_000_000.0);
+                }
                 if let Some(shape) = pad.shape {
                     details["land_um"] = json!({"center":pad.a,"shape":shape});
                 }

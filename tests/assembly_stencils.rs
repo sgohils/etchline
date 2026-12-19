@@ -574,6 +574,96 @@ fn bottom_adjustments_share_mask_paste_preview_and_gerber_geometry() {
 }
 
 #[test]
+fn relative_paste_margin_scales_apertures_with_cli_and_mcp_parity() {
+    let mcp_run = Run::new("paste-ratio-mcp");
+    let mut server = mcp::Session::spawn(BIN, &mcp_run.project, &mcp_run.artifacts, None);
+    let (schema, _) = server.tool("inspect", json!({"topic":"edit:pad_apertures"}));
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["settings"]["properties"]["paste_margin_ratio"]["minimum"],
+        -1
+    );
+    let edits: Value =
+        serde_json::from_str(include_str!("../fixtures/assembly-stencils.json")).unwrap();
+    server.tool("apply", json!({"revision":0,"edits":edits}));
+    server.tool("apply", json!({"revision":1,"edits":[
+        {"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":-0.25,"paste_expansion":0}}
+    ]}));
+
+    let cli_run = Run::new("paste-ratio-cli");
+    let fixture = cli_run.root.join("fixture.json");
+    let ratio = cli_run.root.join("ratio.json");
+    fs::write(
+        &fixture,
+        include_bytes!("../fixtures/assembly-stencils.json"),
+    )
+    .unwrap();
+    fs::write(&ratio, br#"[{"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":-0.25,"paste_expansion":0}}]"#).unwrap();
+    for (revision, batch) in [("0", &fixture), ("1", &ratio)] {
+        let result = Process::new(BIN)
+            .args([
+                "apply",
+                cli_run.project.to_str().unwrap(),
+                revision,
+                batch.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    for run in [&mcp_run, &cli_run] {
+        let engine = run.engine();
+        let pads = engine
+            .call("inspect", json!({"revision":2,"view":"pads"}))
+            .unwrap();
+        let pads: Value = serde_json::from_slice(&file(&pads, "report")).unwrap();
+        assert_eq!(pads["pads"]["M1.2"]["paste_margin_ratio"], -0.25);
+        let reply = engine
+            .call(
+                "export",
+                json!({"revision":2,"format":"paste","side":"bottom"}),
+            )
+            .unwrap();
+        let apertures = svg(&file(&reply, "svg"), "paste", "bottom");
+        assert_eq!(apertures["M1.2"], ([12500, 5000], [12500, 5000], 450));
+    }
+    let engine = mcp_run.engine();
+    let before = fs::read(&mcp_run.project).unwrap();
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":2,"edits":[
+                    {"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":1.1}}
+                ]}),
+            )
+            .is_err()
+    );
+    assert_eq!(fs::read(&mcp_run.project).unwrap(), before);
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":-1,"paste_expansion":0}}
+            ]}),
+        )
+        .unwrap();
+    let collapsed = engine
+        .call(
+            "export",
+            json!({"revision":3,"format":"paste","side":"bottom"}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(collapsed.contains("invalid solder-paste aperture dimensions for pad M1.2"));
+    server.close();
+}
+
+#[test]
 fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
     let run = Run::new("assembly-metadata");
     let mut mcp = mcp::Session::spawn(BIN, &run.project, &run.artifacts, None);

@@ -62,6 +62,7 @@ fn full_tools() -> Value {
     );
     let settings = object(
         json!({"mask_expansion":{"type":"number"},"paste_expansion":{"type":"number"},
+        "paste_margin_ratio":{"type":"number","minimum":-1,"maximum":1},
         "mask_enabled":boolean,"paste_enabled":boolean}),
         &[],
     );
@@ -426,7 +427,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":[{"view":"assembly"},{"view":"pads"}],
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
-            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Assembly metadata on a footprint revision can be overridden per component; clear lists fields that must not inherit their footprint or library value. Effective values and cleared fields appear in inspect assembly; populated values appear in BOM/CPL. Package height is in mm. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
+            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Assembly metadata on a footprint revision can be overridden per component; clear lists fields that must not inherit their footprint or library value. Effective values and cleared fields appear in inspect assembly; populated values appear in BOM/CPL. Package height is in mm. Expansions are signed distances per edge in mm. paste_margin_ratio scales aperture dimensions by 1 + ratio before paste_expansion. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
         }),
         "library" => json!({
             "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",
