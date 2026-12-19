@@ -1,6 +1,7 @@
-use super::{Segment, edges, plan};
+use super::{Segment, edges, plan, plan_profile, segmented_profile};
 use crate::import::Plan;
-use crate::model::Result;
+use crate::model::{Result, point};
+use crate::profile::Segment as NativeSegment;
 use roxmltree::Node;
 
 const NS: &str = "http://www.w3.org/2000/svg";
@@ -189,7 +190,100 @@ fn viewport(root: Node<'_, '_>, width: f64, height: f64) -> Result<Matrix> {
         .then(Matrix::translate(dx, dy)))
 }
 
-fn path(mut s: &str, segments: &mut Vec<Segment>) -> Result<()> {
+struct Arc {
+    start: [f64; 2],
+    end: [f64; 2],
+    center: [f64; 2],
+    radius: f64,
+    sweep: bool,
+}
+
+fn arc_flag(input: &mut &str) -> Result<bool> {
+    let s = separators(input);
+    let Some(flag @ (b'0' | b'1')) = s.bytes().next() else {
+        return Err("SVG arc flag must be 0 or 1".into());
+    };
+    *input = &s[1..];
+    Ok(flag == b'1')
+}
+
+fn parse_arc(input: &mut &str, start: [f64; 2], origin: [f64; 2]) -> Result<Arc> {
+    let rx = number(input)?;
+    let ry = number(input)?;
+    number(input)?; // Axis rotation has no effect on a circle.
+    let large = arc_flag(input)?;
+    let sweep = arc_flag(input)?;
+    let end = [origin[0] + number(input)?, origin[1] + number(input)?];
+    if rx <= 0.0 || rx != ry {
+        return Err("curved SVG path segment requires equal positive radii".into());
+    }
+    let [dx, dy] = [(end[0] - start[0]) / 2.0, (end[1] - start[1]) / 2.0];
+    let half_chord = dx.hypot(dy);
+    if half_chord == 0.0 || half_chord > rx * (1.0 + 1e-12) {
+        return Err("SVG circular arc needs distinct endpoints within its diameter".into());
+    }
+    let height = (rx * rx - half_chord * half_chord).max(0.0).sqrt();
+    let offset = if large == sweep { -height } else { height } / half_chord;
+    let center = [start[0] + dx - dy * offset, start[1] + dy + dx * offset];
+    Ok(Arc {
+        start,
+        end,
+        center,
+        radius: rx,
+        sweep,
+    })
+}
+
+impl Arc {
+    fn native(&self, matrix: Matrix) -> Result<NativeSegment> {
+        let [a, b, c, d, _, _] = matrix.0;
+        let scale = a.hypot(b);
+        let other = c.hypot(d);
+        if scale <= 0.0
+            || (scale - other).abs() > scale * 1e-10
+            || (a * c + b * d).abs() > scale * other * 1e-10
+        {
+            return Err("SVG transform does not preserve circular arc geometry".into());
+        }
+
+        let transformed_center = matrix.apply(self.center);
+        let [start_world, end_world] = [matrix.apply(self.start), matrix.apply(self.end)];
+        let start = point(start_world)?;
+        let end = point(end_world)?;
+        let direction = if self.sweep == (a * d - b * c > 0.0) {
+            1.0
+        } else {
+            -1.0
+        };
+        let angle =
+            |p: [f64; 2]| (p[1] - transformed_center[1]).atan2(p[0] - transformed_center[0]);
+        let first = angle(start_world);
+        let distance = |theta: f64| ((theta - first) * direction).rem_euclid(std::f64::consts::TAU);
+        let sweep = distance(angle(end_world));
+        let radius = self.radius * scale;
+
+        // The midpoint parameter can be any interior point of the circular sweep.
+        // Try the halfway point and cardinal angles before rejecting off-grid geometry.
+        let angles = std::iter::once(first + direction * sweep / 2.0)
+            .chain((0..4).map(|index| f64::from(index) * std::f64::consts::FRAC_PI_2));
+        for theta in angles {
+            let offset = distance(theta);
+            if offset <= 1e-10 || offset >= sweep - 1e-10 {
+                continue;
+            }
+            let midpoint = [
+                transformed_center[0] + radius * theta.cos(),
+                transformed_center[1] + radius * theta.sin(),
+            ];
+            if let Ok(mid) = point(midpoint) {
+                return Ok(NativeSegment::Arc { start, mid, end });
+            }
+        }
+        Err("SVG circular arc interior point is not representable on the micrometer grid".into())
+    }
+}
+
+fn path(mut s: &str, segments: &mut Vec<Segment>, arcs: &mut Vec<Arc>) -> Result<()> {
     let mut command = ' ';
     let mut last = [0.0; 2];
     let mut first = [0.0; 2];
@@ -224,7 +318,13 @@ fn path(mut s: &str, segments: &mut Vec<Segment>) -> Result<()> {
                 last = first;
                 continue;
             }
-            'A' | 'a' | 'C' | 'c' | 'Q' | 'q' | 'S' | 's' | 'T' | 't' => {
+            'A' | 'a' => {
+                let arc = parse_arc(&mut s, last, origin)?;
+                last = arc.end;
+                arcs.push(arc);
+                continue;
+            }
+            'C' | 'c' | 'Q' | 'q' | 'S' | 's' | 'T' | 't' => {
                 return Err("curved SVG path segment".into());
             }
             _ => return Err("unknown or incomplete SVG path command".into()),
@@ -235,7 +335,7 @@ fn path(mut s: &str, segments: &mut Vec<Segment>) -> Result<()> {
     Ok(())
 }
 
-fn primitive(node: Node<'_, '_>, result: &mut Vec<Segment>) -> Result<()> {
+fn primitive(node: Node<'_, '_>, result: &mut Vec<Segment>, arcs: &mut Vec<Arc>) -> Result<()> {
     let attr = |name| {
         node.attribute(name)
             .ok_or_else(|| format!("missing SVG {name}"))
@@ -278,7 +378,7 @@ fn primitive(node: Node<'_, '_>, result: &mut Vec<Segment>) -> Result<()> {
             }
             edges(points.as_chunks::<2>().0, kind == "polygon", result);
         }
-        "path" => path(attr("d")?, result)?,
+        "path" => path(attr("d")?, result, arcs)?,
         "circle" | "ellipse" => return Err("curved SVG outline primitive".into()),
         _ => return Err("unsupported SVG outline element".into()),
     }
@@ -301,6 +401,7 @@ fn collect(
     root: Node<'_, '_>,
     matrix: Matrix,
     segments: &mut Vec<Segment>,
+    arcs: &mut Vec<NativeSegment>,
     unsupported: &mut Vec<String>,
 ) {
     let mut pending: Vec<_> = root
@@ -328,13 +429,21 @@ fn collect(
             Ok(_) if matches!(tag, "title" | "desc" | "metadata" | "defs") => {}
             Ok(matrix) => {
                 let mut local = Vec::new();
-                match primitive(node, &mut local) {
-                    Ok(()) => segments.extend(
-                        local
-                            .into_iter()
-                            .map(|[a, b]| [matrix.apply(a), matrix.apply(b)]),
-                    ),
-                    Err(error) => unsupported.push(format!("{tag}: {error}")),
+                let mut local_arcs = Vec::new();
+                if let Err(error) = primitive(node, &mut local, &mut local_arcs) {
+                    unsupported.push(format!("{tag}: {error}"));
+                    continue;
+                }
+                segments.extend(
+                    local
+                        .into_iter()
+                        .map(|[a, b]| [matrix.apply(a), matrix.apply(b)]),
+                );
+                for arc in local_arcs {
+                    match arc.native(matrix) {
+                        Ok(arc) => arcs.push(arc),
+                        Err(error) => unsupported.push(format!("{tag}: {error}")),
+                    }
                 }
             }
             Err(error) => unsupported.push(format!("{tag}: {error}")),
@@ -382,7 +491,8 @@ pub(in crate::import) fn parse(input: &str) -> Result<Plan> {
     if root.descendants().any(|node| node.has_tag_name("style")) {
         unsupported.push("SVG stylesheets can change outline geometry".into());
     }
-    collect(root, matrix, &mut segments, &mut unsupported);
+    let mut arcs = Vec::new();
+    collect(root, matrix, &mut segments, &mut arcs, &mut unsupported);
     if segments
         .iter()
         .flatten()
@@ -390,5 +500,24 @@ pub(in crate::import) fn parse(input: &str) -> Result<Plan> {
     {
         unsupported.push("outline extends outside the SVG viewport".into());
     }
-    Ok(plan(units, segments, unsupported))
+    if arcs.is_empty() {
+        return Ok(plan(units, segments, unsupported));
+    }
+    Ok(plan_profile(units, unsupported, || {
+        for [start, end] in segments {
+            arcs.push(NativeSegment::Line {
+                start: point(start)?,
+                end: point(end)?,
+            });
+        }
+        let profile = segmented_profile(arcs)?;
+        let outline = profile.bounds();
+        if outline.min.iter().any(|&value| value < 0)
+            || f64::from(outline.max[0]) > width * 1000.0 + 1e-7
+            || f64::from(outline.max[1]) > height * 1000.0 + 1e-7
+        {
+            return Err("outline extends outside the SVG viewport".into());
+        }
+        Ok(profile)
+    }))
 }

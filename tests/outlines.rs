@@ -714,3 +714,91 @@ fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
     assert!(!artifacts.exists() || fs::read_dir(artifacts).unwrap().next().is_none());
     session.close();
 }
+
+#[test]
+fn svg_circular_arcs_preserve_native_geometry_and_reject_lossy_inputs() {
+    let cases = Cases::new("svg-arc");
+    let project = cases.dir.join("board.etch");
+    let source = cases.dir.join("outer.svg");
+    fs::write(
+        &source,
+        svg(r#"<g transform="translate(2 1)"><path d="M0 5 a5 5 0 0 1 10 0 V10 H0 Z"/></g>"#),
+    )
+    .unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    let preview = report::read(
+        session
+            .tool(
+                "import",
+                json!({
+                    "revision":0,"format":"svg","path":source,"preview":true
+                }),
+            )
+            .0,
+    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    let expected = json!({"type":"arc","start":[2000,6000],"mid":[7000,1000],"end":[12000,6000]});
+    assert_eq!(
+        preview["preview"]["objects"][0]["outer_segments_um"][0],
+        expected
+    );
+    assert!(!project.exists());
+    let output = Command::new(BIN)
+        .arg("import")
+        .arg(&project)
+        .args(["0", "svg"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let saved = report::read(
+        session
+            .tool("inspect", json!({"view":"profile","revision":1}))
+            .0,
+    );
+    assert_eq!(saved["outer_segments_um"][0], expected);
+    assert_eq!(
+        saved["bounds_um"],
+        json!({"min":[2000,1000],"max":[12000,11000]})
+    );
+    let revision = fs::read(&project).unwrap();
+
+    for (body, error) in [
+        (
+            r#"<path d="M2 5 A5 4 0 0 1 12 5 V10 H2 Z"/>"#,
+            "equal positive radii",
+        ),
+        (
+            r#"<g transform="scale(2 1)"><path d="M2 5 A5 5 0 0 1 12 5 V10 H2 Z"/></g>"#,
+            "does not preserve circular arc geometry",
+        ),
+        (
+            r#"<path d="M2 5 A5 5 0 2 1 12 5 V10 H2 Z"/>"#,
+            "flag must be 0 or 1",
+        ),
+        (
+            r#"<path d="M2 5 A5 5 0 0 1 11 5 V10 H2 Z"/>"#,
+            "not representable on the micrometer grid",
+        ),
+    ] {
+        fs::write(&source, svg(body)).unwrap();
+        let preview = report::read(
+            session
+                .tool(
+                    "import",
+                    json!({
+                        "revision":1,"format":"svg","path":source,"preview":true
+                    }),
+                )
+                .0,
+        );
+        assert_eq!(preview["ready"], false, "{preview}");
+        assert!(preview["preview"].to_string().contains(error), "{preview}");
+        assert_eq!(fs::read(&project).unwrap(), revision);
+    }
+    session.close();
+}

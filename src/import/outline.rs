@@ -1,6 +1,6 @@
 use super::{Plan, Preview};
 use crate::model::{Edit, Point, Result, point};
-use crate::profile::{Profile, Segment as NativeSegment, area2, tessellate};
+use crate::profile::{Profile, Segment as NativeSegment, SegmentInput, area2, tessellate};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -138,6 +138,14 @@ pub(super) fn segmented_profile(segments: Vec<NativeSegment>) -> Result<Profile>
 }
 
 fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -> Plan {
+    plan_profile(units, unsupported, || profile(segments))
+}
+
+fn plan_profile(
+    units: &'static str,
+    unsupported: Vec<String>,
+    resolve: impl FnOnce() -> Result<Profile>,
+) -> Plan {
     let mut plan = Plan {
         preview: Preview {
             units: Some(units),
@@ -147,7 +155,7 @@ fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -
         ..Plan::default()
     };
     if plan.preview.unsupported_geometry.is_empty() {
-        match profile(segments) {
+        match resolve() {
             Ok(profile) => {
                 let rect = profile.bounds();
                 let mm = |p: Point| p.map(|value| f64::from(value) / 1000.0);
@@ -169,10 +177,29 @@ fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -
                     let cutouts: Vec<_> = profile.cutouts.iter().map(|p| closed_mm(p)).collect();
                     object["outer_mm"] = json!(outer);
                     object["cutouts_mm"] = json!(cutouts);
+                    let outer_segments = profile.outer_segments.as_ref().map(|segments| {
+                        segments
+                            .iter()
+                            .map(|&segment| match segment {
+                                NativeSegment::Line { start, end } => SegmentInput::Line {
+                                    start: mm(start),
+                                    end: mm(end),
+                                },
+                                NativeSegment::Arc { start, mid, end } => SegmentInput::Arc {
+                                    start: mm(start),
+                                    mid: mm(mid),
+                                    end: mm(end),
+                                },
+                            })
+                            .collect()
+                    });
+                    if let Some(segments) = &profile.outer_segments {
+                        object["outer_segments_um"] = json!(segments);
+                    }
                     plan.edits.push(Edit::BoardProfile {
-                        outer: Some(outer),
+                        outer: outer_segments.is_none().then_some(outer),
                         cutouts,
-                        outer_segments: None,
+                        outer_segments,
                     });
                 }
                 plan.preview.objects.push(object);
