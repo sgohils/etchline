@@ -314,6 +314,21 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
     let outline = session.tool("inspect", json!({"topic":"edit:outline"})).0;
     let variants = &full_tools["tools"][1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"];
     assert_eq!(outline["help"]["schema"], variants[0]);
+    let footprint = variants
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|variant| variant["properties"]["op"]["const"] == "footprint")
+        .unwrap();
+    assert!(
+        footprint["properties"]["pads"]["additionalProperties"]["properties"]["drill_offset"]
+            .is_object()
+    );
+    let pad_help = session.tool("inspect", json!({"topic":"pad_geometry"})).0;
+    assert_eq!(
+        pad_help["help"]["example"]["pads"]["1"]["drill_offset"],
+        json!([0.2, -0.1])
+    );
     for operation in [
         "add_schematic_sheet",
         "rename_schematic_sheet",

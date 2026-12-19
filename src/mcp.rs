@@ -76,7 +76,7 @@ fn full_tools() -> Value {
         &["size"],
     );
     let mut pad = object(
-        json!({"at":point,"end":point,"diameter":dimension,"shape":land,"drill":dimension,"slot":slot,"apertures":settings}),
+        json!({"at":point,"end":point,"diameter":dimension,"shape":land,"drill":dimension,"drill_offset":point,"slot":slot,"apertures":settings}),
         &["at"],
     );
     pad["oneOf"] =
@@ -564,10 +564,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             ]}
         }),
         "pad_geometry" => json!({
-            "details":"Use shape.size and an optional corner_radius for rectangular copper. Use a numeric drill for a circular bore, or slot for a plated slot. Positions are in footprint-local millimeters and rotation is clockwise in the native top view.",
+            "details":"Use shape.size and an optional corner_radius for rectangular copper. Use a numeric drill for a circular bore and drill_offset for its local center, or slot for a plated slot. Positions are in footprint-local millimeters and rotation is clockwise in the native top view.",
             "inspect":{"view":"pads"},
             "example":{"op":"footprint","id":"SLOT","revision":1,"description":"Slotted terminal","source":"Example",
-                "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5],"corner_radius":0.2},
+                "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5],"corner_radius":0.2},"drill":0.8,"drill_offset":[0.2,-0.1],
                     "slot":{"center":[0.1,0],"width":0.8,"length":2.2,"rotation":0}}}}
         }),
         "stackup" => json!({
