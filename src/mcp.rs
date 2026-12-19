@@ -183,16 +183,16 @@ fn full_tools() -> Value {
         &[],
     );
     json!({"tools":[
-        {"name":"find", "description":"Search parts by query or batch.",
+        {"name":"find", "description":"Find parts.",
             "inputSchema":object(json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
-        {"name":"apply", "description":"Apply edits or route atomically. See inspect topics edits and route.",
+        {"name":"apply", "description":"Edit or route atomically.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
-        {"name":"import", "description":"Preview or import local assets.",
+        {"name":"import", "description":"Import local assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_pcb","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
@@ -205,12 +205,12 @@ fn full_tools() -> Value {
                     }), &[])
                 }), &["revision","format","path"])
             ]}},
-        {"name":"inspect", "description":"Get reports or help. Start with topic quickstart.",
+        {"name":"inspect", "description":"Reports and help. See quickstart.",
             "inputSchema":selected},
         {"name":"tx", "description":"Read status, checkpoint, restore, or undo.",
             "inputSchema":object(json!({"action":{"enum":["status","checkpoint","restore","undo"]},
                 "revision":revision,"name":name}), &["action"])},
-        {"name":"export", "description":"Write artifacts and return paths. See inspect topic assembly.",
+        {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,
                 "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
