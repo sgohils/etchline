@@ -196,9 +196,10 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly","stackup"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
@@ -379,12 +380,13 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "placement" => json!({
             "inspect":{"view":"placement"},
+            "initial_preview":{"view":"auto_place","max_placements":8},
             "preview":{"view":"placement","revision":4,
                 "movement":{"id":"U1","at":[16,9],"rotation":90,"side":"bottom"}},
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout clearance, connectivity and locked-copper conflicts. Add trial_route and optionally search_nodes to route both copies."
+            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. auto_place returns deterministic, read-only candidate edits respecting existing placements, courtyards, board boundaries, keepouts, and locked components. Add trial_route and optionally search_nodes to route both copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},

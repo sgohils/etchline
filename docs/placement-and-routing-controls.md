@@ -10,6 +10,10 @@ Call MCP `inspect` with `{"view":"ratsnest"}`. Add `"net":"SDA"` for one net. Th
 
 Add `"ratsnest":true` to MCP `export` for a dashed pink overlay on the default PNG or on a PCB SVG. The overlay shows both layers' logical connections, including when viewing a single face. A bottom-face view mirrors the overlay with the board.
 
+## Preview initial placement
+
+Call MCP `inspect` with `{"view":"auto_place","max_placements":8}` or pass the same request to CLI `inspect --request`. The read-only preview scans a deterministic 5 mm grid, tests both board faces and quarter turns, and returns suggested `place_component` edits for up to 32 unplaced parts. Candidates must fit board boundaries and cutouts, avoid existing courtyards and routing keepouts, and avoid pad-level board-edge, keepout, copper-clearance, and drill conflicts. Existing placements, including locked components, remain fixed. The response reports any parts for which no candidate was found and caps the search at 2,048 tested poses.
+
 ```powershell
 etchline inspect $project --ratsnest
 etchline export $project 2 --svg --ratsnest

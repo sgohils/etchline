@@ -155,6 +155,44 @@ fn placement_reports_courtyard_intersections_with_polygon_keepouts() {
     assert_eq!(cli["courtyards"]["issues"], report["courtyards"]["issues"]);
 }
 
+#[test]
+fn initial_placement_preview_is_bounded_deterministic_and_read_only() {
+    let demo = Demo::new("initial-place-preview", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, shaped_footprint_edits());
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"set_component_lock","id":"C","locked":true},
+            {"op":"keepout","id":"reserved","min":[0,0],"max":[10,10]},
+            {"op":"add_component","id":"D","part":"shaped","library_revision":1}
+        ]),
+    );
+    let bytes = demo.bytes();
+    let request = json!({"view":"auto_place","max_placements":1});
+    let mcp_preview = session.tool("inspect", request.clone()).0;
+    assert_eq!(mcp_preview["revision"], 2);
+    assert_eq!(mcp_preview["dry_run"], true);
+    assert_eq!(mcp_preview["placements"].as_array().unwrap().len(), 1);
+    assert_eq!(mcp_preview["placements"][0]["id"], "D");
+    assert_eq!(mcp_preview["placements"][0]["at_um"], json!([15000, 5000]));
+    assert_eq!(
+        mcp_preview["placements"][0]["edit"]["op"],
+        "place_component"
+    );
+    assert_eq!(mcp_preview["remaining_unplaced"], json!([]));
+    assert_eq!(mcp_preview["locked_components"], json!(["C"]));
+    assert_eq!(demo.bytes(), bytes);
+
+    let repeated = session.tool("inspect", request.clone()).0;
+    assert_eq!(repeated, mcp_preview);
+    let cli = cli_inspect_report(&demo, &request);
+    assert_eq!(cli, mcp_preview);
+    assert_eq!(demo.bytes(), bytes);
+    session.close();
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }

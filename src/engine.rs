@@ -90,6 +90,7 @@ struct Selected {
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
+    max_placements: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -103,6 +104,8 @@ enum InspectView {
     Pour,
     Ratsnest,
     Placement,
+    #[serde(rename = "auto_place")]
+    AutoPlace,
     Compare,
     Copper,
     Pads,
@@ -365,6 +368,7 @@ impl Engine {
                     copper_diff,
                     trial_route,
                     search_nodes,
+                    max_placements,
                 } = args(input)?;
                 if let Some(topic) = topic {
                     if revision.is_some()
@@ -375,6 +379,7 @@ impl Engine {
                         || copper_diff.is_some()
                         || trial_route
                         || search_nodes.is_some()
+                        || max_placements.is_some()
                     {
                         return Err("topic must be used on its own".into());
                     }
@@ -389,6 +394,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::Compare))
                         && movement.is_none())
                     || (search_nodes.is_some() && !trial_route)
+                    || (max_placements.is_some() && !matches!(view, Some(InspectView::AutoPlace)))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -428,6 +434,13 @@ impl Engine {
                         }
                         Some(InspectView::Placement) => {
                             return self.placement(board, revision, movement.as_ref(), trial);
+                        }
+                        Some(InspectView::AutoPlace) => {
+                            return crate::placement::initial_preview(
+                                board,
+                                revision,
+                                max_placements.unwrap_or(8),
+                            );
                         }
                         Some(InspectView::Compare) => {
                             let against = against.ok_or("compare requires an against revision")?;

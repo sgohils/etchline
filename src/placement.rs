@@ -390,6 +390,106 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
     }
     result
 }
+
+pub(crate) fn initial_preview(
+    board: &Board,
+    revision: u64,
+    max_placements: usize,
+) -> Result<serde_json::Value> {
+    if !(1..=32).contains(&max_placements) {
+        return Err("max_placements must be between 1 and 32".into());
+    }
+    let outline = board
+        .outline
+        .ok_or("initial placement requires a board outline")?;
+    let mut candidate_board = board.clone();
+    let mut placements = Vec::new();
+    let mut evaluated = 0usize;
+    const MAX_CANDIDATES: usize = 2048;
+    const GRID_UM: i32 = 5000;
+    for (id, part) in &board.unplaced {
+        if placements.len() == max_placements || evaluated == MAX_CANDIDATES {
+            break;
+        }
+        let mut chosen = None;
+        'search: for y in (outline.min[1]..=outline.max[1]).step_by(GRID_UM as usize) {
+            for x in (outline.min[0]..=outline.max[0]).step_by(GRID_UM as usize) {
+                for side in [Side::Top, Side::Bottom] {
+                    for rotation in [0.0, 90.0, 180.0, 270.0] {
+                        if evaluated == MAX_CANDIDATES {
+                            break 'search;
+                        }
+                        evaluated += 1;
+                        let mut trial = candidate_board.clone();
+                        if crate::model::edit(
+                            &mut trial,
+                            crate::model::Edit::PlaceComponent {
+                                id: id.clone(),
+                                at: [f64::from(x) / 1000.0, f64::from(y) / 1000.0],
+                                rotation,
+                                side,
+                            },
+                            crate::parts::get,
+                        )
+                        .is_err()
+                        {
+                            continue;
+                        }
+                        let related = |items: &[String]| {
+                            items.iter().any(|item| {
+                                item == id
+                                    || item
+                                        .strip_prefix(id.as_str())
+                                        .is_some_and(|tail| tail.starts_with('.'))
+                            })
+                        };
+                        let placement_conflict = courtyards(&trial).issues.iter().any(|issue| {
+                            matches!(
+                                issue.code,
+                                "courtyard_board_edge"
+                                    | "courtyard_cutout"
+                                    | "courtyard_overlap"
+                                    | "courtyard_keepout"
+                            ) && related(&issue.items)
+                        });
+                        let physical_conflict =
+                            crate::geometry::check(&trial).iter().any(|issue| {
+                                matches!(
+                                    issue.code,
+                                    "board_edge"
+                                        | "keepout"
+                                        | "clearance"
+                                        | "short"
+                                        | "drill_clearance"
+                                        | "hole_copper_clearance"
+                                ) && related(&issue.items)
+                            });
+                        if placement_conflict || physical_conflict {
+                            continue;
+                        }
+                        chosen = Some((trial, x, y, rotation, side));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        if let Some((trial, x, y, rotation, side)) = chosen {
+            candidate_board = trial;
+            placements.push(serde_json::json!({
+                "id":id,"part":part.part,"library_revision":part.library_revision,
+                "at_um":[x,y],"rotation":rotation,"side":side,
+                "edit":{"op":"place_component","id":id,"at":[f64::from(x)/1000.0,f64::from(y)/1000.0],"rotation":rotation,"side":side}
+            }));
+        }
+    }
+    Ok(serde_json::json!({
+        "revision":revision,"dry_run":true,"placements":placements,
+        "remaining_unplaced":candidate_board.unplaced.keys().collect::<Vec<_>>(),
+        "evaluated_candidates":evaluated,"candidate_limit":MAX_CANDIDATES,
+        "locked_components":board.locked_components
+    }))
+}
+
 fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
     Issue {
         code,
