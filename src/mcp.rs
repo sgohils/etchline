@@ -223,6 +223,7 @@ fn full_tools() -> Value {
         edit("schematic_port",json!({"sheet":name,"name":name,"net":name,
             "direction":{"enum":["input","output","bidirectional"]}}), &["sheet","name","net","direction"]),
         edit("delete_schematic_port",json!({"sheet":name,"name":name}), &["sheet","name"]),
+        edit("schematic_power_flag",json!({"net":name,"enabled":boolean}), &["net","enabled"]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
         edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
         edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),
@@ -430,9 +431,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"power"},
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"root"},
                 {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"VBUS","direction":"output"},
-                {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"}
+                {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"},
+                {"op":"schematic_power_flag","net":"VBUS","enabled":true}
             ],
-            "details":"Sheet IDs, parent relationships, symbol ownership, and typed ports are revisioned. Named sheets form a checked tree under root. Each child port must match a same-named parent port on the same board net, with complementary input/output or bidirectional directions. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity."
+            "details":"Sheet IDs, parent relationships, symbol ownership, typed ports, and power flags are revisioned. Named sheets form a checked tree under root. Each child port must match a same-named parent port on the same board net, with complementary input/output or bidirectional directions. A power flag asserts an external power source for ERC. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Ports check declarations; they do not create connectivity."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},

@@ -1,7 +1,7 @@
 use super::{Kind, Sheet};
 use crate::model::{Board, Result};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -15,6 +15,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     let mut issues = Vec::new();
     let mut unknown = Vec::new();
     let mut drivers = BTreeMap::<_, Vec<_>>::new();
+    let mut power_inputs = BTreeMap::<&str, Vec<String>>::new();
     let mut pins = BTreeMap::new();
     for symbol in &sheet.symbols {
         let mut mappings = BTreeMap::<_, usize>::new();
@@ -65,6 +66,11 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             {
                 issues.push(issue("floating_input", &endpoint));
             }
+            if pin.kind == Kind::PowerIn {
+                for net in nets {
+                    power_inputs.entry(net).or_default().push(endpoint.clone());
+                }
+            }
             if !nets.is_empty() {
                 if marked || pin.kind == Kind::NoConnect {
                     issues.push(issue("connected_no_connect", &endpoint));
@@ -105,9 +111,33 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             issues.push(issue("unknown_net_pad", pad));
         }
     }
-    for (net, pins) in drivers {
+    for (net, pins) in &drivers {
         if pins.len() > 1 {
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
+        }
+    }
+    let mut power_output_nets = BTreeSet::new();
+    for symbol in super::symbols::all(board) {
+        for pin in symbol
+            .definition
+            .pins
+            .iter()
+            .filter(|pin| pin.kind == Kind::PowerOut)
+        {
+            let Some(pad) = symbol.mapped_pad(pin) else {
+                continue;
+            };
+            let endpoint = format!("{}.{pad}", symbol.reference);
+            for (net, pads) in &board.nets {
+                if pads.contains(&endpoint) {
+                    power_output_nets.insert(net.as_str());
+                }
+            }
+        }
+    }
+    for (net, pins) in power_inputs {
+        if !power_output_nets.contains(net) && !sheet.data.power_flags.contains(net) {
+            issues.push(json!({"code":"unpowered_power_input","net":net,"pins":pins}));
         }
     }
     for (child, ports) in &sheet.data.ports {
@@ -194,6 +224,7 @@ pub(super) fn report(
         } else {
             json!({sheet.id.clone():sheet.data.ports.get(&sheet.id).cloned().unwrap_or_default()})
         };
+        result["power_flags"] = json!(sheet.data.power_flags);
         result["label_positions"] = json!(sheet.labels);
         result["no_connects"] = json!(sheet.no_connects);
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);

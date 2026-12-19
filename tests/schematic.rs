@@ -305,7 +305,11 @@ fn replay_usb_uart_schematic(bin: &OsStr, run: &Run) -> [Vec<u8>; 3] {
         "read-only commands altered legacy project"
     );
     let generate = run.root.join("generate.json");
-    fs::write(&generate, r#"[{"op":"generate_schematic"}]"#).unwrap();
+    fs::write(
+        &generate,
+        r#"[{"op":"schematic_power_flag","net":"GND","enabled":true},{"op":"schematic_power_flag","net":"VBUS","enabled":true},{"op":"generate_schematic"}]"#,
+    )
+    .unwrap();
     cli(&["apply", board_path, &old, generate.to_str().unwrap()]);
     let generated_head = old_head + 1;
     let generated = generated_head.to_string();
@@ -401,6 +405,8 @@ fn replay_usb_uart_schematic(bin: &OsStr, run: &Run) -> [Vec<u8>; 3] {
         }
     }
     schematic_edits.extend([
+        json!({"op":"schematic_power_flag","net":"GND","enabled":true}),
+        json!({"op":"schematic_power_flag","net":"VBUS","enabled":true}),
         json!({"op":"no_connect","pin":"U1.2","marked":true}),
         json!({"op":"generate_schematic"}),
     ]);
@@ -1186,6 +1192,79 @@ fn cli_can_create_and_inspect_nested_schematic_sheets() {
     let inspect = report(&reply);
     assert_eq!(inspect["selected_sheet"], "regulator");
     assert_eq!(inspect["sheets"]["parents"]["regulator"], "power");
+}
+
+#[test]
+fn power_flags_and_power_outputs_resolve_power_input_erc() {
+    let run = Run::new("power-erc", false);
+    let project = run.root.join("power.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"VCC","pins":["C1.1","C1.2"]},
+            {"op":"define_symbol","id":"C1","name":"Load","pins":[
+                {"number":"1","pad":"1","label":"VCC","at":[-80,0],"kind":"power_in","required":true},
+                {"number":"2","pad":"2","label":"GND","at":[-80,24],"kind":"passive","required":true}
+            ]}
+        ]),
+    );
+    let has_unpowered = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"erc"}))
+                .unwrap(),
+        )["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "unpowered_power_input" && issue["net"] == "VCC")
+    };
+    assert!(has_unpowered(1));
+
+    let edits = run.root.join("power-flag.json");
+    fs::write(
+        &edits,
+        json!([{"op":"schematic_power_flag","net":"VCC","enabled":true}]).to_string(),
+    )
+    .unwrap();
+    let output = Command::new(BIN)
+        .args([
+            "apply",
+            project.to_str().unwrap(),
+            "1",
+            edits.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!has_unpowered(2));
+
+    let mut session = mcp::Session::spawn(BIN, &project, &run.root.join("mcp"), None);
+    session.tool(
+        "apply",
+        json!({"revision":2,"edits":[{"op":"schematic_power_flag","net":"VCC","enabled":false}]}),
+    );
+    let (reply, _) = session.tool("inspect", json!({"revision":3,"view":"erc"}));
+    assert!(
+        report(&reply)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["code"] == "unpowered_power_input" && issue["net"] == "VCC" })
+    );
+    session.close();
+    let before = fs::read(&project).unwrap();
+    assert!(engine
+        .call("apply", json!({"revision":3,"edits":[{"op":"schematic_power_flag","net":"MISSING","enabled":true}]}))
+        .is_err());
+    assert_eq!(fs::read(&project).unwrap(), before);
 }
 
 #[test]

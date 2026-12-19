@@ -25,6 +25,8 @@ pub struct Schematic {
     symbol_sheets: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     ports: BTreeMap<String, BTreeMap<String, Port>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    power_flags: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -245,6 +247,9 @@ impl Schematic {
                 board.require_net(&port.net)?;
             }
         }
+        for net in &self.power_flags {
+            board.require_net(net)?;
+        }
         Ok(())
     }
 }
@@ -393,6 +398,16 @@ pub(crate) fn delete_port(board: &mut Board, sheet: &str, name: &str) -> Result<
     }
     if ports.is_empty() {
         board.schematic.ports.remove(sheet);
+    }
+    Ok(())
+}
+
+pub(crate) fn power_flag(board: &mut Board, net: &str, enabled: bool) -> Result<()> {
+    board.require_net(net)?;
+    if enabled {
+        board.schematic.power_flags.insert(net.into());
+    } else {
+        board.schematic.power_flags.remove(net);
     }
     Ok(())
 }

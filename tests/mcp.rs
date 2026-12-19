@@ -320,6 +320,7 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         "assign_symbol_sheet",
         "schematic_port",
         "delete_schematic_port",
+        "schematic_power_flag",
     ] {
         assert!(
             variants
@@ -340,6 +341,10 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         port_help["help"]["schema"]["properties"]["direction"]["enum"],
         json!(["input", "output", "bidirectional"])
     );
+    let power_flag_help = session
+        .tool("inspect", json!({"topic":"edit:schematic_power_flag"}))
+        .0;
+    assert!(power_flag_help["help"]["schema"]["properties"]["enabled"].is_object());
     let import = session.tool("inspect", json!({"topic":"import:kicad"})).0;
     assert_eq!(
         import["help"]["schema"],

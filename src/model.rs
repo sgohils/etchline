@@ -923,6 +923,10 @@ pub enum Edit {
         sheet: String,
         name: String,
     },
+    SchematicPowerFlag {
+        net: String,
+        enabled: bool,
+    },
     DefineSymbol {
         id: String,
         name: String,
@@ -1324,6 +1328,9 @@ pub(crate) fn edit_with_report(
         } => crate::schematic::put_port(board, sheet, name, net, direction)?,
         Edit::DeleteSchematicPort { sheet, name } => {
             crate::schematic::delete_port(board, &sheet, &name)?
+        }
+        Edit::SchematicPowerFlag { net, enabled } => {
+            crate::schematic::power_flag(board, &net, enabled)?
         }
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {
