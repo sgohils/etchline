@@ -1409,6 +1409,30 @@ pub(crate) fn edit_with_report(
             board.check_track_layers(&inner)?;
             board.check_via_spans(&inner)?;
             board.check_routing_via_spans(&inner)?;
+            for pour in board.pour.iter().chain(board.pours.values()) {
+                if pour
+                    .inner_layer_name
+                    .as_ref()
+                    .is_some_and(|name| !inner.iter().any(|layer| layer == name))
+                {
+                    return Err("cannot remove an inner copper layer used by a copper pour".into());
+                }
+            }
+            let update_pour = |pour: &mut crate::pour::Pour| {
+                if let Some(name) = &pour.inner_layer_name {
+                    let index = inner
+                        .iter()
+                        .position(|layer| layer == name)
+                        .expect("validated inner pour layer");
+                    pour.layer = crate::geometry::CopperLayer::Inner(index);
+                }
+            };
+            if let Some(pour) = &mut board.pour {
+                update_pour(pour);
+            }
+            for pour in board.pours.values_mut() {
+                update_pour(pour);
+            }
             board.inner_copper_layers = inner;
         }
         Edit::SetBoardThickness { thickness_mm } => {

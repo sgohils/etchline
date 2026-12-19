@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 const TWO_LAYER_FORMAT: u32 = 1;
 const MULTILAYER_FORMAT: u32 = 2;
 const NATIVE_ARC_TRACK_FORMAT: u32 = 3;
+const INNER_COPPER_POUR_FORMAT: u32 = 4;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -79,7 +80,14 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
-        if board.tracks.values().any(|track| track.arc.is_some()) {
+        let has_inner_pours = board
+            .pour
+            .iter()
+            .chain(board.pours.values())
+            .any(|pour| pour.inner_layer_name.is_some());
+        if self.format >= INNER_COPPER_POUR_FORMAT || has_inner_pours {
+            self.format = INNER_COPPER_POUR_FORMAT;
+        } else if board.tracks.values().any(|track| track.arc.is_some()) {
             self.format = NATIVE_ARC_TRACK_FORMAT;
         } else if !board.inner_copper_layers.is_empty() && self.format < MULTILAYER_FORMAT {
             self.format = MULTILAYER_FORMAT;
@@ -124,17 +132,27 @@ impl Project {
             .revisions
             .iter()
             .any(|entry| entry.board.tracks.values().any(|track| track.arc.is_some()));
-        if !has_arcs {
-            selected.format = if selected
-                .revisions
+        let has_inner_pours = selected.revisions.iter().any(|entry| {
+            entry
+                .board
+                .pour
                 .iter()
-                .any(|entry| !entry.board.inner_copper_layers.is_empty())
-            {
-                MULTILAYER_FORMAT
-            } else {
-                TWO_LAYER_FORMAT
-            };
-        }
+                .chain(entry.board.pours.values())
+                .any(|pour| pour.inner_layer_name.is_some())
+        });
+        selected.format = if has_inner_pours {
+            INNER_COPPER_POUR_FORMAT
+        } else if has_arcs {
+            NATIVE_ARC_TRACK_FORMAT
+        } else if selected
+            .revisions
+            .iter()
+            .any(|entry| !entry.board.inner_copper_layers.is_empty())
+        {
+            MULTILAYER_FORMAT
+        } else {
+            TWO_LAYER_FORMAT
+        };
         Ok(selected)
     }
 
@@ -159,7 +177,10 @@ impl Project {
         }
         if !matches!(
             project.format,
-            TWO_LAYER_FORMAT | MULTILAYER_FORMAT | NATIVE_ARC_TRACK_FORMAT
+            TWO_LAYER_FORMAT
+                | MULTILAYER_FORMAT
+                | NATIVE_ARC_TRACK_FORMAT
+                | INNER_COPPER_POUR_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -172,6 +193,18 @@ impl Project {
                 .any(|revision| *revision > project.head)
         {
             return Err("invalid or unsupported Etchline project".into());
+        }
+        if project.format < INNER_COPPER_POUR_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .pour
+                    .iter()
+                    .chain(entry.board.pours.values())
+                    .any(|pour| pour.inner_layer_name.is_some())
+            })
+        {
+            return Err("inner-layer copper pours require Etchline project format 4".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

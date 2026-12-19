@@ -104,11 +104,7 @@ impl Bundle {
                     format!("copper-L{ordinal}.gbr"),
                 ),
             };
-            let regions = match layer {
-                geometry::CopperLayer::Top => fills.on_layer(Side::Top),
-                geometry::CopperLayer::Bottom => fills.on_layer(Side::Bottom),
-                geometry::CopperLayer::Inner(_) => None,
-            };
+            let regions = fills.on_copper_layer(layer);
             files.insert(
                 filename.clone(),
                 gerber::copper_layer(board, &items, frame, layer, ordinal, regions)?,

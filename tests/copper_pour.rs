@@ -701,6 +701,202 @@ fn named_pours_resolve_on_separate_layers_and_delete_by_id() {
     session.close();
 }
 
+#[test]
+fn inner_layer_pours_fill_inspect_and_export_without_cross_layer_aliasing() {
+    let run = Run::new("inner-layer-pours");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.extend([
+        json!({"op":"footprint","id":"TEST-SMD","revision":1,"description":"Top-side pad","source":"test","assembly":"bare_land","pads":{"1":{"at":[0,0],"diameter":1}}}),
+        json!({"op":"place","id":"X1","part":"TEST-SMD","library_revision":1,"at":[3,12],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"GND","pads":["X1.1"]}),
+        json!({"op":"set_copper_layers","inner":["plane-gnd"]}),
+        json!({"op":"copper_pour","id":"outer-ground","net":"GND","layer":"top",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+        json!({"op":"copper_pour","id":"inner-ground","net":"GND","layer":"plane-gnd",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+    ]);
+    let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1, "{applied}");
+    let archive: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(archive["format"], 4);
+    let old_format = run.dir.join("inner-pour-format3.etch");
+    let mut old_archive = archive.clone();
+    old_archive["format"] = json!(3);
+    fs::write(&old_format, serde_json::to_vec(&old_archive).unwrap()).unwrap();
+    let unsupported = Process::new(BIN)
+        .args([
+            "inspect",
+            old_format.to_str().unwrap(),
+            "1",
+            run.dir.join("old-format-report").to_str().unwrap(),
+            "--pour",
+        ])
+        .output()
+        .unwrap();
+    assert!(!unsupported.status.success());
+    assert!(
+        String::from_utf8_lossy(&unsupported.stderr)
+            .contains("inner-layer copper pours require Etchline project format 4")
+    );
+    let (reply, _) = session.tool("inspect", json!({"revision":1,"view":"pour"}));
+    let details = report(&reply);
+    assert_eq!(details["pours_um"]["outer-ground"]["layer"], "top");
+    assert_eq!(details["pours_um"]["inner-ground"]["layer"], "plane-gnd");
+    assert_eq!(
+        details["fills"]["outer-ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        details["fills"]["inner-ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        details["fills"]["outer-ground"]["connected_pads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|pad| pad == "X1.1")
+    );
+    assert!(
+        !details["fills"]["inner-ground"]["connected_pads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|pad| pad == "X1.1")
+    );
+    let (fab, _) = session.tool("export", json!({"revision":1,"format":"fab"}));
+    let files = zip(&fab);
+    assert!(
+        files["copper-L2.gbr"]
+            .windows(13)
+            .any(|window| window == b"Copper,L2,Inr")
+    );
+    let (svg, _) = session.tool(
+        "export",
+        json!({"revision":1,"format":"svg","inner_layer":"plane-gnd"}),
+    );
+    let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("data-item=\"pour\""));
+
+    let (reordered, _) = session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"set_copper_layers","inner":["plane-power","plane-gnd"]}
+        ]}),
+    );
+    assert_eq!(reordered["revision"], 2, "{reordered}");
+    let archive: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(
+        archive["revisions"][2]["board"]["pours"]["inner-ground"]["layer"],
+        "inner:1"
+    );
+    let (reordered_pour, _) = session.tool("inspect", json!({"revision":2,"view":"pour"}));
+    let reordered_pour = report(&reordered_pour);
+    assert_eq!(
+        reordered_pour["pours_um"]["inner-ground"]["layer"],
+        "plane-gnd"
+    );
+    let (reordered_fab, _) = session.tool("export", json!({"revision":2,"format":"fab"}));
+    assert!(zip(&reordered_fab).contains_key("copper-L3.gbr"));
+
+    let before = fs::read(&project).unwrap();
+    let (remove_layer, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":2,"edits":[
+            {"op":"set_copper_layers","inner":["plane-power"]}
+        ]}}),
+    );
+    assert_eq!(remove_layer["isError"], true, "{remove_layer}");
+    assert!(
+        remove_layer["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cannot remove an inner copper layer used by a copper pour")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":2,"edits":[
+            {"op":"copper_pour","id":"bad","net":"GND","layer":"not-a-layer",
+                "min":[1,1],"max":[14,14],"connection":"solid"}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert!(
+        rejected["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("unknown copper pour layer")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+
+    let cli_project = run.dir.join("cli-board.etch");
+    let cli_edits = run.dir.join("cli-edits.json");
+    fs::write(&cli_edits, serde_json::to_vec(&edits).unwrap()).unwrap();
+    cli(
+        BIN,
+        "apply",
+        &cli_project,
+        &["0", cli_edits.to_str().unwrap()],
+    );
+    let cli_inspection = cli(
+        BIN,
+        "inspect",
+        &cli_project,
+        &["1", run.dir.join("cli-inspect").to_str().unwrap(), "--pour"],
+    );
+    assert_eq!(
+        report(&cli_inspection)["pours_um"]["inner-ground"]["layer"],
+        "plane-gnd"
+    );
+    let cli_svg = cli(
+        BIN,
+        "export",
+        &cli_project,
+        &[
+            "1",
+            run.dir.join("cli-svg").to_str().unwrap(),
+            "--svg",
+            "--inner-layer",
+            "plane-gnd",
+        ],
+    );
+    assert!(
+        fs::read_to_string(cli_svg["svg"].as_str().unwrap())
+            .unwrap()
+            .contains("data-item=\"pour\"")
+    );
+    let cli_before = fs::read(&cli_project).unwrap();
+    let cli_bad = run.dir.join("cli-bad-pour.json");
+    fs::write(
+        &cli_bad,
+        br#"[{"op":"copper_pour","id":"bad","net":"GND","layer":"not-a-layer","min":[1,1],"max":[14,14],"connection":"solid"}]"#,
+    )
+    .unwrap();
+    let failed = Process::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            cli_bad.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("unknown copper pour layer"));
+    assert_eq!(fs::read(&cli_project).unwrap(), cli_before);
+}
+
 fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
     let mut reader = png::Decoder::new(Cursor::new(data)).read_info().unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];

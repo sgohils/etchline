@@ -29,7 +29,14 @@ pub fn copper(board: &Board, frame: Frame, side: Side) -> Result<String> {
         Side::Top => (CopperLayer::Top, 1),
         Side::Bottom => (CopperLayer::Bottom, board.inner_copper_layers.len() + 2),
     };
-    copper_layer(board, &items, frame, layer, ordinal, fills.on_layer(side))
+    copper_layer(
+        board,
+        &items,
+        frame,
+        layer,
+        ordinal,
+        fills.on_copper_layer(layer),
+    )
 }
 
 pub(crate) fn copper_layer(

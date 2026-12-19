@@ -307,6 +307,11 @@ fn render_face(
         }
     }
     if let Some(index) = inner {
+        if let Some(fill) = fills.on_copper_layer(geometry::CopperLayer::Inner(index)) {
+            for region in &fill.regions {
+                canvas.region(&region.contours_um, preview::pour_color(Side::Top));
+            }
+        }
         for item in items.iter().filter(|item| {
             item.copper
                 .layers

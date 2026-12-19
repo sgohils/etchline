@@ -161,6 +161,44 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
 }
 
 #[test]
+fn inner_layer_pour_revision_diff_uses_the_selected_copper_layer() {
+    let demo = Demo::new("inner-copper-diff", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"delete_copper_pour"},
+            {"op":"set_copper_layers","inner":["plane-gnd"]},
+            {"op":"copper_pour","id":"plane","net":"GND","layer":"plane-gnd",
+                "min":[1,10],"max":[8,18],"connection":"solid"}
+        ]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([{"op":"copper_pour","id":"plane","net":"GND","layer":"plane-gnd",
+            "min":[1,10],"max":[12,19],"connection":"solid"}]),
+    );
+
+    let request = json!({"view":"compare","against":2,"revision":3,"copper_diff":"plane-gnd"});
+    let first = session.tool("inspect", request.clone()).0;
+    let second = session.tool("inspect", request).0;
+    assert_eq!(first, second);
+    let svg = fs::read_to_string(path(&first, "copper_diff_svg")).unwrap();
+    assert!(
+        svg.contains("data-state=\"modified-before\" data-item=\"pour/plane/0\""),
+        "{svg}"
+    );
+    assert!(
+        svg.contains("data-state=\"modified-after\" data-item=\"pour/plane/0\""),
+        "{svg}"
+    );
+    assert_eq!(report::read(first)["copper_diff"]["layer"], "plane-gnd");
+    session.close();
+}
+
+#[test]
 fn silkscreen_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     let demo = Demo::new("silk-diff", None);
     let mut session = demo.fixture();

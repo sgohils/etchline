@@ -101,7 +101,7 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
         if config.layer != selected {
             continue;
         }
-        let Some(fill) = config.layer.face().and_then(|side| fills.on_layer(side)) else {
+        let Some(fill) = fills.on_copper_layer(selected) else {
             continue;
         };
         for (index, region) in fill.regions.iter().enumerate() {

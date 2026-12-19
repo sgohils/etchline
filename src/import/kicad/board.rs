@@ -487,6 +487,7 @@ fn zone(
                     Side::Top => crate::geometry::CopperLayer::Top,
                     Side::Bottom => crate::geometry::CopperLayer::Bottom,
                 },
+                inner_layer_name: None,
                 bounds,
                 polygon: Some(polygon.points().to_vec()),
                 priority: priority.unwrap_or_default(),

@@ -231,7 +231,11 @@ pub(crate) fn save(
         .filter(|&(side, _)| view.includes(side));
     for (side, name) in faces.clone().chain(inner.map(|_| (Side::Top, face))) {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
-        if let Some(fill) = fills.on_layer(side) {
+        let pour_fill = inner.map_or_else(
+            || fills.on_layer(side),
+            |index| fills.on_copper_layer(geometry::CopperLayer::Inner(index)),
+        );
+        if let Some(fill) = pour_fill {
             let color = preview::hex(preview::pour_color(side));
             for region in &fill.regions {
                 write!(

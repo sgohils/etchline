@@ -131,7 +131,7 @@ fn full_tools() -> Value {
     ]);
     let mut copper_pour = edit(
         "copper_pour",
-        json!({"id":name,"net":name,"layer":side,"min":point,"max":point,
+        json!({"id":name,"net":name,"layer":{"anyOf":[{"enum":["top","bottom"]},name]},"min":point,"max":point,
             "polygon":{"type":"array","minItems":3,"items":point},
             "priority":{"type":"integer","default":0},
             "clearance":dimension,
@@ -547,7 +547,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "min":[0,0],"max":[38,27],"connection":"thermal","thermal_gap":0.25,"spoke_width":0.25}]},
             "polygon_example":{"revision":3,"edits":[{"op":"copper_pour","id":"ground-plane","net":"GND","layer":"bottom",
                 "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}]},
-            "edit":"Set bounds or a named polygon to replace a pour. Higher integer priority wins same-layer overlap; equal priorities resolve by ascending id. Optional clearance in mm raises, never lowers, the board/net-rule floor. Thermal spokes default to axis_aligned; diagonal adds 45-degree spokes and both adds both sets. Use delete_copper_pour with id for named pours.",
+            "edit":"Set bounds or a named polygon to replace a pour. Layer accepts top, bottom, or a configured inner-layer name. Higher integer priority wins same-layer overlap; equal priorities resolve by ascending id. Optional clearance in mm raises, never lowers, the board/net-rule floor. Thermal spokes default to axis_aligned; diagonal adds 45-degree spokes and both adds both sets. Use delete_copper_pour with id for named pours.",
             "routing":"Routing works on explicit copper first. The pour is recalculated from the resulting revision. Review final connectivity using inspect.",
             "units":"Native top-view mm. The fill report contains contours in micrometers."
         }),

@@ -580,7 +580,15 @@ pub(crate) fn check_snapshot(
             at_um: None,
             side: pour.layer.face(),
             layer: match pour.layer {
-                CopperLayer::Inner(index) => Some(format!("inner:{index}")),
+                CopperLayer::Inner(index) => {
+                    Some(pour.inner_layer_name.clone().unwrap_or_else(|| {
+                        board
+                            .inner_copper_layers
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_else(|| format!("inner:{index}"))
+                    }))
+                }
                 CopperLayer::Top | CopperLayer::Bottom => None,
             },
             reason: Some(reason),

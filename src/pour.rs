@@ -41,6 +41,8 @@ pub struct Pour {
     pub net: String,
     #[serde(with = "pour_layer")]
     pub layer: CopperLayer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_layer_name: Option<String>,
     pub bounds: Rect,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<Point>>,
@@ -60,7 +62,7 @@ pub struct Pour {
 pub struct PourEdit {
     id: Option<String>,
     net: String,
-    layer: Side,
+    layer: String,
     min: Option<[f64; 2]>,
     max: Option<[f64; 2]>,
     polygon: Option<Vec<[f64; 2]>>,
@@ -76,6 +78,7 @@ pub struct PourEdit {
 impl PourEdit {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         board.require_net(&self.net)?;
+        let (layer, inner_layer_name) = pour_layer::from_name(&self.layer, board)?;
         let (bounds, polygon) = match (self.min, self.max, self.polygon) {
             (Some(min), Some(max), None) => (Rect::from_mm(min, max)?, None),
             (None, None, Some(vertices)) => {
@@ -107,7 +110,8 @@ impl PourEdit {
         let config = Pour {
             id: self.id,
             net: self.net,
-            layer: pour_layer::from_side(self.layer),
+            layer,
+            inner_layer_name,
             bounds,
             polygon,
             priority: self.priority,
@@ -135,8 +139,22 @@ impl PourEdit {
 
 impl Pour {
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
-        if matches!(self.layer, CopperLayer::Inner(_)) {
-            return Err("inner-layer copper pours are not supported yet".into());
+        if let Some(name) = &self.inner_layer_name {
+            if !matches!(self.layer, CopperLayer::Inner(_)) {
+                return Err("saved inner pour has an invalid layer index".into());
+            }
+            let index = board
+                .inner_copper_layers
+                .iter()
+                .position(|layer| layer == name)
+                .ok_or("saved pour references an unconfigured inner copper layer")?;
+            if self.layer != CopperLayer::Inner(index) {
+                return Err(
+                    "saved pour layer index does not match its configured layer name".into(),
+                );
+            }
+        } else if matches!(self.layer, CopperLayer::Inner(_)) {
+            return Err("saved inner pour has no stable layer name".into());
         }
         board.require_net(&self.net)?;
         if let Some(id) = &self.id {
@@ -282,6 +300,35 @@ mod pour_layer {
             Side::Bottom => CopperLayer::Bottom,
         }
     }
+
+    pub(super) fn from_name(
+        name: &str,
+        board: &crate::model::Board,
+    ) -> crate::model::Result<(CopperLayer, Option<String>)> {
+        match name {
+            "top" => Ok((CopperLayer::Top, None)),
+            "bottom" => Ok((CopperLayer::Bottom, None)),
+            _ => board
+                .inner_copper_layers
+                .iter()
+                .position(|layer| layer == name)
+                .map(|index| (CopperLayer::Inner(index), Some(name.to_owned())))
+                .ok_or_else(|| format!("unknown copper pour layer {name}").into()),
+        }
+    }
+
+    pub(super) fn resolved(pour: &super::Pour, board: &crate::model::Board) -> Option<CopperLayer> {
+        pour.inner_layer_name.as_ref().map_or_else(
+            || Some(pour.layer),
+            |name| {
+                board
+                    .inner_copper_layers
+                    .iter()
+                    .position(|candidate| candidate == name)
+                    .map(CopperLayer::Inner)
+            },
+        )
+    }
 }
 
 impl FillSnapshot {
@@ -295,22 +342,27 @@ impl FillSnapshot {
             configurations.push((Some(id.clone()), config));
         }
         configurations.sort_by(|(left_id, left), (right_id, right)| {
-            left.layer
-                .cmp(&right.layer)
+            pour_layer::resolved(left, board)
+                .cmp(&pour_layer::resolved(right, board))
                 .then_with(|| right.priority.cmp(&left.priority))
                 .then_with(|| left_id.cmp(right_id))
         });
         for (id, config) in configurations {
+            let Some(layer) = pour_layer::resolved(config, board) else {
+                continue;
+            };
             let higher: Vec<_> = snapshot
                 .layers
                 .iter()
-                .filter(|(_, layer, net, _, _, _)| *layer == config.layer && net != &config.net)
+                .filter(|(_, fill_layer, net, _, _, _)| *fill_layer == layer && net != &config.net)
                 .map(|(_, _, net, _, clearance, fill)| (net.as_str(), *clearance, fill))
                 .collect();
-            let fill = fill_config_items(board, config, items, &higher);
+            let mut resolved_config = config.clone();
+            resolved_config.layer = layer;
+            let fill = fill_config_items(board, &resolved_config, items, &higher);
             snapshot.layers.push((
                 id,
-                config.layer,
+                layer,
                 config.net.clone(),
                 config.priority,
                 config.clearance_um,
@@ -333,7 +385,11 @@ impl FillSnapshot {
     }
 
     pub(crate) fn on_layer(&self, layer: Side) -> Option<&Fill> {
-        self.by_layer.get(&pour_layer::from_side(layer))
+        self.on_copper_layer(pour_layer::from_side(layer))
+    }
+
+    pub(crate) fn on_copper_layer(&self, layer: CopperLayer) -> Option<&Fill> {
+        self.by_layer.get(&layer)
     }
 
     pub(crate) fn contains_net(&self, net: &str, layer: Side, point: Point) -> bool {
@@ -415,10 +471,7 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
 }
 
 fn layer(config: &Pour, item: &Item<'_>) -> bool {
-    config
-        .layer
-        .face()
-        .is_some_and(|side| item.copper.layers.includes_face(side))
+    item.copper.layers.includes(config.layer)
 }
 
 fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
@@ -426,8 +479,8 @@ fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
 }
 
 fn bore(config: &Pour, item: &Item<'_>) -> Option<Copper> {
-    let side = config.layer.face()?;
-    item.bore().filter(|hole| hole.layers.includes_face(side))
+    item.bore()
+        .filter(|hole| hole.layers.includes(config.layer))
 }
 
 fn rules<'a>(
@@ -891,8 +944,31 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         clearance_rules.insert(id.clone(), pour.clearance_report(board));
     }
     crate::project::publish_atomic(path, |out| {
+        let mut pours = serde_json::to_value(&board.pours)?;
+        if let Some(pours) = pours.as_object_mut() {
+            for pour in pours.values_mut() {
+                let saved_name = pour
+                    .get("inner_layer_name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                let index = pour
+                    .get("layer")
+                    .and_then(Value::as_str)
+                    .and_then(|value| value.strip_prefix("inner:"))
+                    .and_then(|index| index.parse::<usize>().ok());
+                if let Some(name) = saved_name.or_else(|| {
+                    index.and_then(|index| board.inner_copper_layers.get(index).cloned())
+                }) {
+                    pour["layer"] = json!(name);
+                }
+            }
+        }
+        let mut legacy_pour = serde_json::to_value(&board.pour)?;
+        if legacy_pour.is_null() {
+            legacy_pour = Value::Null;
+        }
         let mut result =
-            json!({"revision":revision,"pour_um":board.pour,"pours_um":board.pours,"fill":fill});
+            json!({"revision":revision,"pour_um":legacy_pour,"pours_um":pours,"fill":fill});
         if !named_fills.is_empty() {
             result["fills"] = json!(named_fills);
         }
@@ -940,7 +1016,7 @@ mod layer_identity_tests {
     }
 
     #[test]
-    fn projects_reject_inner_pours_until_layer_aware_fills_exist() {
+    fn projects_reject_inner_pours_without_stable_layer_names() {
         let pour: Pour = serde_json::from_value(json!({
             "net":"GND","layer":"inner:0","bounds":{"min":[0,0],"max":[1000,1000]},
             "connection":"solid","thermal_gap":null,"spoke_width":null
@@ -950,7 +1026,7 @@ mod layer_identity_tests {
         assert!(
             error
                 .to_string()
-                .contains("inner-layer copper pours are not supported yet")
+                .contains("saved inner pour has no stable layer name")
         );
     }
 
