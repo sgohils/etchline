@@ -102,6 +102,59 @@ fn fail(session: &mut mcp::Session, revision: u64, edits: Value) -> Value {
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
+#[test]
+fn placement_reports_courtyard_intersections_with_polygon_keepouts() {
+    let demo = Demo::new("courtyard-keepout", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, shaped_footprint_edits());
+    let keepout = json!([{"op":"keepout","id":"poly","polygon":[
+        [10.5,12.5],[12.5,12.5],[12.5,13.5],[10.5,13.5]
+    ]}]);
+    apply(&mut session, 1, keepout.clone());
+
+    let movement = json!({"id":"C","at":[10,12],"rotation":0,"side":"top"});
+    let inspect = session
+        .tool("inspect", json!({"view":"placement","movement":movement}))
+        .0;
+    let report = report::read(inspect);
+    assert!(
+        report["courtyards"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "courtyard_keepout"
+                    && issue["items"] == json!(["C", "keepout/poly"])
+            })
+    );
+
+    let clear = session
+        .tool(
+            "inspect",
+            json!({"view":"placement","movement":{"id":"C","at":[20,20],"rotation":0,"side":"top"}}),
+        )
+        .0;
+    let clear_report = report::read(clear);
+    assert!(
+        !clear_report["courtyards"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "courtyard_keepout")
+    );
+    session.close();
+
+    let cli_demo = Demo::new("courtyard-keepout-cli", None);
+    let edits = shaped_footprint_edits();
+    assert_eq!(cli_apply(&cli_demo, 0, &edits)["revision"], 1);
+    assert_eq!(cli_apply(&cli_demo, 1, &keepout)["revision"], 2);
+    let cli = cli_inspect_report(
+        &cli_demo,
+        &json!({"view":"placement","movement":{"id":"C","at":[10,12],"rotation":0,"side":"top"}}),
+    );
+    assert_eq!(cli["courtyards"]["issues"], report["courtyards"]["issues"]);
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }

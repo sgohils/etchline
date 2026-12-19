@@ -360,6 +360,28 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                     ));
                 }
             }
+            for (name, keepout) in &board.keepouts {
+                let keepout_contours = keepout.contours();
+                let intersects = |first: &[Point], second: &[Point]| {
+                    crate::profile::contains(first, second[0])
+                        || crate::profile::contains(second, first[0])
+                        || edges(first).any(|(a, b)| {
+                            edges(second)
+                                .any(|(c, d)| crate::geometry::segment_distance(a, b, c, d) <= 1e-7)
+                        })
+                };
+                if contours.iter().any(|contour| {
+                    keepout_contours
+                        .iter()
+                        .any(|obstacle| intersects(contour, obstacle))
+                }) {
+                    result.issues.push(issue(
+                        "courtyard_keepout",
+                        vec![id.clone(), format!("keepout/{name}")],
+                        face,
+                    ));
+                }
+            }
             placed.insert(face, contours);
         }
         let points: Vec<_> = placed.values().flatten().flatten().copied().collect();

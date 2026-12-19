@@ -30,7 +30,7 @@ Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{
 
 KiCad footprint import preserves closed line loops, rectangles, and straight-sided polygons on `F.CrtYd` and `B.CrtYd`. Import preview identifies open contours and unsupported primitives such as arcs and circles. For an explicit rectangular courtyard, set `courtyard` in footprint-local millimeters on a native footprint or in KiCad import options.
 
-Placing a part on the bottom mirrors local X and swaps the courtyard faces. Rotation and translation then position each contour on the board. Placement reports and DRC flag positive-area overlaps on a face and enforce 0.25 mm from the board edge and each cutout. Courtyards may touch each other. The placement report lists components with missing courtyard data.
+Placing a part on the bottom mirrors local X and swaps the courtyard faces. Rotation and translation then position each contour on the board. Placement reports and DRC flag positive-area overlaps on a face and enforce 0.25 mm from the board edge and each cutout. Courtyards may touch each other. The placement report lists components with missing courtyard data. It also reports `courtyard_keepout` when a courtyard crosses, touches, or lies inside a routing keepout; polygon keepouts use their actual concave contour rather than their bounds.
 
 Use `{"op":"set_component_lock","id":"U","locked":true}` to keep a placed component's anchor, side, and rotation fixed. A move or move preview that changes the locked pose fails. Unlock with `"locked":false` before moving it. Lock edits are revisioned, and placement reports list locked references. The KiCad board export reports that Etchline placement locks are omitted.
 
