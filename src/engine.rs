@@ -426,12 +426,14 @@ impl Engine {
                         }
                         Some(InspectView::Pads) => {
                             let pads = crate::apertures::inspect(board);
+                            let mut details = json!({"revision":revision,"pads":pads});
+                            if let Some(vias) = crate::apertures::via_mask_report(board) {
+                                details["via_mask"] = vias;
+                            }
                             let report = self.write_report(
                                 "pads",
                                 revision,
-                                &serde_json::to_vec_pretty(
-                                    &json!({"revision":revision,"pads":pads}),
-                                )?,
+                                &serde_json::to_vec_pretty(&details)?,
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
                         }

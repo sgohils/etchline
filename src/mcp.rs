@@ -123,6 +123,9 @@ fn full_tools() -> Value {
         board_profile,
         keepout,
         footprint,
+        edit("net_via_tenting",json!({"net":name,
+            "tenting":object(json!({"top":boolean,"bottom":boolean}), &["top","bottom"])}),
+            &["net","tenting"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
@@ -326,6 +329,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},
+            "net_via_tenting":{"op":"net_via_tenting","net":"GND","tenting":{"top":false,"bottom":true}},
             "inspect":[{"view":"assembly"},{"view":"pads"}],
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],

@@ -160,6 +160,9 @@ impl Project {
             entry
                 .board
                 .check_via_spans(&entry.board.inner_copper_layers)?;
+            for net in entry.board.net_via_tenting.keys() {
+                entry.board.require_net(net)?;
+            }
             for hole in entry.board.holes.values() {
                 hole.validate_slot()?;
             }

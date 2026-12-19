@@ -253,6 +253,9 @@ impl Bundle {
                 "default_pad_expansion_mm": 0, "per_pad_settings": true, "vias": "tented_both_sides"
             });
         }
+        if let Some(vias) = crate::apertures::via_mask_report(board) {
+            manifest["solder_mask"]["vias"] = vias;
+        }
         if variant.is_some() || stencil.is_some() {
             manifest["assembly"]["variant"] = json!(options.variant);
             manifest["assembly"]["dnp_references"] = json!(

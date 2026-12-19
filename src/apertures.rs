@@ -1,5 +1,5 @@
 use crate::fab::assembly::{Variant, classification};
-use crate::geometry::{Copper, hole_extent};
+use crate::geometry::{Copper, LayerSet, hole_extent};
 use crate::model::{Assembly, Board, Pad, Result, Side, um};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -138,7 +138,64 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
     }
 }
 
-// Routing vias are tented. Mechanical holes retain their nominal opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViaTenting {
+    pub top: bool,
+    pub bottom: bool,
+}
+
+impl ViaTenting {
+    pub(crate) fn on(self, side: Side) -> bool {
+        match side {
+            Side::Top => self.top,
+            Side::Bottom => self.bottom,
+        }
+    }
+}
+
+fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
+    board.vias.iter().filter_map(move |(id, via)| {
+        let tented = board
+            .net_via_tenting
+            .get(&via.net)
+            .is_none_or(|policy| policy.on(side));
+        if tented || !via.reaches(side) {
+            return None;
+        }
+        let shape = Copper {
+            land: None,
+            a: via.at,
+            b: via.at,
+            radius: f64::from(via.diameter) / 2.0,
+            layers: LayerSet::on_face(side),
+        };
+        Some(Opening {
+            id: format!("via/{id}"),
+            shape,
+            bore: Some(Copper {
+                radius: f64::from(via.drill) / 2.0,
+                ..shape
+            }),
+        })
+    })
+}
+
+pub(crate) fn via_mask_report(board: &Board) -> Option<Value> {
+    (!board.net_via_tenting.is_empty()).then(|| {
+        let openings = |side| {
+            via_mask(board, side)
+                .map(|opening| opening.id)
+                .collect::<Vec<_>>()
+        };
+        json!({
+            "default":"tented_both_sides",
+            "net_tenting":board.net_via_tenting,
+            "openings":{"top":openings(Side::Top),"bottom":openings(Side::Bottom)}
+        })
+    })
+}
+
 pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
     board
         .components
@@ -164,6 +221,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             shape: hole_extent(hole),
             bore: None,
         }))
+        .chain(via_mask(board, side))
 }
 
 pub(crate) fn has_mask_settings(board: &Board) -> bool {

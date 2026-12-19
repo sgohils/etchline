@@ -572,3 +572,112 @@ fn bottom_adjustments_share_mask_paste_preview_and_gerber_geometry() {
     assert_eq!(pads(5)["M1.1"], pads(1)["M1.1"]);
     assert_eq!(engine.call("inspect", json!({})).unwrap()["issue_count"], 0);
 }
+
+#[test]
+fn net_via_tenting_matches_fabrication_and_mask_preview() {
+    let run = Run::new("net-tenting");
+    let mut mcp = mcp::Session::spawn(BIN, &run.project, &run.artifacts, None);
+    let (schema, _) = mcp.tool("inspect", json!({"topic":"edit:net_via_tenting"}));
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["tenting"]["required"],
+        json!(["top", "bottom"])
+    );
+    mcp.tool("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"footprint","id":"terminal","revision":1,"description":"Terminal","source":"Test",
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"A","part":"terminal","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"via","id":"through","net":"GND","at":[8,6],"diameter":0.7,"drill":0.3},
+        {"op":"via","id":"down","net":"GND","at":[12,6],"diameter":0.8,"drill":0.4,
+            "span":{"from":"plane","to":"bottom"}},
+        {"op":"via","id":"buried","net":"GND","at":[16,6],"diameter":0.9,"drill":0.5,
+            "span":{"from":"signal","to":"plane"}}
+    ]}));
+    let (legacy, _) = mcp.tool("export", json!({"revision":1,"format":"fab"}));
+    let legacy = members(&file(&legacy, "zip"));
+    let before = fs::read(&run.project).unwrap();
+    for edit in [
+        json!({"op":"net_via_tenting","net":"no-net","tenting":{"top":false,"bottom":false}}),
+        json!({"op":"net_via_tenting","net":"GND","tenting":{"top":false}}),
+    ] {
+        let (reply, _) = mcp.request(
+            "tools/call",
+            json!({
+                "name":"apply","arguments":{"revision":1,"edits":[edit]}
+            }),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(fs::read(&run.project).unwrap(), before);
+    }
+    mcp.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"net_via_tenting","net":"GND","tenting":{"top":false,"bottom":false}}
+        ]}),
+    );
+    let (kicad, _) = mcp.request(
+        "tools/call",
+        json!({
+            "name":"export","arguments":{"revision":2,"format":"kicad_pcb"}
+        }),
+    );
+    assert_eq!(kicad["isError"], true, "{kicad}");
+    assert!(
+        kicad
+            .to_string()
+            .contains("cannot preserve Etchline via tenting")
+    );
+    let (report, _) = mcp.tool("inspect", json!({"revision":2,"view":"pads"}));
+    let report: Value = serde_json::from_slice(&file(&report, "report")).unwrap();
+    assert_eq!(
+        report["via_mask"]["openings"],
+        json!({
+            "top":["via/through"], "bottom":["via/down","via/through"]
+        })
+    );
+    let (fab, _) = mcp.tool("export", json!({"revision":2,"format":"fab"}));
+    let fab = members(&file(&fab, "zip"));
+    let manifest: Value = serde_json::from_slice(&fab["manifest.json"]).unwrap();
+    assert_eq!(manifest["solder_mask"]["vias"], report["via_mask"]);
+    for (side, position, openings) in [
+        (
+            "top",
+            Position::Top,
+            vec![([8000, 9000], [8000, 9000], 700)],
+        ),
+        (
+            "bottom",
+            Position::Bottom,
+            vec![
+                ([8000, 9000], [8000, 9000], 700),
+                ([12000, 9000], [12000, 9000], 800),
+            ],
+        ),
+    ] {
+        let cli = run.cli_export("2", &["--mask", "--side", side]);
+        let preview = svg(&file(&cli, "svg"), "mask", side);
+        assert!(preview.contains_key("via/through"));
+        assert_eq!(preview.contains_key("via/down"), side == "bottom");
+        assert!(!preview.contains_key("via/buried"));
+        let name = format!("mask-{side}.gbr");
+        let function = FileFunction::SolderMask {
+            pos: position,
+            index: None,
+        };
+        let old = gerber(&legacy[&name], function.clone(), FilePolarity::Negative);
+        let current = gerber(&fab[&name], function, FilePolarity::Negative);
+        assert_eq!(current, sorted(old.into_iter().chain(openings).collect()));
+    }
+    mcp.tool(
+        "apply",
+        json!({"revision":2,"edits":[
+            {"op":"net_via_tenting","net":"GND","tenting":{"top":true,"bottom":true}}
+        ]}),
+    );
+    let (reset, _) = mcp.tool("export", json!({"revision":3,"format":"fab"}));
+    let reset = members(&file(&reset, "zip"));
+    assert_eq!(reset["mask-top.gbr"], legacy["mask-top.gbr"]);
+    assert_eq!(reset["mask-bottom.gbr"], legacy["mask-bottom.gbr"]);
+}

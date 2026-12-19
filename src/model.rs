@@ -378,6 +378,15 @@ pub struct SilkLine {
     pub side: Side,
 }
 
+impl Via {
+    pub(crate) fn reaches(&self, side: Side) -> bool {
+        self.span.as_ref().is_none_or(|span| match side {
+            Side::Top => span.from == "top",
+            Side::Bottom => span.to == "bottom",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct MechanicalHole {
     pub at: Point,
@@ -425,6 +434,8 @@ pub struct Board {
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_assignments: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub net_via_tenting: BTreeMap<String, crate::apertures::ViaTenting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour: Option<crate::pour::Pour>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -613,6 +624,10 @@ pub enum Edit {
         side: Side,
     },
     MoveComponent(crate::placement::Move),
+    NetViaTenting {
+        net: String,
+        tenting: crate::apertures::ViaTenting,
+    },
     PadApertures {
         pad: String,
         settings: crate::apertures::Input,
@@ -1174,6 +1189,14 @@ pub(crate) fn edit_with_report(
             board.add_footprint(footprint, catalog)?;
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
+        Edit::NetViaTenting { net, tenting } => {
+            board.require_net(&net)?;
+            if tenting.top && tenting.bottom {
+                board.net_via_tenting.remove(&net);
+            } else {
+                board.net_via_tenting.insert(net, tenting);
+            }
+        }
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
         Edit::AssemblyVariant { name, populate } => {
             crate::fab::assembly::Variant::put(board, name, populate)?;
@@ -1372,6 +1395,7 @@ pub(crate) fn edit_with_report(
             if existing.is_empty() {
                 board.nets.remove(&net);
                 board.net_assignments.remove(&net);
+                board.net_via_tenting.remove(&net);
             }
             board.mark_route_stale(&net);
         }
