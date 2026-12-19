@@ -62,9 +62,15 @@ impl Land {
                     "trapezoid pads require square corners and at most one nonzero delta".into(),
                 );
             }
-            let closed = self
-                .local_corners()
-                .map(|[x, y]| [x.round() as i32, y.round() as i32]);
+            let corners = self.local_corners();
+            if corners
+                .iter()
+                .flatten()
+                .any(|value| value.abs() > f64::from(LIMIT))
+            {
+                return Err("trapezoid contour exceeds native local coordinate range".into());
+            }
+            let closed = corners.map(|[x, y]| [x.round() as i32, y.round() as i32]);
             crate::profile::validate(closed.into_iter().chain([closed[0]]).collect())?;
         }
         if self.contour([0, 0]).len() < 3 {
@@ -257,5 +263,21 @@ mod tests {
         );
         assert!(land.signed_distance([0, 0], [0, 0]) < 0.0);
         assert!(land.signed_distance([0, 0], [500, 450]) > 0.0);
+    }
+
+    #[test]
+    fn rejects_trapezoid_contours_outside_native_local_range() {
+        let land = Land {
+            size: [LIMIT, 1000],
+            corner_radius: 0,
+            rotation_mdeg: 0,
+            trapezoid_delta: Some([LIMIT, 0]),
+        };
+        assert!(
+            land.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("native local coordinate range")
+        );
     }
 }
