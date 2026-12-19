@@ -7,7 +7,7 @@ This roadmap extends the original 150-step proposal with work found incomplete d
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
 | 151 | `fix(drc): diagnose ambiguous differential-pair lengths` | Existing pair length checks | Detect branches or ambiguous connected track graphs; report pair, net, and track IDs and skip unsupported exact length/skew values. Test straight paths, branches, vias, arcs, and CLI/MCP output. |
-| 152 | `refactor(router): prepare paired-search primitives` | 151 | Expose deterministic paired access candidates and per-net obstacle checks while preserving existing single-net routes. Test access ordering, partner-net clearances, obstacle handling, locks, and unchanged single-net outputs. |
+| 152 | `refactor(router): prepare paired-search primitives` | 151; endpoint-mapping decision below | Expose deterministic paired access candidates and per-net obstacle checks while preserving existing single-net routes. Test access ordering, partner-net clearances, obstacle handling, locks, and unchanged single-net outputs. |
 | 153 | `feat(router): plan differential-pair paths together` | 152 | Search paired corridors on a common copper layer with bounded spacing error and deterministic turn handling. Test straight runs, bends, obstacles, node-budget exhaustion, CLI/MCP parity, and atomic failure. |
 | 154 | `feat(router): add legal paired via transitions` | 153 | Plan both vias through compatible stackup spans and preserve existing copper locks. Test matching spans, blocked mates, invalid transitions, skew, and rollback. |
 | 155 | `feat(router): tune differential-pair skew within a budget` | 153 | Add explicit bounded tuning length/node limits and report residual skew or infeasibility. Test success, exhausted budget, route locks, and unchanged failure state. |
@@ -54,5 +54,15 @@ This roadmap extends the original 150-step proposal with work found incomplete d
 | 176 | `feat(library): add verified common part families` | 175 | Add selected passive, protection, regulator, interface, and connector parts only when symbol pins and footprint mappings are verified. Test publication, pin mapping, placement, schematic ERC, and offline pack round trip. |
 
 ## Maintainer decision
+
+Paired routing needs a terminal-matching rule. Current pair definitions name two nets but do not identify which positive and negative pads form route endpoints. The router exposes independent access anchors; cross-product pairing needs an explicit bound and could join unrelated terminals.
+
+| Option | Behavior | Consequence |
+| --- | --- | --- |
+| Explicit endpoint pairs | Save matched positive/negative pad IDs with each pair or route request. | Precise and unambiguous; adds mapping fields and validation, and must define multi-terminal branch behavior. |
+| Infer by minimum total distance | Match available access points by minimum geometric cost, bounded by a configured maximum mismatch. | Easier setup; may pair electrically unrelated terminals when geometry is misleading. |
+| Restrict initial coupled routes | Support only two-terminal nets and use minimum total-distance matching with a documented tolerance. | Smaller supported subset; multi-terminal pairs remain diagnostic-only until explicitly mapped. |
+
+Steps 152–155 stay blocked until endpoint matching and its tolerance are chosen. Inner-layer pours and other independent roadmap work can proceed.
 
 Leave license and copyright unchanged. Do not add a license file without the maintainer's SPDX identifier and copyright line.
