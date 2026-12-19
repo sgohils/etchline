@@ -892,6 +892,120 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
 }
 
 #[test]
+fn differential_pair_detached_track_skips_length_checks() {
+    let demo = Demo::new("pair-detached-length", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":5,"width_mm":0.25,"max_length_mm":10,"max_skew_mm":1}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b","net":"SIGNAL","side":"bottom","from":[13,9],"to":[24,9],"width":0.32},
+            {"op":"track","id":"orphan","net":"SIGNAL","side":"top","from":[4,16],"to":[8,16],"width":0.32}
+        ]),
+    );
+    let cli_issues =
+        cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+    let mcp_issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert_eq!(cli_issues, mcp_issues);
+    let issues = cli_issues.as_array().unwrap();
+    assert!(
+        issues.iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["reason"] == "detached_track_graph"
+                && issue["net"] == "SIGNAL"
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("pair/BUS"))
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/orphan"))
+        }),
+        "{issues:?}"
+    );
+    assert!(
+        !issues.iter().any(|issue| {
+            issue["code"] == "differential_pair_max_length"
+                || issue["code"] == "differential_pair_skew"
+        }),
+        "{issues:?}"
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue["code"] == "differential_pair_spacing"),
+        "{issues:?}"
+    );
+    session.close();
+}
+
+#[test]
+fn differential_pair_length_checks_include_bound_alias_endpoints() {
+    let demo = Demo::new("pair-bound-alias-length", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([
+            {"op":"place","id":"U2","part":"land","library_revision":1,"at":[26,9],"rotation":0,"side":"bottom"},
+            {"op":"connect","net":"SIGNAL_ALIAS","pads":["U2.P"]},
+            {"op":"assign_net_class","net":"SIGNAL_ALIAS","class":"signal"},
+            {"op":"add_schematic_sheet","id":"child","name":"Child"},
+            {"op":"schematic_port","sheet":"root","name":"PAIR","net":"SIGNAL","direction":"output"},
+            {"op":"schematic_port","sheet":"child","name":"PAIR","net":"SIGNAL_ALIAS","direction":"input"},
+            {"op":"bind_schematic_port","child_sheet":"child","port_name":"PAIR"},
+            {"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL_ALIAS"],
+                "spacing_mm":0.2,"width_mm":0.25,"max_length_mm":100,"max_skew_mm":100}
+        ]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"clear_route","net":"SIGNAL_ALIAS"},
+            {"op":"track","id":"sig-a","net":"SIGNAL","side":"top","from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-transition","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-b","net":"SIGNAL","side":"bottom","from":[13,9],"to":[24,9],"width":0.32},
+            {"op":"track","id":"sig-alias","net":"SIGNAL_ALIAS","side":"bottom","from":[24,9],"to":[26,9],"width":0.32}
+        ]),
+    );
+    let issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert!(
+        !issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "stale_route"
+                && (issue["net"] == "SIGNAL" || issue["net"] == "SIGNAL_ALIAS")
+        }),
+        "{issues}"
+    );
+    assert!(
+        !issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL_ALIAS"
+        }),
+        "{issues}"
+    );
+    session.close();
+}
+
+#[test]
 fn differential_pair_ambiguous_branch_skips_length_checks_but_keeps_spacing_drc() {
     let demo = Demo::new("pair-ambiguous-length", None);
     let mut session = demo.fixture();
@@ -1041,8 +1155,14 @@ fn differential_pair_does_not_join_cross_layer_tracks_without_a_via() {
         .clone();
     assert_eq!(cli_issues, mcp_issues);
     assert!(
-        !cli_issues.as_array().unwrap().iter().any(|issue| {
-            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL"
+        cli_issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["reason"] == "detached_track_graph"
+                && issue["net"] == "SIGNAL"
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/unconnected-top"))
         }),
         "{cli_issues:?}"
     );
@@ -1082,8 +1202,14 @@ fn differential_pair_branch_detection_respects_partial_via_spans() {
         .clone();
     assert_eq!(cli_issues, mcp_issues);
     assert!(
-        !cli_issues.as_array().unwrap().iter().any(|issue| {
-            issue["code"] == "differential_pair_route_ambiguous" && issue["net"] == "SIGNAL"
+        cli_issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["reason"] == "detached_track_graph"
+                && issue["net"] == "SIGNAL"
+                && issue["items"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("track/unconnected-plane"))
         }),
         "{cli_issues:?}"
     );

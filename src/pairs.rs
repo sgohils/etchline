@@ -158,6 +158,12 @@ pub(crate) fn drc_issues(
     connectivity: &crate::geometry::Connectivity,
 ) -> Vec<crate::geometry::Issue> {
     let resolved_names = board.resolved_net_names();
+    let mut track_items = std::collections::BTreeMap::<&str, Vec<usize>>::new();
+    for (index, item) in items.iter().enumerate() {
+        if let Some(track_id) = item.id.strip_prefix("track/") {
+            track_items.entry(track_id).or_default().push(index);
+        }
+    }
     let mut issues = Vec::new();
     for (id, pair) in &board.differential_pairs {
         for net in &pair.nets {
@@ -193,23 +199,37 @@ pub(crate) fn drc_issues(
             std::collections::BTreeMap::new(),
             std::collections::BTreeMap::new(),
         ];
+        let mut detached_tracks = [Vec::new(), Vec::new()];
         let mut complete = true;
         for (leg, net) in pair.nets.iter().enumerate() {
-            let Some(pads) = board.nets.get(net) else {
-                complete = false;
-                break;
-            };
-            if board.unavailable_pads(pads).next().is_some()
-                || connectivity.pad_groups(items, pads).len() != 1
-            {
+            let pads = board.resolved_net_endpoints(net);
+            if pads.is_empty() {
                 complete = false;
                 break;
             }
+            if board.unavailable_pads(&pads).next().is_some() {
+                complete = false;
+                break;
+            }
+            let pad_groups = connectivity.pad_groups(items, &pads);
+            if pad_groups.len() != 1 {
+                complete = false;
+                break;
+            }
+            let connected_root = *pad_groups.keys().next().expect("one pad group");
             for (track_id, track) in board
                 .tracks
                 .iter()
                 .filter(|(_, track)| resolved_names.get(&track.net) == resolved_names.get(net))
             {
+                let item_id = format!("track/{track_id}");
+                if track_items.get(track_id.as_str()).is_some_and(|indices| {
+                    indices
+                        .iter()
+                        .any(|&index| connectivity.root(index) != connected_root)
+                }) {
+                    detached_tracks[leg].push(item_id.clone());
+                }
                 let layer = match &track.layer {
                     crate::model::TrackLayer::Outer {
                         side: crate::model::Side::Top,
@@ -236,7 +256,7 @@ pub(crate) fn drc_issues(
                     },
                 );
                 lengths[leg] += length;
-                tracks[leg].push(format!("track/{track_id}"));
+                tracks[leg].push(item_id);
             }
             if tracks[leg].is_empty() {
                 complete = false;
@@ -269,7 +289,9 @@ pub(crate) fn drc_issues(
                             .sum::<usize>()
                             > 2
                     });
-                if branched || via_branch {
+                if !detached_tracks[leg].is_empty() {
+                    Some((leg, net, "detached_track_graph"))
+                } else if branched || via_branch {
                     Some((leg, net, "branched_track_graph"))
                 } else {
                     None
@@ -282,7 +304,11 @@ pub(crate) fn drc_issues(
                     code: "differential_pair_route_ambiguous",
                     net: Some(net.clone()),
                     items: std::iter::once(format!("pair/{id}"))
-                        .chain(tracks[leg].iter().cloned())
+                        .chain(if reason == "detached_track_graph" {
+                            detached_tracks[leg].clone()
+                        } else {
+                            tracks[leg].clone()
+                        })
                         .collect(),
                     at_um: None,
                     side: None,

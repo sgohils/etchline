@@ -134,7 +134,7 @@ These steps are prerequisites discovered while reviewing polygon-land and scoped
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 193 | `fix(pairs): reject detached copper in length checks` | 151, 187 | Ensure every measured pair track belongs to the connected pad-route component; detached same-net tracks report stable IDs as ambiguous/incomplete and suppress length/skew values. Test detached tracks on each leg, normal unbranched measurements, and unchanged spacing checks. |
+| 193 | `fix(pairs): reject detached copper in length checks` | 151, 187 | **Complete in this commit.** Ensure every measured pair track belongs to the connected pad-route component; detached same-net tracks report stable IDs as ambiguous/incomplete and suppress length/skew values. Coverage includes detached tracks, resolved alias endpoints, unchanged spacing checks, and CLI/MCP parity. |
 | 194 | `fix(pairs): detect interior track junctions` | 151, 187 | Detect same-layer same-net T-junctions where a track endpoint meets the interior of a straight or arc track, even when stored segments are not split at the junction. Report stable ambiguity diagnostics and suppress exact length/skew. Test straight and arc junctions, plus nearby non-touching tracks. |
 
 Do not add steps solely to make the roadmap number equal a commit target. Add further steps only when repository inspection finds a concrete gap with a defined compatibility boundary and verification path.
