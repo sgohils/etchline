@@ -215,6 +215,10 @@ fn full_tools() -> Value {
         edit("delete_copper_pour",json!({"id":name}), &[]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
+        edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
+        edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
+        edit("delete_schematic_sheet",json!({"id":name}), &["id"]),
+        edit("assign_symbol_sheet",json!({"id":name,"sheet":name}), &["id","sheet"]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
         edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
         edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),
@@ -393,7 +397,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
@@ -411,6 +415,14 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "schema":schema("export")["properties"]["render"],
             "example":{"format":"glb","revision":2,"render":{"preset":"high","view":"isometric","solder_mask":"matte_black","surface_finish":"enig","transparent":true,"width":3840,"height":2160}},
             "details":"Render writes GLB and a scene settings report. Blender is optional for stills and render-ready scenes."
+        }),
+        "schematics" => json!({
+            "examples":[
+                {"op":"add_schematic_sheet","id":"power","name":"Power"},
+                {"op":"assign_symbol_sheet","id":"U1","sheet":"power"},
+                {"op":"assign_symbol_sheet","id":"U1","sheet":"root"}
+            ],
+            "details":"Sheet IDs and symbol ownership are revisioned. The root sheet is implicit. Current schematic SVG renders all symbols in the existing root view; sheet-selected rendering and inter-sheet connectivity are not yet supported."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},

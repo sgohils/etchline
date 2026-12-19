@@ -828,6 +828,80 @@ fn erc_reports_floating_inputs_but_respects_no_connect_and_net_membership() {
 }
 
 #[test]
+fn revisioned_schematic_sheet_ownership_is_validated_and_cli_visible() {
+    let run = Run::new("sheet-organization", false);
+    let project = run.root.join("sheets.etch");
+    let edits = run.root.join("sheets.json");
+    fs::write(
+        &edits,
+        json!([
+            {"op":"add_component","id":"U1","part":"C-0805","library_revision":1},
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"assign_symbol_sheet","id":"U1","sheet":"power"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let output = Command::new(BIN)
+        .args([
+            "apply",
+            project.to_str().unwrap(),
+            "0",
+            edits.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let engine = Engine::new(&project, None);
+    let sheet_report = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(sheet_report["sheets"]["saved"]["power"], "Power");
+    assert_eq!(sheet_report["sheets"]["symbol_ownership"]["U1"], "power");
+
+    let before = fs::read(&project).unwrap();
+    for edit in [
+        json!({"op":"add_schematic_sheet","id":"power","name":"Other"}),
+        json!({"op":"delete_schematic_sheet","id":"power"}),
+    ] {
+        assert!(
+            engine
+                .call("apply", json!({"revision":1,"edits":[edit]}))
+                .is_err()
+        );
+        assert_eq!(fs::read(&project).unwrap(), before);
+    }
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"assign_symbol_sheet","id":"U1","sheet":"root"},
+                {"op":"rename_schematic_sheet","id":"power","name":"Supply"}
+            ]}),
+        )
+        .unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project, &run.root.join("mcp"), None);
+    session.tool(
+        "apply",
+        json!({"revision":2,"edits":[{"op":"delete_schematic_sheet","id":"power"}]}),
+    );
+    session.close();
+    let final_report = report(
+        &engine
+            .call("inspect", json!({"revision":3,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(final_report["sheets"]["saved"], json!({}));
+    assert_eq!(final_report["sheets"]["symbol_ownership"], json!({}));
+}
+
+#[test]
 fn changed_assignments_require_route_resolution() {
     let run = Run::new("stale", false);
     let file = run.root.join("stale.etch");

@@ -17,6 +17,10 @@ pub struct Schematic {
     labels: BTreeMap<String, Point>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     no_connects: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sheets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    symbol_sheets: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -139,6 +143,105 @@ impl Schematic {
     pub(crate) fn is_empty(&self) -> bool {
         self == &Self::default()
     }
+
+    pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        let mut names = BTreeSet::from(["root".to_owned()]);
+        for (sheet, name) in &self.sheets {
+            check_sheet(sheet, name)?;
+            if sheet == "root" || !names.insert(name.to_ascii_lowercase()) {
+                return Err("duplicate or reserved schematic sheet in saved project".into());
+            }
+        }
+        for (reference, sheet) in &self.symbol_sheets {
+            symbols::get(board, reference)?;
+            if sheet == "root" || !self.sheets.contains_key(sheet) {
+                return Err(format!("unknown assigned schematic sheet {sheet:?}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn add_sheet(board: &mut Board, id: String, name: String) -> Result<()> {
+    check_sheet(&id, &name)?;
+    if id == "root" || board.schematic.sheets.contains_key(&id) {
+        return Err(format!("schematic sheet ID {id:?} is already used or reserved").into());
+    }
+    if board
+        .schematic
+        .sheets
+        .values()
+        .any(|existing| existing.eq_ignore_ascii_case(&name))
+        || name.eq_ignore_ascii_case("root")
+    {
+        return Err(format!("schematic sheet name {name:?} is already used").into());
+    }
+    board.schematic.sheets.insert(id, name);
+    Ok(())
+}
+
+pub(crate) fn rename_sheet(board: &mut Board, id: &str, name: String) -> Result<()> {
+    check_sheet(id, &name)?;
+    if id == "root" {
+        return Err("the root schematic sheet cannot be renamed".into());
+    }
+    if !board.schematic.sheets.contains_key(id) {
+        return Err(format!("unknown schematic sheet {id:?}").into());
+    }
+    if board
+        .schematic
+        .sheets
+        .iter()
+        .any(|(other_id, existing)| other_id != id && existing.eq_ignore_ascii_case(&name))
+        || name.eq_ignore_ascii_case("root")
+    {
+        return Err(format!("schematic sheet name {name:?} is already used").into());
+    }
+    board.schematic.sheets.insert(id.into(), name);
+    Ok(())
+}
+
+pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
+    if id == "root" {
+        return Err("the root schematic sheet cannot be deleted".into());
+    }
+    if !board.schematic.sheets.contains_key(id) {
+        return Err(format!("unknown schematic sheet {id:?}").into());
+    }
+    if board
+        .schematic
+        .symbol_sheets
+        .values()
+        .any(|sheet| sheet == id)
+    {
+        return Err(format!("schematic sheet {id:?} still owns symbols").into());
+    }
+    board.schematic.sheets.remove(id);
+    Ok(())
+}
+
+pub(crate) fn assign_symbol_sheet(board: &mut Board, reference: &str, sheet: &str) -> Result<()> {
+    symbols::get(board, reference)?;
+    if sheet != "root" && !board.schematic.sheets.contains_key(sheet) {
+        return Err(format!("unknown schematic sheet {sheet:?}").into());
+    }
+    if sheet == "root" {
+        board.schematic.symbol_sheets.remove(reference);
+    } else {
+        board
+            .schematic
+            .symbol_sheets
+            .insert(reference.into(), sheet.into());
+    }
+    Ok(())
+}
+
+fn check_sheet(id_value: &str, name: &str) -> Result<()> {
+    id(id_value)?;
+    if name.trim().is_empty() || name.len() > 80 || name.chars().any(char::is_control) {
+        return Err("schematic sheet name must contain 1 to 80 visible characters".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn generate(board: &mut Board) {

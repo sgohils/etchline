@@ -190,6 +190,7 @@ impl Project {
                 return Err("invalid board thickness in saved Etchline project".into());
             }
             entry.board.dfm_rules.validate()?;
+            entry.board.schematic.validate(&entry.board)?;
             Board::validate_copper_layers(&entry.board.inner_copper_layers)?;
             entry
                 .board

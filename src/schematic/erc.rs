@@ -131,6 +131,11 @@ pub(super) fn report(
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
         result["layout"] = json!(sheet.layout);
+        result["sheets"] = json!({
+            "root":{"name":"Root"},
+            "saved":sheet.data.sheets,
+            "symbol_ownership":sheet.data.symbol_sheets
+        });
         result["label_positions"] = json!(sheet.data.labels);
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);
         result["pins"] = json!(pins);

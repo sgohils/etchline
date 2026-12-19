@@ -304,9 +304,32 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
         quickstart["help"]["example"]["arguments"]["edits"][0]["op"],
         "outline"
     );
+    let schematic_help = session.tool("inspect", json!({"topic":"schematics"})).0;
+    assert_eq!(
+        schematic_help["help"]["examples"][0]["op"],
+        "add_schematic_sheet"
+    );
     let outline = session.tool("inspect", json!({"topic":"edit:outline"})).0;
     let variants = &full_tools["tools"][1]["inputSchema"]["properties"]["edits"]["items"]["oneOf"];
     assert_eq!(outline["help"]["schema"], variants[0]);
+    for operation in [
+        "add_schematic_sheet",
+        "rename_schematic_sheet",
+        "delete_schematic_sheet",
+        "assign_symbol_sheet",
+    ] {
+        assert!(
+            variants
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|variant| { variant["properties"]["op"]["const"] == operation })
+        );
+    }
+    let sheet_help = session
+        .tool("inspect", json!({"topic":"edit:add_schematic_sheet"}))
+        .0;
+    assert!(sheet_help["help"]["schema"]["properties"]["name"].is_object());
     let import = session.tool("inspect", json!({"topic":"import:kicad"})).0;
     assert_eq!(
         import["help"]["schema"],

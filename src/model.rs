@@ -894,6 +894,21 @@ pub enum Edit {
     },
     GenerateSchematic,
     RelayoutSchematic,
+    AddSchematicSheet {
+        id: String,
+        name: String,
+    },
+    RenameSchematicSheet {
+        id: String,
+        name: String,
+    },
+    DeleteSchematicSheet {
+        id: String,
+    },
+    AssignSymbolSheet {
+        id: String,
+        sheet: String,
+    },
     DefineSymbol {
         id: String,
         name: String,
@@ -1276,6 +1291,14 @@ pub(crate) fn edit_with_report(
             }
         }
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
+        Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
+        Edit::RenameSchematicSheet { id, name } => {
+            crate::schematic::rename_sheet(board, &id, name)?
+        }
+        Edit::DeleteSchematicSheet { id } => crate::schematic::delete_sheet(board, &id)?,
+        Edit::AssignSymbolSheet { id, sheet } => {
+            crate::schematic::assign_symbol_sheet(board, &id, &sheet)?
+        }
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {
             crate::schematic::move_symbol(board, &id, at, rotation)?
