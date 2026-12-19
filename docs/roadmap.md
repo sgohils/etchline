@@ -4,6 +4,8 @@ This roadmap extends the original 150-step proposal with work found incomplete d
 
 ## Phase 7 — Differential-pair routing
 
+The current `route pair ID` workflow routes both legs sequentially in one atomic revision, applies the saved pair width and clearance, and checks the resulting spacing and lengths. It does not search for a shared corridor through bends, coordinate paired vias, or tune skew. Steps 152–155 describe those remaining improvements; the endpoint-mapping decision below is only a prerequisite for coupled search across multi-terminal nets.
+
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
 | 151 | `fix(drc): diagnose ambiguous differential-pair lengths` | Existing pair length checks | Detect branches or ambiguous connected track graphs; report pair, net, and track IDs and skip unsupported exact length/skew values. Test straight paths, branches, vias, arcs, and CLI/MCP output. |
@@ -55,7 +57,7 @@ This roadmap extends the original 150-step proposal with work found incomplete d
 
 ## Maintainer decision
 
-Paired routing needs a terminal-matching rule. Current pair definitions name two nets but do not identify which positive and negative pads form route endpoints. The router exposes independent access anchors; cross-product pairing needs an explicit bound and could join unrelated terminals.
+The planned coupled-search improvement needs a terminal-matching rule. Current pair definitions name two nets but do not identify which positive and negative pads form corresponding route endpoints. Existing sequential `route pair` behavior does not need this mapping; a coupled search over multi-terminal nets does, because unrestricted access-point pairing could join unrelated terminals.
 
 | Option | Behavior | Consequence |
 | --- | --- | --- |
@@ -66,3 +68,10 @@ Paired routing needs a terminal-matching rule. Current pair definitions name two
 Steps 152–155 stay blocked until endpoint matching and its tolerance are chosen. Inner-layer pours and other independent roadmap work can proceed.
 
 Leave license and copyright unchanged. Do not add a license file without the maintainer's SPDX identifier and copyright line.
+
+## Phase 12 — KiCad mechanical slot interchange
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 177 | `feat(kicad): export revisioned board slots` | Existing native board slots and profile exporter | Map supported board-level routed slots to KiCad Edge.Cuts geometry with deterministic coordinates; preserve current board/profile outputs and diagnose slot shapes KiCad cannot represent. Test straight and rotated slots, deterministic export, and independent KiCad readback where available. |
+| 178 | `feat(kicad): import board-level Edge.Cuts slots` | 177; existing profile and board-slot validation | Recognize closed supported capsule cutouts as revisioned board slots, preserve plating and tool dimensions where the source expresses them, and report ambiguous contours without partial writes. Test preview/apply, round trip, malformed paths, and rollback through CLI and MCP. |
