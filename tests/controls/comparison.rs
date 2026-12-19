@@ -104,8 +104,13 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     apply(
         &mut session,
         1,
-        json!([{"op":"track","id":"added","net":"POWER","side":"top",
-            "from":[4,5],"to":[9,5],"width":0.4}]),
+        json!([
+            {"op":"footprint","id":"DIFFPAD","revision":1,"description":"Diff pad","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.5}}},
+            {"op":"place","id":"NEW","part":"DIFFPAD","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
+            {"op":"connect","net":"POWER","pads":["NEW.1"]},
+            {"op":"track","id":"added","net":"POWER","side":"top",
+                "from":[4,5],"to":[9,5],"width":0.4}
+        ]),
     );
     let request = json!({"view":"compare","against":1,"revision":2,"copper_diff":"top"});
     let first = session.tool("inspect", request.clone()).0;
@@ -113,11 +118,21 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     assert_eq!(first, second);
     let svg = fs::read_to_string(path(&first, "copper_diff_svg")).unwrap();
     assert!(svg.contains("data-state=\"added\" data-item=\"track/added\""));
+    assert!(svg.contains("data-state=\"added\" data-item=\"pad/NEW.1\""));
     assert!(svg.contains("#48d597"));
     let detail = report::read(first.clone());
     assert_eq!(detail["copper_diff"]["layer"], "top");
-    assert_eq!(detail["copper_diff"]["added"][0]["id"], "track/added");
-    assert_eq!(detail["copper_diff"]["added"][0]["net"], "POWER");
+    let added = detail["copper_diff"]["added"].as_array().unwrap();
+    assert!(
+        added
+            .iter()
+            .any(|item| item["id"] == "track/added" && item["net"] == "POWER")
+    );
+    assert!(
+        added
+            .iter()
+            .any(|item| item["id"] == "pad/NEW.1" && item["net"] == "POWER")
+    );
 
     let cli = Command::new(BIN)
         .arg("inspect")

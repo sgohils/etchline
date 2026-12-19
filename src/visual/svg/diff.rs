@@ -33,11 +33,16 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
     let fills = crate::pour::FillSnapshot::evaluate(board, &items);
     for item in items
         .into_iter()
-        .filter(|item| item.id.contains('/') && item.copper.layers.includes(selected))
+        .filter(|item| item.copper.layers.includes(selected))
     {
         let c = item.copper;
         let [x, y] = at(c.a);
-        let id = escape(&item.id);
+        let stable_id = if item.id.contains('/') {
+            item.id
+        } else {
+            format!("pad/{}", item.id)
+        };
+        let id = escape(&stable_id);
         let mut svg = String::new();
         if let Some(contour) = c.contour() {
             let mut d = String::new();
