@@ -836,6 +836,7 @@ fn revisioned_schematic_sheet_ownership_is_validated_and_cli_visible() {
         &edits,
         json!([
             {"op":"add_component","id":"U1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
             {"op":"add_schematic_sheet","id":"power","name":"Power"},
             {"op":"assign_symbol_sheet","id":"U1","sheet":"power"}
         ])
@@ -864,6 +865,58 @@ fn revisioned_schematic_sheet_ownership_is_validated_and_cli_visible() {
     );
     assert_eq!(sheet_report["sheets"]["saved"]["power"], "Power");
     assert_eq!(sheet_report["sheets"]["symbol_ownership"]["U1"], "power");
+    assert_eq!(
+        sheet_report["symbols"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|symbol| symbol["reference"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["C2"]
+    );
+
+    let inspect = Command::new(BIN)
+        .args([
+            "inspect",
+            project.to_str().unwrap(),
+            "1",
+            "--schematic",
+            "--sheet",
+            "power",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        inspect.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
+    let inspect: Value = serde_json::from_slice(&inspect.stdout).unwrap();
+    let selected = report(&inspect);
+    assert_eq!(selected["selected_sheet"], "power");
+    assert_eq!(selected["symbols"].as_array().unwrap().len(), 1);
+    assert_eq!(selected["symbols"][0]["reference"], "U1");
+
+    let export = Command::new(BIN)
+        .args([
+            "export",
+            project.to_str().unwrap(),
+            "1",
+            "--schematic",
+            "--sheet",
+            "power",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        export.status.success(),
+        "{}",
+        String::from_utf8_lossy(&export.stderr)
+    );
+    let export: Value = serde_json::from_slice(&export.stdout).unwrap();
+    let svg = fs::read_to_string(export["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("U1"));
+    assert!(!svg.contains("C2"));
 
     let before = fs::read(&project).unwrap();
     for edit in [
@@ -887,6 +940,13 @@ fn revisioned_schematic_sheet_ownership_is_validated_and_cli_visible() {
         )
         .unwrap();
     let mut session = mcp::Session::spawn(BIN, &project, &run.root.join("mcp"), None);
+    let (mcp_sheet, _) = session.tool(
+        "inspect",
+        json!({"revision":1,"view":"schematic","sheet":"power"}),
+    );
+    let mcp_sheet = report(&mcp_sheet);
+    assert_eq!(mcp_sheet["selected_sheet"], "power");
+    assert_eq!(mcp_sheet["symbols"].as_array().unwrap().len(), 1);
     session.tool(
         "apply",
         json!({"revision":2,"edits":[{"op":"delete_schematic_sheet","id":"power"}]}),

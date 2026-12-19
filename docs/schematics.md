@@ -26,7 +26,9 @@ Schematic positions use integer SVG units with positive X to the right and posit
 
 Automatic placement groups components using their nets and puts supply-only capacitors together on small sheets. On denser sheets with multiple blocks, short signal nets associate nearby parts with their blocks or ports, and groups wrap across rows. Short, clear pin-to-pin connections are drawn as wires. Longer, branching, crossing, and manually labeled connections use named nets so there are no ambiguous wire junctions. An × identifies an intentional no-connect. The SVG fits the symbol, pin, and label extents, including saved labels outside the rest of the sheet.
 
-The schematic JSON report includes named sheets, symbol ownership, and `layout_diagnostics` with an overlap count and up to 64 examples. Sheet ownership is revisioned; current SVG output still renders all symbols in the existing root view. Layout warnings are independent of electrical issues. Existing overrides are used as saved; move the indicated symbol or label, or apply `[{"op":"relayout_schematic"}]` to clear the overrides and arrange the entire sheet.
+Select a sheet with `inspect PROJECT REVISION --schematic --sheet power` or `export PROJECT REVISION --schematic --sheet power`. MCP accepts `sheet` with schematic/ERC inspect and schematic export. The implicit root is selected when no sheet is supplied; unassigned symbols remain there. Net connectivity is still board-wide, and sheet ports are not modeled.
+
+The schematic JSON report includes named sheets, symbol ownership, and `layout_diagnostics` with an overlap count and up to 64 examples. Layout warnings are independent of electrical issues. Existing overrides are used as saved; move the indicated symbol or label, or apply `[{"op":"relayout_schematic"}]` to clear the overrides and arrange the entire sheet.
 
 ## Symbols and electrical checks
 

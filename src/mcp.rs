@@ -250,6 +250,7 @@ fn full_tools() -> Value {
     ]}});
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+            "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
@@ -294,7 +295,8 @@ fn full_tools() -> Value {
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,
-                "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
+            "sheet":name,
+            "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
                     "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
                     "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
                     "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
@@ -335,13 +337,14 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("export") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
-                            "render":{"type":"object"},"variant":{"type":"string"}}),
+                            "render":{"type":"object"},"variant":{"type":"string"},"sheet":{"type":"string"}}),
                         &[],
                     );
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+                            "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},
                             "copper_diff":{"type":"string"},"silk_diff":{"enum":["top","bottom"]},"schematic_diff":{"type":"boolean"},"trial_route":{"type":"boolean"}}),
@@ -422,7 +425,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"power"},
                 {"op":"assign_symbol_sheet","id":"U1","sheet":"root"}
             ],
-            "details":"Sheet IDs and symbol ownership are revisioned. The root sheet is implicit. Current schematic SVG renders all symbols in the existing root view; sheet-selected rendering and inter-sheet connectivity are not yet supported."
+            "details":"Sheet IDs and symbol ownership are revisioned. The root sheet is implicit. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet. Net connectivity remains board-wide; cross-sheet ports are not yet modeled."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},

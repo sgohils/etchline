@@ -299,7 +299,7 @@ fn draw_symbol(
         let nets = symbol
             .mapped_pad(pin)
             .map_or(&[][..], |pad| sheet.nets_for(symbol.reference, pad));
-        let marked = sheet.data.no_connects.contains(&endpoint) || pin.kind == Kind::NoConnect;
+        let marked = sheet.no_connects.contains(&endpoint) || pin.kind == Kind::NoConnect;
         if !measure {
             writeln!(
                 draw.xml,
@@ -345,7 +345,7 @@ fn draw_symbol(
 
         if !nets.is_empty() && !wired.contains(&endpoint) {
             let (at, orientation) =
-                if let Some(at) = sheet.data.labels.get(&endpoint).filter(|_| !measure) {
+                if let Some(at) = sheet.labels.get(&endpoint).filter(|_| !measure) {
                     let anchor = if at[0] < tip[0] { -1 } else { 1 };
                     let end = [at[0] - anchor * 4, at[1] - 4];
                     let elbow = [end[0], tip[1]];
@@ -430,8 +430,8 @@ fn connections(sheet: &Sheet<'_>) -> BTreeMap<String, Vec<Endpoint>> {
                     at: pin.at,
                     direct: names.len() == 1
                         && pin.kind != Kind::NoConnect
-                        && !sheet.data.no_connects.contains(&id)
-                        && !sheet.data.labels.contains_key(&id),
+                        && !sheet.no_connects.contains(&id)
+                        && !sheet.labels.contains_key(&id),
                 });
             }
         }
@@ -468,7 +468,7 @@ pub(super) fn arrange(sheet: &mut Sheet<'_>) {
     let nets = connections(sheet);
     if sheet.symbols.len() >= 12
         && sheet.layout.is_empty()
-        && sheet.data.labels.is_empty()
+        && sheet.labels.is_empty()
         && dense::arrange(sheet, &nets)
     {
         return;

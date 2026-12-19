@@ -15,7 +15,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]] [--dry-run]\n\
     reroute PROJECT REVISION NET [NET ...] [--dry-run]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stackup|--dfm]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stackup|--dfm] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
@@ -23,7 +23,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
@@ -136,9 +136,30 @@ fn run() -> Result<()> {
         return Ok(());
     }
     let mut inner_layer = None;
+    let mut sheet = None;
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
         .as_slice()
     {
+        [
+            "inspect",
+            _,
+            ..,
+            view @ ("--schematic" | "--erc"),
+            "--sheet",
+            selected,
+        ] => {
+            sheet = Some(*selected);
+            (
+                &args[..args.len() - 3],
+                Some(&view[2..]),
+                false,
+                false,
+                None,
+                false,
+                None,
+                false,
+            )
+        }
         [
             "inspect",
             _,
@@ -180,6 +201,9 @@ fn run() -> Result<()> {
                     "--stencil" if !stencil => stencil = true,
                     "--variant" if variant.is_none() => {
                         variant = Some(options.next().ok_or(USAGE)?);
+                    }
+                    "--sheet" if sheet.is_none() => {
+                        sheet = Some(options.next().ok_or(USAGE)?);
                     }
                     "--inner-layer" if inner_layer.is_none() => {
                         inner_layer = Some(options.next().ok_or(USAGE)?);
@@ -365,9 +389,9 @@ fn run() -> Result<()> {
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
                     json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
-                        "variant":variant,"stencil":stencil})
+                        "variant":variant,"stencil":stencil,"sheet":sheet})
                 } else {
-                    json!({"revision":rev,"view":option})
+                    json!({"revision":rev,"view":option,"sheet":sheet})
                 },
             )
         }

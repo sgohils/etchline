@@ -41,7 +41,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
         }
         for pin in &symbol.definition.pins {
             let endpoint = format!("{}.{}", symbol.reference, pin.number);
-            let marked = sheet.data.no_connects.contains(&endpoint);
+            let marked = sheet.no_connects.contains(&endpoint);
             if pin.kind == Kind::Unknown {
                 unknown.push(endpoint.clone());
             }
@@ -86,12 +86,18 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             pins.insert(endpoint, json!({"pad":pad,"no_connect":marked,"nets":nets}));
         }
     }
-    for pin in &sheet.data.no_connects {
+    for pin in &sheet.no_connects {
         if !pins.contains_key(pin) {
             issues.push(issue("unknown_no_connect_pin", pin));
         }
     }
     for (pad, nets) in &sheet.nets {
+        let belongs = pad
+            .split_once('.')
+            .is_some_and(|(reference, _)| sheet.symbols.iter().any(|s| s.reference == reference));
+        if !belongs {
+            continue;
+        }
         if nets.len() > 1 {
             issues.push(json!({"code":"conflicting_pin_assignments","endpoint":pad,"nets":nets}));
         }
@@ -131,12 +137,14 @@ pub(super) fn report(
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
         result["layout"] = json!(sheet.layout);
+        result["selected_sheet"] = json!(sheet.id);
         result["sheets"] = json!({
             "root":{"name":"Root"},
             "saved":sheet.data.sheets,
             "symbol_ownership":sheet.data.symbol_sheets
         });
-        result["label_positions"] = json!(sheet.data.labels);
+        result["label_positions"] = json!(sheet.labels);
+        result["no_connects"] = json!(sheet.no_connects);
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);
         result["pins"] = json!(pins);
         result["nets"] = json!(board.nets);

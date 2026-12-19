@@ -106,6 +106,7 @@ struct NativeImport {
 struct Selected {
     revision: Option<u64>,
     view: Option<InspectView>,
+    sheet: Option<String>,
     topic: Option<String>,
     net: Option<String>,
     movement: Option<Move>,
@@ -180,6 +181,7 @@ struct Export {
     #[serde(default)]
     ratsnest: bool,
     variant: Option<String>,
+    sheet: Option<String>,
     #[serde(default)]
     stencil: bool,
     render: Option<crate::visual::glb::studio::Settings>,
@@ -401,6 +403,7 @@ impl Engine {
                 let Selected {
                     revision,
                     view,
+                    sheet,
                     topic,
                     net,
                     movement,
@@ -417,6 +420,7 @@ impl Engine {
                 if let Some(topic) = topic {
                     if revision.is_some()
                         || view.is_some()
+                        || sheet.is_some()
                         || net.is_some()
                         || movement.is_some()
                         || against.is_some()
@@ -447,6 +451,8 @@ impl Engine {
                     || (search_nodes.is_some() && !trial_route)
                     || ((max_placements.is_some() || sides.is_some() || rotations.is_some())
                         && !matches!(view, Some(InspectView::AutoPlace)))
+                    || (sheet.is_some()
+                        && !matches!(view, Some(InspectView::Schematic | InspectView::Erc)))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -587,9 +593,18 @@ impl Engine {
                         None | Some(InspectView::Board) => None,
                     };
                     if let Some(view) = view {
-                        let path = self.output_path(&format!("{view}-r{revision}.json"))?;
-                        let (count, unknown) =
-                            crate::schematic::report(board, revision, view, &path)?;
+                        let name = sheet.as_deref().map_or_else(
+                            || format!("{view}-r{revision}.json"),
+                            |sheet| format!("{view}-{sheet}-r{revision}.json"),
+                        );
+                        let path = self.output_path(&name)?;
+                        let (count, unknown) = crate::schematic::save_report(
+                            board,
+                            revision,
+                            view,
+                            &path,
+                            sheet.as_deref(),
+                        )?;
                         return Ok(
                             json!({"revision":revision,"ok":count == 0,"issue_count":count,
                             "missing_pin_types":unknown,"report":path}),
@@ -635,10 +650,14 @@ impl Engine {
                     ratsnest,
                     variant,
                     stencil,
+                    sheet,
                     render,
                 } = args(input)?;
                 if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
                     return Err("render settings require GLB output".into());
+                }
+                if sheet.is_some() && !matches!(format, Some(ExportFormat::Schematic)) {
+                    return Err("sheet selection requires schematic output".into());
                 }
                 let board_preview = matches!(
                     format,
@@ -734,8 +753,12 @@ impl Engine {
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Schematic)) {
-                        let path = self.output_path(&format!("schematic-r{revision}.svg"))?;
-                        crate::schematic::save(project.board(revision)?, &path)?;
+                        let name = sheet.as_deref().map_or_else(
+                            || format!("schematic-r{revision}.svg"),
+                            |sheet| format!("schematic-{sheet}-r{revision}.svg"),
+                        );
+                        let path = self.output_path(&name)?;
+                        crate::schematic::save(project.board(revision)?, &path, sheet.as_deref())?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if let Some(solid) = solid {

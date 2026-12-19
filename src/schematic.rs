@@ -107,15 +107,53 @@ impl Symbol<'_> {
 }
 
 struct Sheet<'a> {
+    id: String,
     symbols: Vec<Symbol<'a>>,
     layout: BTreeMap<String, Pose>,
+    labels: BTreeMap<String, Point>,
+    no_connects: BTreeSet<String>,
     data: &'a Schematic,
     nets: BTreeMap<String, Vec<&'a str>>,
 }
 
 impl<'a> Sheet<'a> {
     fn new(board: &'a Board) -> Self {
-        let symbols = symbols::all(board);
+        Self::selected(board, None).expect("root sheet always exists")
+    }
+
+    fn selected(board: &'a Board, selected: Option<&str>) -> Result<Self> {
+        let sheet_id = selected.unwrap_or("all");
+        if let Some(sheet_id) = selected
+            && sheet_id != "root"
+            && !board.schematic.sheets.contains_key(sheet_id)
+        {
+            return Err(format!("unknown schematic sheet {sheet_id:?}").into());
+        }
+        let mut symbols = symbols::all(board);
+        if selected.is_some() {
+            symbols.retain(|symbol| {
+                board
+                    .schematic
+                    .symbol_sheets
+                    .get(symbol.reference)
+                    .map_or("root", String::as_str)
+                    == sheet_id
+            });
+        }
+        let references: BTreeSet<_> = symbols.iter().map(|symbol| symbol.reference).collect();
+        let mut layout = board.schematic.layout.clone();
+        let mut labels = board.schematic.labels.clone();
+        let mut no_connects = board.schematic.no_connects.clone();
+        if selected.is_some() {
+            layout.retain(|reference, _| references.contains(reference.as_str()));
+            let belongs = |endpoint: &str| {
+                endpoint
+                    .split_once('.')
+                    .is_some_and(|(reference, _)| references.contains(reference))
+            };
+            labels.retain(|endpoint, _| belongs(endpoint));
+            no_connects.retain(|endpoint| belongs(endpoint));
+        }
         let mut nets = BTreeMap::<_, Vec<_>>::new();
         for (net, pads) in &board.nets {
             for pad in pads {
@@ -123,13 +161,16 @@ impl<'a> Sheet<'a> {
             }
         }
         let mut sheet = Self {
+            id: sheet_id.into(),
             symbols,
-            layout: board.schematic.layout.clone(),
+            layout,
+            labels,
+            no_connects,
             data: &board.schematic,
             nets,
         };
         svg::arrange(&mut sheet);
-        sheet
+        Ok(sheet)
     }
 
     fn nets_for(&self, reference: &str, pad: &str) -> &[&str] {
@@ -424,8 +465,32 @@ pub(crate) fn no_connect(board: &mut Board, pin: String, marked: bool) -> Result
     Ok(())
 }
 
-pub(crate) fn save(board: &Board, path: &Path) -> Result<()> {
-    svg::save(&Sheet::new(board), path)
+pub(crate) fn save(board: &Board, path: &Path, selected: Option<&str>) -> Result<()> {
+    svg::save(
+        &Sheet::selected(board, Some(selected.unwrap_or("root")))?,
+        path,
+    )
+}
+
+pub(crate) fn save_report(
+    board: &Board,
+    revision: u64,
+    view: &str,
+    path: &Path,
+    selected: Option<&str>,
+) -> Result<(usize, usize)> {
+    let selected = if view == "schematic" {
+        Some(selected.unwrap_or("root"))
+    } else {
+        selected
+    };
+    erc::report(
+        board,
+        &Sheet::selected(board, selected)?,
+        revision,
+        view,
+        path,
+    )
 }
 
 pub(crate) fn diff(
@@ -519,13 +584,4 @@ fn svg_parts(svg: &str) -> Result<([i32; 4], &str)> {
 
 pub(crate) fn issues(board: &Board) -> Vec<serde_json::Value> {
     erc::collect(board, &Sheet::new(board)).issues
-}
-
-pub(crate) fn report(
-    board: &Board,
-    revision: u64,
-    view: &str,
-    path: &Path,
-) -> Result<(usize, usize)> {
-    erc::report(board, &Sheet::new(board), revision, view, path)
 }
