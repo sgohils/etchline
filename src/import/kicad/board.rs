@@ -786,6 +786,19 @@ fn component(
             "component reference {source_reference:?} mapped to {reference}"
         ));
     }
+    for model in nodes.iter().filter(|child| child.tag() == Some("model")) {
+        let source = model
+            .list()?
+            .get(1)
+            .and_then(|value| value.atom().ok())
+            .unwrap_or("<missing path>");
+        preview.fallback(
+            reference.clone(),
+            "external_3d_model",
+            "omitted",
+            format!("KiCad model reference {source:?} and its transform are not resolved or copied by board import"),
+        );
+    }
     let at = field(node, "at")?;
     let placement_angle = if at.len() > 3 { number(at, 3)? } else { 0.0 };
     let angle = pad_geometry::angle(-placement_angle)?;

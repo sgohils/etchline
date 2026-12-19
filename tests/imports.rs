@@ -917,6 +917,69 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
 }
 
 #[test]
+fn kicad_board_preview_reports_unsupported_external_models_through_all_interfaces() {
+    let dir = Workspace::new();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source = dir.asset(
+        "model-board.kicad_pcb",
+        &original.replacen(
+            "(footprint \"Fixture:Resistor\"",
+            "(footprint \"Fixture:Resistor\"\n    (model \"${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0805.step\" (at (xyz 0 0 0)) (scale (xyz 1 1 1)))",
+            1,
+        ),
+    );
+    let engine = Engine::new(dir.project(), None);
+    let engine_reply = engine
+        .call("import", asset(0, "kicad_pcb", &source, true))
+        .unwrap();
+    let expected = report::read(engine_reply);
+    let fallback = &expected["preview"]["fallbacks"][0];
+    assert_eq!(fallback["object"], "R1");
+    assert_eq!(fallback["feature"], "external_3d_model");
+    assert_eq!(fallback["disposition"], "omitted");
+    assert!(fallback["reason"].as_str().unwrap().contains("R_0805.step"));
+
+    let cli_project = dir.0.join("model-cli.etch");
+    let cli = Command::new(BIN)
+        .args([
+            "import",
+            cli_project.to_str().unwrap(),
+            "0",
+            "kicad-pcb",
+            source.to_str().unwrap(),
+            "--preview",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(
+        report::read(cli_reply)["preview"]["fallbacks"],
+        expected["preview"]["fallbacks"]
+    );
+
+    let mcp_project = dir.0.join("model-mcp.etch");
+    let mut session = mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("model-artifacts"), None);
+    let mcp_reply = session
+        .tool(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":source,"preview":true}),
+        )
+        .0;
+    assert_eq!(
+        report::read(mcp_reply)["preview"]["fallbacks"],
+        expected["preview"]["fallbacks"]
+    );
+    assert!(!cli_project.exists());
+    assert!(!mcp_project.exists());
+    session.close();
+}
+
+#[test]
 fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
     let dir = Workspace::new();
     let project = dir.project();
