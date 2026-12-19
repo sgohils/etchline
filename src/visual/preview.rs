@@ -104,10 +104,9 @@ pub(crate) fn references<'a>(
     let mut obstacles: Vec<_> = items
         .iter()
         .filter(|item| {
-            item.copper
-                .layers
-                .face()
-                .is_none_or(|side| view.includes(side))
+            [Side::Top, Side::Bottom]
+                .into_iter()
+                .any(|side| view.includes(side) && item.copper.layers.includes_face(side))
         })
         .map(|item| extent(item.copper, margin))
         .collect();

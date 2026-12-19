@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 pub enum CopperLayer {
     Top,
     Bottom,
+    Inner(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,7 +27,7 @@ impl LayerSet {
 
     pub fn face(self) -> Option<Side> {
         match self {
-            Self::All => None,
+            Self::All | Self::Single(CopperLayer::Inner(_)) => None,
             Self::Single(CopperLayer::Top) => Some(Side::Top),
             Self::Single(CopperLayer::Bottom) => Some(Side::Bottom),
         }
@@ -169,18 +170,31 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             });
         }
     }
-    result.extend(board.tracks.iter().map(|(id, track)| Item {
-        id: format!("track/{id}"),
-        net: Some(&track.net),
-        copper: Copper {
-            land: None,
-            a: track.a,
-            b: track.b,
-            radius: f64::from(track.width) / 2.0,
-            layers: LayerSet::on_face(track.side),
-        },
-        drill: None,
-        slot: None,
+    result.extend(board.tracks.iter().map(|(id, track)| {
+        Item {
+            id: format!("track/{id}"),
+            net: Some(&track.net),
+            copper: Copper {
+                land: None,
+                a: track.a,
+                b: track.b,
+                radius: f64::from(track.width) / 2.0,
+                layers: match &track.layer {
+                    crate::model::TrackLayer::Outer { side } => LayerSet::on_face(*side),
+                    crate::model::TrackLayer::Inner { layer } => {
+                        LayerSet::Single(CopperLayer::Inner(
+                            board
+                                .inner_copper_layers
+                                .iter()
+                                .position(|name| name == layer)
+                                .expect("validated track layer"),
+                        ))
+                    }
+                },
+            },
+            drill: None,
+            slot: None,
+        }
     }));
     result.extend(board.vias.iter().map(|(id, via)| Item {
         id: format!("via/{id}"),
@@ -422,6 +436,8 @@ pub struct Issue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<Side>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub layer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
 }
 
@@ -448,16 +464,25 @@ pub(crate) fn check_snapshot(
             items: vec!["pour".into()],
             at_um: None,
             side: Some(pour.layer),
+            layer: None,
             reason: Some(reason),
         });
     }
-    let mut add = |code, net: Option<&str>, items| {
+    let mut add = |code, net: Option<&str>, items: Vec<String>| {
+        let layer = items.iter().find_map(|id| {
+            let track = board.tracks.get(id.strip_prefix("track/")?)?;
+            match &track.layer {
+                crate::model::TrackLayer::Inner { layer } => Some(layer.clone()),
+                crate::model::TrackLayer::Outer { .. } => None,
+            }
+        });
         issues.push(Issue {
             code,
             net: net.map(str::to_owned),
             items,
             at_um: None,
             side: None,
+            layer,
             reason: None,
         })
     };

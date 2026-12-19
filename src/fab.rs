@@ -152,6 +152,7 @@ impl Bundle {
             items: vec![id.clone()],
             at_um: None,
             side: None,
+            layer: None,
             reason: None,
         }));
         let tables = assembly::variant_tables(board, frame, variant);

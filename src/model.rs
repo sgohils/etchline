@@ -311,10 +311,27 @@ pub struct PartRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum TrackLayer {
+    Outer { side: Side },
+    Inner { layer: String },
+}
+
+impl TrackLayer {
+    pub fn face(&self) -> Option<Side> {
+        match self {
+            Self::Outer { side } => Some(*side),
+            Self::Inner { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Track {
     pub a: Point,
     pub b: Point,
-    pub side: Side,
+    #[serde(flatten)]
+    pub layer: TrackLayer,
     pub width: i32,
     pub net: String,
 }
@@ -417,6 +434,56 @@ impl Board {
                 return Err(format!("duplicate or reserved copper layer name {name}").into());
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn check_track_layers(&self, inner: &[String]) -> Result<()> {
+        for (track, geometry) in &self.tracks {
+            if let TrackLayer::Inner { layer } = &geometry.layer
+                && !inner.contains(layer)
+            {
+                return Err(format!("track/{track} references inner copper layer {layer}").into());
+            }
+        }
+        Ok(())
+    }
+
+    fn add_track(
+        &mut self,
+        id: String,
+        net: String,
+        layer: TrackLayer,
+        from: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    ) -> Result<()> {
+        self.require_net(&net)?;
+        if let TrackLayer::Inner { layer } = &layer
+            && !self.inner_copper_layers.contains(layer)
+        {
+            return Err(format!("unknown inner copper layer {layer}").into());
+        }
+        let key = format!("track/{id}");
+        if self.locked_copper.contains(&key) {
+            return Err(format!("unlock {key} before replacing it").into());
+        }
+        let (a, b) = (point(from)?, point(to)?);
+        if a == b {
+            return Err("track endpoints must differ".into());
+        }
+        let width = size(width)?;
+        unique(
+            &mut self.tracks,
+            id,
+            Track {
+                a,
+                b,
+                layer,
+                width,
+                net,
+            },
+        )?;
+        self.automatic_copper.remove(&key);
         Ok(())
     }
 
@@ -577,6 +644,14 @@ pub enum Edit {
         id: String,
         net: String,
         side: Side,
+        from: [f64; 2],
+        to: [f64; 2],
+        width: f64,
+    },
+    InnerTrack {
+        id: String,
+        net: String,
+        layer: String,
         from: [f64; 2],
         to: [f64; 2],
         width: f64,
@@ -870,6 +945,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::SetCopperLayers { inner } => {
             Board::validate_copper_layers(&inner)?;
+            board.check_track_layers(&inner)?;
             board.inner_copper_layers = inner;
         }
         Edit::SetBoardThickness { thickness_mm } => {
@@ -1277,28 +1353,15 @@ pub(crate) fn edit_with_report(
             from,
             to,
             width,
-        } => {
-            board.require_net(&net)?;
-            if board.locked_copper.contains(&format!("track/{id}")) {
-                return Err(format!("unlock track/{id} before replacing it").into());
-            }
-            let (a, b) = (point(from)?, point(to)?);
-            if a == b {
-                return Err("track endpoints must differ".into());
-            }
-            board.automatic_copper.remove(&format!("track/{id}"));
-            unique(
-                &mut board.tracks,
-                id,
-                Track {
-                    a,
-                    b,
-                    side,
-                    width: size(width)?,
-                    net,
-                },
-            )?;
-        }
+        } => board.add_track(id, net, TrackLayer::Outer { side }, from, to, width)?,
+        Edit::InnerTrack {
+            id,
+            net,
+            layer,
+            from,
+            to,
+            width,
+        } => board.add_track(id, net, TrackLayer::Inner { layer }, from, to, width)?,
         Edit::Via {
             id,
             net,

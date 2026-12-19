@@ -132,7 +132,12 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         out.push_str("  )\n");
     }
     for (name, track) in &board.tracks {
-        let layer = copper(track.side);
+        let layer = copper(
+            track
+                .layer
+                .face()
+                .ok_or("KiCad export cannot map inner tracks")?,
+        );
         let net = nets
             .get(track.net.as_str())
             .ok_or("track net is not declared")?;

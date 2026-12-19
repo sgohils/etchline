@@ -154,6 +154,9 @@ impl Project {
                 return Err("invalid board thickness in saved Etchline project".into());
             }
             Board::validate_copper_layers(&entry.board.inner_copper_layers)?;
+            entry
+                .board
+                .check_track_layers(&entry.board.inner_copper_layers)?;
             for hole in entry.board.holes.values() {
                 hole.validate_slot()?;
             }

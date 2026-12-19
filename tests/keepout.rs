@@ -186,7 +186,7 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
         Track {
             a: [5000, 4800],
             b: [5000, 5200],
-            side: Side::Top,
+            layer: etchline::model::TrackLayer::Outer { side: Side::Top },
             width: 200,
             net: "N".into(),
         },
@@ -201,7 +201,7 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
         Track {
             a: [3000, 2500],
             b: [3500, 2500],
-            side: Side::Top,
+            layer: etchline::model::TrackLayer::Outer { side: Side::Top },
             width: 200,
             net: "N".into(),
         },

@@ -389,3 +389,79 @@ fn revisioned_copper_stack_preserves_order_and_guards_unmapped_fabrication() {
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn inner_layer_tracks_report_real_layer_and_check_its_clearance() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-inner-tracks-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    let (initial, _) = session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,3],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[15,3],"rotation":0,"side":"top"},
+        {"op":"connect","net":"A","pads":["R1.1","R2.1"]},
+        {"op":"connect","net":"B","pads":["R1.2","R2.2"]},
+        {"op":"track","id":"outer","net":"A","side":"top","from":[4,8],"to":[16,8],"width":0.2},
+        {"op":"inner_track","id":"inner","net":"B","layer":"signal","from":[4,8],"to":[16,8],"width":0.2}
+    ]}));
+    assert_eq!(initial["revision"], 1);
+    let report = |session: &mut mcp::Session, view, revision| {
+        let (summary, _) = session.tool("inspect", json!({"view":view,"revision":revision}));
+        serde_json::from_slice::<Value>(
+            &std::fs::read(summary["report"].as_str().unwrap()).unwrap(),
+        )
+        .unwrap()
+    };
+    assert!(
+        !report(&mut session, "board", 1)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "short")
+    );
+    let copper = report(&mut session, "copper", 1);
+    assert!(
+        copper["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == "track/inner" && item["layer"] == "signal")
+    );
+
+    let batch = directory.join("short.json");
+    std::fs::write(&batch, br#"[{"op":"inner_track","id":"conflict","net":"A","layer":"signal","from":[6,8],"to":[14,8],"width":0.2}]"#).unwrap();
+    let cli = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("1")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let check = report(&mut session, "board", 2);
+    assert!(check["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "short"
+            && issue["layer"] == "signal"
+            && issue["items"] == json!(["track/inner", "track/conflict"])
+    }));
+    let baseline = std::fs::read(&project).unwrap();
+    for arguments in [
+        json!({"revision":2,"edits":[{"op":"set_copper_layers","inner":["plane"]}]}),
+        json!({"revision":2,"edits":[{"op":"inner_track","id":"bad","net":"A","layer":"unknown","from":[6,8],"to":[14,8],"width":0.2}]}),
+        json!({"revision":2,"route":"route"}),
+    ] {
+        let (bad, _) = session.request("tools/call", json!({"name":"apply","arguments":arguments}));
+        assert_eq!(bad["isError"], true, "{bad}");
+        assert_eq!(std::fs::read(&project).unwrap(), baseline);
+    }
+    session.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}

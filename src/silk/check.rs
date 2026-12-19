@@ -106,6 +106,7 @@ pub(crate) fn issues(board: &Board, artwork: &[Marking<'_>]) -> Vec<Issue> {
                 items,
                 at_um: Some(at),
                 side: Some(first.side),
+                layer: None,
             });
         };
         if first.width < MIN_WIDTH {

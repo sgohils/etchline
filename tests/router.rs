@@ -22,7 +22,11 @@ fn both_fixtures_route_cleanly_and_repeat_exactly() {
         let mut b = a.clone();
         assert_eq!(router::route(&mut a, "route").unwrap(), vec![]);
         for side in [Side::Top, Side::Bottom] {
-            assert!(a.tracks.values().any(|track| track.side == side));
+            assert!(
+                a.tracks
+                    .values()
+                    .any(|track| track.layer.face() == Some(side))
+            );
         }
         let issues = geometry::check(&a);
         assert!(issues.is_empty(), "{issues:?}");
@@ -171,7 +175,7 @@ fn crosses_a_top_layer_barrier_without_moving_existing_copper() {
         board
             .tracks
             .values()
-            .any(|t| t.net == "SDA" && t.side == Side::Bottom)
+            .any(|t| t.net == "SDA" && t.layer.face() == Some(Side::Bottom))
     );
     assert!(geometry::check(&board).is_empty());
 }
@@ -238,7 +242,7 @@ fn ripup_connects_a_crossing_and_keeps_completed_and_locked_copper() {
         original
             .tracks
             .values()
-            .any(|track| track.net == "A" && track.side == Side::Top)
+            .any(|track| track.net == "A" && track.layer.face() == Some(Side::Top))
     );
     let mut trial = original.clone();
     assert_eq!(
@@ -253,7 +257,7 @@ fn ripup_connects_a_crossing_and_keeps_completed_and_locked_copper() {
         trial
             .tracks
             .values()
-            .any(|track| track.net == "A" && track.side == Side::Bottom)
+            .any(|track| track.net == "A" && track.layer.face() == Some(Side::Bottom))
     );
     assert_eq!(trial.tracks["fixed"], original.tracks["fixed"]);
     assert_eq!(trial.vias["fixed"], original.vias["fixed"]);

@@ -837,9 +837,13 @@ impl Engine {
             .into_iter()
             .filter(|item| item.id.contains('/') && net.is_none_or(|net| item.net == Some(net)))
             .map(|item| {
-                json!({"id":item.id,"net":item.net,"locked":board.locked_copper.contains(&item.id),
+                let mut report = json!({"id":item.id,"net":item.net,"locked":board.locked_copper.contains(&item.id),
                 "from_um":item.copper.a,"to_um":item.copper.b,"side":item.copper.layers.face(),
-                "diameter_um":item.copper.radius * 2.0,"drill_um":item.drill})
+                "diameter_um":item.copper.radius * 2.0,"drill_um":item.drill});
+                if let crate::geometry::LayerSet::Single(crate::geometry::CopperLayer::Inner(index)) = item.copper.layers {
+                    report["layer"] = json!(board.inner_copper_layers[index]);
+                }
+                report
             })
             .collect();
         let locked = items.iter().filter(|item| item["locked"] == true).count();

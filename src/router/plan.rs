@@ -85,6 +85,9 @@ type Run = (
 );
 
 pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<Run> {
+    if !board.inner_copper_layers.is_empty() {
+        return Err("automatic routing does not support configured inner copper layers".into());
+    }
     let outline = board.outline.ok_or("routing requires an outline")?;
     let mut words = command.split_whitespace();
     let rerouting = words.next() == Some("reroute");

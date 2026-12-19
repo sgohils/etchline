@@ -463,7 +463,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                 Track {
                     a,
                     b,
-                    side,
+                    layer: crate::model::TrackLayer::Outer { side },
                     width,
                     net: net.into(),
                 },

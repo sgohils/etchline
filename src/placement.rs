@@ -236,6 +236,7 @@ fn issue(code: &'static str, items: Vec<String>, side: Side) -> Issue {
         items,
         at_um: None,
         side: Some(side),
+        layer: None,
         reason: None,
     }
 }
