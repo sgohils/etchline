@@ -328,7 +328,7 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
         .pour
         .iter()
         .chain(board.pours.values())
-        .find(|pour| pour.layer == side)
+        .find(|pour| pour.layer.face() == Some(side))
         .unwrap();
     let items = geometry::items(board);
     let mut explicit = Vec::new();
@@ -475,6 +475,11 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
     );
     let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
     assert_eq!(applied["revision"], 1, "{applied}");
+    let archive: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(
+        archive["revisions"][1]["board"]["pours"]["ground-plane"]["layer"],
+        "top"
+    );
     assert_eq!(applied["pour"]["failure"], Value::Null, "{applied}");
 
     let (mcp_archive, gerber, _, board) = preview_and_fab(&mut session, 1, Side::Top, true);

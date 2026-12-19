@@ -12,6 +12,14 @@ pub enum CopperLayer {
 }
 
 impl CopperLayer {
+    pub fn face(self) -> Option<Side> {
+        match self {
+            Self::Top => Some(Side::Top),
+            Self::Bottom => Some(Side::Bottom),
+            Self::Inner(_) => None,
+        }
+    }
+
     pub(crate) fn at(index: usize, count: usize) -> Self {
         if index == 0 {
             Self::Top
@@ -570,8 +578,11 @@ pub(crate) fn check_snapshot(
                     .map_or_else(|| "pour".to_owned(), |id| format!("pour/{id}")),
             ],
             at_um: None,
-            side: Some(pour.layer),
-            layer: None,
+            side: pour.layer.face(),
+            layer: match pour.layer {
+                CopperLayer::Inner(index) => Some(format!("inner:{index}")),
+                CopperLayer::Top | CopperLayer::Bottom => None,
+            },
             reason: Some(reason),
             actual_um: None,
             limit_um: None,

@@ -1,5 +1,6 @@
 pub(crate) mod polygon;
 
+use crate::geometry::CopperLayer;
 use crate::geometry::{self, Connectivity, Copper, Item, hole_extent};
 use crate::model::{Board, CLEARANCE, EDGE, Keepout, Point, Rect, Result, Side, size};
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -38,7 +39,8 @@ pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
     pub net: String,
-    pub layer: Side,
+    #[serde(with = "pour_layer")]
+    pub layer: CopperLayer,
     pub bounds: Rect,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub polygon: Option<Vec<Point>>,
@@ -105,7 +107,7 @@ impl PourEdit {
         let config = Pour {
             id: self.id,
             net: self.net,
-            layer: self.layer,
+            layer: pour_layer::from_side(self.layer),
             bounds,
             polygon,
             priority: self.priority,
@@ -133,6 +135,9 @@ impl PourEdit {
 
 impl Pour {
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        if matches!(self.layer, CopperLayer::Inner(_)) {
+            return Err("inner-layer copper pours are not supported yet".into());
+        }
         board.require_net(&self.net)?;
         if let Some(id) = &self.id {
             crate::model::id(id)?;
@@ -230,13 +235,53 @@ pub struct Fill {
 /// Derived copper fills for one board evaluation. The saved board keeps its
 /// singular legacy pour field; this collection gives consumers a stable
 /// layer-indexed view that can hold multiple resolved pours.
-type ResolvedPour = (Option<String>, Side, String, i32, Option<i32>, Fill);
+type ResolvedPour = (Option<String>, CopperLayer, String, i32, Option<i32>, Fill);
 
 #[derive(Debug, Default)]
 pub(crate) struct FillSnapshot {
     layers: Vec<ResolvedPour>,
-    by_layer: BTreeMap<Side, Fill>,
+    by_layer: BTreeMap<CopperLayer, Fill>,
     combined: Option<Fill>,
+}
+
+mod pour_layer {
+    use crate::geometry::CopperLayer;
+    use crate::model::Side;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S>(layer: &CopperLayer, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match layer {
+            CopperLayer::Top => serializer.serialize_str("top"),
+            CopperLayer::Bottom => serializer.serialize_str("bottom"),
+            CopperLayer::Inner(index) => serializer.serialize_str(&format!("inner:{index}")),
+        }
+    }
+
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<CopperLayer, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        match value.as_str() {
+            "top" => Ok(CopperLayer::Top),
+            "bottom" => Ok(CopperLayer::Bottom),
+            _ => value
+                .strip_prefix("inner:")
+                .and_then(|index| index.parse::<usize>().ok())
+                .map(CopperLayer::Inner)
+                .ok_or_else(|| serde::de::Error::custom(format!("invalid pour layer {value}"))),
+        }
+    }
+
+    pub(super) fn from_side(side: Side) -> CopperLayer {
+        match side {
+            Side::Top => CopperLayer::Top,
+            Side::Bottom => CopperLayer::Bottom,
+        }
+    }
 }
 
 impl FillSnapshot {
@@ -288,14 +333,14 @@ impl FillSnapshot {
     }
 
     pub(crate) fn on_layer(&self, layer: Side) -> Option<&Fill> {
-        self.by_layer.get(&layer)
+        self.by_layer.get(&pour_layer::from_side(layer))
     }
 
     pub(crate) fn contains_net(&self, net: &str, layer: Side, point: Point) -> bool {
         self.layers
             .iter()
             .any(|(_, fill_layer, fill_net, _, _, fill)| {
-                *fill_layer == layer
+                *fill_layer == pour_layer::from_side(layer)
                     && fill_net == net
                     && fill.regions.iter().any(|region| {
                         region.contours_um.first().is_some_and(|outer| {
@@ -370,7 +415,10 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
 }
 
 fn layer(config: &Pour, item: &Item<'_>) -> bool {
-    item.copper.layers.includes_face(config.layer)
+    config
+        .layer
+        .face()
+        .is_some_and(|side| item.copper.layers.includes_face(side))
 }
 
 fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
@@ -378,8 +426,8 @@ fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
 }
 
 fn bore(config: &Pour, item: &Item<'_>) -> Option<Copper> {
-    item.bore()
-        .filter(|hole| hole.layers.includes_face(config.layer))
+    let side = config.layer.face()?;
+    item.bore().filter(|hole| hole.layers.includes_face(side))
 }
 
 fn rules<'a>(
@@ -873,4 +921,62 @@ pub(crate) fn summary(fill: Option<&Fill>) -> Value {
             "connected_pads":f.connected_pads.len(),"failure":f.failure
         })
     })
+}
+
+#[cfg(test)]
+mod layer_identity_tests {
+    use super::*;
+    use crate::geometry::CopperLayer;
+
+    #[test]
+    fn legacy_outer_layer_json_remains_unchanged() {
+        let pour: Pour = serde_json::from_value(json!({
+            "net":"GND","layer":"top","bounds":{"min":[0,0],"max":[1000,1000]},
+            "connection":"solid","thermal_gap":null,"spoke_width":null
+        }))
+        .unwrap();
+        assert_eq!(pour.layer, CopperLayer::Top);
+        assert_eq!(serde_json::to_value(pour).unwrap()["layer"], "top");
+    }
+
+    #[test]
+    fn projects_reject_inner_pours_until_layer_aware_fills_exist() {
+        let pour: Pour = serde_json::from_value(json!({
+            "net":"GND","layer":"inner:0","bounds":{"min":[0,0],"max":[1000,1000]},
+            "connection":"solid","thermal_gap":null,"spoke_width":null
+        }))
+        .unwrap();
+        let error = pour.check_saved(&Board::default()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("inner-layer copper pours are not supported yet")
+        );
+    }
+
+    #[test]
+    fn fill_snapshot_keeps_same_geometry_separate_by_ordered_layer() {
+        let mut snapshot = FillSnapshot::default();
+        let region = Region {
+            contours_um: vec![vec![[0, 0], [1000, 0], [1000, 1000], [0, 1000]]],
+            gerber_regions: Vec::new(),
+            contacts: Vec::new(),
+        };
+        for layer in [CopperLayer::Top, CopperLayer::Inner(0)] {
+            snapshot.by_layer.insert(
+                layer,
+                Fill {
+                    regions: vec![region.clone()],
+                    ..Fill::default()
+                },
+            );
+        }
+        assert_eq!(snapshot.by_layer.len(), 2);
+        assert!(snapshot.by_layer.contains_key(&CopperLayer::Top));
+        assert!(snapshot.by_layer.contains_key(&CopperLayer::Inner(0)));
+        assert_eq!(
+            snapshot.by_layer[&CopperLayer::Top].regions[0].contours_um,
+            snapshot.by_layer[&CopperLayer::Inner(0)].regions[0].contours_um
+        );
+    }
 }

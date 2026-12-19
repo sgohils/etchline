@@ -1421,7 +1421,7 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
         let board = project.board(1)?;
         let pour = board.pours.values().next().unwrap();
         assert_eq!(pour.net, "GND");
-        assert_eq!(pour.layer, Side::Top);
+        assert_eq!(pour.layer.face(), Some(Side::Top));
         assert_eq!(pour.connection, etchline::pour::Connection::Thermal);
         assert_eq!(pour.thermal_gap, Some(300));
         assert_eq!(pour.spoke_width, Some(250));

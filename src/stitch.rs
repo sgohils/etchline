@@ -63,7 +63,7 @@ impl ViaStitchEdit {
                 .pours
                 .values()
                 .chain(board.pour.iter())
-                .any(|pour| pour.net == self.net && pour.layer == layer)
+                .any(|pour| pour.net == self.net && pour.layer.face() == Some(layer))
         }) {
             return Err(
                 "via stitching requires a pour for the selected net on both outer layers".into(),

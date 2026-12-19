@@ -50,7 +50,11 @@ fn write_zone(
     let net = nets
         .get(pour.net.as_str())
         .ok_or("copper zone net is not declared")?;
-    let layer = copper(pour.layer);
+    let side = pour
+        .layer
+        .face()
+        .ok_or("KiCad zone export only supports outer copper pours")?;
+    let layer = copper(side);
     let clearance = pour
         .clearance_um
         .unwrap_or(0)
@@ -71,7 +75,7 @@ fn write_zone(
         out,
         "  (zone (net {net}) (net_name {}) (layer \"{layer}\") (uuid {}) (name {}) (hatch edge 0.5) (priority {})",
         quoted(&pour.net),
-        zone_uuid(id, pour.layer),
+        zone_uuid(id, side),
         quoted(id),
         pour.priority
     )?;

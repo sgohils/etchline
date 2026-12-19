@@ -483,7 +483,10 @@ fn zone(
             Pour {
                 id: Some(id),
                 net: net.clone(),
-                layer: *layer,
+                layer: match layer {
+                    Side::Top => crate::geometry::CopperLayer::Top,
+                    Side::Bottom => crate::geometry::CopperLayer::Bottom,
+                },
                 bounds,
                 polygon: Some(polygon.points().to_vec()),
                 priority: priority.unwrap_or_default(),

@@ -98,13 +98,10 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
         );
     }
     for config in board.pour.iter().chain(board.pours.values()) {
-        if !matches!(
-            (config.layer, selected),
-            (Side::Top, CopperLayer::Top) | (Side::Bottom, CopperLayer::Bottom)
-        ) {
+        if config.layer != selected {
             continue;
         }
-        let Some(fill) = fills.on_layer(config.layer) else {
+        let Some(fill) = config.layer.face().and_then(|side| fills.on_layer(side)) else {
             continue;
         };
         for (index, region) in fill.regions.iter().enumerate() {
