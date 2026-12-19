@@ -730,3 +730,73 @@ fn net_via_tenting_matches_fabrication_and_mask_preview() {
     let top = run.cli_export("6", &["--mask", "--side", "top"]);
     assert!(!svg(&file(&top, "svg"), "mask", "top").contains_key("via/through"));
 }
+
+#[test]
+fn exposed_via_drc_checks_webs_and_edges_on_the_open_face() {
+    let run = Run::new("via-mask-drc");
+    let mut mcp = mcp::Session::spawn(BIN, &run.project, &run.artifacts, None);
+    mcp.tool("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"footprint","id":"terminal","revision":1,"description":"Terminal","source":"Test",
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"A","part":"terminal","library_revision":1,"at":[12,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.1"]},
+        {"op":"via","id":"shared","net":"N","at":[12,6],"diameter":0.6,"drill":0.3},
+        {"op":"via","id":"edge","net":"N","at":[0.5,7],"diameter":0.6,"drill":0.3},
+        {"op":"via","id":"near","net":"N","at":[8,5],"diameter":0.6,"drill":0.3},
+        {"op":"via","id":"middle","net":"N","at":[8.65,5],"diameter":0.6,"drill":0.3},
+        {"op":"via","id":"threshold","net":"N","at":[9.35,5],"diameter":0.6,"drill":0.3},
+        {"op":"silk_line","id":"top-marker","side":"top","from":[7.8,5],"to":[8.2,5],"width":0.15}
+    ]}));
+    let report = |session: &mut mcp::Session, revision| -> Value {
+        let (reply, _) = session.tool("inspect", json!({"revision":revision}));
+        serde_json::from_slice(&file(&reply, "report")).unwrap()
+    };
+    let mask_issues = |report: &Value| -> Vec<Value> {
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|issue| issue["code"].as_str().unwrap().starts_with("via_mask_"))
+            .cloned()
+            .collect()
+    };
+    assert!(mask_issues(&report(&mut mcp, 1)).is_empty());
+    mcp.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"net_via_tenting","net":"N","tenting":{"top":false,"bottom":true}}
+        ]}),
+    );
+    let checked = report(&mut mcp, 2);
+    assert_eq!(
+        mask_issues(&checked),
+        vec![
+            json!({"code":"via_mask_edge","net":"N","items":["via/edge"],"at_um":[500,7000],"side":"top"}),
+            json!({"code":"via_mask_web","net":"N","items":["via/middle","via/near"],"at_um":[8650,5000],"side":"top"})
+        ]
+    );
+    assert!(checked["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "silk_mask_clearance"
+            && issue["items"] == json!(["top-marker", "via/near"])
+    }));
+    let output = Process::new(BIN)
+        .arg("inspect")
+        .arg(&run.project)
+        .arg("2")
+        .arg(run.root.join("cli"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let cli_report: Value = serde_json::from_slice(&file(&cli, "report")).unwrap();
+    assert_eq!(cli_report, checked);
+    let (fab, _) = mcp.tool("export", json!({"revision":2,"format":"fab"}));
+    let fab = members(&file(&fab, "zip"));
+    let manifest: Value = serde_json::from_slice(&fab["manifest.json"]).unwrap();
+    assert_eq!(manifest["checks"]["issues"], checked["issues"]);
+}

@@ -337,7 +337,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":[{"view":"assembly"},{"view":"pads"}],
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
-            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture."
+            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
         }),
         "library" => json!({
             "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",

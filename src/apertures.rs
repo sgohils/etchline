@@ -1,5 +1,5 @@
 use crate::fab::assembly::{Variant, classification};
-use crate::geometry::{Copper, LayerSet, hole_extent};
+use crate::geometry::{Copper, Issue, Item, LayerSet, hole_extent, within_profile};
 use crate::model::{Assembly, Board, Pad, Result, Side, Via, um};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -269,6 +269,59 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             bore: None,
         }))
         .chain(via_mask(board, side))
+}
+
+pub(crate) fn via_mask_issues(board: &Board, items: &[Item<'_>]) -> Vec<Issue> {
+    const MIN_WEB_UM: f64 = 100.0;
+    if !has_via_tenting(board) {
+        return Vec::new();
+    }
+    let nets: BTreeMap<_, _> = items
+        .iter()
+        .map(|item| (item.id.as_str(), item.net))
+        .collect();
+    let mut issues = Vec::new();
+    for side in [Side::Top, Side::Bottom] {
+        let openings: Vec<_> = mask(board, side).collect();
+        for (index, opening) in openings.iter().enumerate() {
+            if !opening.id.starts_with("via/") {
+                continue;
+            }
+            let net = nets[opening.id.as_str()].map(str::to_owned);
+            let mut add = |code, ids| {
+                issues.push(Issue {
+                    code,
+                    net: net.clone(),
+                    items: ids,
+                    at_um: Some(opening.shape.a),
+                    side: Some(side),
+                    layer: None,
+                    reason: None,
+                })
+            };
+            if let Some(bounds) = board.outline
+                && !within_profile(opening.shape, bounds, board.profile.as_ref())
+            {
+                add("via_mask_edge", vec![opening.id.clone()]);
+            }
+            for (other_index, other) in openings.iter().enumerate() {
+                if index == other_index
+                    || (other_index < index && other.id.starts_with("via/"))
+                    || !opening.shape.near(other.shape, MIN_WEB_UM)
+                {
+                    continue;
+                }
+                let gap = opening.shape.gap(other.shape);
+                let same_net = net.is_some()
+                    && net.as_deref() == nets.get(other.id.as_str()).copied().flatten();
+                // Copper on a common net can use a shared aperture.
+                if gap < MIN_WEB_UM - 1e-7 && !(same_net && gap <= 1e-7) {
+                    add("via_mask_web", vec![opening.id.clone(), other.id.clone()]);
+                }
+            }
+        }
+    }
+    issues
 }
 
 pub(crate) fn has_mask_settings(board: &Board) -> bool {

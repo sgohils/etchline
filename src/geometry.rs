@@ -667,6 +667,7 @@ pub(crate) fn check_snapshot(
     for reference in board.unplaced.keys() {
         add("unplaced_component", None, vec![reference.clone()]);
     }
+    issues.extend(crate::apertures::via_mask_issues(board, items));
     issues.extend(crate::silk::issues(board, artwork));
     issues.extend(crate::placement::courtyards(board).issues);
     issues
