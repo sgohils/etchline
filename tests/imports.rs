@@ -500,9 +500,10 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
     let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
     let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
     let source = format!(
-        "{}(zone (net 1) (net_name \"GND\") (layers \"F.Cu\") (priority 2)\n\
-            (connect_pads (yes (thermal_gap 0.3) (thermal_bridge_width 0.25)))\n\
-            (clearance 0.25) (polygon (pts (xy 1 1) (xy 30 1) (xy 30 22) (xy 1 22)))))",
+        "{}(zone (net 1) (net_name \"GND\") (layer \"F.Cu\") (priority 2)\n\
+            (connect_pads (clearance 0.25))\n\
+            (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.25))\n\
+            (polygon (pts (xy 1 1) (xy 30 1) (xy 30 22) (xy 1 22)))))",
         fixture.trim_end().strip_suffix(')').unwrap()
     );
     let input = dir.asset("zone.kicad_pcb", &source);
@@ -529,8 +530,8 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .any(|item| item.as_str().unwrap().contains("fill is recalculated"))
     );
     let inner_source = source.replace(
-        "(layers \"F.Cu\") (priority 2)",
-        "(layers \"In1.Cu\") (priority 2)",
+        "(layer \"F.Cu\") (priority 2)",
+        "(layer \"In1.Cu\") (priority 2)",
     );
     let inner_input = dir.asset("inner-zone.kicad_pcb", &inner_source);
     let unsupported = engine

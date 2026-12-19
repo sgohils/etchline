@@ -243,10 +243,14 @@ fn zone(
         .get(node)?
         .ok_or("KiCad copper zone must reference a declared net")?
         .to_owned();
-    let layer_names: Vec<_> = field(node, "layers")?[1..]
-        .iter()
-        .map(Expr::atom)
-        .collect::<Result<_>>()?;
+    let layer_names: Vec<_> = if let Some(layer) = node.field("layer") {
+        vec![atom(layer, 1)?]
+    } else {
+        field(node, "layers")?[1..]
+            .iter()
+            .map(Expr::atom)
+            .collect::<Result<_>>()?
+    };
     if layer_names.is_empty() {
         return Err("KiCad zone has no copper layers".into());
     }
@@ -287,28 +291,41 @@ fn zone(
         },
     );
     let connections = field(node, "connect_pads")?;
-    let connection_node = connections
-        .get(1)
-        .ok_or("KiCad zone has no explicit pad connection mode")?;
-    let connection = match connection_node.tag() {
-        Some("yes") => Connection::Thermal,
+    let connection_mode = connections.get(1).and_then(|value| {
+        value.atom().ok().or_else(|| {
+            value
+                .list()
+                .ok()
+                .and_then(|items| items.first()?.atom().ok())
+        })
+    });
+    match connection_mode {
         Some("no") => return Err("KiCad zone disables pad connections".into()),
+        Some("thru_hole_only") => {
+            return Err("KiCad mixed through-hole/SMD zone connections are unsupported".into());
+        }
+        Some("full" | "clearance") | None => {}
         Some(other) => {
             return Err(format!("KiCad pad connection mode {other} is unsupported").into());
         }
-        None => return Err("KiCad pad connection mode is malformed".into()),
-    };
+    }
+    let fill = field(node, "fill")?;
+    if fill.get(1).and_then(|entry| entry.atom().ok()) == Some("no") {
+        return Err("unfilled KiCad zones are unsupported".into());
+    }
     let dimensions = |name: &str| -> Result<i32> {
-        let value = connection_node
-            .field(name)
+        let value = fill
+            .iter()
+            .find(|entry| entry.tag() == Some(name))
             .ok_or_else(|| format!("KiCad thermal zone requires {name}"))?;
-        size(number(value, 1)?)
+        size(number(value.list()?, 1)?)
     };
     let thermal_gap = dimensions("thermal_gap")?;
     let spoke_width = dimensions("thermal_bridge_width")?;
-    let clearance_um = node
-        .field("clearance")
-        .map(|value| size(number(value, 1)?))
+    let clearance_um = connections
+        .iter()
+        .find(|entry| entry.tag() == Some("clearance"))
+        .map(|value| -> Result<i32> { size(number(value.list()?, 1)?) })
         .transpose()?;
     let priority = node
         .field("priority")
@@ -330,7 +347,7 @@ fn zone(
                 polygon: Some(polygon.points().to_vec()),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
-                connection,
+                connection: Connection::Thermal,
                 thermal_gap: Some(thermal_gap),
                 spoke_width: Some(spoke_width),
                 thermal_spokes: None,
