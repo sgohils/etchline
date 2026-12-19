@@ -95,6 +95,50 @@ fn straight_polygon_profile_with_cutouts_exports_deterministically() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[test]
+fn native_board_arcs_export_as_deterministic_tessellated_step_profiles() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-arc-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let project = root.join("board.etch");
+    let engine = Engine::new(&project, Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"board_profile","outer_segments":[
+                {"type":"arc","start":[0,5],"mid":[5,0],"end":[10,5]},
+                {"type":"line","start":[10,5],"end":[10,10]},
+                {"type":"line","start":[10,10],"end":[0,10]},
+                {"type":"line","start":[0,10],"end":[0,5]}
+            ]}]}),
+        )
+        .unwrap();
+    let export = || {
+        engine
+            .call(
+                "export",
+                json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+            )
+            .unwrap()
+    };
+    let first = export();
+    assert_eq!(first["tessellated_board_arcs"]["count"], 1);
+    assert_eq!(first["tessellated_board_arcs"]["tolerance_um"], 10.0);
+    let first_bytes = fs::read(first["step"].as_str().unwrap()).unwrap();
+    assert!(String::from_utf8_lossy(&first_bytes).contains("MANIFOLD_SOLID_BREP('Board'"));
+    assert_eq!(
+        fs::read(export()["step"].as_str().unwrap()).unwrap(),
+        first_bytes
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
 fn component_envelope_fixture(label: &str) -> (std::path::PathBuf, Engine, Value) {
     let root = std::env::temp_dir().join(format!(
         "etchline-step-components-{label}-{}-{}",

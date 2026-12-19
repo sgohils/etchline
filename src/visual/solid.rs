@@ -48,14 +48,6 @@ impl Format {
         path: &Path,
         catalogs: &[Catalog],
     ) -> Result<Value> {
-        if matches!(self, Self::Step)
-            && board
-                .profile
-                .as_ref()
-                .is_some_and(crate::profile::Profile::has_arcs)
-        {
-            return Err("experimental STEP does not support native board-edge arcs".into());
-        }
         let (mut scene, frame) = scene::build(board, board_only, false, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         let half = scene::board_half_m(board);
@@ -67,6 +59,15 @@ impl Format {
         }
         validate_board(&scene.meshes[0].triangles)?;
         let mut reply = json!({"revision":revision, self.extension():path});
+        if matches!(self, Self::Step)
+            && let Some(profile) = &board.profile
+            && profile.has_arcs()
+        {
+            reply["tessellated_board_arcs"] = json!({
+                "count": profile.arc_count(),
+                "tolerance_um": crate::profile::ARC_TOLERANCE_UM,
+            });
+        }
         for (key, entries) in [
             ("approximate_component_bodies", &scene.approximate),
             ("exact_component_models", &scene.exact),
