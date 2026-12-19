@@ -759,6 +759,60 @@ fn manual_copper_uses_the_stricter_clearance_and_preserves_board_minima() {
 }
 
 #[test]
+fn rectangular_keepout_preserves_clearance_and_hatch_in_historical_exports() {
+    let run = Run::new("rectangle-keepout");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (applied, _) = session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[10,10]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Test land","source":"Etchline fixture",
+                "pads":{"1":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,2],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[8,8],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+            {"op":"track","id":"crossing","net":"GND","side":"bottom","from":[2,5],"to":[8,5],"width":0.2},
+            {"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[10,10],"connection":"solid"}
+        ]}),
+    );
+    assert_eq!(applied["revision"], 1);
+    let edits = run.dir.join("keepout.json");
+    fs::write(
+        &edits,
+        br#"[{"op":"keepout","id":"clear","min":[4,4],"max":[6,6]}]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        cli(BIN, "apply", &project, &["1", edits.to_str().unwrap()])["revision"],
+        2
+    );
+
+    let (_, before, _, _) = preview_and_fab(&mut session, 1, Side::Top, false);
+    let (_, after, png, board) = preview_and_fab(&mut session, 2, Side::Top, false);
+    assert!(gerber_at(&before.regions, 4400., 4500.));
+    assert!(!gerber_at(&after.regions, 4400., 4500.));
+    assert!(!gerber_at(&after.regions, 3900., 4500.));
+    assert!(gerber_at(&after.regions, 3800., 4500.));
+    assert_eq!(
+        pixel(&png, &board, Side::Top, [4400, 4500]),
+        [149, 100, 101]
+    );
+    let (inspection, _) = session.tool("inspect", json!({"revision":2}));
+    assert!(
+        report(&inspection)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "keepout" && issue["items"] == json!(["track/crossing", "clear"])
+            })
+    );
+    session.close();
+}
+
+#[test]
 fn point_contact_between_islands_does_not_connect_ground_pads() {
     use etchline::{model::edit, parts};
     let mut board = Board::default();
