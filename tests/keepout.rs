@@ -216,6 +216,20 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
 }
 
 #[test]
+fn circular_mechanical_holes_check_keepouts_at_the_offset_drill_center() {
+    let board = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[10,10]},
+            {"op":"keepout","id":"no-drill","min":[3,3],"max":[5,5]},
+            {"op":"hole","id":"offset-hole","at":[2,4],"diameter":1,"drill_offset":[1.5,0]}
+        ]"#,
+    );
+    assert!(geometry::check(&board).iter().any(|issue| {
+        issue.code == "keepout" && issue.items == ["hole/offset-hole", "no-drill"]
+    }));
+}
+
+#[test]
 fn polygon_keepout_routes_around_concave_outline() {
     let mut board = board(
         r#"[

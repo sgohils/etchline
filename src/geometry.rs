@@ -609,11 +609,9 @@ pub(crate) fn check_snapshot(
         {
             add("board_edge", None, vec![id.clone()]);
         }
-        if hole.slot.is_some() {
-            for (name, keepout) in &board.keepouts {
-                if intersects_keepout(extent, keepout) {
-                    add("keepout", None, vec![id.clone(), name.clone()]);
-                }
+        for (name, keepout) in &board.keepouts {
+            if intersects_keepout(extent, keepout) {
+                add("keepout", None, vec![id.clone(), name.clone()]);
             }
         }
         if hole.diameter < MIN_DRILL {
