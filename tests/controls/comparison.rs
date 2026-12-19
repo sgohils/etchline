@@ -105,7 +105,7 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
         &mut session,
         1,
         json!([
-            {"op":"footprint","id":"DIFFPAD","revision":1,"description":"Diff pad","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.5}}},
+            {"op":"footprint","id":"DIFFPAD","revision":1,"description":"Diff pad","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.5,"drill":0.2,"drill_offset":[0.1,0.05]}}},
             {"op":"place","id":"NEW","part":"DIFFPAD","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
             {"op":"connect","net":"POWER","pads":["NEW.1"]},
             {"op":"track","id":"added","net":"POWER","side":"top",
@@ -119,6 +119,7 @@ fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
     let svg = fs::read_to_string(path(&first, "copper_diff_svg")).unwrap();
     assert!(svg.contains("data-state=\"added\" data-item=\"track/added\""));
     assert!(svg.contains("data-state=\"added\" data-item=\"pad/NEW.1\""));
+    assert!(svg.contains("data-drill-offset-um=\"100,50\""));
     assert!(svg.contains("#48d597"));
     let detail = report::read(first.clone());
     assert_eq!(detail["copper_diff"]["layer"], "top");

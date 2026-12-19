@@ -38,7 +38,7 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
         let c = item.copper;
         let [x, y] = at(c.a);
         let stable_id = if item.id.contains('/') {
-            item.id
+            item.id.clone()
         } else {
             format!("pad/{}", item.id)
         };
@@ -63,6 +63,31 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
                 r#"<line x1="{x}" y1="{y}" x2="{bx}" y2="{by}" stroke-width="{}" stroke-linecap="round"/>"#,
                 mm(c.radius * 2.0)
             )?;
+        }
+        if let Some(bore) = item.bore() {
+            let [hole_x, hole_y] = at(bore.a);
+            if bore.a == bore.b {
+                write!(
+                    svg,
+                    r##"<circle cx="{hole_x}" cy="{hole_y}" r="{}" fill="#f5f4ec" stroke="currentColor" stroke-width="0.04""##,
+                    mm(bore.radius)
+                )?;
+                if let Some(offset) = item.drill_offset {
+                    write!(
+                        svg,
+                        r#" data-drill-offset-um="{},{}""#,
+                        offset[0], offset[1]
+                    )?;
+                }
+                svg.push_str("/>");
+            } else {
+                let [hole_bx, hole_by] = at(bore.b);
+                write!(
+                    svg,
+                    r#"<line x1="{hole_x}" y1="{hole_y}" x2="{hole_bx}" y2="{hole_by}" stroke="currentColor" stroke-width="{}" stroke-linecap="round"/>"#,
+                    mm(bore.radius * 2.0)
+                )?;
+            }
         }
         marks.insert(
             id,
