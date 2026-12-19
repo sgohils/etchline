@@ -1,11 +1,81 @@
+#[path = "support/mcp.rs"]
+mod mcp;
 #[path = "support/glb.rs"]
 mod reader;
 
 use etchline::engine::Engine;
 use reader::Glb;
 use serde_json::{Value, json};
+use std::io::Read;
 use std::path::Path;
 use std::process::Command;
+
+#[test]
+fn legacy_project_exports_two_copper_layers_and_1_6_mm_substrate() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-legacy-stack-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("legacy.etch");
+    // These are the original format-1 fields. Keep this independent of current serialization.
+    let legacy = br#"{
+        "format": 1,
+        "head": 0,
+        "revisions": [{
+            "parent": null,
+            "board": {
+                "outline": {"min": [1000, 2000], "max": [11000, 10000]},
+                "keepouts": {}, "custom": {}, "components": {}, "nets": {}, "tracks": {}, "vias": {}
+            }
+        }],
+        "checkpoints": {}
+    }"#;
+    std::fs::write(&project, legacy).unwrap();
+    let artifacts = directory.join("outputs");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &artifacts, None);
+    let (output, _) = session.tool("export", json!({"format":"glb","revision":0}));
+    let glb = Glb::open(Path::new(output["glb"].as_str().unwrap()));
+    glb.bounds_mm("Board", [0.0, -0.8, 0.0], [10.0, 0.8, 8.0]);
+    session.close();
+
+    let fabrication = Command::new(bin)
+        .args([
+            "export",
+            project.to_str().unwrap(),
+            "0",
+            artifacts.to_str().unwrap(),
+            "--fab",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        fabrication.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fabrication.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&fabrication.stdout).unwrap();
+    let file = std::fs::File::open(reply["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut copper: Vec<_> = archive
+        .file_names()
+        .filter(|name| name.starts_with("copper-"))
+        .map(str::to_owned)
+        .collect();
+    copper.sort_unstable();
+    assert_eq!(copper, ["copper-bottom.gbr", "copper-top.gbr"]);
+    for (name, function) in copper.iter().zip(["Copper,L2,Bot", "Copper,L1,Top"]) {
+        let mut layer = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut layer)
+            .unwrap();
+        assert!(layer.contains(&format!("%TF.FileFunction,{function}*%")));
+    }
+    assert_eq!(std::fs::read(&project).unwrap(), legacy);
+    drop(archive);
+    std::fs::remove_dir_all(directory).unwrap();
+}
 
 #[test]
 fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
