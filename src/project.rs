@@ -157,6 +157,9 @@ impl Project {
             entry
                 .board
                 .check_track_layers(&entry.board.inner_copper_layers)?;
+            entry
+                .board
+                .check_via_spans(&entry.board.inner_copper_layers)?;
             for hole in entry.board.holes.values() {
                 hole.validate_slot()?;
             }

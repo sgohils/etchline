@@ -337,11 +337,37 @@ pub struct Track {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViaSpan {
+    pub from: String,
+    pub to: String,
+}
+
+impl ViaSpan {
+    pub(crate) fn indices(&self, inner: &[String]) -> Result<(usize, usize)> {
+        let index = |name: &str| match name {
+            "top" => Some(0),
+            "bottom" => Some(inner.len() + 1),
+            _ => inner.iter().position(|item| item == name).map(|i| i + 1),
+        };
+        let from =
+            index(&self.from).ok_or_else(|| format!("unknown via span layer {}", self.from))?;
+        let to = index(&self.to).ok_or_else(|| format!("unknown via span layer {}", self.to))?;
+        if from >= to {
+            return Err("via span must run from an earlier to a later copper layer".into());
+        }
+        Ok((from, to))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Via {
     pub at: Point,
     pub diameter: i32,
     pub drill: i32,
     pub net: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<ViaSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -432,6 +458,16 @@ impl Board {
             id(name)?;
             if !names.insert(name.to_ascii_lowercase()) {
                 return Err(format!("duplicate or reserved copper layer name {name}").into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_via_spans(&self, inner: &[String]) -> Result<()> {
+        for (id, via) in &self.vias {
+            if let Some(span) = &via.span {
+                span.indices(inner)
+                    .map_err(|error| format!("via/{id}: {error}"))?;
             }
         }
         Ok(())
@@ -662,6 +698,7 @@ pub enum Edit {
         at: [f64; 2],
         diameter: f64,
         drill: f64,
+        span: Option<ViaSpan>,
     },
     SilkLine {
         id: String,
@@ -946,6 +983,7 @@ pub(crate) fn edit_with_report(
         Edit::SetCopperLayers { inner } => {
             Board::validate_copper_layers(&inner)?;
             board.check_track_layers(&inner)?;
+            board.check_via_spans(&inner)?;
             board.inner_copper_layers = inner;
         }
         Edit::SetBoardThickness { thickness_mm } => {
@@ -1368,8 +1406,13 @@ pub(crate) fn edit_with_report(
             at,
             diameter,
             drill,
+            span,
         } => {
             board.require_net(&net)?;
+            if let Some(span) = &span {
+                span.indices(&board.inner_copper_layers)?;
+            }
+            let span = span.filter(|span| span.from != "top" || span.to != "bottom");
             if board.locked_copper.contains(&format!("via/{id}")) {
                 return Err(format!("unlock via/{id} before replacing it").into());
             }
@@ -1382,6 +1425,7 @@ pub(crate) fn edit_with_report(
                     diameter: size(diameter)?,
                     drill: size(drill)?,
                     net,
+                    span,
                 },
             )?;
         }

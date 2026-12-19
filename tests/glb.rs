@@ -628,3 +628,125 @@ fn through_vias_and_pads_connect_inner_layers_of_a_multilayer_board() {
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn partial_vias_connect_and_project_only_their_declared_layers() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-partial-via-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    let batch = directory.join("vias.json");
+    let edits = json!([
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"footprint","id":"terminal","revision":1,"description":"Terminal","source":"Test fixture",
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"A","part":"terminal","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"terminal","library_revision":1,"at":[16,6],"rotation":0,"side":"bottom"},
+        {"op":"connect","net":"N","pads":["A.1","B.1"]},
+        {"op":"track","id":"entry","net":"N","side":"top","from":[4,6],"to":[8,6],"width":0.2},
+        {"op":"inner_track","id":"signal-bridge","net":"N","layer":"signal","from":[8,6],"to":[12,6],"width":0.2},
+        {"op":"inner_track","id":"plane-bridge","net":"N","layer":"plane","from":[12,6],"to":[16,6],"width":0.2},
+        {"op":"via","id":"blind","net":"N","at":[8,6],"diameter":0.6,"drill":0.3,
+            "span":{"from":"top","to":"signal"}},
+        {"op":"via","id":"buried","net":"N","at":[12,6],"diameter":0.6,"drill":0.3,
+            "span":{"from":"signal","to":"plane"}}
+    ]);
+    std::fs::write(&batch, edits.to_string()).unwrap();
+    let output = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let inspect = |session: &mut mcp::Session, revision| {
+        session
+            .tool(
+                "inspect",
+                json!({"revision":revision,"view":"ratsnest","net":"N"}),
+            )
+            .0
+    };
+    assert_eq!(inspect(&mut session, 1)["connections"], 1);
+    let copper = session
+        .tool("inspect", json!({"revision":1,"view":"copper"}))
+        .0;
+    let report = std::fs::File::open(copper["report"].as_str().unwrap()).unwrap();
+    let report: Value = serde_json::from_reader(report).unwrap();
+    for (id, layers) in [
+        ("via/blind", json!(["top", "signal"])),
+        ("via/buried", json!(["signal", "plane"])),
+    ] {
+        assert!(
+            report["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| { item["id"] == id && item["layers"] == layers })
+        );
+    }
+    for (selection, has_blind, has_buried) in [
+        (json!({"side":"top"}), true, false),
+        (json!({"inner_layer":"signal"}), true, true),
+        (json!({"inner_layer":"plane"}), false, true),
+        (json!({"side":"bottom"}), false, false),
+    ] {
+        let mut request = json!({"revision":1,"format":"svg"});
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(selection.as_object().unwrap().clone());
+        let (reply, _) = session.tool("export", request);
+        let svg = std::fs::read_to_string(reply["svg"].as_str().unwrap()).unwrap();
+        assert_eq!(svg.contains(r#"data-item="via/blind""#), has_blind);
+        assert_eq!(svg.contains(r#"data-item="via/buried""#), has_buried);
+    }
+    for format in ["fab", "glb"] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({
+                "name":"export","arguments":{"revision":1,"format":format}
+            }),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(
+            reply.to_string().contains("blind or buried vias"),
+            "{reply}"
+        );
+    }
+    let before = std::fs::read(&project).unwrap();
+    for edit in [
+        json!({"op":"set_copper_layers","inner":["plane","signal"]}),
+        json!({"op":"via","id":"bad","net":"N","at":[14,10],"diameter":0.6,"drill":0.3,
+            "span":{"from":"top","to":"missing"}}),
+        json!({"op":"via","id":"bad","net":"N","at":[14,10],"diameter":0.6,"drill":0.3,
+            "span":{"from":"top","to":"top"}}),
+    ] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({
+                "name":"apply","arguments":{"revision":1,"edits":[edit]}
+            }),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(std::fs::read(&project).unwrap(), before);
+    }
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"via","id":"exit","net":"N","at":[16,6],"diameter":0.6,"drill":0.3,
+                "span":{"from":"plane","to":"bottom"}}
+        ]}),
+    );
+    assert_eq!(inspect(&mut session, 2)["connections"], 0);
+    assert_eq!(inspect(&mut session, 1)["connections"], 1);
+    std::fs::remove_dir_all(directory).unwrap();
+}

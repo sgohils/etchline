@@ -1,4 +1,4 @@
-use crate::geometry::{Copper, Item};
+use crate::geometry::{Copper, CopperLayer, Item, LayerSet};
 use crate::model::{Board, Point, Rect, Side};
 use crate::silk::{self, Marking};
 
@@ -33,6 +33,15 @@ impl View {
 
     pub(crate) fn includes(self, side: Side) -> bool {
         self.inner.is_none() && self.side.is_none_or(|selected| selected == side)
+    }
+
+    pub(crate) fn includes_layers(self, layers: LayerSet) -> bool {
+        if let Some(index) = self.inner {
+            return layers.includes(CopperLayer::Inner(index));
+        }
+        [Side::Top, Side::Bottom]
+            .into_iter()
+            .any(|side| self.includes(side) && layers.includes_face(side))
     }
 
     pub(crate) fn silk_color(self, side: Side) -> Color {

@@ -4,17 +4,30 @@ use crate::model::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CopperLayer {
     Top,
-    Bottom,
     Inner(usize),
+    Bottom,
+}
+
+impl CopperLayer {
+    pub(crate) fn at(index: usize, count: usize) -> Self {
+        if index == 0 {
+            Self::Top
+        } else if index + 1 == count {
+            Self::Bottom
+        } else {
+            Self::Inner(index - 1)
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LayerSet {
     All,
     Single(CopperLayer),
+    Span { from: CopperLayer, to: CopperLayer },
 }
 
 impl LayerSet {
@@ -27,22 +40,32 @@ impl LayerSet {
 
     pub fn face(self) -> Option<Side> {
         match self {
-            Self::All | Self::Single(CopperLayer::Inner(_)) => None,
+            Self::All | Self::Span { .. } | Self::Single(CopperLayer::Inner(_)) => None,
             Self::Single(CopperLayer::Top) => Some(Side::Top),
             Self::Single(CopperLayer::Bottom) => Some(Side::Bottom),
         }
     }
 
     pub fn includes(self, layer: CopperLayer) -> bool {
-        self == Self::All || self == Self::Single(layer)
+        self.intersects(Self::Single(layer))
     }
 
     pub fn includes_face(self, side: Side) -> bool {
-        self == Self::All || self == Self::on_face(side)
+        self.intersects(Self::on_face(side))
     }
 
     fn intersects(self, other: Self) -> bool {
-        self == Self::All || other == Self::All || self == other
+        let (start, end) = self.bounds();
+        let (other_start, other_end) = other.bounds();
+        start <= other_end && other_start <= end
+    }
+
+    fn bounds(self) -> (CopperLayer, CopperLayer) {
+        match self {
+            Self::All => (CopperLayer::Top, CopperLayer::Bottom),
+            Self::Single(layer) => (layer, layer),
+            Self::Span { from, to } => (from, to),
+        }
     }
 }
 
@@ -133,7 +156,7 @@ impl Item<'_> {
                 a: self.copper.a,
                 b: self.copper.a,
                 radius: f64::from(width) / 2.0,
-                layers: LayerSet::All,
+                layers: self.copper.layers,
             })
         })
     }
@@ -208,7 +231,16 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             a: via.at,
             b: via.at,
             radius: f64::from(via.diameter) / 2.0,
-            layers: LayerSet::All,
+            layers: via.span.as_ref().map_or(LayerSet::All, |span| {
+                let count = board.inner_copper_layers.len() + 2;
+                let (from, to) = span
+                    .indices(&board.inner_copper_layers)
+                    .expect("validated via span");
+                LayerSet::Span {
+                    from: CopperLayer::at(from, count),
+                    to: CopperLayer::at(to, count),
+                }
+            }),
         },
         drill: Some(via.drill),
         slot: None,
@@ -588,6 +620,7 @@ pub(crate) fn check_snapshot(
                 }
             }
             if let (Some(a), Some(b)) = (bore, second.bore())
+                && a.layers_overlap(b)
                 && a.near(b, CLEARANCE)
                 && a.gap(b) < CLEARANCE - 1e-7
             {

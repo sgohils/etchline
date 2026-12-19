@@ -865,7 +865,14 @@ impl Engine {
                 if let crate::geometry::LayerSet::Single(crate::geometry::CopperLayer::Inner(index)) = item.copper.layers {
                     report["layer"] = json!(board.inner_copper_layers[index]);
                 } else if item.id.starts_with("via/") && !board.inner_copper_layers.is_empty() {
-                    report["layers"] = json!(board.copper_layer_names().collect::<Vec<_>>());
+                    let count = board.inner_copper_layers.len() + 2;
+                    let layers: Vec<_> = board.copper_layer_names()
+                        .enumerate()
+                        .filter_map(|(index, name)| item.copper.layers
+                            .includes(crate::geometry::CopperLayer::at(index, count))
+                            .then_some(name))
+                        .collect();
+                    report["layers"] = json!(layers);
                 }
                 report
             })

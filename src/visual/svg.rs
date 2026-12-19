@@ -291,7 +291,10 @@ pub(crate) fn save(
         r#"<g id="drills" fill="{}">"#,
         preview::hex(preview::DRILL)
     )?;
-    for drill in drills(board, &items) {
+    for drill in drills(board, &items)
+        .into_iter()
+        .filter(|drill| view.includes_layers(drill.shape.layers))
+    {
         let [x, y] = at(drill.shape.a);
         let radius = mm(f64::from(drill.diameter) / 2.0);
         let id = escape(&drill.id);

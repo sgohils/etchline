@@ -65,6 +65,9 @@ pub(super) fn build(
     board_only: bool,
     catalogs: &[Catalog],
 ) -> Result<(Scene, Frame)> {
+    if board.vias.values().any(|via| via.span.is_some()) {
+        return Err("3D export does not yet support blind or buried vias".into());
+    }
     let frame = Frame::new(board)?;
     let half = board_half_m(board);
     let [width, depth] = frame.size().map(|um| metres(f64::from(um)));

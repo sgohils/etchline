@@ -137,8 +137,9 @@ fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
     item.net == Some(&config.net) && !item.id.contains('/')
 }
 
-fn bore(item: &Item<'_>) -> Option<Copper> {
+fn bore(config: &Pour, item: &Item<'_>) -> Option<Copper> {
     item.bore()
+        .filter(|hole| hole.layers.includes_face(config.layer))
 }
 
 fn rules<'a>(
@@ -161,7 +162,12 @@ fn rules<'a>(
                     )
                 }),
         )
-        .chain(items.iter().filter_map(bore).map(|hole| (hole, 0.0)))
+        .chain(
+            items
+                .iter()
+                .filter_map(|item| bore(config, item))
+                .map(|hole| (hole, 0.0)),
+        )
 }
 
 fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
@@ -346,7 +352,7 @@ fn compute(
         .map(|path| (None, Obstacle::new(path)))
         .collect();
     hard.extend(items.iter().enumerate().filter_map(|(i, item)| {
-        bore(item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
+        bore(config, item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
     if let Some(profile) = &board.profile {
         let clearance = profile.with_tessellation_margin(EDGE);

@@ -218,6 +218,7 @@ fn routed(board: &mut Board, nets: &Nets, node: &Expr, index: usize) -> Result<(
                 at: xy(field(node, "at")?)?,
                 diameter: number(field(node, "size")?, 1)?,
                 drill: number(field(node, "drill")?, 1)?,
+                span: None,
             },
             format!("via/{name}"),
         )

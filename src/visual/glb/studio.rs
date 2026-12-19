@@ -276,6 +276,9 @@ pub(crate) fn save(
     catalogs: &[Catalog],
     settings: &Settings,
 ) -> Result<Value> {
+    if board.vias.values().any(|via| via.span.is_some()) {
+        return Err("3D export does not yet support blind or buried vias".into());
+    }
     let start = Instant::now();
     let thickness = settings
         .board_thickness_mm

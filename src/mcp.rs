@@ -172,7 +172,8 @@ fn full_tools() -> Value {
         edit("add_rounded_cutout",json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}), &["center","width"]),
         edit("board_slot",json!({"id":name,"slot":slot}), &["id","slot"]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
-        edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
+        edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension,
+            "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
@@ -416,7 +417,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "stackup" => json!({
             "inspect":{"view":"stackup"},
             "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4},{"op":"set_copper_layers","inner":["plane-gnd","plane-power"]}]},
-            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports. Copper order starts at top, lists the named inner layers in request order, and ends at bottom. Use inner_track for straight manual traces on a named inner layer. Use inner_layer to select an inner-layer SVG or PNG preview. Fabrication outputs use the configured copper order. Automatic routing and KiCad board export currently require two layers."
+            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports. Copper order starts at top, lists the named inner layers in request order, and ends at bottom. Use inner_track for straight manual traces on a named inner layer. Use inner_layer to select an inner-layer SVG or PNG preview. Vias default to through holes. A via span from an earlier layer to a later layer limits connectivity to that inclusive interval. Fabrication and 3D exports reject blind and buried vias. Fabrication outputs use the configured copper order. Automatic routing and KiCad board export currently require two layers."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",

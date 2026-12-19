@@ -319,7 +319,11 @@ fn render_face(
             canvas.shape(item.copper, preview::copper(item, Side::Top));
         }
     }
-    for (item, bore) in items.iter().filter_map(|item| Some((item, item.bore()?))) {
+    for (item, bore) in items.iter().filter_map(|item| {
+        item.bore()
+            .filter(|hole| view.includes_layers(hole.layers))
+            .map(|hole| (item, hole))
+    }) {
         if inner.is_none() {
             canvas.shape(item.copper, preview::copper(item, Side::Top));
         }

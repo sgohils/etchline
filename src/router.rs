@@ -452,6 +452,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                         net: net.into(),
                         diameter,
                         drill,
+                        span: None,
                     },
                 );
             }
