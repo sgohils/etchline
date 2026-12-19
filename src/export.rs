@@ -277,8 +277,10 @@ fn render_face(
             for x in left.max(x0)..=right.min(x1) {
                 if (x + y).rem_euclid(10) < 2
                     && match keepout {
-                        crate::model::Keepout::Rectangle(_) => true,
-                        crate::model::Keepout::Polygon(polygon) => {
+                        crate::model::Keepout::Rectangle(_)
+                        | crate::model::Keepout::RestrictedRectangle { .. } => true,
+                        crate::model::Keepout::Polygon(polygon)
+                        | crate::model::Keepout::RestrictedPolygon { polygon, .. } => {
                             canvas.contains(polygon.points(), x, y)
                         }
                     }

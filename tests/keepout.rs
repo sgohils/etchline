@@ -3,7 +3,9 @@
 mod mcp;
 
 use etchline::geometry::{self, Copper};
-use etchline::model::{Board, Edit, Keepout, Point, Polygon, Side, Track, edit};
+use etchline::model::{
+    Board, Edit, Keepout, KeepoutRestrictions, Point, Polygon, Side, Track, edit,
+};
 use etchline::project::Project;
 use etchline::{parts, pour};
 use serde_json::{Value, json};
@@ -144,6 +146,63 @@ fn polygon_keepouts_validate_and_store_native_micrometers() {
     assert_eq!(keepout.bounds().max, [8000, 8000]);
     assert!(keepout.contains([5000, 3000]));
     assert!(!keepout.contains([7000, 5000]));
+}
+
+#[test]
+fn keepout_restrictions_keep_legacy_serialization_and_round_trip_nondefaults() {
+    for (source, expected) in [
+        (
+            json!({"min":[1000,1000],"max":[3000,3000]}),
+            json!({"min":[1000,1000],"max":[3000,3000]}),
+        ),
+        (
+            json!({"polygon":[[0,0],[4000,0],[4000,3000],[0,3000]]}),
+            json!({"polygon":[[0,0],[4000,0],[4000,3000],[0,3000]]}),
+        ),
+    ] {
+        let keepout: Keepout = serde_json::from_value(source).unwrap();
+        assert!(keepout.restrictions().is_default());
+        assert_eq!(serde_json::to_value(&keepout).unwrap(), expected);
+    }
+
+    let restricted: Keepout = serde_json::from_value(json!({
+        "min":[1000,1000],"max":[3000,3000],
+        "restrictions":{"tracks":false,"vias":true,"pads":false,"pours":true,"components":false}
+    }))
+    .unwrap();
+    let encoded = serde_json::to_value(&restricted).unwrap();
+    assert_eq!(
+        encoded["restrictions"],
+        json!({"tracks":false,"vias":true,"pads":false,"pours":true,"components":false})
+    );
+    let decoded: Keepout = serde_json::from_value(encoded).unwrap();
+    assert_eq!(decoded, restricted);
+    assert_eq!(
+        restricted.restrictions(),
+        &KeepoutRestrictions {
+            tracks: false,
+            vias: true,
+            pads: false,
+            pours: true,
+            components: false,
+        }
+    );
+}
+
+#[test]
+fn keepout_deserialization_rejects_null_mixed_and_unknown_fields() {
+    for malformed in [
+        json!({"min":null,"max":[3000,3000]}),
+        json!({"min":[1000,1000],"max":[3000,3000],"polygon":[[0,0],[1,0],[1,1]]}),
+        json!({"polygon":[[0,0],[4000,0],[4000,3000],[0,3000]],"restrictions":null}),
+        json!({"polygon":[[0,0],[4000,0],[4000,3000],[0,3000]],"restrictions":{"tracks":false,"bogus":true}}),
+        json!({"min":[1000,1000],"max":[3000,3000],"extra":true}),
+    ] {
+        assert!(
+            serde_json::from_value::<Keepout>(malformed.clone()).is_err(),
+            "{malformed}"
+        );
+    }
 }
 
 #[test]

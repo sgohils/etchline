@@ -392,8 +392,12 @@ pub fn within(copper: Copper, rect: Rect) -> bool {
 
 pub fn intersects_keepout(copper: &Copper, keepout: &Keepout) -> bool {
     match keepout {
-        Keepout::Rectangle(rect) => intersects_rectangle_keepout(copper, *rect),
-        Keepout::Polygon(polygon) => intersects_polygon_keepout(copper, polygon.points()),
+        Keepout::Rectangle(rect) | Keepout::RestrictedRectangle { rect, .. } => {
+            intersects_rectangle_keepout(copper, *rect)
+        }
+        Keepout::Polygon(polygon) | Keepout::RestrictedPolygon { polygon, .. } => {
+            intersects_polygon_keepout(copper, polygon.points())
+        }
     }
 }
 

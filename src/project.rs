@@ -14,6 +14,7 @@ const INNER_COPPER_POUR_FORMAT: u32 = 4;
 const POLYGONAL_POUR_CUTOUT_FORMAT: u32 = 5;
 const PASTE_APERTURE_WEB_FORMAT: u32 = 6;
 const HIERARCHICAL_NET_BINDING_FORMAT: u32 = 7;
+const SCOPED_KEEPOUT_FORMAT: u32 = 8;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
@@ -84,6 +85,10 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
+        let has_scoped_keepouts = board
+            .keepouts
+            .values()
+            .any(|keepout| !keepout.restrictions().is_default());
         let has_paste_aperture_web = board.dfm_rules.minimum_paste_web_um.is_some();
         let has_net_bindings = board.schematic.has_bindings();
         let has_pour_cutouts = board
@@ -96,7 +101,9 @@ impl Project {
             .iter()
             .chain(board.pours.values())
             .any(|pour| pour.inner_layer_name.is_some());
-        if self.format >= HIERARCHICAL_NET_BINDING_FORMAT || has_net_bindings {
+        if self.format >= SCOPED_KEEPOUT_FORMAT || has_scoped_keepouts {
+            self.format = SCOPED_KEEPOUT_FORMAT;
+        } else if self.format >= HIERARCHICAL_NET_BINDING_FORMAT || has_net_bindings {
             self.format = HIERARCHICAL_NET_BINDING_FORMAT;
         } else if self.format >= PASTE_APERTURE_WEB_FORMAT || has_paste_aperture_web {
             self.format = PASTE_APERTURE_WEB_FORMAT;
@@ -173,7 +180,16 @@ impl Project {
             .revisions
             .iter()
             .any(|entry| entry.board.schematic.has_bindings());
-        selected.format = if has_net_bindings {
+        let has_scoped_keepouts = selected.revisions.iter().any(|entry| {
+            entry
+                .board
+                .keepouts
+                .values()
+                .any(|keepout| !keepout.restrictions().is_default())
+        });
+        selected.format = if has_scoped_keepouts {
+            SCOPED_KEEPOUT_FORMAT
+        } else if has_net_bindings {
             HIERARCHICAL_NET_BINDING_FORMAT
         } else if has_paste_aperture_web {
             PASTE_APERTURE_WEB_FORMAT
@@ -223,6 +239,7 @@ impl Project {
                 | POLYGONAL_POUR_CUTOUT_FORMAT
                 | PASTE_APERTURE_WEB_FORMAT
                 | HIERARCHICAL_NET_BINDING_FORMAT
+                | SCOPED_KEEPOUT_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -275,6 +292,17 @@ impl Project {
                 .any(|entry| entry.board.schematic.has_bindings())
         {
             return Err("saved project format does not support hierarchical net bindings".into());
+        }
+        if project.format < SCOPED_KEEPOUT_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .keepouts
+                    .values()
+                    .any(|keepout| !keepout.restrictions().is_default())
+            })
+        {
+            return Err("scoped keepout restrictions require Etchline project format 8".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
@@ -455,6 +483,7 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Keepout, KeepoutRestrictions, Rect};
 
     #[test]
     fn selected_revision_uses_its_paste_web_project_format() {
@@ -469,6 +498,72 @@ mod tests {
             PASTE_APERTURE_WEB_FORMAT
         );
         assert_eq!(project.selected(0).unwrap().format, TWO_LAYER_FORMAT);
+    }
+
+    #[test]
+    fn scoped_keepouts_require_format_eight_and_history_selects_compatible_format() {
+        let mut project = Project::default();
+        let mut legacy_board = Board::default();
+        legacy_board.keepouts.insert(
+            "legacy".into(),
+            Keepout::Rectangle(Rect {
+                min: [1000, 1000],
+                max: [3000, 3000],
+            }),
+        );
+        project.append(legacy_board, Some(0));
+        assert_eq!(project.format, TWO_LAYER_FORMAT);
+
+        let mut scoped_board = project.board(1).unwrap().clone();
+        scoped_board.keepouts.insert(
+            "tracks_only".into(),
+            Keepout::RestrictedRectangle {
+                rect: Rect {
+                    min: [5000, 5000],
+                    max: [7000, 7000],
+                },
+                restrictions: KeepoutRestrictions {
+                    tracks: true,
+                    vias: false,
+                    pads: false,
+                    pours: false,
+                    components: false,
+                },
+            },
+        );
+        project.append(scoped_board, Some(1));
+        assert_eq!(project.format, SCOPED_KEEPOUT_FORMAT);
+        assert_eq!(project.selected(2).unwrap().format, SCOPED_KEEPOUT_FORMAT);
+        assert_eq!(project.selected(1).unwrap().format, TWO_LAYER_FORMAT);
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-scoped-keepout-format-{}.etch",
+            std::process::id()
+        ));
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        assert_eq!(Project::read(&path).unwrap().format, SCOPED_KEEPOUT_FORMAT);
+
+        let mut old_format: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        old_format["format"] = serde_json::json!(HIERARCHICAL_NET_BINDING_FORMAT);
+        fs::write(&path, serde_json::to_vec(&old_format).unwrap()).unwrap();
+        assert!(
+            Project::read(&path)
+                .unwrap_err()
+                .to_string()
+                .contains("scoped keepout restrictions require Etchline project format 8")
+        );
+
+        let mut legacy_format: serde_json::Value =
+            serde_json::from_slice(&serde_json::to_vec(&project.selected(1).unwrap()).unwrap())
+                .unwrap();
+        legacy_format["format"] = serde_json::json!(HIERARCHICAL_NET_BINDING_FORMAT);
+        fs::write(&path, serde_json::to_vec(&legacy_format).unwrap()).unwrap();
+        assert_eq!(
+            Project::read(&path).unwrap().format,
+            HIERARCHICAL_NET_BINDING_FORMAT
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

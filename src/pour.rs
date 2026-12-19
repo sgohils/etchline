@@ -766,14 +766,14 @@ pub fn fill(board: &Board) -> Option<Fill> {
 
 fn keepout_paths(keepout: &Keepout) -> Vec<Contour> {
     match keepout {
-        Keepout::Rectangle(rect) => vec![
+        Keepout::Rectangle(rect) | Keepout::RestrictedRectangle { rect, .. } => vec![
             corners(Rect {
                 min: rect.min.map(|v| v - CLEARANCE as i32),
                 max: rect.max.map(|v| v + CLEARANCE as i32),
             })
             .to_vec(),
         ],
-        Keepout::Polygon(polygon) => {
+        Keepout::Polygon(polygon) | Keepout::RestrictedPolygon { polygon, .. } => {
             let points = polygon.points();
             let mut paths = Vec::with_capacity(points.len() + 1);
             paths.push(points.to_vec());

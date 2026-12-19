@@ -143,7 +143,7 @@ fn diagnose(
             .collect();
         let barrier = board.outline.is_some_and(|outline| {
             keepouts.iter().any(|(_, keepout)| {
-                let Keepout::Rectangle(rect) = keepout else {
+                let Some(rect) = keepout.rectangle() else {
                     return false;
                 };
                 (0..2).any(|axis| {

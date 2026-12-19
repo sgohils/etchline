@@ -84,7 +84,7 @@ fn keepouts(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> 
     if !board
         .keepouts
         .values()
-        .any(|keepout| matches!(keepout, crate::model::Keepout::Polygon(_)))
+        .any(|keepout| !keepout.is_rectangle())
     {
         return Ok(());
     }

@@ -98,11 +98,137 @@ impl RectInput {
 
 /// A routing keepout. Rectangles retain the original serialized shape while
 /// polygons store a simple contour in native micrometers.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Keepout {
     Rectangle(Rect),
     Polygon(Polygon),
+    RestrictedRectangle {
+        rect: Rect,
+        restrictions: KeepoutRestrictions,
+    },
+    RestrictedPolygon {
+        polygon: Polygon,
+        restrictions: KeepoutRestrictions,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepoutRestrictions {
+    #[serde(default = "enabled")]
+    pub tracks: bool,
+    #[serde(default = "enabled")]
+    pub vias: bool,
+    #[serde(default = "enabled")]
+    pub pads: bool,
+    #[serde(default = "enabled")]
+    pub pours: bool,
+    #[serde(default = "enabled")]
+    pub components: bool,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl Default for KeepoutRestrictions {
+    fn default() -> Self {
+        Self {
+            tracks: true,
+            vias: true,
+            pads: true,
+            pours: true,
+            components: true,
+        }
+    }
+}
+
+impl KeepoutRestrictions {
+    pub fn is_default(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+impl Serialize for Keepout {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
+        match self {
+            Self::Rectangle(rect) | Self::RestrictedRectangle { rect, .. } => {
+                map.serialize_entry("min", &rect.min)?;
+                map.serialize_entry("max", &rect.max)?;
+            }
+            Self::Polygon(polygon) | Self::RestrictedPolygon { polygon, .. } => {
+                map.serialize_entry("polygon", polygon.points())?;
+            }
+        }
+        if let Some(restrictions) = self.restrictions_override() {
+            map.serialize_entry("restrictions", restrictions)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for Keepout {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Raw {
+            #[serde(default)]
+            min: KeepoutField<Point>,
+            #[serde(default)]
+            max: KeepoutField<Point>,
+            #[serde(default)]
+            polygon: KeepoutField<Vec<Point>>,
+            #[serde(default)]
+            restrictions: KeepoutRestrictions,
+        }
+        let raw = Raw::deserialize(deserializer)?;
+        let is_default = raw.restrictions.is_default();
+        match (raw.min.0, raw.max.0, raw.polygon.0) {
+            (Some(min), Some(max), None) => {
+                let rect = Rect { min, max };
+                if is_default {
+                    Ok(Self::Rectangle(rect))
+                } else {
+                    Ok(Self::RestrictedRectangle {
+                        rect,
+                        restrictions: raw.restrictions,
+                    })
+                }
+            }
+            (None, None, Some(points)) => {
+                let polygon = Polygon::new(points).map_err(serde::de::Error::custom)?;
+                if is_default {
+                    Ok(Self::Polygon(polygon))
+                } else {
+                    Ok(Self::RestrictedPolygon {
+                        polygon,
+                        restrictions: raw.restrictions,
+                    })
+                }
+            }
+            _ => Err(serde::de::Error::custom(
+                "keepout requires either min and max or a polygon outline",
+            )),
+        }
+    }
+}
+
+#[derive(Default)]
+struct KeepoutField<T>(Option<T>);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for KeepoutField<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        T::deserialize(deserializer).map(|value| Self(Some(value)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -153,43 +279,85 @@ impl Polygon {
 }
 
 impl Keepout {
+    pub fn restrictions(&self) -> &KeepoutRestrictions {
+        match self {
+            Self::Rectangle(_) | Self::Polygon(_) => {
+                static DEFAULTS: KeepoutRestrictions = KeepoutRestrictions {
+                    tracks: true,
+                    vias: true,
+                    pads: true,
+                    pours: true,
+                    components: true,
+                };
+                &DEFAULTS
+            }
+            Self::RestrictedRectangle { restrictions, .. }
+            | Self::RestrictedPolygon { restrictions, .. } => restrictions,
+        }
+    }
+
+    fn restrictions_override(&self) -> Option<&KeepoutRestrictions> {
+        match self {
+            Self::Rectangle(_) | Self::Polygon(_) => None,
+            Self::RestrictedRectangle { restrictions, .. }
+            | Self::RestrictedPolygon { restrictions, .. } => Some(restrictions),
+        }
+    }
+
+    pub fn is_rectangle(&self) -> bool {
+        matches!(self, Self::Rectangle(_) | Self::RestrictedRectangle { .. })
+    }
+
+    pub fn rectangle(&self) -> Option<Rect> {
+        match self {
+            Self::Rectangle(rect) | Self::RestrictedRectangle { rect, .. } => Some(*rect),
+            Self::Polygon(_) | Self::RestrictedPolygon { .. } => None,
+        }
+    }
+
     pub fn bounds(&self) -> Rect {
         match self {
-            Self::Rectangle(rect) => *rect,
-            Self::Polygon(polygon) => polygon.points().iter().fold(
-                Rect {
-                    min: polygon.points()[0],
-                    max: polygon.points()[0],
-                },
-                |mut rect, point| {
-                    for (axis, &value) in point.iter().enumerate() {
-                        rect.min[axis] = rect.min[axis].min(value);
-                        rect.max[axis] = rect.max[axis].max(value);
-                    }
-                    rect
-                },
-            ),
+            Self::Rectangle(rect) | Self::RestrictedRectangle { rect, .. } => *rect,
+            Self::Polygon(polygon) | Self::RestrictedPolygon { polygon, .. } => {
+                polygon.points().iter().fold(
+                    Rect {
+                        min: polygon.points()[0],
+                        max: polygon.points()[0],
+                    },
+                    |mut rect, point| {
+                        for (axis, &value) in point.iter().enumerate() {
+                            rect.min[axis] = rect.min[axis].min(value);
+                            rect.max[axis] = rect.max[axis].max(value);
+                        }
+                        rect
+                    },
+                )
+            }
         }
     }
 
     pub fn contains(&self, point: Point) -> bool {
         match self {
-            Self::Rectangle(rect) => {
+            Self::Rectangle(rect) | Self::RestrictedRectangle { rect, .. } => {
                 (0..2).all(|axis| (rect.min[axis]..=rect.max[axis]).contains(&point[axis]))
             }
-            Self::Polygon(polygon) => crate::profile::contains(polygon.points(), point),
+            Self::Polygon(polygon) | Self::RestrictedPolygon { polygon, .. } => {
+                crate::profile::contains(polygon.points(), point)
+            }
         }
     }
 
     pub fn contours(&self) -> Vec<Vec<Point>> {
         match self {
-            Self::Rectangle(rect) => vec![vec![
+            Self::Rectangle(rect) | Self::RestrictedRectangle { rect, .. } => vec![vec![
                 rect.min,
                 [rect.max[0], rect.min[1]],
                 rect.max,
                 [rect.min[0], rect.max[1]],
             ]],
-            Self::Polygon(polygon) => vec![polygon.points().to_vec()],
+            Self::Polygon(polygon) | Self::RestrictedPolygon { polygon, .. } => {
+                vec![polygon.points().to_vec()]
+            }
         }
     }
 }
