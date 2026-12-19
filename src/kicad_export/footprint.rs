@@ -148,7 +148,7 @@ pub(super) fn pad(
     let center: [f64; 2] =
         std::array::from_fn(|i| (f64::from(spec.a[i]) + f64::from(spec.b[i])) / 2.0);
     let diameter = mm(spec.diameter);
-    let (shape, width, height, mut angle) = if let Some(land) = spec.shape {
+    let (shape, width, height, mut angle) = if let Some(land) = &spec.shape {
         (
             if land.trapezoid_delta.is_some() {
                 "trapezoid"
@@ -236,14 +236,14 @@ pub(super) fn pad(
         write!(out, " \"{layer}\"")?;
     }
     write!(out, ")")?;
-    if let Some(land) = spec.shape.filter(|land| land.corner_radius > 0) {
+    if let Some(land) = spec.shape.as_ref().filter(|land| land.corner_radius > 0) {
         write!(
             out,
             " (roundrect_rratio {:.9})",
             f64::from(land.corner_radius) / f64::from(spec.diameter)
         )?;
     }
-    if let Some([dx, dy]) = spec.shape.and_then(|land| land.trapezoid_delta) {
+    if let Some([dx, dy]) = spec.shape.as_ref().and_then(|land| land.trapezoid_delta) {
         write!(out, " (rect_delta {} {})", mm(dx), mm(dy))?;
     }
     if let Some(value) = spec.apertures.mask_expansion {

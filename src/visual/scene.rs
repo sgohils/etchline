@@ -93,7 +93,7 @@ pub(super) fn build(
     let substrate = scene.material("Board substrate", [0.035, 0.19, 0.13, 1.0], 0.0);
     let mut omitted_drills = Vec::new();
     let mut accepted: Vec<(geometry::Copper, [f64; 2])> = Vec::new();
-    let bore_path = |bore: geometry::Copper| capsule(at(bore.a), at(bore.b), metres(bore.radius));
+    let bore_path = |bore: &geometry::Copper| capsule(at(bore.a), at(bore.b), metres(bore.radius));
 
     let inner: Vec<_> = inner_layers(board).collect();
     let layer_boundary = |layer, upper| match layer {
@@ -125,9 +125,9 @@ pub(super) fn build(
             || board
                 .profile
                 .as_ref()
-                .is_some_and(|profile| !geometry::clear_profile(bore, profile, 0.001))
-            || accepted.iter().any(|&(previous, [bottom, top])| {
-                low <= top && high >= bottom && bore.gap(&previous) <= 0.0
+                .is_some_and(|profile| !geometry::clear_profile(bore.clone(), profile, 0.001))
+            || accepted.iter().any(|(previous, [bottom, top])| {
+                low <= *top && high >= *bottom && bore.gap(previous) <= 0.0
             })
         {
             omitted_drills.push(drill.id);
@@ -142,15 +142,15 @@ pub(super) fn build(
         .map(|contour| contour.iter().copied().map(at).collect())
         .collect();
     let mut partial_bores = Vec::new();
-    for &(bore, [low, high]) in &accepted {
+    for (bore, [low, high]) in &accepted {
         let boundary = bore_path(bore);
-        if low == -half && high == half {
+        if *low == -half && *high == half {
             cutouts.push(boundary);
         } else {
             partial_bores.push(ScopedBore {
                 boundary,
-                low,
-                high,
+                low: *low,
+                high: *high,
             });
         }
     }
@@ -189,7 +189,7 @@ pub(super) fn build(
         if (radius <= 0.0 && item.copper.land.is_none())
             || item
                 .slot
-                .is_some_and(|slot| !crate::pad_geometry::slot_surrounded(slot, item.copper))
+                .is_some_and(|slot| !crate::pad_geometry::slot_surrounded(slot, &item.copper))
             || item.drill.is_some_and(|diameter| {
                 diameter <= 0
                     || f64::from(diameter) / 2.0 >= -item.copper.signed_distance(item.copper.a)
@@ -203,7 +203,7 @@ pub(super) fn build(
             || capsule(a, b, radius),
             |vertices| vertices.into_iter().map(at).collect(),
         );
-        let inner: Vec<_> = item.bore().into_iter().map(bore_path).collect();
+        let inner: Vec<_> = item.bore().iter().map(bore_path).collect();
         for (side, material, name, low, high) in [
             (Side::Top, top, "top", half, half + COPPER),
             (Side::Bottom, bottom, "bottom", -half - COPPER, -half),

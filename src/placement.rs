@@ -299,7 +299,7 @@ pub(crate) fn candidate(
         }
         if let Some(shape) = &mut pad.shape {
             shape.rotation_mdeg =
-                to.placed_angle(source.shape.expect("shape source").rotation_mdeg);
+                to.placed_angle(source.shape.as_ref().expect("shape source").rotation_mdeg);
             if side == Side::Bottom {
                 shape.mirror_x();
             }

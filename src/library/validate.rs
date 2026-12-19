@@ -113,7 +113,7 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             );
         }
         pad.apertures.validate_library(pad.diameter, key)?;
-        if let Some(shape) = pad.shape {
+        if let Some(shape) = &pad.shape {
             shape.validate()?;
             crate::apertures::validate_land_settings(
                 Some(shape),

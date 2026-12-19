@@ -552,7 +552,7 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
 
     with_project(&dir.project(), false, |project| {
         let board = project.board(2)?;
-        let shape = board.components["U1"].pads["1"].shape.unwrap();
+        let shape = board.components["U1"].pads["1"].shape.as_ref().unwrap();
         assert_eq!(shape.trapezoid_delta, Some([400, 0]));
         assert!(etchline::geometry::check(board).is_empty());
         Ok(())
@@ -585,6 +585,7 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
         assert_eq!(
             project.board(3)?.components["U1"].pads["1"]
                 .shape
+                .as_ref()
                 .unwrap()
                 .trapezoid_delta,
             Some([-400, 0])
@@ -604,6 +605,7 @@ fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
         assert_eq!(
             project.board(4)?.components["U1"].pads["1"]
                 .shape
+                .as_ref()
                 .unwrap()
                 .trapezoid_delta,
             Some([400, 0])
@@ -641,7 +643,7 @@ fn kicad_board_import_mirrors_bottom_trapezoid_pad_geometry() {
     with_project(&project, false, |project| {
         let pad = &project.board(1)?.components["U1"].pads["1"];
         assert_eq!(pad.side, Side::Bottom);
-        assert_eq!(pad.shape.unwrap().trapezoid_delta, Some([-300, 0]));
+        assert_eq!(pad.shape.as_ref().unwrap().trapezoid_delta, Some([-300, 0]));
         Ok(())
     })
     .unwrap();

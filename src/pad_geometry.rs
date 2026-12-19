@@ -166,15 +166,19 @@ impl PadSpec {
         if let Some(slot) = self.slot {
             slot.validate()?;
             let land = Copper {
-                land: self.shape,
+                land: self.shape.clone(),
                 a: self.a,
                 b: self.b,
-                radius: self.shape.map_or(f64::from(self.diameter) / 2.0, |land| {
-                    f64::from(land.corner_radius)
-                }),
+                radius: self
+                    .shape
+                    .as_ref()
+                    .map_or(f64::from(self.diameter) / 2.0, |land| {
+                        f64::from(land.corner_radius)
+                    }),
                 layers: crate::geometry::LayerSet::All,
             };
-            if self.drill.is_some() || self.opposite == Some(true) || !slot_surrounded(slot, land) {
+            if self.drill.is_some() || self.opposite == Some(true) || !slot_surrounded(slot, &land)
+            {
                 return Err(
                     "plated slot requires its own copper land with at least 0.125 mm annular ring"
                         .into(),
@@ -194,7 +198,7 @@ impl crate::model::Pad {
             drill: self.drill,
             drill_offset: self.drill_offset,
             slot: self.slot,
-            shape: self.shape,
+            shape: self.shape.clone(),
             opposite: None,
             apertures: Default::default(),
         }
@@ -202,7 +206,7 @@ impl crate::model::Pad {
     }
 }
 
-pub(crate) fn slot_surrounded(slot: Slot, land: Copper) -> bool {
+pub(crate) fn slot_surrounded(slot: Slot, land: &Copper) -> bool {
     slot.ends()
         .into_iter()
         .all(|p| land.signed_distance(p) + f64::from(ANNULUS) + f64::from(slot.width) / 2.0 <= 1e-7)

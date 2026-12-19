@@ -101,14 +101,14 @@ pub(super) fn add(
             || board
                 .profile
                 .as_ref()
-                .is_some_and(|profile| !geometry::clear_profile(shape, profile, 0.001))
+                .is_some_and(|profile| !geometry::clear_profile(shape.clone(), profile, 0.001))
             || accepted
                 .iter()
                 .any(|(_, previous, _)| shape.gap(previous) <= 0.0)
         {
             omitted.push(drill.id);
         } else {
-            cutouts.push(path(shape, detail));
+            cutouts.push(path(shape.clone(), detail));
             accepted.push((drill.id, shape, drill.plated));
         }
     }
@@ -200,7 +200,7 @@ pub(super) fn add(
             .iter()
             .filter(|item| item.copper.layers.includes_face(side))
             .filter(|item| item.copper.radius > 0.0 || item.copper.land.is_some())
-            .map(|item| path(item.copper, detail))
+            .map(|item| path(item.copper.clone(), detail))
             .collect::<Vec<_>>();
         for contour in &mut copper {
             winding(contour, true);
@@ -221,7 +221,7 @@ pub(super) fn add(
         }
         let openings = crate::apertures::mask(board, side)
             .map(|opening| {
-                let mut contour = path(opening.shape, detail);
+                let mut contour = path(opening.shape.clone(), detail);
                 winding(&mut contour, true);
                 contour
             })

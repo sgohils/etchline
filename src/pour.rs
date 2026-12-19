@@ -552,7 +552,7 @@ fn rules<'a>(
                 .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
                 .map(|item| {
                     (
-                        item.copper,
+                        item.copper.clone(),
                         copper_clearance(config, board, item.net, resolved_names),
                     )
                 }),
@@ -699,15 +699,18 @@ fn thermals(
         let mut count = 0;
         let mut candidates: Vec<_> = match orientation {
             ThermalSpokes::AxisAligned => Vec::new(),
-            ThermalSpokes::Diagonal => diagonal_spoke_paths(item.copper, relief.bounds, width),
-            ThermalSpokes::Both => diagonal_spoke_paths(item.copper, relief.bounds, width),
+            ThermalSpokes::Diagonal => {
+                diagonal_spoke_paths(item.copper.clone(), relief.bounds, width)
+            }
+            ThermalSpokes::Both => diagonal_spoke_paths(item.copper.clone(), relief.bounds, width),
         };
         if matches!(
             orientation,
             ThermalSpokes::AxisAligned | ThermalSpokes::Both
         ) {
             candidates.extend(
-                spoke_rects(item.copper, relief.bounds, width).map(|rect| corners(rect).to_vec()),
+                spoke_rects(item.copper.clone(), relief.bounds, width)
+                    .map(|rect| corners(rect).to_vec()),
             );
         }
         for candidate in candidates {
@@ -854,7 +857,7 @@ fn compute(
                 .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
                 .map(|item| {
                     obstacle(
-                        item.copper,
+                        item.copper.clone(),
                         copper_clearance(config, board, item.net, resolved_names),
                     )
                 }),
@@ -917,7 +920,12 @@ fn compute(
             .iter()
             .enumerate()
             .filter(|(_, item)| layer(config, item) && pad_on_net(item, config_identity))
-            .map(|(i, item)| (i, Obstacle::new(obstacle(item.copper, f64::from(gap)))))
+            .map(|(i, item)| {
+                (
+                    i,
+                    Obstacle::new(obstacle(item.copper.clone(), f64::from(gap))),
+                )
+            })
             .collect()
     } else {
         Vec::new()
@@ -968,7 +976,7 @@ fn compute(
             .filter(|(_, item)| {
                 item_on_identity(item, config_identity)
                     && layer(config, item)
-                    && gap(&shape, extent, item.copper, 0.0) < -1e-7
+                    && gap(&shape, extent, item.copper.clone(), 0.0) < -1e-7
             })
             .map(|(index, _)| index)
             .collect();

@@ -88,7 +88,7 @@ impl ViaStitchEdit {
                     layers: crate::geometry::LayerSet::All,
                 };
                 let in_profile =
-                    crate::geometry::edge_clearance(copper, bounds, board.profile.as_ref())
+                    crate::geometry::edge_clearance(&copper, bounds, board.profile.as_ref())
                         >= f64::from(edge_setback);
                 let in_fills = [Side::Top, Side::Bottom].into_iter().all(|layer| {
                     net_identity
@@ -99,7 +99,7 @@ impl ViaStitchEdit {
                     && board
                         .keepouts
                         .values()
-                        .any(|keepout| crate::geometry::intersects_keepout(copper, keepout));
+                        .any(|keepout| crate::geometry::intersects_keepout(&copper, keepout));
                 let minimum =
                     f64::from(clearance).max(board.copper_clearance(Some(&self.net), None));
                 let clear_of_board = items.iter().all(|item| {
@@ -122,7 +122,7 @@ impl ViaStitchEdit {
                         a: via.at,
                         b: via.at,
                         radius: f64::from(via.diameter) / 2.0,
-                        ..copper
+                        ..copper.clone()
                     };
                     !copper.near(&center, f64::from(clearance))
                         || copper.gap(&center) >= f64::from(clearance) - 1e-7

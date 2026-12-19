@@ -126,7 +126,7 @@ fn verify_fabrication(board: &Board, archive: &[u8]) {
 }
 
 fn verify_land_outline(path: &[Point], pad: &Pad) {
-    let shape = pad.shape.unwrap();
+    let shape = pad.shape.as_ref().unwrap();
     let (sine, cosine) =
         (f64::from(shape.rotation_mdeg) * std::f64::consts::PI / 180_000.0).sin_cos();
     let r = f64::from(shape.corner_radius);

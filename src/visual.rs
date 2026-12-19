@@ -53,7 +53,7 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
         .filter_map(|item| {
             item.bore().map(|shape| Drill {
                 id: item.id.clone(),
-                shape,
+                shape: shape.clone(),
                 diameter: (shape.radius * 2.0) as i32,
                 plated: true,
             })

@@ -303,7 +303,7 @@ fn render_face(
             .iter()
             .filter(|item| item.copper.layers.face() == Some(side))
         {
-            canvas.shape(item.copper, preview::copper(item, side));
+            canvas.shape(item.copper.clone(), preview::copper(item, side));
         }
     }
     if let Some(index) = inner {
@@ -317,7 +317,7 @@ fn render_face(
                 .layers
                 .includes(geometry::CopperLayer::Inner(index))
         }) {
-            canvas.shape(item.copper, preview::copper(item, Side::Top));
+            canvas.shape(item.copper.clone(), preview::copper(item, Side::Top));
         }
     }
     for (item, bore) in items.iter().filter_map(|item| {
@@ -326,7 +326,7 @@ fn render_face(
             .map(|hole| (item, hole))
     }) {
         if inner.is_none() {
-            canvas.shape(item.copper, preview::copper(item, Side::Top));
+            canvas.shape(item.copper.clone(), preview::copper(item, Side::Top));
         }
         canvas.shape(bore, preview::DRILL);
     }

@@ -126,7 +126,7 @@ impl<'a> Ratsnest<'a> {
     }
 
     fn center(&self, index: usize) -> Point {
-        let copper = self.items[index].copper;
+        let copper = &self.items[index].copper;
         std::array::from_fn(|axis| (copper.a[axis] + copper.b[axis]) / 2)
     }
 }

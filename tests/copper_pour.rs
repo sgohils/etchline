@@ -347,8 +347,8 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
     let check = |label: &str, copper: Copper, clearance: f64| {
         let minimum = boundaries
             .iter()
-            .filter(|&&edge| copper.near(&edge, clearance))
-            .map(|&edge| copper.gap(&edge))
+            .filter(|edge| copper.near(edge, clearance))
+            .map(|edge| copper.gap(edge))
             .fold(f64::INFINITY, f64::min);
         assert!(
             minimum >= clearance - 1e-7,
@@ -365,12 +365,12 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
         .iter()
         .filter(|item| item.copper.layers.includes_face(side))
     {
-        let copper = item.copper;
+        let copper = item.copper.clone();
         explicit.push((copper.a, copper.b, (2.0 * copper.radius) as i32));
         if item.net != Some(config.net.as_str()) {
             check(
                 &item.id,
-                copper,
+                copper.clone(),
                 board.copper_clearance(Some(&config.net), item.net),
             );
         }

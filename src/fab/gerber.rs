@@ -80,7 +80,7 @@ pub(crate) fn copper_layer(
     let shapes = items
         .iter()
         .filter(|item| !arcs.iter().any(|(id, _)| item.id == format!("track/{id}")))
-        .map(|item| item.copper)
+        .map(|item| item.copper.clone())
         .filter(|copper| copper.layers.includes(layer));
     let role = match layer {
         CopperLayer::Top => "Top",
@@ -230,7 +230,7 @@ pub(super) fn paste(openings: &[Opening], frame: Frame, side: Side) -> String {
         frame,
         function,
         "Positive",
-        openings.iter().map(|opening| opening.shape),
+        openings.iter().map(|opening| opening.shape.clone()),
         [],
     )
 }

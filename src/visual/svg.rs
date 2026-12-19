@@ -263,7 +263,7 @@ pub(crate) fn save(
                 item.copper.layers.includes_face(side)
             }
         }) {
-            let c = item.copper;
+            let c = &item.copper;
             let [x, y] = at(c.a);
             let radius = mm(c.radius);
             let id = escape(&item.id);

@@ -132,7 +132,7 @@ fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
 impl Space<'_> {
     fn index_items(&mut self) {
         for (index, (item, clearance)) in self.items.iter().enumerate() {
-            for tile in tiles(item.copper, *clearance) {
+            for tile in tiles(item.copper.clone(), *clearance) {
                 self.tiles.entry(tile).or_default().push(index);
             }
             if let Some(bore) = item.bore() {
@@ -147,11 +147,11 @@ impl Space<'_> {
     }
 
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
-        within_profile(copper, self.outline, self.profile)
+        within_profile(&copper, self.outline, self.profile)
             && !self
                 .keepouts
                 .values()
-                .any(|keepout| intersects_keepout(copper, keepout))
+                .any(|keepout| intersects_keepout(&copper, keepout))
             && !self.holes.values().any(|hole| {
                 let extent = hole_extent(hole);
                 copper.near(&extent, CLEARANCE) && copper.gap(&extent) < CLEARANCE - 1e-7
@@ -162,7 +162,7 @@ impl Space<'_> {
                     })
             })
             && !tiles(
-                copper,
+                copper.clone(),
                 drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0)),
             )
             .filter_map(|tile| self.tiles.get(&tile))
@@ -603,7 +603,7 @@ fn route_net(
                                 drill: item.drill,
                                 drill_offset: item.drill_offset,
                                 slot: item.slot,
-                                shape: item.copper.land,
+                                shape: item.copper.land.clone(),
                                 side: item.copper.layers.face().unwrap_or(Side::Top),
                                 aperture_defaults: Default::default(),
                                 aperture_overrides: Default::default(),

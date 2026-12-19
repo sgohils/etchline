@@ -318,7 +318,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 drill: pad.drill,
                 drill_offset: pad.drill_offset,
                 slot: pad.slot,
-                shape: pad.shape,
+                shape: pad.shape.clone(),
                 opposite: None,
                 apertures: pad.aperture_overrides.over(pad.aperture_defaults),
             };

@@ -26,10 +26,10 @@ fn beyond_edge(line: &SilkLine, outline: Rect) -> Option<Point> {
     })
 }
 
-fn near_opening(line: Copper, opening: &Opening) -> bool {
-    std::iter::once(opening.shape)
-        .chain(opening.bore)
-        .any(|area| line.near(&area, MASK_GAP) && line.gap(&area) < MASK_GAP - 1e-7)
+fn near_opening(line: &Copper, opening: &Opening) -> bool {
+    std::iter::once(&opening.shape)
+        .chain(opening.bore.as_ref())
+        .any(|area| line.near(area, MASK_GAP) && line.gap(area) < MASK_GAP - 1e-7)
 }
 
 pub(super) struct Rules {
@@ -71,14 +71,14 @@ impl Rules {
             && self
                 .openings(line.side)
                 .iter()
-                .all(|opening| !near_opening(extent(line), opening))
+                .all(|opening| !near_opening(&extent(line), opening))
     }
 
     fn masks(&self, side: Side, strokes: &[SilkLine]) -> impl Iterator<Item = (&Opening, Point)> {
         self.openings(side).iter().filter_map(move |opening| {
             strokes
                 .iter()
-                .find(|line| near_opening(extent(line), opening))
+                .find(|line| near_opening(&extent(line), opening))
                 .map(|line| (opening, line.a))
         })
     }

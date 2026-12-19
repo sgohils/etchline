@@ -568,7 +568,7 @@ fn quarter_turn_placement_is_equivalent_between_cli_and_mcp() {
             let slot = board.pad("C.B").unwrap().slot.unwrap();
             assert_eq!(shaped.a, expected_pad, "{label}");
             assert_eq!(
-                shaped.shape.unwrap().rotation_mdeg,
+                shaped.shape.as_ref().unwrap().rotation_mdeg,
                 expected_angle,
                 "{label}"
             );

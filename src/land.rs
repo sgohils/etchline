@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 type Position = [f64; 2];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Land {
     pub size: Point,
@@ -49,7 +49,7 @@ impl Land {
         }
     }
 
-    pub(crate) fn validate(self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         if !self.size.into_iter().all(|v| (1..=LIMIT).contains(&v))
             || !(0..=self.width() / 2).contains(&self.corner_radius)
             || !(0..360_000).contains(&self.rotation_mdeg)
@@ -79,11 +79,11 @@ impl Land {
         Ok(())
     }
 
-    pub(crate) fn width(self) -> i32 {
+    pub(crate) fn width(&self) -> i32 {
         self.size[0].min(self.size[1])
     }
 
-    pub(crate) fn expanded(self, expansion: i32) -> Self {
+    pub(crate) fn expanded(&self, expansion: i32) -> Self {
         Self {
             size: self.size.map(|v| v + 2 * expansion),
             corner_radius: if self.corner_radius == 0 {
@@ -91,16 +91,17 @@ impl Land {
             } else {
                 (self.corner_radius + expansion).max(0)
             },
-            ..self
+            rotation_mdeg: self.rotation_mdeg,
+            trapezoid_delta: self.trapezoid_delta,
         }
     }
 
-    fn half_core(self) -> Position {
+    fn half_core(&self) -> Position {
         self.size
             .map(|v| f64::from(v) / 2.0 - f64::from(self.corner_radius))
     }
 
-    fn local_corners(self) -> [Position; 4] {
+    fn local_corners(&self) -> [Position; 4] {
         if let Some([dx, dy]) = self.trapezoid_delta {
             let [half_x, half_y] = self.size.map(|value| f64::from(value) / 2.0);
             return [
@@ -114,16 +115,16 @@ impl Land {
         [[-x, -y], [x, -y], [x, y], [-x, y]]
     }
 
-    fn transform(self, center: Point, p: Position) -> Position {
+    fn transform(&self, center: Point, p: Position) -> Position {
         let p = rotated(p, self.rotation_mdeg);
         std::array::from_fn(|i| f64::from(center[i]) + p[i])
     }
 
-    pub(crate) fn core(self, center: Point) -> [Position; 4] {
+    pub(crate) fn core(&self, center: Point) -> [Position; 4] {
         self.local_corners().map(|p| self.transform(center, p))
     }
 
-    pub(crate) fn signed_distance(self, center: Point, p: Point) -> f64 {
+    pub(crate) fn signed_distance(&self, center: Point, p: Point) -> f64 {
         let delta = std::array::from_fn(|i| f64::from(p[i]) - f64::from(center[i]));
         let local = rotated(delta, -self.rotation_mdeg);
         if self.trapezoid_delta.is_some() {
@@ -134,7 +135,7 @@ impl Land {
         x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - f64::from(self.corner_radius)
     }
 
-    pub(crate) fn contour(self, center: Point) -> Vec<Point> {
+    pub(crate) fn contour(&self, center: Point) -> Vec<Point> {
         let corners = self.local_corners();
         let mut points = Vec::new();
         let r = f64::from(self.corner_radius);
@@ -279,5 +280,26 @@ mod tests {
                 .to_string()
                 .contains("native local coordinate range")
         );
+    }
+
+    #[test]
+    fn land_json_round_trip_keeps_the_legacy_field_representation() {
+        let land = Land {
+            size: [1800, 900],
+            corner_radius: 120,
+            rotation_mdeg: 27_500,
+            trapezoid_delta: Some([250, 0]),
+        };
+        let value = serde_json::to_value(&land).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "size":[1800,900],
+                "corner_radius":120,
+                "rotation_mdeg":27500,
+                "trapezoid_delta":[250,0]
+            })
+        );
+        assert_eq!(serde_json::from_value::<Land>(value).unwrap(), land);
     }
 }

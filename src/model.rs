@@ -1243,7 +1243,7 @@ impl Component {
                 if let Some(slot) = pad.slot {
                     slot.validate()?;
                 }
-                if let Some(shape) = pad.shape {
+                if let Some(shape) = &pad.shape {
                     shape.validate()?;
                 }
             }
@@ -1641,49 +1641,50 @@ pub(crate) fn edit_with_report(
             metadata,
             courtyard,
         } => {
-            let pads =
-                pads.into_iter()
-                    .map(|(pin, pad)| {
-                        id(&pin)?;
-                        let a = point(pad.at)?;
-                        let b = pad.end.map(point).transpose()?.unwrap_or(a);
-                        let drill = pad.drill.map(size).transpose()?;
-                        if drill.is_some() && a != b {
-                            return Err("drilled pads must be circular".into());
+            let pads = pads
+                .into_iter()
+                .map(|(pin, pad)| {
+                    id(&pin)?;
+                    let a = point(pad.at)?;
+                    let b = pad.end.map(point).transpose()?.unwrap_or(a);
+                    let drill = pad.drill.map(size).transpose()?;
+                    if drill.is_some() && a != b {
+                        return Err("drilled pads must be circular".into());
+                    }
+                    let shape = pad.shape.map(crate::land::LandInput::resolve).transpose()?;
+                    let diameter = match (shape.as_ref(), pad.diameter, pad.end) {
+                        (Some(shape), None, None) => shape.width(),
+                        (None, Some(diameter), _) => size(diameter)?,
+                        _ => {
+                            return Err(
+                                "use either shape or diameter with an optional end for a pad"
+                                    .into(),
+                            );
                         }
-                        let shape = pad.shape.map(crate::land::LandInput::resolve).transpose()?;
-                        let diameter =
-                            match (shape, pad.diameter, pad.end) {
-                                (Some(shape), None, None) => shape.width(),
-                                (None, Some(diameter), _) => size(diameter)?,
-                                _ => return Err(
-                                    "use either shape or diameter with an optional end for a pad"
-                                        .into(),
-                                ),
-                            };
-                        let pad_id = format!("{name}.{pin}");
-                        let apertures = pad.apertures.resolve(&pad_id)?;
-                        crate::apertures::validate_land_settings(shape, apertures, &pad_id)?;
-                        apertures.validate_mask(diameter, &pad_id)?;
-                        let spec = PadSpec {
-                            a,
-                            b,
-                            diameter,
-                            drill,
-                            drill_offset: pad.drill_offset.map(point).transpose()?,
-                            shape,
-                            slot: pad
-                                .slot
-                                .map(crate::pad_geometry::SlotInput::resolve)
-                                .transpose()?,
-                            opposite: None,
-                            apertures,
-                        };
-                        spec.validate_slot()?;
-                        spec.validate_drill_offset()?;
-                        Ok((pin, spec))
-                    })
-                    .collect::<Result<_>>()?;
+                    };
+                    let pad_id = format!("{name}.{pin}");
+                    let apertures = pad.apertures.resolve(&pad_id)?;
+                    crate::apertures::validate_land_settings(shape.as_ref(), apertures, &pad_id)?;
+                    apertures.validate_mask(diameter, &pad_id)?;
+                    let spec = PadSpec {
+                        a,
+                        b,
+                        diameter,
+                        drill,
+                        drill_offset: pad.drill_offset.map(point).transpose()?,
+                        shape,
+                        slot: pad
+                            .slot
+                            .map(crate::pad_geometry::SlotInput::resolve)
+                            .transpose()?,
+                        opposite: None,
+                        apertures,
+                    };
+                    spec.validate_slot()?;
+                    spec.validate_drill_offset()?;
+                    Ok((pin, spec))
+                })
+                .collect::<Result<_>>()?;
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -1831,7 +1832,7 @@ pub(crate) fn edit_with_report(
                                 drill: pad.drill,
                                 drill_offset: pad.drill_offset,
                                 slot: pad.slot,
-                                shape: pad.shape,
+                                shape: pad.shape.clone(),
                                 aperture_defaults: pad.apertures,
                                 aperture_overrides: Default::default(),
                                 side: if pad.opposite == Some(true) {

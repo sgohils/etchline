@@ -406,7 +406,7 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
         if let (Some(clearance), Some(bounds)) =
             (rules.minimum_copper_edge_clearance_um, board.outline)
         {
-            let actual = geometry::edge_clearance(first.copper, bounds, board.profile.as_ref())
+            let actual = geometry::edge_clearance(&first.copper, bounds, board.profile.as_ref())
                 .round() as i32;
             if actual < clearance {
                 issues.push(Issue {
@@ -708,8 +708,8 @@ fn paste_aperture_web_report(
     }
 }
 
-fn paste_area_ratio_milli(shape: crate::geometry::Copper, thickness_um: i32) -> i32 {
-    let (area, perimeter) = if let Some(land) = shape.land {
+fn paste_area_ratio_milli(shape: &crate::geometry::Copper, thickness_um: i32) -> i32 {
+    let (area, perimeter) = if let Some(land) = &shape.land {
         if land.trapezoid_delta.is_some() {
             let contour = land.contour(shape.a);
             let mut area = 0_i64;
@@ -752,7 +752,7 @@ fn stencil_area_ratio_report(board: &Board, thickness_um: i32, minimum_ratio_mil
                 .iter()
                 .flat_map(|(side, openings)| {
                     openings.iter().filter_map(move |opening| {
-                        let actual = paste_area_ratio_milli(opening.shape, thickness_um);
+                        let actual = paste_area_ratio_milli(&opening.shape, thickness_um);
                         (actual < minimum_ratio_milli).then(|| {
                             json!({"code":"paste_area_ratio","items":[opening.id],"side":side,
                                 "actual_ratio_milli":actual,"minimum_ratio_milli":minimum_ratio_milli})
@@ -988,7 +988,7 @@ mod tests {
             radius: 500.0,
             layers: crate::geometry::LayerSet::All,
         };
-        assert_eq!(paste_area_ratio_milli(circle, 1000), 250);
+        assert_eq!(paste_area_ratio_milli(&circle, 1000), 250);
         let round_rect = crate::geometry::Copper {
             land: Some(crate::land::Land {
                 size: [1000, 1000],
@@ -998,7 +998,7 @@ mod tests {
             }),
             ..circle
         };
-        assert_eq!(paste_area_ratio_milli(round_rect, 1000), 250);
+        assert_eq!(paste_area_ratio_milli(&round_rect, 1000), 250);
     }
 
     #[test]
@@ -1015,7 +1015,7 @@ mod tests {
             radius: 0.0,
             layers: crate::geometry::LayerSet::All,
         };
-        assert_eq!(paste_area_ratio_milli(pad, 1000), 317);
+        assert_eq!(paste_area_ratio_milli(&pad, 1000), 317);
     }
 
     #[test]

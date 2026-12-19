@@ -35,7 +35,7 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
         .into_iter()
         .filter(|item| item.copper.layers.includes(selected))
     {
-        let c = item.copper;
+        let c = item.copper.clone();
         let [x, y] = at(c.a);
         let stable_id = if item.id.contains('/') {
             item.id.clone()

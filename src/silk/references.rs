@@ -127,10 +127,10 @@ pub(crate) fn generate(board: &mut Board) -> ReferenceReport {
                 let line = translated(line, at);
                 let shape = check::extent(&line);
                 rules.allows(&line)
-                    && ink.iter().all(|&other| {
-                        !shape.layers_overlap(&other)
-                            || !shape.near(&other, 100.0)
-                            || shape.gap(&other) >= 100.0 - 1e-7
+                    && ink.iter().all(|other| {
+                        !shape.layers_overlap(other)
+                            || !shape.near(other, 100.0)
+                            || shape.gap(other) >= 100.0 - 1e-7
                     })
             })
         }) {

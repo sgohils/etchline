@@ -480,9 +480,11 @@ fn parse_footprint(
         }
         match placed_apertures(node, root, board_apertures.unwrap_or_default(), &selector) {
             Ok(settings) => {
-                if let Err(error) =
-                    crate::apertures::validate_land_settings(spec.shape, settings, &selector)
-                {
+                if let Err(error) = crate::apertures::validate_land_settings(
+                    spec.shape.as_ref(),
+                    settings,
+                    &selector,
+                ) {
                     preview
                         .unsupported_geometry
                         .push(format!("pad {selector}: {error}"));

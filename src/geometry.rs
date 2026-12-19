@@ -77,7 +77,7 @@ impl LayerSet {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Copper {
     pub land: Option<crate::land::Land>,
     pub a: Point,
@@ -114,7 +114,7 @@ impl Copper {
     }
 
     pub(crate) fn core(&self) -> ([[f64; 2]; 4], usize) {
-        match self.land {
+        match &self.land {
             Some(land) => (land.core(self.a), 4),
             None => {
                 let [a, b] = [self.a, self.b].map(|p| p.map(f64::from));
@@ -137,14 +137,14 @@ impl Copper {
     }
 
     pub(crate) fn signed_distance(&self, p: Point) -> f64 {
-        self.land.map_or_else(
+        self.land.as_ref().map_or_else(
             || point_distance(p, self.a, self.b) - self.radius,
             |land| land.signed_distance(self.a, p),
         )
     }
 
     pub(crate) fn contour(&self) -> Option<Vec<Point>> {
-        self.land.map(|land| land.contour(self.a))
+        self.land.as_ref().map(|land| land.contour(self.a))
     }
 }
 
@@ -178,12 +178,15 @@ impl Item<'_> {
 
 pub(crate) fn pad_copper(pad: &Pad) -> Copper {
     Copper {
-        land: pad.shape,
+        land: pad.shape.clone(),
         a: pad.a,
         b: pad.b,
-        radius: pad.shape.map_or(f64::from(pad.diameter) / 2.0, |land| {
-            f64::from(land.corner_radius)
-        }),
+        radius: pad
+            .shape
+            .as_ref()
+            .map_or(f64::from(pad.diameter) / 2.0, |land| {
+                f64::from(land.corner_radius)
+            }),
         layers: if pad.drill.is_some() || pad.slot.is_some() {
             LayerSet::All
         } else {
@@ -308,7 +311,7 @@ pub(crate) fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
 }
 
 pub(crate) fn within_profile(
-    copper: Copper,
+    copper: &Copper,
     bounds: Rect,
     profile: Option<&crate::profile::Profile>,
 ) -> bool {
@@ -316,7 +319,7 @@ pub(crate) fn within_profile(
 }
 
 pub(crate) fn edge_clearance(
-    copper: Copper,
+    copper: &Copper,
     bounds: Rect,
     profile: Option<&crate::profile::Profile>,
 ) -> f64 {
@@ -387,14 +390,14 @@ pub fn within(copper: Copper, rect: Rect) -> bool {
     })
 }
 
-pub fn intersects_keepout(copper: Copper, keepout: &Keepout) -> bool {
+pub fn intersects_keepout(copper: &Copper, keepout: &Keepout) -> bool {
     match keepout {
         Keepout::Rectangle(rect) => intersects_rectangle_keepout(copper, *rect),
         Keepout::Polygon(polygon) => intersects_polygon_keepout(copper, polygon.points()),
     }
 }
 
-fn intersects_rectangle_keepout(copper: Copper, rect: Rect) -> bool {
+fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {
     let [x1, y1] = rect.min;
     let [x2, y2] = rect.max;
     let corners = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]];
@@ -420,7 +423,7 @@ fn intersects_rectangle_keepout(copper: Copper, rect: Rect) -> bool {
             }))
 }
 
-fn intersects_polygon_keepout(copper: Copper, polygon: &[Point]) -> bool {
+fn intersects_polygon_keepout(copper: &Copper, polygon: &[Point]) -> bool {
     let limit = copper.radius + CLEARANCE;
     if copper.land.is_some() {
         let (core, n) = copper.core();
@@ -638,12 +641,12 @@ pub(crate) fn check_snapshot(
         let extent = hole_extent(hole);
         if board
             .outline
-            .is_some_and(|rect| !within_profile(extent, rect, board.profile.as_ref()))
+            .is_some_and(|rect| !within_profile(&extent, rect, board.profile.as_ref()))
         {
             add("board_edge", None, vec![id.clone()]);
         }
         for (name, keepout) in &board.keepouts {
-            if intersects_keepout(extent, keepout) {
+            if intersects_keepout(&extent, keepout) {
                 add("keepout", None, vec![id.clone(), name.clone()]);
             }
         }
@@ -676,7 +679,7 @@ pub(crate) fn check_snapshot(
         }
     }
     for (i, first) in items.iter().enumerate() {
-        let copper = first.copper;
+        let copper = &first.copper;
         if board
             .outline
             .is_some_and(|rect| !within_profile(copper, rect, board.profile.as_ref()))
@@ -731,7 +734,7 @@ pub(crate) fn check_snapshot(
                     );
                 }
             }
-            if let (Some(a), Some(b)) = (bore, second.bore())
+            if let (Some(a), Some(b)) = (bore.as_ref(), second.bore())
                 && a.layers_overlap(&b)
                 && a.near(&b, CLEARANCE)
                 && a.gap(&b) < CLEARANCE - 1e-7

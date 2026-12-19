@@ -173,13 +173,13 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
     board.nets.insert("N".into(), BTreeSet::new());
     let keepout = &board.keepouts["notch"];
     let open = track([5000, 4800], [5000, 5200]);
-    assert!(!geometry::intersects_keepout(open, keepout));
+    assert!(!geometry::intersects_keepout(&open, keepout));
     let inside = track([3000, 3000], [3500, 3000]);
-    assert!(geometry::intersects_keepout(inside, keepout));
+    assert!(geometry::intersects_keepout(&inside, keepout));
     let boundary = track([1800, 3000], [1850, 3000]);
-    assert!(geometry::intersects_keepout(boundary, keepout));
+    assert!(geometry::intersects_keepout(&boundary, keepout));
     let clear = track([1600, 3000], [1650, 3000]);
-    assert!(!geometry::intersects_keepout(clear, keepout));
+    assert!(!geometry::intersects_keepout(&clear, keepout));
 
     board.tracks.insert(
         "open".into(),

@@ -163,7 +163,7 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
         .ok_or_else(|| format!("unknown pad {id}"))?;
     let settings = input.resolve(id)?;
     let effective = settings.over(pad.aperture_defaults);
-    validate_land_settings(pad.shape, effective, id)?;
+    validate_land_settings(pad.shape.as_ref(), effective, id)?;
     effective.validate_mask(pad.diameter, id)?;
     if settings
         .paste_margin_ratio_ppm
@@ -176,7 +176,7 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
 }
 
 pub(crate) fn validate_land_settings(
-    shape: Option<crate::land::Land>,
+    shape: Option<&crate::land::Land>,
     settings: Settings,
     id: &str,
 ) -> Result<()> {
@@ -208,7 +208,11 @@ pub(crate) struct Opening {
 fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
     let land = pad
         .shape
+        .as_ref()
         .map(|shape| shape.expanded((width - pad.diameter) / 2));
+    let radius = land.as_ref().map_or(f64::from(width) / 2.0, |shape| {
+        f64::from(shape.corner_radius)
+    });
     Opening {
         id,
         bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
@@ -228,9 +232,7 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
             land,
             a: pad.a,
             b: pad.b,
-            radius: land.map_or(f64::from(width) / 2.0, |shape| {
-                f64::from(shape.corner_radius)
-            }),
+            radius,
             layers: crate::geometry::LayerSet::on_face(side),
         },
     }
@@ -307,10 +309,10 @@ fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
         };
         Some(Opening {
             id: format!("via/{id}"),
-            shape,
+            shape: shape.clone(),
             bore: Some(Copper {
                 radius: f64::from(via.drill) / 2.0,
-                ..shape
+                ..shape.clone()
             }),
         })
     })
@@ -400,7 +402,7 @@ pub(crate) fn via_mask_issues(board: &Board, items: &[Item<'_>]) -> Vec<Issue> {
                 })
             };
             if let Some(bounds) = board.outline
-                && !within_profile(opening.shape, bounds, board.profile.as_ref())
+                && !within_profile(&opening.shape, bounds, board.profile.as_ref())
             {
                 add("via_mask_edge", vec![opening.id.clone()]);
             }
@@ -512,7 +514,7 @@ pub(crate) fn inspect(board: &Board) -> Value {
                 if let Some(ratio) = settings.paste_margin_ratio_ppm {
                     details["paste_margin_ratio"] = json!(f64::from(ratio) / 1_000_000.0);
                 }
-                if let Some(shape) = pad.shape {
+                if let Some(shape) = &pad.shape {
                     details["land_um"] = json!({"center":pad.a,"shape":shape});
                 }
                 if let Some(offset) = pad.drill_offset {

@@ -118,7 +118,7 @@ pub(crate) fn references<'a>(
                 .into_iter()
                 .any(|side| view.includes(side) && item.copper.layers.includes_face(side))
         })
-        .map(|item| extent(item.copper, margin))
+        .map(|item| extent(item.copper.clone(), margin))
         .collect();
     for line in artwork
         .iter()

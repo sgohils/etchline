@@ -309,7 +309,7 @@ impl Project {
                 for pad in component.pads.values() {
                     pad.validate_drill_offset()?;
                     crate::apertures::validate_land_settings(
-                        pad.shape,
+                        pad.shape.as_ref(),
                         pad.aperture_overrides.over(pad.aperture_defaults),
                         "saved component pad",
                     )?;
@@ -318,7 +318,7 @@ impl Project {
                     for pad in local.pads.values() {
                         pad.validate_drill_offset()?;
                         crate::apertures::validate_land_settings(
-                            pad.shape,
+                            pad.shape.as_ref(),
                             pad.aperture_overrides.over(pad.aperture_defaults),
                             "saved local component pad",
                         )?;
