@@ -21,12 +21,22 @@ The output contains the MCP request and response transcript `mcp.jsonl` and sepa
 
 | Format | Supported geometry |
 | --- | --- |
-| Native apply, SVG import, DXF import | One simple polygonal outer contour and separated polygonal cutouts. Native input repeats each first vertex to close its contour. SVG and DXF can join straight segments. Curved outline entities block import and receive a diagnostic. |
+| Native apply, SVG import, DXF import | One simple outer contour with straight segments, or native circular arc segments on the outer contour through a `board_profile` edit. Cutouts remain separated polygonal contours. Native input repeats each first vertex to close its contour. SVG and DXF can join straight segments. Curved outline entities block import and receive a diagnostic. |
+| Native outer arcs | `outer_segments` retains ordered line and circular arc (`start`, `mid`, `end`) geometry in micrometers alongside a readable tessellated `outer` polygon. Routing, DRC, pours, PNG previews, GLB, STL, OBJ, 3MF, and experimental BLEND use the same deterministic tessellation. SVG preserves the outline with native arc commands. Cutout arcs are outside this step. |
 | KiCad footprint and native offline parts | Circular, oval, rectangular, and rounded-rectangular copper. Plated slots have straight centerlines, round ends, and may be offset relative to the copper. Custom and per-layer copper, non-plated slots, and offset circular drills are outside this subset. |
-| Gerber X2 and Excellon | Polygonal profile centerlines, rectangular and rounded-rectangular copper and apertures, and plated straight slots as `G85` cycles. The fabrication origin is the lower-left corner of the outline bounding box. All layers and drill files share the top-view frame. |
+| Gerber X2 and Excellon | Linear profile centerlines, rectangular and rounded-rectangular copper and apertures, and plated straight slots as `G85` cycles. The fabrication origin is the lower-left corner of the outline bounding box. All layers and drill files share the top-view frame. Native board-edge arcs are rejected with an explicit Gerber diagnostic until a later mapping retains them. |
 | PNG, SVG previews | Outlines and cutout openings, shaped lands, round drills, and slots. The bottom view mirrors the display. |
 | GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight plated slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
-| Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, plated slots, or assembly. |
+| Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, plated slots, assembly, or native board-edge arcs. |
+| KiCad board export | Straight `Edge.Cuts` profile lines. Native board-edge arcs are rejected with an explicit diagnostic until a later mapping retains them. |
+
+### Native outer arcs
+
+Use a `board_profile` edit with `outer_segments`: an ordered closed loop of `{"type":"line","start":...,"end":...}` and `{"type":"arc","start":...,"mid":...,"end":...}` segments in millimeters. The three arc points uniquely determine the circular arc and are stored in that exact order in micrometers. Cutouts continue to use closed polygonal point lists; curved cutouts are deferred. A linear profile edit keeps the existing serialization and artifact bytes.
+
+The server validates segment continuity, closure, finite non-collinear circular arcs, tessellated contour topology, bounds, and saved-history consistency. Existing consumers share one deterministic tessellation of each arc targeting a 10 µm maximum chord sagitta with a hard cap of 512 chords per arc. Coordinates are rounded to native micrometers. Edge-clearance calculations add 11 µm on curved profiles to account for chord and grid error. Circles whose required chord count exceeds the cap, or whose arc geometry leaves the native coordinate range, are documented limits; writers that need exact arcs (Gerber outline, KiCad `Edge.Cuts`, and experimental STEP) diagnose the unsupported mapping instead of silently emitting chords.
+
+Ask `inspect PROJECT --help-topic board_profile` for an example. MCP `inspect` with `{"view":"profile"}` reports `outer_segments_um`, `arc_count`, and the tessellation tolerances for arc profiles.
 
 The Gerber, PNG, SVG, and mesh writers share the rounded-rectangle contour at micrometer resolution. Router and DRC distance checks use the analytic shape. Ask `inspect PROJECT --help-topic board_profile` or `inspect PROJECT --help-topic pad_geometry` for examples. MCP `inspect` views `profile` and `pads` write reports with native coordinates, placed land geometry, and slot centerline endpoints.
 

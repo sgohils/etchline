@@ -435,17 +435,34 @@ impl Engine {
                             return Ok(json!({"revision":revision,"report":report}));
                         }
                         Some(InspectView::Profile) => {
+                            let mut report = json!({
+                                "revision":revision,
+                                "bounds_um":board.outline,
+                                "profile_um":board.profile,
+                            });
+                            if let Some(profile) = &board.profile
+                                && let Some(segments) = &profile.outer_segments
+                            {
+                                report["outer_segments_um"] = json!(segments);
+                                report["arc_count"] = json!(profile.arc_count());
+                                report["tessellation"] = json!({
+                                    "tolerance_um":crate::profile::ARC_TOLERANCE_UM,
+                                    "max_chords_per_arc":crate::profile::MAX_ARC_CHORDS,
+                                });
+                            }
                             let report = self.write_report(
                                 "profile",
                                 revision,
-                                &serde_json::to_vec_pretty(&json!({
-                                    "revision":revision,
-                                    "bounds_um":board.outline,
-                                    "profile_um":board.profile,
-                                }))?,
+                                &serde_json::to_vec_pretty(&report)?,
                             )?;
-                            return Ok(json!({"revision":revision,"report":report,
-                                "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())}));
+                            let mut reply = json!({"revision":revision,"report":report,
+                                "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())});
+                            if let Some(profile) = &board.profile
+                                && profile.outer_segments.is_some()
+                            {
+                                reply["arc_count"] = json!(profile.arc_count());
+                            }
+                            return Ok(reply);
                         }
                         Some(InspectView::Stackup) => {
                             return Ok(

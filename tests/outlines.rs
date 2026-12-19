@@ -546,3 +546,79 @@ fn profile_topology_failures_are_atomic_through_cli_and_mcp() {
         1
     );
 }
+
+#[test]
+fn native_outer_arc_survives_revision_and_exports_as_svg_curve() {
+    let cases = Cases::new("native-arc");
+    let project = cases.dir.join("board.etch");
+    let edits = json!([{"op":"board_profile","outer_segments":[
+        {"type":"arc","start":[0,5],"mid":[5,0],"end":[10,5]},
+        {"type":"line","start":[10,5],"end":[10,10]},
+        {"type":"line","start":[10,10],"end":[0,10]},
+        {"type":"line","start":[0,10],"end":[0,5]}
+    ]}]);
+    let batch = cases.dir.join("arc.json");
+    fs::write(&batch, edits.to_string()).unwrap();
+    let result = Command::new(BIN)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let before = fs::read(&project).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    let summary = session
+        .tool("inspect", json!({"revision":1,"view":"profile"}))
+        .0;
+    assert_eq!(summary["arc_count"], 1);
+    let detail = report::read(summary);
+    assert_eq!(
+        detail["bounds_um"],
+        json!({"min":[0,0],"max":[10000,10000]})
+    );
+    assert_eq!(
+        detail["outer_segments_um"][0],
+        json!({"type":"arc","start":[0,5000],"mid":[5000,0],"end":[10000,5000]})
+    );
+    assert!(detail["profile_um"]["outer"].as_array().unwrap().len() > 6);
+    for (side, path) in [("top", "A 5 5 0 0 1 10 5"), ("bottom", "A 5 5 0 0 0 0 5")] {
+        let reply = session
+            .tool("export", json!({"revision":1,"format":"svg","side":side}))
+            .0;
+        let svg = fs::read_to_string(reply["svg"].as_str().unwrap()).unwrap();
+        assert!(svg.contains(path), "{path}");
+    }
+    let png = session.tool("export", json!({"revision":1})).0;
+    assert!(Path::new(png["png"].as_str().unwrap()).is_file());
+    let mesh = session
+        .tool("export", json!({"revision":1,"format":"glb"}))
+        .0;
+    assert!(Path::new(mesh["glb"].as_str().unwrap()).is_file());
+
+    for format in ["fab", "kicad_pcb", "step"] {
+        let mut args = json!({"revision":1,"format":format});
+        if format == "step" {
+            args["experimental"] = json!(true);
+            args["board_only"] = json!(true);
+        }
+        let (reply, _) = session.request("tools/call", json!({"name":"export","arguments":args}));
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(reply.to_string().contains("board-edge arcs"), "{reply}");
+    }
+    let mut invalid = edits;
+    invalid[0]["outer_segments"][0]["mid"] = json!([5, 5]);
+    let (reply, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":invalid}}),
+    );
+    assert_eq!(reply["isError"], true, "{reply}");
+    assert!(reply.to_string().contains("non-collinear"), "{reply}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+    session.close();
+}

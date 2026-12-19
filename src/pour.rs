@@ -349,6 +349,7 @@ fn compute(
         bore(item).map(|hole| (Some(i), Obstacle::new(obstacle(hole, 0.0))))
     }));
     if let Some(profile) = &board.profile {
+        let clearance = profile.with_tessellation_margin(EDGE);
         hard.extend(
             profile
                 .contours()
@@ -361,7 +362,7 @@ fn compute(
                         radius: 0.0,
                         side: None,
                     };
-                    (None, Obstacle::new(obstacle(edge, EDGE)))
+                    (None, Obstacle::new(obstacle(edge, clearance)))
                 }),
         );
     }

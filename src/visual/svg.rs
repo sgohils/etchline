@@ -28,13 +28,41 @@ fn contour_path(
     Ok(())
 }
 
-fn profile(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<bool> {
+fn profile(
+    svg: &mut String,
+    board: &Board,
+    at: impl Fn(Point) -> [f64; 2],
+    mirrored: bool,
+) -> Result<bool> {
     let Some(profile) = &board.profile else {
         return Ok(false);
     };
     let mut path = String::new();
-    for contour in profile.contours() {
-        contour_path(&mut path, contour, &at)?;
+    if let Some(segments) = &profile.outer_segments {
+        use crate::profile::{Segment, circular_arc};
+        let [x, y] = at(segments[0].start());
+        write!(path, "M {x} {y} ")?;
+        for &segment in segments {
+            let [x, y] = at(segment.end());
+            match segment {
+                Segment::Line { .. } => write!(path, "L {x} {y} ")?,
+                Segment::Arc { start, mid, end } => {
+                    let arc = circular_arc(start, mid, end)?;
+                    let radius = mm(arc.radius);
+                    let large = u8::from(arc.sweep.abs() > std::f64::consts::PI);
+                    let sweep = u8::from((arc.sweep > 0.0) ^ mirrored);
+                    write!(path, "A {radius} {radius} 0 {large} {sweep} {x} {y} ")?;
+                }
+            }
+        }
+        path.push_str("Z ");
+        for contour in &profile.cutouts {
+            contour_path(&mut path, contour, &at)?;
+        }
+    } else {
+        for contour in profile.contours() {
+            contour_path(&mut path, contour, &at)?;
+        }
     }
     let background = preview::hex(preview::BOARD);
     let edge = preview::hex(preview::EDGE);
@@ -106,7 +134,7 @@ pub(crate) fn save_apertures(
 <title>Etchline {face} solder {layer} apertures</title>
 "##
     );
-    let clipped = profile(&mut svg, board, at)?;
+    let clipped = profile(&mut svg, board, at, view.side == Some(Side::Bottom))?;
     if !clipped {
         writeln!(
             svg,
@@ -175,7 +203,7 @@ pub(crate) fn save(
 "##
     );
     let at = |p| frame.position(view.position(p)).map(mm);
-    let clipped = profile(&mut svg, board, at)?;
+    let clipped = profile(&mut svg, board, at, view.side == Some(Side::Bottom))?;
     if !clipped {
         writeln!(
             svg,

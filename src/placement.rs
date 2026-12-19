@@ -150,6 +150,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
             .unwrap_or_else(|| crate::profile::Profile {
                 outer: corners(outline).to_vec(),
                 cutouts: Vec::new(),
+                outer_segments: None,
             })
     });
     for (id, component) in &board.components {
@@ -188,11 +189,11 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 })
                 .collect();
             if let Some(profile) = &boundary {
+                let clearance = profile.with_tessellation_margin(crate::model::EDGE);
                 let near = |first: &[Point], second: &[Point]| {
                     edges(first).any(|(a, b)| {
-                        edges(second).any(|(c, d)| {
-                            crate::geometry::segment_distance(a, b, c, d) < crate::model::EDGE
-                        })
+                        edges(second)
+                            .any(|(c, d)| crate::geometry::segment_distance(a, b, c, d) < clearance)
                     })
                 };
                 if contours.iter().any(|contour| {

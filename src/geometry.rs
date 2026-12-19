@@ -195,6 +195,7 @@ pub(crate) fn clear_profile(
     profile: &crate::profile::Profile,
     clearance: f64,
 ) -> bool {
+    let clearance = profile.with_tessellation_margin(clearance);
     profile.contains(copper.a)
         && profile
             .contours()

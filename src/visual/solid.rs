@@ -51,6 +51,14 @@ impl Format {
         if matches!(self, Self::Step) && !board_only {
             return Err("experimental STEP requires board-only output".into());
         }
+        if matches!(self, Self::Step)
+            && board
+                .profile
+                .as_ref()
+                .is_some_and(crate::profile::Profile::has_arcs)
+        {
+            return Err("experimental STEP does not support native board-edge arcs".into());
+        }
         if matches!(self, Self::Step) && board.profile.is_some() {
             return Err("experimental STEP requires a rectangular profile without cutouts".into());
         }

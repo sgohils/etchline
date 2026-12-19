@@ -104,7 +104,11 @@ fn plan(units: &'static str, segments: Vec<Segment>, unsupported: Vec<String>) -
                     let cutouts: Vec<_> = profile.cutouts.iter().map(|p| closed_mm(p)).collect();
                     object["outer_mm"] = json!(outer);
                     object["cutouts_mm"] = json!(cutouts);
-                    plan.edits.push(Edit::BoardProfile { outer, cutouts });
+                    plan.edits.push(Edit::BoardProfile {
+                        outer: Some(outer),
+                        cutouts,
+                        outer_segments: None,
+                    });
                 }
                 plan.preview.objects.push(object);
             }

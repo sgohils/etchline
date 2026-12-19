@@ -1,20 +1,104 @@
-use crate::model::{Point, Rect, Result, point};
+use crate::model::{LIMIT, Point, Rect, Result, point};
 use serde::{Deserialize, Serialize};
+
+/// Target maximum chord sagitta for native arc tessellation, in micrometers.
+pub const ARC_TOLERANCE_UM: f64 = 10.0;
+/// Deterministic cap on chords emitted for one arc segment.
+pub const MAX_ARC_CHORDS: usize = 512;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Segment {
+    Line {
+        start: Point,
+        end: Point,
+    },
+    Arc {
+        start: Point,
+        mid: Point,
+        end: Point,
+    },
+}
+
+impl Segment {
+    pub fn start(self) -> Point {
+        match self {
+            Self::Line { start, .. } | Self::Arc { start, .. } => start,
+        }
+    }
+
+    pub fn end(self) -> Point {
+        match self {
+            Self::Line { end, .. } | Self::Arc { end, .. } => end,
+        }
+    }
+}
+
+/// Apply input for one outer contour segment, in millimeters.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SegmentInput {
+    Line {
+        start: [f64; 2],
+        end: [f64; 2],
+    },
+    Arc {
+        start: [f64; 2],
+        mid: [f64; 2],
+        end: [f64; 2],
+    },
+}
+
+impl SegmentInput {
+    pub(crate) fn resolve(self) -> Result<Segment> {
+        Ok(match self {
+            Self::Line { start, end } => Segment::Line {
+                start: point(start)?,
+                end: point(end)?,
+            },
+            Self::Arc { start, mid, end } => Segment::Arc {
+                start: point(start)?,
+                mid: point(mid)?,
+                end: point(end)?,
+            },
+        })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Profile {
     pub outer: Vec<Point>,
     pub cutouts: Vec<Vec<Point>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outer_segments: Option<Vec<Segment>>,
 }
 
 impl Profile {
     pub(crate) fn check_saved(&self, bounds: Option<Rect>) -> Result<()> {
         let close = |points: &[Point]| points.iter().chain(points.first()).copied().collect();
-        if self
-            .contours()
-            .flatten()
-            .flatten()
-            .any(|&v| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&v))
+        let outside = |coord: i32| !(-LIMIT..=LIMIT).contains(&coord);
+        if self.outer.iter().flatten().copied().any(outside)
+            || self
+                .cutouts
+                .iter()
+                .flatten()
+                .flatten()
+                .copied()
+                .any(outside)
+            || self
+                .outer_segments
+                .iter()
+                .flatten()
+                .any(|segment| match segment {
+                    Segment::Line { start, end } => {
+                        start.iter().copied().any(outside) || end.iter().copied().any(outside)
+                    }
+                    Segment::Arc { start, mid, end } => {
+                        start.iter().copied().any(outside)
+                            || mid.iter().copied().any(outside)
+                            || end.iter().copied().any(outside)
+                    }
+                })
         {
             return Err("saved profile coordinate outside native range".into());
         }
@@ -22,6 +106,13 @@ impl Profile {
             close(&self.outer),
             self.cutouts.iter().map(|p| close(p)).collect(),
         )?;
+        if let Some(segments) = &self.outer_segments {
+            let derived = tessellate(segments)?;
+            let derived = validate(close(&derived))?;
+            if derived != self.outer {
+                return Err("saved profile segments do not match its outer contour".into());
+            }
+        }
         if bounds != Some(rebuilt.bounds()) {
             return Err("saved profile does not match its outline bounds".into());
         }
@@ -34,6 +125,30 @@ impl Profile {
             convert(outer)?,
             cutouts.into_iter().map(convert).collect::<Result<_>>()?,
         )
+    }
+
+    pub(crate) fn from_mm_segments(
+        segments: Vec<SegmentInput>,
+        cutouts: Vec<Vec<[f64; 2]>>,
+    ) -> Result<Self> {
+        let segments = segments
+            .into_iter()
+            .map(SegmentInput::resolve)
+            .collect::<Result<Vec<_>>>()?;
+        let cutouts = cutouts
+            .into_iter()
+            .map(|contour| contour.into_iter().map(point).collect::<Result<Vec<_>>>())
+            .collect::<Result<Vec<_>>>()?;
+        Self::from_segments(segments, cutouts)
+    }
+
+    pub(crate) fn from_segments(segments: Vec<Segment>, cutouts: Vec<Vec<Point>>) -> Result<Self> {
+        let derived = tessellate(&segments)?;
+        let mut closed = derived;
+        closed.push(closed[0]);
+        let mut profile = Self::new(closed, cutouts)?;
+        profile.outer_segments = Some(segments);
+        Ok(profile)
     }
 
     pub(crate) fn new(outer: Vec<Point>, cutouts: Vec<Vec<Point>>) -> Result<Self> {
@@ -58,11 +173,49 @@ impl Profile {
             }
         }
         cutouts.sort_unstable();
-        Ok(Self { outer, cutouts })
+        Ok(Self {
+            outer,
+            cutouts,
+            outer_segments: None,
+        })
     }
 
     pub fn contours(&self) -> impl Iterator<Item = &[Point]> {
         std::iter::once(self.outer.as_slice()).chain(self.cutouts.iter().map(Vec::as_slice))
+    }
+
+    /// Exact outer segments in input order, or legacy polygon edges for linear profiles.
+    pub fn segments(&self) -> Vec<Segment> {
+        self.outer_segments.clone().unwrap_or_else(|| {
+            edges(&self.outer)
+                .map(|(start, end)| Segment::Line { start, end })
+                .collect()
+        })
+    }
+
+    pub fn has_arcs(&self) -> bool {
+        self.outer_segments.as_ref().is_some_and(|segments| {
+            segments
+                .iter()
+                .any(|segment| matches!(segment, Segment::Arc { .. }))
+        })
+    }
+
+    pub(crate) fn with_tessellation_margin(&self, clearance: f64) -> f64 {
+        if self.has_arcs() {
+            clearance + ARC_TOLERANCE_UM + 1.0
+        } else {
+            clearance
+        }
+    }
+
+    pub fn arc_count(&self) -> usize {
+        self.outer_segments.as_ref().map_or(0, |segments| {
+            segments
+                .iter()
+                .filter(|segment| matches!(segment, Segment::Arc { .. }))
+                .count()
+        })
     }
 
     pub fn bounds(&self) -> Rect {
@@ -84,6 +237,7 @@ impl Profile {
     pub(crate) fn rectangle(&self) -> bool {
         let rect = self.bounds();
         self.cutouts.is_empty()
+            && self.outer_segments.is_none()
             && edges(&self.outer).all(|(a, b)| {
                 (0..2).any(|i| a[i] == b[i] && (a[i] == rect.min[i] || a[i] == rect.max[i]))
             })
@@ -92,6 +246,172 @@ impl Profile {
     pub(crate) fn contains(&self, p: Point) -> bool {
         contains(&self.outer, p) && !self.cutouts.iter().any(|hole| contains(hole, p))
     }
+}
+
+/// Deterministic tessellation of an exact closed outer segment loop.
+pub fn tessellate(segments: &[Segment]) -> Result<Vec<Point>> {
+    if segments.is_empty() {
+        return Err("profile outer segments must not be empty".into());
+    }
+    if segments[0].start() != segments[segments.len() - 1].end() {
+        return Err("profile outer segments must form a closed contour".into());
+    }
+    let mut polygon = Vec::new();
+    for (index, &segment) in segments.iter().enumerate() {
+        let next = segments[(index + 1) % segments.len()];
+        if segment.end() != next.start() {
+            return Err("profile outer segments must connect end to start".into());
+        }
+        let points = match segment {
+            Segment::Line { start, end } => {
+                if start == end {
+                    return Err("profile line segment has zero length".into());
+                }
+                if !(-LIMIT..=LIMIT).contains(&start[0])
+                    || !(-LIMIT..=LIMIT).contains(&start[1])
+                    || !(-LIMIT..=LIMIT).contains(&end[0])
+                    || !(-LIMIT..=LIMIT).contains(&end[1])
+                {
+                    return Err("profile coordinate outside native range".into());
+                }
+                vec![start, end]
+            }
+            Segment::Arc { start, mid, end } => arc_points(start, mid, end)?,
+        };
+        for point in points {
+            if polygon.last() != Some(&point) {
+                polygon.push(point);
+            }
+        }
+    }
+    if polygon.len() > 1 && polygon.last() == polygon.first() {
+        polygon.pop();
+    }
+    if polygon.len() < 3 {
+        return Err("profile outer segments must enclose an area".into());
+    }
+    Ok(polygon)
+}
+
+pub(crate) struct CircularArc {
+    center: [f64; 2],
+    pub radius: f64,
+    start_angle: f64,
+    mid_angle: f64,
+    pub sweep: f64,
+}
+
+pub(crate) fn circular_arc(start: Point, mid: Point, end: Point) -> Result<CircularArc> {
+    for point in [start, mid, end] {
+        if !(-LIMIT..=LIMIT).contains(&point[0]) || !(-LIMIT..=LIMIT).contains(&point[1]) {
+            return Err("profile coordinate outside native range".into());
+        }
+    }
+    let mx = f64::from(mid[0] - start[0]);
+    let my = f64::from(mid[1] - start[1]);
+    let ex = f64::from(end[0] - start[0]);
+    let ey = f64::from(end[1] - start[1]);
+    let cross = mx * ey - my * ex;
+    if cross == 0.0 {
+        return Err("profile arc requires three distinct non-collinear points".into());
+    }
+    let m2 = mx * mx + my * my;
+    let e2 = ex * ex + ey * ey;
+    let cx_offset = (m2 * ey - my * e2) / (2.0 * cross);
+    let cy_offset = (mx * e2 - m2 * ex) / (2.0 * cross);
+    let radius = cx_offset.hypot(cy_offset);
+    if !cx_offset.is_finite()
+        || !cy_offset.is_finite()
+        || !radius.is_finite()
+        || radius <= 0.0
+        || radius > 1.0e9
+    {
+        return Err("profile arc does not define a supported circle".into());
+    }
+    let center = [
+        f64::from(start[0]) + cx_offset,
+        f64::from(start[1]) + cy_offset,
+    ];
+    let angle =
+        |point: Point| (f64::from(point[1]) - center[1]).atan2(f64::from(point[0]) - center[0]);
+    let start_angle = angle(start);
+    let mid_delta = (angle(mid) - start_angle).rem_euclid(std::f64::consts::TAU);
+    let end_delta = (angle(end) - start_angle).rem_euclid(std::f64::consts::TAU);
+    let sweep = if mid_delta > 0.0 && mid_delta < end_delta {
+        end_delta
+    } else {
+        end_delta - std::f64::consts::TAU
+    };
+    Ok(CircularArc {
+        center,
+        radius,
+        start_angle,
+        mid_angle: angle(mid),
+        sweep,
+    })
+}
+
+fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
+    let CircularArc {
+        center,
+        radius,
+        start_angle,
+        mid_angle,
+        sweep,
+    } = circular_arc(start, mid, end)?;
+    let direction = sweep.signum();
+    let distance =
+        |theta: f64| ((theta - start_angle) * direction).rem_euclid(std::f64::consts::TAU);
+    let mut joints = vec![
+        (0.0, Some(start)),
+        (distance(mid_angle), Some(mid)),
+        (sweep.abs(), Some(end)),
+    ];
+    // Include extrema so even a short arc has accurate grid bounds.
+    for quadrant in 0..4 {
+        let delta = distance(f64::from(quadrant) * std::f64::consts::FRAC_PI_2);
+        if delta > 1e-10
+            && delta < sweep.abs() - 1e-10
+            && joints
+                .iter()
+                .all(|&(existing, _)| (existing - delta).abs() > 1e-10)
+        {
+            joints.push((delta, None));
+        }
+    }
+    joints.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let max_step = if radius <= ARC_TOLERANCE_UM {
+        std::f64::consts::PI
+    } else {
+        2.0 * (1.0 - ARC_TOLERANCE_UM / radius).acos()
+    };
+    let mut points = vec![start];
+    let mut total_chords = 0;
+    for pair in joints.windows(2) {
+        let (from, (to, end_point)) = (pair[0].0, pair[1]);
+        let chords = (((to - from) / max_step).ceil() as usize).max(1);
+        total_chords += chords;
+        if total_chords > MAX_ARC_CHORDS {
+            return Err("profile arc exceeds supported tessellation size".into());
+        }
+        for index in 1..=chords {
+            let theta =
+                start_angle + direction * (from + (to - from) * index as f64 / chords as f64);
+            let x = center[0] + radius * theta.cos();
+            let y = center[1] + radius * theta.sin();
+            if x.abs() > f64::from(LIMIT) + 1e-7 || y.abs() > f64::from(LIMIT) + 1e-7 {
+                return Err("profile arc leaves native coordinate range".into());
+            }
+            let point = (index == chords)
+                .then_some(end_point)
+                .flatten()
+                .unwrap_or([x.round() as i32, y.round() as i32]);
+            if points.last() != Some(&point) {
+                points.push(point);
+            }
+        }
+    }
+    Ok(points)
 }
 
 /// Contours include their closing vertex when supplied by callers.

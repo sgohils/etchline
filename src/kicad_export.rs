@@ -18,6 +18,13 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     if !board.stale_routes.is_empty() {
         return Err("resolve stale routes before exporting a KiCad board".into());
     }
+    if board
+        .profile
+        .as_ref()
+        .is_some_and(crate::profile::Profile::has_arcs)
+    {
+        return Err("KiCad Edge.Cuts export does not support native board-edge arcs".into());
+    }
     let rect = board.outline.ok_or("KiCad export requires an outline")?;
     let thickness = mm(board.thickness_um());
     let mut out = format!(

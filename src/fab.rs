@@ -76,6 +76,13 @@ impl Bundle {
 
     pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
+        if board
+            .profile
+            .as_ref()
+            .is_some_and(crate::profile::Profile::has_arcs)
+        {
+            return Err("Gerber outline export does not support native board-edge arcs".into());
+        }
         let variant = assembly::Variant::select(board, options.variant)?;
         let stencil = options
             .stencil

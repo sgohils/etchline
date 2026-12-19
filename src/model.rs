@@ -428,9 +428,12 @@ pub enum Edit {
         thickness_mm: f64,
     },
     BoardProfile {
-        outer: Vec<[f64; 2]>,
+        #[serde(default)]
+        outer: Option<Vec<[f64; 2]>>,
         #[serde(default)]
         cutouts: Vec<Vec<[f64; 2]>>,
+        #[serde(default)]
+        outer_segments: Option<Vec<crate::profile::SegmentInput>>,
     },
     Keepout {
         id: String,
@@ -743,10 +746,25 @@ pub(crate) fn edit_with_report(
             }
             board.thickness_um = (thickness != BOARD_THICKNESS_UM_DEFAULT).then_some(thickness);
         }
-        Edit::BoardProfile { outer, cutouts } => {
-            let profile = crate::profile::Profile::from_mm(outer, cutouts)?;
+        Edit::BoardProfile {
+            outer,
+            cutouts,
+            outer_segments,
+        } => {
+            let profile = match (outer, outer_segments) {
+                (Some(outer), None) => crate::profile::Profile::from_mm(outer, cutouts)?,
+                (None, Some(segments)) => {
+                    crate::profile::Profile::from_mm_segments(segments, cutouts)?
+                }
+                _ => {
+                    return Err(
+                        "board_profile requires exactly one of outer or outer_segments".into(),
+                    );
+                }
+            };
             board.outline = Some(profile.bounds());
-            board.profile = (!profile.rectangle()).then_some(profile);
+            board.profile =
+                (profile.outer_segments.is_some() || !profile.rectangle()).then_some(profile);
         }
         Edit::Hole { id, at, diameter } => unique(
             &mut board.holes,

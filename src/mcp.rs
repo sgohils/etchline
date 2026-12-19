@@ -88,6 +88,22 @@ fn full_tools() -> Value {
         &["id", "revision", "description", "source", "pads"],
     );
     let contour = json!({"type":"array","minItems":4,"items":point});
+    let profile_segment = json!({"oneOf":[
+        {"type":"object","additionalProperties":false,
+            "properties":{"type":{"const":"line"},"start":point,"end":point},
+            "required":["type","start","end"]},
+        {"type":"object","additionalProperties":false,
+            "properties":{"type":{"const":"arc"},"start":point,"mid":point,"end":point},
+            "required":["type","start","mid","end"]}
+    ]});
+    let outer_segments = json!({"type":"array","minItems":1,"items":profile_segment});
+    let mut board_profile = edit(
+        "board_profile",
+        json!({"outer":contour,
+            "cutouts":{"type":"array","items":contour},"outer_segments":outer_segments}),
+        &[],
+    );
+    board_profile["oneOf"] = json!([{"required":["outer"]},{"required":["outer_segments"]}]);
     let polygon = json!({"type":"array","minItems":3,"items":point,
         "description":"Simple closed polygon in mm; repeat the first point or omit the repeated closing vertex."});
     let mut keepout = edit(
@@ -102,7 +118,7 @@ fn full_tools() -> Value {
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
-        edit("board_profile",json!({"outer":contour,"cutouts":{"type":"array","items":contour}}), &["outer"]),
+        board_profile,
         keepout,
         footprint,
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
@@ -405,9 +421,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),
         "board_profile" => json!({
-            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",
+            "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour. Use outer_segments to list the outer contour as connected line ({type,start,end}) and circular arc ({type,start,mid,end}) segments in order; each arc retains its exact ordered start, midpoint and end. The server tessellates arcs once for routing, DRC, pours, PNG previews and solid meshes, targeting 10 um chord error with at most 512 chords per arc. SVG preserves native arc commands. Cutouts remain polygonal. Gerber, KiCad Edge.Cuts and experimental STEP exports currently reject native board-edge arcs with explicit diagnostics.",
             "inspect":{"view":"profile"},
-            "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]}
+            "example":{"revision":0,"edits":[{"op":"board_profile","outer":[[0,0],[20,0],[20,10],[10,10],[10,20],[0,20],[0,0]],"cutouts":[[[2,2],[5,2],[5,5],[2,5],[2,2]]]}]},
+            "arc_example":{"revision":0,"edits":[{"op":"board_profile","outer_segments":[
+                {"type":"line","start":[0,0],"end":[15,0]},
+                {"type":"arc","start":[15,0],"mid":[19,2],"end":[20,5]},
+                {"type":"line","start":[20,5],"end":[20,10]},
+                {"type":"line","start":[20,10],"end":[0,10]},
+                {"type":"line","start":[0,10],"end":[0,0]}
+            ]}]}
         }),
         "kicad" => json!({
             "import":[{"revision":0,"format":"kicad_pcb","path":"board.kicad_pcb","preview":true},{"revision":1,"format":"kicad_netlist","path":"board.net","preview":true}],
