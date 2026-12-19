@@ -31,7 +31,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
 | 161 | `refactor(pads): separate land geometry from drill geometry` | Existing pad model | **Already satisfied by the existing model.** `Pad.shape` carries copper land geometry separately from `drill`, `drill_offset`, and `slot`; retain this separation and legacy encoding in later pad work. Existing slot and offset-drill tests cover the boundary. |
-| 162 | `feat(pads): add validated polygon lands` | 161, 186 | Store normalized polygon contours with deterministic micrometer rounding and topology checks. Test winding, self-intersection, bounds, degenerate shapes, and serialization. |
+| 162 | `feat(pads): add validated polygon lands` | 161, 186, 192 | Store normalized polygon contours with deterministic micrometer rounding and topology checks. Test winding, self-intersection, bounds, degenerate shapes, and serialization. |
 | 163 | `feat(pads): use polygon lands across board consumers` | 162 | Carry polygon lands through placement, DRC, routing, pours, SVG/PNG, Gerber, meshes, and reports. Test geometry agreement and unchanged legacy exports. |
 | 164 | `feat(kicad): import supported custom pad primitives` | 163 | Import a bounded supported subset of KiCad custom polygon primitives; reject unions, per-layer modifiers, and effects that cannot be represented with explicit diagnostics. Test malformed primitives and CLI/MCP preview/apply parity. |
 | 165 | `feat(pads): support per-layer land geometry` | 161,163 | Represent land geometry per configured copper layer while keeping drill/plating semantics explicit. Test inner/outer land presence, connectivity, DRC, and all fabrication layers. |
@@ -123,10 +123,11 @@ These steps are prerequisites discovered while reviewing polygon-land and scoped
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 186 | `refactor(geometry): support owned copper land shapes` | 161 | Remove `Copy` assumptions only from land-dependent geometry paths; keep existing land variants and serialization unchanged. Test legacy geometry, project revision replay, and byte-identical outputs. |
+| 186 | `refactor(geometry): borrow copper land data` | 161 | Change land-dependent `Copper` APIs and consumers to borrow or clone geometry rather than relying on value copies; preserve current land variants, serialization, and byte output. Test legacy geometry, project revision replay, and deterministic exports. |
 | 187 | `fix(drc): detect pair branches across via layers` | 151 | Build pair route degree across copper-layer transitions and detect closed loops as ambiguous. Test branch-through-via and closed-loop graphs, retain valid via transitions, and verify CLI/MCP parity. |
 | 188 | `feat(model): store backward-compatible keepout restrictions` | Existing polygonal keepouts | Add revisioned per-class restriction settings while preserving legacy rectangle/polygon encoding and treating old records as all-copper restrictions. Test old fixtures, new serialization, revision replay, malformed values, and rollback. |
 | 189 | `feat(keepout): apply scoped copper restrictions` | 188 | Enforce track, via, and pad restrictions in shared DRC and routing checks; legacy records retain current all-copper behavior. Test each restriction, route rollback, and legacy project loading. |
 | 190 | `feat(keepout): apply scoped pour and placement restrictions` | 188 | Enforce pour restrictions in fill resolution and placement restrictions against component courtyards. Test each consumer, polygon topology, deterministic fills, and atomic placement rejection. |
+| 192 | `refactor(pads): remove Copy from land` | 186 | Remove `Copy` from `Land` and update pad/import callers without adding new land variants or changing serialization. Test legacy pad round trips, import placement, and deterministic fabrication output. |
 
 Do not add steps solely to make the roadmap number equal a commit target. Add further steps only when repository inspection finds a concrete gap with a defined compatibility boundary and verification path.
