@@ -101,6 +101,47 @@ fn write_zone(
     Ok(())
 }
 
+fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usize>) -> Result<()> {
+    let classes = std::iter::once(("Default", &crate::rules::DEFAULT_CLASS)).chain(
+        board
+            .net_classes
+            .iter()
+            .filter(|(name, _)| name.as_str() != crate::rules::DEFAULT)
+            .map(|(name, class)| (name.as_str(), class)),
+    );
+    for (name, class) in classes {
+        let (via_land, via_drill) = if name == "Default" {
+            (crate::model::VIA[0], crate::model::VIA[1])
+        } else {
+            (class.via_land, class.via_drill)
+        };
+        let members = board.nets.keys().filter(|net| {
+            let assigned = board.class_name(net);
+            if name == "Default" {
+                assigned == crate::rules::DEFAULT
+            } else {
+                assigned == name
+            }
+        });
+        writeln!(
+            out,
+            "  (net_class {} \"\" (clearance {}) (trace_width {}) (via_dia {}) (via_drill {})",
+            quoted(name),
+            mm(class.clearance),
+            mm(class.trace_width),
+            mm(via_land),
+            mm(via_drill)
+        )?;
+        for member in members {
+            if nets.contains_key(member.as_str()) {
+                writeln!(out, "    (add_net {})", quoted(member))?;
+            }
+        }
+        out.push_str("  )\n");
+    }
+    Ok(())
+}
+
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
@@ -163,9 +204,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     for (name, index) in &nets {
         writeln!(out, "  (net {index} {})", quoted(name))?;
     }
+    write_net_classes(&mut out, board, &nets)?;
     let mut omissions = vec![
-        "Native schematics, routing rules, and assembly variants are outside KiCad board export."
-            .to_owned(),
+        "Native schematics, differential-pair constraints, custom design rules, and assembly variants are outside KiCad board export.".to_owned(),
+        "Copper and dielectric layer thicknesses and materials are not modeled; only layer order and nominal board thickness are exported.".to_owned(),
     ];
     let pours = board
         .pour

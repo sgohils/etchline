@@ -661,6 +661,79 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
 }
 
 #[test]
+fn kicad_export_includes_net_classes_and_net_assignments() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let artifacts = dir.0.join("artifacts");
+    let engine = Engine::new(&project, Some(artifacts.clone()));
+    engine
+        .call(
+            "import",
+            asset(
+                0,
+                "kicad_pcb",
+                Path::new("fixtures/imports/kicad-board.kicad_pcb"),
+                false,
+            ),
+        )
+        .unwrap();
+    let applied = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"net_class","name":"power","revision":1,"trace_width":0.5,
+                 "clearance":0.35,"via_land":0.9,"via_drill":0.45},
+                {"op":"assign_net_class","net":"GND","class":"power"}
+            ]}),
+        )
+        .unwrap();
+    assert_eq!(applied["revision"], 2);
+    let exported = engine
+        .call("export", json!({"revision":2,"format":"kicad_pcb"}))
+        .unwrap();
+    let exported_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(exported_path).unwrap();
+    assert!(text.contains("(net_class \"Default\" \"\""));
+    assert!(text.contains("(via_dia 0.6) (via_drill 0.3)"));
+    assert!(text.contains("(add_net \"KiCadNet1\")"));
+    assert!(text.contains("(net_class \"power\" \"\""));
+    assert!(text.contains("(clearance 0.35) (trace_width 0.5) (via_dia 0.9) (via_drill 0.45)"));
+    assert!(text.contains("(add_net \"GND\")"));
+    assert!(
+        exported["omissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item
+                .as_str()
+                .unwrap()
+                .contains("differential-pair constraints"))
+    );
+
+    let cli_artifacts = dir.0.join("cli-artifacts");
+    let cli_output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "export",
+            project.to_str().unwrap(),
+            "2",
+            cli_artifacts.to_str().unwrap(),
+            "--kicad",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_output.stderr)
+    );
+    let cli_result: Value = serde_json::from_slice(&cli_output.stdout).unwrap();
+    assert_eq!(
+        fs::read(exported_path).unwrap(),
+        fs::read(cli_result["kicad_pcb"].as_str().unwrap()).unwrap()
+    );
+}
+
+#[test]
 fn kicad_copper_arcs_round_trip_geometry_and_locks() {
     let dir = Workspace::new();
     let project = dir.project();
