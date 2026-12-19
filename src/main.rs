@@ -8,6 +8,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
+    apply PROJECT REVISION --auto-place-options OPTIONS.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
     import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
@@ -219,6 +220,20 @@ fn run() -> Result<()> {
         ["find", path, query] => ("find", *path, None, json!({"query":query})),
         ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
         ["library", path, file] => ("library", *path, None, read_json(file)?),
+        ["apply", path, rev, "--auto-place-options", file]
+        | [
+            "apply",
+            path,
+            rev,
+            "--auto-place-options",
+            file,
+            "--dry-run",
+        ] => (
+            "apply",
+            *path,
+            None,
+            json!({"revision":revision(rev)?,"auto_place":read_json(file)?,"dry_run":args.len() == 6}),
+        ),
         ["apply", path, rev, "--auto-place", tail @ ..]
             if matches!(tail, [] | ["--dry-run"] | [_] | [_, "--dry-run"]) =>
         {

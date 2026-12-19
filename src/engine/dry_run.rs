@@ -11,14 +11,14 @@ impl Engine {
         revision: u64,
         edits: Value,
         command: Value,
-        auto_place: Option<usize>,
+        auto_place: Option<crate::placement::InitialPlacementOptions>,
     ) -> Result<Value> {
         let project = read_snapshot(&self.project)?;
         project.check_head(revision)?;
         let before = project.board(revision)?;
         let mut after = before.clone();
-        let (edits, placement_summary) = if let Some(limit) = auto_place {
-            let (edits, summary) = crate::placement::initial_edits(before, revision, limit)?;
+        let (edits, placement_summary) = if let Some(options) = auto_place {
+            let (edits, summary) = crate::placement::initial_edits(before, revision, options)?;
             (edits, Some(summary))
         } else {
             (edits, None)

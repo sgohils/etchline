@@ -38,7 +38,23 @@ struct Apply {
     route: Value,
     #[serde(default)]
     dry_run: bool,
-    auto_place: Option<usize>,
+    auto_place: Option<AutoPlaceInput>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AutoPlaceInput {
+    Limit(usize),
+    Options(placement::InitialPlacementOptions),
+}
+
+impl AutoPlaceInput {
+    fn options(self) -> placement::InitialPlacementOptions {
+        match self {
+            Self::Limit(limit) => placement::InitialPlacementOptions::defaults(limit),
+            Self::Options(options) => options,
+        }
+    }
 }
 
 struct ApplyOutcome {
@@ -92,6 +108,8 @@ struct Selected {
     trial_route: bool,
     search_nodes: Option<usize>,
     max_placements: Option<usize>,
+    sides: Option<Vec<Side>>,
+    rotations: Option<Vec<f64>>,
 }
 
 #[derive(Deserialize)]
@@ -345,6 +363,7 @@ impl Engine {
                     .at("auto_place")
                     .into());
                 }
+                let auto_place = auto_place.map(AutoPlaceInput::options);
                 if dry_run {
                     self.dry_run(revision, edits, route, auto_place)
                 } else {
@@ -379,6 +398,8 @@ impl Engine {
                     trial_route,
                     search_nodes,
                     max_placements,
+                    sides,
+                    rotations,
                 } = args(input)?;
                 if let Some(topic) = topic {
                     if revision.is_some()
@@ -390,6 +411,8 @@ impl Engine {
                         || trial_route
                         || search_nodes.is_some()
                         || max_placements.is_some()
+                        || sides.is_some()
+                        || rotations.is_some()
                     {
                         return Err("topic must be used on its own".into());
                     }
@@ -404,7 +427,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::Compare))
                         && movement.is_none())
                     || (search_nodes.is_some() && !trial_route)
-                    || (max_placements.is_some() && !matches!(view, Some(InspectView::AutoPlace)))
+                    || ((max_placements.is_some() || sides.is_some() || rotations.is_some())
+                        && !matches!(view, Some(InspectView::AutoPlace)))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -449,7 +473,11 @@ impl Engine {
                             return crate::placement::initial_preview(
                                 board,
                                 revision,
-                                max_placements.unwrap_or(8),
+                                placement::InitialPlacementOptions {
+                                    max_placements: max_placements.unwrap_or(8),
+                                    sides,
+                                    rotations,
+                                },
                             );
                         }
                         Some(InspectView::Compare) => {
@@ -1110,7 +1138,7 @@ impl Engine {
         revision: u64,
         edits: Value,
         command: Value,
-        auto_place: Option<usize>,
+        auto_place: Option<placement::InitialPlacementOptions>,
     ) -> Result<Value> {
         let mut placement_summary = None;
         with_project(&self.project, true, |p| {
@@ -1119,8 +1147,8 @@ impl Engine {
                 references,
                 clears,
             } = p.apply(revision, |board| {
-                let edits = if let Some(limit) = auto_place {
-                    let (generated, summary) = placement::initial_edits(board, revision, limit)?;
+                let edits = if let Some(options) = auto_place {
+                    let (generated, summary) = placement::initial_edits(board, revision, options)?;
                     placement_summary = Some(summary);
                     generated
                 } else {

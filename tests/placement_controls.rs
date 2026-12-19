@@ -300,6 +300,79 @@ fn initial_placement_uses_net_proximity_with_stable_ties() {
     session.close();
 }
 
+#[test]
+fn initial_placement_respects_side_and_rotation_limits() {
+    let setup = || {
+        json!([
+            {"op":"outline","min":[0,0],"max":[40,30]},
+            {"op":"footprint","id":"limited","revision":1,"description":"limited placement","source":"Etchline control verification",
+             "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"A":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"C","part":"limited","library_revision":1,"at":[20,15],"rotation":0,"side":"top"},
+            {"op":"set_component_lock","id":"C","locked":true},
+            {"op":"add_component","id":"D","part":"limited","library_revision":1}
+        ])
+    };
+    let options = json!({"max_placements":1,"sides":["bottom"],"rotations":[180]});
+    let request =
+        json!({"view":"auto_place","max_placements":1,"sides":["bottom"],"rotations":[180]});
+    let demo = Demo::new("initial-place-limits", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, setup());
+    let preview = session.tool("inspect", request.clone()).0;
+    assert_eq!(preview["constraints"]["sides"], json!(["bottom"]));
+    assert_eq!(preview["constraints"]["rotations"], json!([180.0]));
+    assert_eq!(preview["placements"][0]["side"], "bottom");
+    assert_eq!(preview["placements"][0]["rotation"], 180.0);
+
+    let cli_demo = Demo::new("initial-place-limits-cli", None);
+    assert_eq!(cli_apply(&cli_demo, 0, &setup())["revision"], 1);
+    assert_eq!(cli_inspect_report(&cli_demo, &request), preview);
+    let options_path = write_json(&cli_demo, "auto-place.json", &options);
+    let cli_apply_output = Command::new(BIN)
+        .args([
+            "apply",
+            cli_demo.project().to_str().unwrap(),
+            "1",
+            "--auto-place-options",
+            options_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli_apply_output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli_apply_output.stderr)
+    );
+    let cli_applied: Value = serde_json::from_slice(&cli_apply_output.stdout).unwrap();
+
+    let (applied, _) = session.tool("apply", json!({"revision":1,"auto_place":options}));
+    assert_eq!(applied, cli_applied);
+    assert_eq!(
+        demo.read().board(2).unwrap().components["D"].side,
+        Side::Bottom
+    );
+    assert_eq!(demo.read().board(2).unwrap().components["D"].rotation, 180);
+    session.close();
+
+    let blocked = Demo::new("initial-place-limits-blocked", None);
+    let mut blocked_session = blocked.connect();
+    let mut edits = setup();
+    edits
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"op":"keepout","id":"all","min":[0,0],"max":[40,30]}));
+    apply(&mut blocked_session, 0, edits);
+    let no_fit = blocked_session
+        .tool(
+            "inspect",
+            json!({"view":"auto_place","max_placements":1,"sides":["top"],"rotations":[0]}),
+        )
+        .0;
+    assert_eq!(no_fit["unsatisfied_restrictions"], json!(["D"]));
+    assert_eq!(no_fit["unsearched_unplaced"], json!([]));
+    blocked_session.close();
+}
+
 fn path<'a>(reply: &'a Value, key: &str) -> &'a Path {
     Path::new(reply[key].as_str().unwrap())
 }

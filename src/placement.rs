@@ -19,6 +19,59 @@ pub struct Move {
 #[derive(Debug, Serialize)]
 pub(crate) struct LockedMove(pub Vec<DetachedPad>);
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InitialPlacementOptions {
+    #[serde(default = "default_initial_limit")]
+    pub max_placements: usize,
+    #[serde(default)]
+    pub sides: Option<Vec<Side>>,
+    #[serde(default)]
+    pub rotations: Option<Vec<f64>>,
+}
+
+fn default_initial_limit() -> usize {
+    8
+}
+
+impl InitialPlacementOptions {
+    pub(crate) fn defaults(limit: usize) -> Self {
+        Self {
+            max_placements: limit,
+            sides: None,
+            rotations: None,
+        }
+    }
+
+    fn resolve(&self) -> Result<(Vec<Side>, Vec<f64>)> {
+        if !(1..=32).contains(&self.max_placements) {
+            return Err("max_placements must be between 1 and 32".into());
+        }
+        let sides = self
+            .sides
+            .clone()
+            .unwrap_or_else(|| vec![Side::Top, Side::Bottom]);
+        if sides.is_empty() || sides.iter().copied().collect::<BTreeSet<_>>().len() != sides.len() {
+            return Err("sides must be a nonempty list without duplicates".into());
+        }
+        let rotations = self
+            .rotations
+            .clone()
+            .unwrap_or_else(|| vec![0.0, 90.0, 180.0, 270.0]);
+        let mut seen = BTreeSet::new();
+        for rotation in &rotations {
+            let angle = crate::pad_geometry::orientation(*rotation)?;
+            if !seen.insert(angle) {
+                return Err("rotations must be unique at millidegree precision".into());
+            }
+        }
+        if rotations.is_empty() {
+            return Err("rotations must be a nonempty list".into());
+        }
+        Ok((sides, rotations))
+    }
+}
+
 impl std::fmt::Display for LockedMove {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(
@@ -394,29 +447,30 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
 pub(crate) fn initial_preview(
     board: &Board,
     revision: u64,
-    max_placements: usize,
+    options: InitialPlacementOptions,
 ) -> Result<serde_json::Value> {
-    if !(1..=32).contains(&max_placements) {
-        return Err("max_placements must be between 1 and 32".into());
-    }
+    let (sides, rotations) = options.resolve()?;
     let outline = board
         .outline
         .ok_or("initial placement requires a board outline")?;
     let mut candidate_board = board.clone();
     let mut placements = Vec::new();
+    let mut unsatisfied = Vec::new();
     let mut evaluated = 0usize;
     const MAX_CANDIDATES: usize = 2048;
     const GRID_UM: i32 = 5000;
     for (id, part) in &board.unplaced {
-        if placements.len() == max_placements || evaluated == MAX_CANDIDATES {
+        if placements.len() == options.max_placements || evaluated == MAX_CANDIDATES {
             break;
         }
         let mut chosen: Option<(u64, Board, i32, i32, f64, Side)> = None;
+        let mut budget_exhausted = false;
         'search: for y in (outline.min[1]..=outline.max[1]).step_by(GRID_UM as usize) {
             for x in (outline.min[0]..=outline.max[0]).step_by(GRID_UM as usize) {
-                for side in [Side::Top, Side::Bottom] {
-                    for rotation in [0.0, 90.0, 180.0, 270.0] {
+                for side in &sides {
+                    for &rotation in &rotations {
                         if evaluated == MAX_CANDIDATES {
+                            budget_exhausted = true;
                             break 'search;
                         }
                         evaluated += 1;
@@ -427,7 +481,7 @@ pub(crate) fn initial_preview(
                                 id: id.clone(),
                                 at: [f64::from(x) / 1000.0, f64::from(y) / 1000.0],
                                 rotation,
-                                side,
+                                side: *side,
                             },
                             crate::parts::get,
                         )
@@ -469,7 +523,10 @@ pub(crate) fn initial_preview(
                         }
                         let score = net_proximity_score(&trial, id);
                         if chosen.as_ref().is_none_or(|best| score < best.0) {
-                            chosen = Some((score, trial, x, y, rotation, side));
+                            chosen = Some((score, trial, x, y, rotation, *side));
+                        }
+                        if score == 0 {
+                            break 'search;
                         }
                     }
                 }
@@ -482,13 +539,21 @@ pub(crate) fn initial_preview(
                 "at_um":[x,y],"rotation":rotation,"side":side,"net_proximity_score_um":score,
                 "edit":{"op":"place_component","id":id,"at":[f64::from(x)/1000.0,f64::from(y)/1000.0],"rotation":rotation,"side":side}
             }));
+        } else if !budget_exhausted {
+            unsatisfied.push(id);
+        }
+        if budget_exhausted {
+            break;
         }
     }
     Ok(serde_json::json!({
         "revision":revision,"dry_run":true,"placements":placements,
         "remaining_unplaced":candidate_board.unplaced.keys().collect::<Vec<_>>(),
+        "unsatisfied_restrictions":unsatisfied,
+        "unsearched_unplaced":candidate_board.unplaced.keys().filter(|id| !unsatisfied.contains(id)).collect::<Vec<_>>(),
         "evaluated_candidates":evaluated,"candidate_limit":MAX_CANDIDATES,
-        "locked_components":board.locked_components
+        "locked_components":board.locked_components,
+        "constraints":{"sides":sides,"rotations":rotations}
     }))
 }
 
@@ -529,9 +594,9 @@ fn net_proximity_score(board: &Board, reference: &str) -> u64 {
 pub(crate) fn initial_edits(
     board: &Board,
     revision: u64,
-    max_placements: usize,
+    options: InitialPlacementOptions,
 ) -> Result<(serde_json::Value, serde_json::Value)> {
-    let preview = initial_preview(board, revision, max_placements)?;
+    let preview = initial_preview(board, revision, options)?;
     let placements = preview["placements"]
         .as_array()
         .expect("placement preview array");
@@ -545,6 +610,7 @@ pub(crate) fn initial_edits(
     let summary = serde_json::json!({
         "placed":placements.iter().map(|placement| placement["id"].clone()).collect::<Vec<_>>(),
         "remaining_unplaced":preview["remaining_unplaced"],
+        "unsatisfied_restrictions":preview["unsatisfied_restrictions"],
         "evaluated_candidates":preview["evaluated_candidates"]
     });
     Ok((serde_json::json!(edits), summary))

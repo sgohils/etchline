@@ -200,6 +200,8 @@ fn full_tools() -> Value {
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
+            "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
+            "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
@@ -212,7 +214,11 @@ fn full_tools() -> Value {
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
         {"name":"apply", "description":"Apply or preview edits, routes, or a suggested initial placement.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,
-                "auto_place":{"type":"integer","minimum":1,"maximum":32},"route":{"type":"string",
+                "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},
+                    object(json!({"max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
+                        "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
+                        "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true}}), &[])]},
+                "route":{"type":"string",
                 "description":"route [NET [through X,Y]] | reroute NET [NET ...] | reroute --all. See inspect topic route."}}), &["revision"])},
         {"name":"import", "description":"Import local assets.",
             "inputSchema":{"type":"object","oneOf":[
@@ -387,7 +393,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "apply":{"revision":4,"edits":[{"op":"move_component","id":"U1","at":[16,9],"rotation":90,"side":"bottom"}]},
             "placement_lock":{"op":"set_component_lock","id":"U1","locked":true},
             "courtyard":{"min":[-2,-1],"max":[3,1]},
-            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. inspect auto_place returns deterministic, read-only candidate edits. Pass auto_place on apply with no edits or route to commit those candidates atomically; the response lists placed and remaining references. Add trial_route and optionally search_nodes to route both copies."
+            "details":"Component rotations accept degrees to millidegree precision. Courtyards and footprint geometry stay in local coordinates; previews report edge/cutout/keepout clearance, connectivity and locked-copper conflicts. inspect auto_place returns deterministic, read-only candidate edits; max_placements, sides and rotations limit the search. Unsatisfied candidates are listed. Pass the same options as an auto_place object on apply to commit atomically. Add trial_route and optionally search_nodes to route both copies."
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
