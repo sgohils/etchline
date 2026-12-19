@@ -302,13 +302,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
         canvas.shape(bore, preview::DRILL);
     }
     for hole in board.holes.values() {
-        let bore = Copper {
-            land: None,
-            a: hole.at,
-            b: hole.at,
-            side: None,
-            radius: f64::from(hole.diameter) / 2.0,
-        };
+        let bore = geometry::hole_extent(hole);
         canvas.shape(
             Copper {
                 land: None,

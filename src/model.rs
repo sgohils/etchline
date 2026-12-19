@@ -339,6 +339,20 @@ pub struct SilkLine {
 pub struct MechanicalHole {
     pub at: Point,
     pub diameter: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<crate::pad_geometry::Slot>,
+}
+
+impl MechanicalHole {
+    pub(crate) fn validate_slot(&self) -> Result<()> {
+        if let Some(slot) = self.slot {
+            slot.validate()?;
+            if slot.center != self.at || slot.width != self.diameter {
+                return Err("mechanical slot center and width must match its hole metadata".into());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -564,6 +578,10 @@ pub enum Edit {
         id: String,
     },
     GenerateSilkRefs,
+    BoardSlot {
+        id: String,
+        slot: crate::pad_geometry::SlotInput,
+    },
     Hole {
         id: String,
         at: [f64; 2],
@@ -766,12 +784,25 @@ pub(crate) fn edit_with_report(
             board.profile =
                 (profile.outer_segments.is_some() || !profile.rectangle()).then_some(profile);
         }
+        Edit::BoardSlot { id, slot } => {
+            let slot = slot.resolve()?;
+            unique(
+                &mut board.holes,
+                id,
+                MechanicalHole {
+                    at: slot.center,
+                    diameter: slot.width,
+                    slot: Some(slot),
+                },
+            )?;
+        }
         Edit::Hole { id, at, diameter } => unique(
             &mut board.holes,
             id,
             MechanicalHole {
                 at: point(at)?,
                 diameter: size(diameter)?,
+                slot: None,
             },
         )?,
         Edit::SilkLine {
@@ -1009,6 +1040,15 @@ pub(crate) fn edit_with_report(
                     MechanicalHole {
                         at: transform(hole.at),
                         diameter: hole.diameter,
+                        slot: hole.slot.map(|mut slot| {
+                            slot.center = transform(slot.center);
+                            slot.rotation_mdeg = crate::pad_geometry::placed_angle(
+                                slot.rotation_mdeg,
+                                rotation,
+                                side,
+                            );
+                            slot
+                        }),
                     },
                 );
             }

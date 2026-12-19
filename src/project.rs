@@ -134,6 +134,9 @@ impl Project {
             if !BOARD_THICKNESS_UM_RANGE.contains(&entry.board.thickness_um()) {
                 return Err("invalid board thickness in saved Etchline project".into());
             }
+            for hole in entry.board.holes.values() {
+                hole.validate_slot()?;
+            }
             if let Some(profile) = &entry.board.profile {
                 profile.check_saved(entry.board.outline)?;
             }

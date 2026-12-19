@@ -75,21 +75,26 @@ pub fn gerber(bytes: &[u8], board: &Board) -> (BTreeSet<[Point; 2]>, Vec<Vec<Poi
     (strokes, regions)
 }
 
-pub fn plated_slots(bytes: &[u8], board: &Board) -> BTreeMap<[Point; 2], i32> {
+pub fn slots(bytes: &[u8], board: &Board, plated: bool) -> BTreeMap<[Point; 2], i32> {
     let text = std::str::from_utf8(bytes).unwrap();
     let bounds = board.outline.unwrap();
-    assert!(text.starts_with("M48\n; #@! TF.FileFunction,Plated,1,2,PTH\nMETRIC\n"));
+    let (function, tool_type) = if plated {
+        ("Plated,1,2,PTH", ";TYPE=PLATED")
+    } else {
+        ("NonPlated,1,2,NPTH", ";TYPE=NON_PLATED")
+    };
+    assert!(text.starts_with(&format!("M48\n; #@! TF.FileFunction,{function}\nMETRIC\n")));
     assert!(text.ends_with("M30\n"));
     let (header, body) = text.split_once("%\nG05\n").unwrap();
     let mut tools = BTreeMap::new();
-    let mut plated = false;
+    let mut has_tool_type = false;
     for line in header.lines() {
         if let Some((tool, size)) = line.strip_prefix('T').and_then(|s| s.split_once('C')) {
-            assert!(plated);
+            assert!(has_tool_type);
             tools.insert(tool, xy([size.parse().unwrap(), 0.0])[0]);
-            plated = false;
+            has_tool_type = false;
         } else {
-            plated = line == ";TYPE=PLATED";
+            has_tool_type = line == tool_type;
         }
     }
     let position = |s: &str| {

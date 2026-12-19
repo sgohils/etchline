@@ -121,7 +121,9 @@ impl Space<'_> {
                 let extent = hole_extent(hole);
                 copper.near(extent, CLEARANCE) && copper.gap(extent) < CLEARANCE - 1e-7
                     || drill.is_some_and(|diameter| {
-                        drill_gap(copper.a, diameter, hole.at, hole.diameter) < CLEARANCE - 1e-7
+                        crate::geometry::point_distance(copper.a, extent.a, extent.b)
+                            - f64::from(diameter + hole.diameter) / 2.0
+                            < CLEARANCE - 1e-7
                     })
             })
             && !tiles(

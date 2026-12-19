@@ -293,6 +293,9 @@ pub fn drill_gap(a: Point, a_drill: i32, b: Point, b_drill: i32) -> f64 {
 }
 
 pub fn hole_extent(hole: &MechanicalHole) -> Copper {
+    if let Some(slot) = hole.slot {
+        return slot.bore();
+    }
     Copper {
         land: None,
         a: hole.at,
@@ -432,6 +435,13 @@ pub(crate) fn check_snapshot(
             .is_some_and(|rect| !within_profile(extent, rect, board.profile.as_ref()))
         {
             add("board_edge", None, vec![id.clone()]);
+        }
+        if hole.slot.is_some() {
+            for (name, keepout) in &board.keepouts {
+                if intersects_keepout(extent, keepout) {
+                    add("keepout", None, vec![id.clone(), name.clone()]);
+                }
+            }
         }
         if hole.diameter < MIN_DRILL {
             add("drill_rule", None, vec![id.clone()]);

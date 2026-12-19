@@ -123,16 +123,7 @@ pub(crate) fn references<'a>(
         ));
     }
     for hole in board.holes.values() {
-        obstacles.push(extent(
-            Copper {
-                land: None,
-                a: hole.at,
-                b: hole.at,
-                radius: f64::from(hole.diameter) / 2.0,
-                side: None,
-            },
-            margin,
-        ));
+        obstacles.push(extent(crate::geometry::hole_extent(hole), margin));
     }
     let mut labels = Vec::new();
     for (id, component) in &board.components {

@@ -24,11 +24,15 @@ The output contains the MCP request and response transcript `mcp.jsonl` and sepa
 | Native apply, SVG import, DXF import | One simple outer contour with straight segments, or native circular arc segments on the outer contour through a `board_profile` edit. Cutouts remain separated polygonal contours. Native input repeats each first vertex to close its contour. SVG and DXF can join straight segments. Curved outline entities block import and receive a diagnostic. |
 | Native outer arcs | `outer_segments` retains ordered line and circular arc (`start`, `mid`, `end`) geometry in micrometers alongside a readable tessellated `outer` polygon. Routing, DRC, pours, PNG previews, GLB, STL, OBJ, 3MF, and experimental BLEND use the same deterministic tessellation. SVG preserves the outline with native arc commands. Cutout arcs are outside this step. |
 | KiCad footprint and native offline parts | Circular, oval, rectangular, and rounded-rectangular copper. Plated slots have straight centerlines, round ends, and may be offset relative to the copper. Custom and per-layer copper, non-plated slots, and offset circular drills are outside this subset. |
-| Gerber X2 and Excellon | Linear profile centerlines, rectangular and rounded-rectangular copper and apertures, and plated straight slots as `G85` cycles. The fabrication origin is the lower-left corner of the outline bounding box. All layers and drill files share the top-view frame. Native board-edge arcs are rejected with an explicit Gerber diagnostic until a later mapping retains them. |
+| Gerber X2 and Excellon | Linear profile centerlines, rectangular and rounded-rectangular copper and apertures, and straight slots as `G85` cycles in their respective plated or non-plated drill programs. The fabrication origin is the lower-left corner of the outline bounding box. All layers and drill files share the top-view frame. Native board-edge arcs are rejected with an explicit Gerber diagnostic until a later mapping retains them. |
 | PNG, SVG previews | Outlines and cutout openings, shaped lands, round drills, and slots. The bottom view mirrors the display. |
-| GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight plated slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
-| Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, plated slots, assembly, or native board-edge arcs. |
+| GLB, STL, OBJ, 3MF, experimental BLEND | Concave polygonal substrate with through-cut polygonal openings, round bores, and straight slots. Circular bores and slot caps are tessellated. The model omits drill plating. |
+| Experimental STEP | Bare rectangular substrate with circular bores. The exporter returns an explicit error for a polygonal profile, cutouts, slots, assembly, or native board-edge arcs. |
 | KiCad board export | Straight `Edge.Cuts` profile lines. Native board-edge arcs are rejected with an explicit diagnostic until a later mapping retains them. |
+
+### Non-plated board slots
+
+Use a `board_slot` edit with an ID and `slot` containing its center, width, end-to-end length and optional clockwise rotation. For example, `{"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}}` adds a 4 mm long slot with a 0.8 mm tool width. CLI batches and MCP apply use the same object. The opening participates in clearance checks, routing and pours. Non-plated slots export in the non-plated drill program and as openings in supported meshes. KiCad and experimental STEP exports report that the slot mapping is unsupported.
 
 ### Native outer arcs
 

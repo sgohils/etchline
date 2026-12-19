@@ -96,7 +96,7 @@ fn verify_fabrication(board: &Board, archive: &[u8]) {
             (points, slot.width)
         })
         .collect();
-    let slots = readers::plated_slots(&members["plated.drl"], board);
+    let slots = readers::slots(&members["plated.drl"], board, true);
     assert_eq!(slots, expected);
     assert_eq!(slots.len(), 2);
     for (ends, width) in &slots {
@@ -473,4 +473,61 @@ fn broader_geometry_workflow() {
     println!(
         "Verified CLI parity, atomic failure, undo, historical export, and deterministic archives"
     );
+}
+
+#[test]
+fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
+    let path = std::env::temp_dir().join(format!("etchline-board-slot-{}", std::process::id()));
+    fs::create_dir(&path).unwrap();
+    let workspace = Workspace { path, keep: false };
+    let project = workspace.path.join("slot.etch");
+    let batch = workspace.path.join("slot.json");
+    fs::write(
+        &batch,
+        br#"[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}}
+        ]"#,
+    )
+    .unwrap();
+    assert_eq!(
+        cli("apply", &project, &["0", batch.to_str().unwrap()])["revision"],
+        1
+    );
+    let before = fs::read(&project).unwrap();
+    let mut mcp = mcp::Session::spawn(BIN, &project, &workspace.path.join("mcp"), None);
+    let (failed, _) = mcp.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"hole","id":"round","at":[3,3],"diameter":1},
+            {"op":"board_slot","id":"bad","slot":{"center":[5,5],"width":1,"length":1}}
+        ]}}),
+    );
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+
+    let fab = mcp.tool("export", json!({"revision":1,"format":"fab"})).0;
+    let files = readers::zip(&artifact(&fab, "zip"));
+    let saved: Project = serde_json::from_slice(&before).unwrap();
+    let board = saved.board(1).unwrap();
+    assert!(!files.contains_key("plated.drl"));
+    assert_eq!(
+        readers::slots(&files["non-plated.drl"], board, false),
+        [([[6400, 6000], [9600, 6000]], 800)].into()
+    );
+    let preview = mcp.tool("export", json!({"revision":1,"format":"glb"})).0;
+    let glb = glb::Glb::open(Path::new(preview["glb"].as_str().unwrap()));
+    for y in [-0.8, 0.8] {
+        assert!(!glb.solid_face_at_mm("Board", [9.9, y, 6.0]));
+        assert!(glb.solid_face_at_mm("Board", [10.1, y, 6.0]));
+    }
+    mcp.tool(
+        "apply",
+        json!({"revision":1,"edits":[{"op":"keepout","id":"reserved","min":[9,5],"max":[11,7]}]}),
+    );
+    let detail = report::read(mcp.tool("inspect", json!({"revision":2})).0);
+    assert!(detail["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "keepout" && issue["items"] == json!(["hole/key", "reserved"])
+    }));
+    mcp.close();
 }

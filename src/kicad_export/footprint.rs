@@ -76,6 +76,9 @@ pub(super) fn attr(out: &mut String, assembly: Option<Assembly>) -> Result<()> {
 }
 
 pub(super) fn hole(out: &mut String, hole: &MechanicalHole, frame: Frame) -> Result<()> {
+    if hole.slot.is_some() {
+        return Err("KiCad export does not support non-plated board slots".into());
+    }
     let at = frame.position(hole.at.map(f64::from));
     let drill = mm(hole.diameter);
     writeln!(

@@ -407,6 +407,7 @@ fn parse_footprint(
             footprint.geometry.holes.push(MechanicalHole {
                 at: spec.a,
                 diameter: spec.diameter,
+                slot: None,
             });
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":spec.a,"drill_um":spec.diameter}));
             continue;

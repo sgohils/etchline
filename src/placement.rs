@@ -85,6 +85,16 @@ pub(crate) fn candidate(
     for (id, hole) in &mut after.holes {
         if id.starts_with(&hole_prefix) {
             hole.at = transform(hole.at);
+            if let Some(slot) = &mut hole.slot {
+                slot.center = hole.at;
+                slot.rotation_mdeg = crate::pad_geometry::moved_angle(
+                    slot.rotation_mdeg,
+                    old.rotation,
+                    old.side,
+                    rotation,
+                    side,
+                );
+            }
         }
     }
     let silk_prefix = format!("{}.silk.", movement.id);

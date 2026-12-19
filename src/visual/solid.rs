@@ -73,6 +73,9 @@ impl Format {
                     .into(),
             );
         }
+        if matches!(self, Self::Step) && board.holes.values().any(|hole| hole.slot.is_some()) {
+            return Err("experimental STEP does not support non-plated board slots".into());
+        }
         let (mut scene, frame) = scene::build(board, board_only, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
         let half = scene::board_half_m(board);

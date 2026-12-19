@@ -128,14 +128,11 @@ fn geometry(footprint: &Footprint) -> Result<()> {
     {
         return Err("footprint metadata references an invalid or missing pad".into());
     }
-    if shape
-        .holes
-        .iter()
-        .any(|hole| !position(hole.at) || !dimension(hole.diameter))
-        || shape.silk.iter().any(|line| {
-            !position(line.a) || !position(line.b) || line.a == line.b || !dimension(line.width)
-        })
-        || shape.courtyard.is_some_and(|rect| !rectangle(rect))
+    if shape.holes.iter().any(|hole| {
+        !position(hole.at) || !dimension(hole.diameter) || hole.validate_slot().is_err()
+    }) || shape.silk.iter().any(|line| {
+        !position(line.a) || !position(line.b) || line.a == line.b || !dimension(line.width)
+    }) || shape.courtyard.is_some_and(|rect| !rectangle(rect))
         || shape.courtyards.values().any(|contours| {
             contours.is_empty()
                 || contours.iter().any(|contour| {

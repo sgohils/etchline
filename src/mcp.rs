@@ -165,6 +165,7 @@ fn full_tools() -> Value {
             &["id","text","at","side","rotation","height","width"]),
         edit("delete_silk",json!({"id":text}), &["id"]),
         edit("generate_silk_refs",json!({}), &[]),
+        edit("board_slot",json!({"id":name,"slot":slot}), &["id","slot"]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension}), &["id","at","diameter"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension}),
             &["id","net","at","diameter","drill"])

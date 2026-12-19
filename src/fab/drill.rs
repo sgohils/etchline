@@ -42,11 +42,13 @@ impl Drills {
                 .insert([via.at; 2]);
         }
         for hole in board.holes.values() {
+            let mut ends = hole.slot.map_or([hole.at; 2], |slot| slot.ends());
+            ends.sort_unstable();
             drills
                 .non_plated
                 .entry(hole.diameter)
                 .or_default()
-                .insert([hole.at; 2]);
+                .insert(ends);
         }
         drills
     }

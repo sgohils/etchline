@@ -93,8 +93,7 @@ impl Slot {
     pub(crate) fn validate(self) -> Result<()> {
         if self.width < MIN_DRILL || self.length <= self.width || self.length > LIMIT {
             return Err(
-                "plated slot requires a minimum width of 0.25 mm and a greater end-to-end length"
-                    .into(),
+                "slot requires a minimum width of 0.25 mm and a greater end-to-end length".into(),
             );
         }
         if !self
@@ -108,10 +107,10 @@ impl Slot {
                 .flatten()
                 .any(|v| !(-LIMIT..=LIMIT).contains(&v))
         {
-            return Err("plated slot outside footprint coordinate or rotation range".into());
+            return Err("slot outside native coordinate or rotation range".into());
         }
         if self.ends()[0] == self.ends()[1] {
-            return Err("plated slot endpoints must be distinct at micrometer precision".into());
+            return Err("slot endpoints must be distinct at micrometer precision".into());
         }
         Ok(())
     }

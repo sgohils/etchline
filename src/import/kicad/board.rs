@@ -377,6 +377,10 @@ fn component(
         }
         for hole in &mut footprint.geometry.holes {
             hole.at = mirror(hole.at);
+            if let Some(slot) = &mut hole.slot {
+                slot.center = hole.at;
+                slot.rotation_mdeg = pad_geometry::placed_angle(slot.rotation_mdeg, 0, side);
+            }
         }
         for line in &mut footprint.geometry.silk {
             line.a = mirror(line.a);
