@@ -161,7 +161,7 @@ fn dxf_stitches_unordered_inch_lines_without_losing_the_offset() {
 }
 
 #[test]
-fn dxf_rejects_open_paths_arcs_bulges_and_ambiguous_units() {
+fn dxf_rejects_open_paths_malformed_curves_and_ambiguous_units() {
     let cases = Cases::new("dxf-reject");
     let path = Path::new("fixtures/imports/usb-uart-outline.dxf");
     let valid = fs::read_to_string(path).unwrap();
@@ -173,13 +173,13 @@ fn dxf_rejects_open_paths_arcs_bulges_and_ambiguous_units() {
     );
     cases.reject(
         "dxf",
-        &valid.replace("20\n0\n", "20\n0\n42\n0.5\n"),
-        "curved polyline bulge",
+        &valid.replace("20\n0\n", "20\n0\n42\nNaN\n"),
+        "must be finite",
     );
     cases.reject(
         "dxf",
         &dxf("4", "0\nARC\n10\n0\n20\n0\n40\n1\n"),
-        "unsupported DXF outline entity",
+        "missing DXF group 50",
     );
     let incomplete = lines(&[([1, 2], [3, 2]), ([3, 2], [3, 3]), ([3, 3], [1, 3])]);
     cases.reject("dxf", &dxf("4", &incomplete), "open");
@@ -800,5 +800,68 @@ fn svg_circular_arcs_preserve_native_geometry_and_reject_lossy_inputs() {
         assert!(preview["preview"].to_string().contains(error), "{preview}");
         assert_eq!(fs::read(&project).unwrap(), revision);
     }
+    session.close();
+}
+
+#[test]
+fn dxf_arc_entities_and_polyline_bulges_preserve_the_same_outer_curve() {
+    let cases = Cases::new("dxf-native-arc");
+    let linear = lines(&[
+        ([0, -5], [0, -10]),
+        ([0, -10], [10, -10]),
+        ([10, -10], [10, -5]),
+    ]);
+    let arc = format!("0\nARC\n10\n5\n20\n-5\n40\n5\n50\n0\n51\n180\n{linear}");
+    let lightweight = "0\nLWPOLYLINE\n90\n4\n70\n1\n10\n10\n20\n-5\n42\n1\n10\n0\n20\n-5\n10\n0\n20\n-10\n10\n10\n20\n-10\n";
+    let classic = "0\nPOLYLINE\n70\n1\n0\nVERTEX\n10\n10\n20\n-5\n42\n1\n0\nVERTEX\n10\n0\n20\n-5\n0\nVERTEX\n10\n0\n20\n-10\n0\nVERTEX\n10\n10\n20\n-10\n0\nSEQEND\n";
+    let expected = json!({"type":"arc","start":[10000,5000],"mid":[5000,0],"end":[0,5000]});
+    for entities in [&arc, lightweight, classic] {
+        let preview = report::read(cases.preview("dxf", &dxf("4", entities)));
+        assert_eq!(preview["ready"], true, "{preview}");
+        let shape = &preview["preview"]["objects"][0];
+        assert_eq!(
+            shape["outer_segments_um"][0], expected,
+            "{entities:?}: {shape}"
+        );
+        assert_eq!(shape["max_mm"], json!([10.0, 10.0]));
+    }
+
+    let project = cases.dir.join("board.etch");
+    let source = cases.dir.join("outline.dxf");
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    assert_eq!(
+        session
+            .tool(
+                "import",
+                json!({
+                    "revision":0,"format":"dxf","path":source
+                })
+            )
+            .0["revision"],
+        1
+    );
+    let baseline = fs::read(&project).unwrap();
+    let view = report::read(
+        session
+            .tool("inspect", json!({"view":"profile","revision":1}))
+            .0,
+    );
+    assert_eq!(view["outer_segments_um"][0], expected);
+
+    fs::write(
+        &source,
+        dxf("4", &lightweight.replace("42\n1\n", "42\n0.3333333\n")),
+    )
+    .unwrap();
+    let failure = Command::new(BIN)
+        .arg("import")
+        .arg(&project)
+        .args(["1", "dxf"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!failure.status.success());
+    assert!(String::from_utf8_lossy(&failure.stderr).contains("import_blocked"));
+    assert_eq!(fs::read(&project).unwrap(), baseline);
     session.close();
 }
