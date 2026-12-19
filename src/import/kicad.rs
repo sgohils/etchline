@@ -115,16 +115,25 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         ("np_thru_hole", []) => None,
         _ => return Err(format!("unsupported {kind} pad copper layers {copper:?}").into()),
     };
-    if node.field("rect_delta").is_some()
-        || node.field("primitives").is_some()
-        || node.field("offset").is_some()
-        || node.field("padstack").is_some()
-        || node.field("remove_unused_layers").is_some()
-        || node.field("zone_layer_connections").is_some()
-        || node.field("chamfer").is_some()
-        || node.field("chamfer_ratio").is_some()
-    {
-        return Err("pad uses custom, offset, or per-layer copper geometry".into());
+    let unsupported_geometry: Vec<_> = [
+        "rect_delta",
+        "primitives",
+        "offset",
+        "padstack",
+        "remove_unused_layers",
+        "zone_layer_connections",
+        "chamfer",
+        "chamfer_ratio",
+    ]
+    .into_iter()
+    .filter(|name| node.field(name).is_some())
+    .collect();
+    if !unsupported_geometry.is_empty() {
+        return Err(format!(
+            "unsupported KiCad pad geometry fields: {}",
+            unsupported_geometry.join(", ")
+        )
+        .into());
     }
     let diameter = width.min(height);
     let land = match shape {
@@ -150,7 +159,12 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
             land.validate()?;
             Some(land)
         }
-        _ => return Err(format!("unsupported KiCad pad shape {shape}").into()),
+        _ => {
+            return Err(format!(
+                "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, and roundrect"
+            )
+            .into());
+        }
     };
     let mut slot = None;
     let mut drill_offset = None;

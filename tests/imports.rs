@@ -488,7 +488,7 @@ fn kicad_rejects_unsupported_pad_geometry() {
         r#"
         (footprint "UNSUPPORTED"
           (pad "1" smd trapezoid (at 0 0) (size 2 1) (layers "F.Cu"))
-          (pad "2" np_thru_hole oval (at 3 0) (size 2 1) (drill oval 1.2 0.5) (layers "*.Cu"))
+          (pad "2" np_thru_hole oval (at 3 0) (size 2 1) (rect_delta 0.2 0) (drill oval 1.2 0.5) (layers "*.Cu"))
           (fp_circle (center 0 0) (end 1 0) (stroke (width 0.15) (type solid)) (layer "F.SilkS")))
     "#,
     );
@@ -498,13 +498,17 @@ fn kicad_rejects_unsupported_pad_geometry() {
             .unwrap(),
     );
     assert_eq!(result["ready"], false);
-    assert_eq!(
-        result["preview"]["unsupported_geometry"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    let diagnostics = result["preview"]["unsupported_geometry"]
+        .as_array()
+        .unwrap();
+    assert!(diagnostics.iter().any(|diagnostic| {
+        let diagnostic = diagnostic.as_str().unwrap();
+        diagnostic.contains("pad #1 \"1\"") && diagnostic.contains("shape trapezoid")
+    }));
+    assert!(diagnostics.iter().any(|diagnostic| {
+        let diagnostic = diagnostic.as_str().unwrap();
+        diagnostic.contains("pad #2 \"2\"") && diagnostic.contains("rect_delta")
+    }));
     assert!(
         engine
             .call("import", asset(0, "kicad", &path, false))
