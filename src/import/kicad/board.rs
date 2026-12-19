@@ -168,6 +168,37 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                     }
                 })
             }
+            ("gr_text", Some("F.SilkS" | "B.SilkS")) => {
+                let side = if layer == Some("F.SilkS") {
+                    Side::Top
+                } else {
+                    Side::Bottom
+                };
+                match silk_text(node, side) {
+                    Ok(Some(text)) => {
+                        let id = format!("KiCadText{index}");
+                        preview.objects.push(json!({
+                            "kind":"silkscreen_text","id":id,"text":&text.text,
+                            "side":text.side,"at_um":text.at,"rotation":text.rotation,
+                            "height_um":text.height,"width_um":text.width,"align":text.align
+                        }));
+                        board.silk_text.insert(id, text);
+                        Ok(())
+                    }
+                    Ok(None) => {
+                        preview
+                            .omissions
+                            .push(format!("hidden or unsupported text object {index} omitted"));
+                        Ok(())
+                    }
+                    Err(error) => {
+                        preview
+                            .unsupported_geometry
+                            .push(format!("gr_text object {index}: {error}"));
+                        Ok(())
+                    }
+                }
+            }
             (tag, _) if tag.starts_with("gr_") || tag == "dimension" || tag == "group" => {
                 preview
                     .omissions
@@ -203,13 +234,14 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         }
         Err(error) => preview.unsupported_geometry.push(error.to_string()),
     }
-    preview.objects.insert(
-        0,
-        json!({"kind":"board","bounds_um":board.outline,
+    let mut board_object = json!({"kind":"board","bounds_um":board.outline,
         "components":board.components.len(),"nets":board.nets.len(),"tracks":board.tracks.len(),
         "vias":board.vias.len(),"pours":board.pours.len(),"holes":board.holes.len(),
-        "legend_strokes":board.silk.len()}),
-    );
+        "legend_strokes":board.silk.len()});
+    if !board.silk_text.is_empty() {
+        board_object["legend_text"] = json!(board.silk_text.len());
+    }
+    preview.objects.insert(0, board_object);
     preview.omissions.push(
         "KiCad project settings, custom rules and stackup metadata are outside board import".into(),
     );
@@ -218,6 +250,97 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         board: Some(Box::new(board)),
         ..Plan::default()
     })
+}
+
+fn silk_text(node: &Expr, side: Side) -> Result<Option<crate::silk::Text>> {
+    let value = atom(node.list()?, 1)?;
+    let effects = field(node, "effects")?;
+    if effects
+        .iter()
+        .any(|entry| entry.atom().ok() == Some("hide"))
+    {
+        return Ok(None);
+    }
+    let font = effects
+        .iter()
+        .find(|entry| entry.tag() == Some("font"))
+        .ok_or("text has no font settings")?;
+    let font_items = font.list()?;
+    if font_items
+        .iter()
+        .any(|entry| matches!(entry.atom().ok(), Some("bold" | "italic" | "line_spacing")))
+    {
+        return Err("bold, italic, or custom line spacing text is unsupported".into());
+    }
+    if font
+        .field("face")
+        .is_some_and(|face| atom(face, 1).ok() != Some("KiCad Font"))
+    {
+        return Err("only KiCad stroke-font text can be mapped".into());
+    }
+    let font_size = field(font, "size")?;
+    let [height, width] = [number(font_size, 1)?, number(font_size, 2)?];
+    if (height - width).abs() > 0.0005 {
+        return Err("non-square text font dimensions are unsupported".into());
+    }
+    let thickness = font
+        .field("thickness")
+        .map(|values| number(values, 1))
+        .transpose()?
+        .unwrap_or(0.15);
+    let at = field(node, "at")?;
+    if !(3..=4).contains(&at.len()) {
+        return Err("unsupported text position".into());
+    }
+    let rotation_mdeg = if at.len() == 4 {
+        crate::pad_geometry::orientation(number(at, 3)?)?
+    } else {
+        0
+    };
+    if rotation_mdeg % 90_000 != 0 {
+        return Err("non-quarter-turn text rotation is unsupported".into());
+    }
+    let justified: BTreeSet<_> =
+        if let Some(justify) = effects.iter().find(|entry| entry.tag() == Some("justify")) {
+            justify.list()?[1..]
+                .iter()
+                .filter_map(|item| item.atom().ok())
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+    if !justified.contains("top") || justified.contains("bottom") || justified.contains("mirror") {
+        return Err("text requires top alignment and cannot be mirrored".into());
+    }
+    let align = match (justified.contains("left"), justified.contains("right")) {
+        (true, false) => crate::silk::Align::Left,
+        (false, true) => crate::silk::Align::Right,
+        (false, false) => crate::silk::Align::Center,
+        (true, true) => return Err("text cannot be left- and right-aligned".into()),
+    };
+    if value.trim().is_empty()
+        || value.len() > crate::silk::MAX_TEXT_BYTES
+        || !value.bytes().all(|byte| (b' '..=b'~').contains(&byte))
+    {
+        return Err("text must contain 1 to 64 printable ASCII characters".into());
+    }
+    let height = size(height)?;
+    let width = size(thickness)?;
+    if height > crate::silk::MAX_HEIGHT_MM * 1000 {
+        return Err("text height exceeds the supported 50 mm".into());
+    }
+    Ok(Some(crate::silk::Text {
+        text: value.into(),
+        at: point(xy(at)?)?,
+        side,
+        rotation: (rotation_mdeg / 1000) as i16,
+        rotation_mdeg: None,
+        height,
+        width,
+        align,
+        reference: None,
+        automatic: false,
+    }))
 }
 
 fn outline_arc(node: &Expr) -> Result<crate::profile::Segment> {

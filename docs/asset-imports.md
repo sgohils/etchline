@@ -28,6 +28,10 @@ A unique pad number that matches the Etchline identifier rules is also its defau
 
 Optional fields include `id`, `library_revision` (default 1), `source` (default KiCad name and local path), `assembly` (explicit override for fabrication), and `body` (local, axis-aligned `min`, `max`, and positive `height` in mm for the GLB envelope). The [UART options](../fixtures/imports/uart-test-options.json) map pad numbers 1–3 to TX, RX, and GND.
 
+## KiCad board silkscreen text
+
+Board `gr_text` imports when it uses KiCad stroke font, square font dimensions, ASCII text, top alignment, no mirror, and quarter-turn rotation. Etchline keeps the anchor, side, alignment, height, and stroke thickness, then renders with its own stroke glyphs. Other text effects produce explicit unsupported-geometry diagnostics. Footprint reference, value, and other text remain omissions.
+
 ## JSON netlists
 
 Version 1 describes assignments to existing placed components. For example:

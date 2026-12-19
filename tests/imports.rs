@@ -525,6 +525,117 @@ fn imports_board_level_kicad_paste_ratio_from_setup() {
 }
 
 #[test]
+fn imports_supported_kicad_silkscreen_text_through_cli_and_mcp() {
+    let dir = Workspace::new();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let base = original.trim_end().strip_suffix(')').unwrap();
+    let source = dir.asset(
+        "silk-text.kicad_pcb",
+        &format!(
+            "{base}\n  (gr_text \"TOP MARK\" (at 5 3 90) (layer \"F.SilkS\")\n    (effects (font (size 1 1) (thickness 0.15)) (justify left top)))\n  (gr_text \"BACK\" (at 8 4) (layer \"B.SilkS\")\n    (effects (font (size 1 1) (thickness 0.12)) (justify right top)))\n)"
+        ),
+    );
+    let preview_project = dir.0.join("text-preview.etch");
+    let preview = report::read(
+        Engine::new(&preview_project, None)
+            .call("import", asset(0, "kicad_pcb", &source, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["ready"], true);
+    assert!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|object| { object["kind"] == "silkscreen_text" && object["text"] == "TOP MARK" })
+    );
+    assert!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|object| { object["kind"] == "board" && object["legend_text"] == 2 })
+    );
+    assert!(!preview_project.exists());
+    let cli_project = dir.0.join("text-cli.etch");
+    let imported = Command::new(BIN)
+        .args([
+            "import",
+            cli_project.to_str().unwrap(),
+            "0",
+            "kicad-pcb",
+            source.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+
+    let mcp_project = dir.0.join("text-mcp.etch");
+    let mut server = mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("text-artifacts"), None);
+    server.tool(
+        "import",
+        json!({"revision":0,"format":"kicad_pcb","path":source,"preview":false}),
+    );
+    for project_path in [&cli_project, &mcp_project] {
+        with_project(project_path, false, |project| {
+            let board = project.board(1)?;
+            let top = board
+                .silk_text
+                .values()
+                .find(|text| text.text == "TOP MARK")
+                .unwrap();
+            assert_eq!(
+                (top.at, top.side, top.rotation, top.height, top.width),
+                ([5000, 3000], Side::Top, 90, 1000, 150)
+            );
+            assert_eq!(top.align, etchline::silk::Align::Left);
+            let bottom = board
+                .silk_text
+                .values()
+                .find(|text| text.text == "BACK")
+                .unwrap();
+            assert_eq!(
+                (bottom.at, bottom.side, bottom.rotation, bottom.width),
+                ([8000, 4000], Side::Bottom, 0, 120)
+            );
+            assert_eq!(bottom.align, etchline::silk::Align::Right);
+            Ok(())
+        })
+        .unwrap();
+    }
+    server.close();
+
+    let unsupported = dir.asset(
+        "unsupported-text.kicad_pcb",
+        &format!(
+            "{base}\n  (gr_text \"STYLE\" (at 5 3) (layer \"F.SilkS\")\n    (effects (font (face \"Arial\") (size 1 1) (thickness 0.15)) (justify left top)))\n)"
+        ),
+    );
+    let empty = dir.0.join("unsupported-text.etch");
+    let preview = report::read(
+        Engine::new(&empty, None)
+            .call("import", asset(0, "kicad_pcb", &unsupported, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["ready"], false);
+    assert!(
+        preview["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item
+                .as_str()
+                .unwrap()
+                .contains("only KiCad stroke-font text can be mapped"))
+    );
+    assert!(!empty.exists());
+}
+
+#[test]
 fn native_import_preview_preserves_the_legacy_request_and_projects() {
     let dir = Workspace::new();
     let project = dir.project();
