@@ -95,6 +95,105 @@ fn straight_polygon_profile_with_cutouts_exports_deterministically() {
     fs::remove_dir_all(root).unwrap();
 }
 
+fn component_envelope_fixture(label: &str) -> (std::path::PathBuf, Engine, Value) {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-components-{label}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let project = root.join("board.etch");
+    let engine = Engine::new(&project, Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,10]},
+                {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+                {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[15,5],"rotation":90,"side":"bottom"}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","experimental":true}),
+        )
+        .unwrap();
+    (root, engine, reply)
+}
+
+#[test]
+fn assembled_component_envelopes_export_deterministically() {
+    let (root, engine, first) = component_envelope_fixture("deterministic");
+    assert_eq!(first["step_component_envelopes"], json!(["R1", "R2"]));
+    let path = first["step"].as_str().unwrap();
+    let bytes = fs::read(path).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("MANIFOLD_SOLID_BREP('Board'"));
+    assert!(text.contains("MANIFOLD_SOLID_BREP('Component R1'"));
+    assert!(text.contains("MANIFOLD_SOLID_BREP('Component R2'"));
+    let repeated = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","experimental":true}),
+        )
+        .unwrap();
+    assert_eq!(fs::read(repeated["step"].as_str().unwrap()).unwrap(), bytes);
+    let cli_artifacts = root.join("cli-artifacts");
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("export")
+        .arg(root.join("board.etch"))
+        .arg("1")
+        .arg(&cli_artifacts)
+        .args(["--experimental", "--step"])
+        .output()
+        .unwrap();
+    let cli: Value = serde_json::from_str(&experimental::read_process(output)).unwrap();
+    assert_eq!(
+        cli["step_component_envelopes"],
+        first["step_component_envelopes"]
+    );
+    assert_eq!(fs::read(cli["step"].as_str().unwrap()).unwrap(), bytes);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
+fn open_cascade_reads_component_envelopes() {
+    let (root, _engine, reply) = component_envelope_fixture("occt");
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").unwrap();
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(reply["step"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    assert_eq!(report["roots"], 1);
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 3);
+    let bounds: [[f64; 3]; 2] = serde_json::from_value(report["bounds"].clone()).unwrap();
+    assert!(
+        bounds[0]
+            .iter()
+            .zip([0.0, 0.0, -0.55])
+            .all(|(a, b)| (a - b).abs() < 1e-8)
+    );
+    assert!(
+        bounds[1]
+            .iter()
+            .zip([20.0, 10.0, 2.15])
+            .all(|(a, b)| (a - b).abs() < 1e-8)
+    );
+    assert!((report["volume"].as_f64().unwrap() - 322.75).abs() < 1e-5);
+    fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 #[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
 fn open_cascade_reads_polygon_profile_with_cutout_and_drill() {

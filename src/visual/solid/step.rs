@@ -7,6 +7,13 @@ struct Step {
     next: usize,
 }
 
+pub(super) struct Envelope {
+    pub name: String,
+    pub corners: [[f64; 2]; 4],
+    pub low: f64,
+    pub high: f64,
+}
+
 impl Step {
     fn entity(&mut self, value: impl std::fmt::Display) -> usize {
         let id = self.next;
@@ -81,9 +88,12 @@ impl Step {
         self.entity(format_args!("PLANE('',#{axis})"))
     }
 
-    fn product(&mut self, faces: &[usize]) {
+    fn solid(&mut self, name: &str, faces: &[usize]) -> usize {
         let shell = self.entity(format_args!("CLOSED_SHELL('',{})", list(faces)));
-        let solid = self.entity(format_args!("MANIFOLD_SOLID_BREP('Board',#{shell})"));
+        self.entity(format_args!("MANIFOLD_SOLID_BREP('{name}',#{shell})"))
+    }
+
+    fn product(&mut self, solids: &[usize]) {
         let app = self
             .entity("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
         self.entity(format_args!("APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,#{app})"));
@@ -109,7 +119,8 @@ impl Step {
         let accuracy = self.entity(format_args!("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(0.000001),#{length},'distance_accuracy_value','')"));
         let context = self.entity(format_args!("(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{accuracy}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#{length},#{angle},#{solid_angle}))REPRESENTATION_CONTEXT('',''))"));
         let representation = self.entity(format_args!(
-            "ADVANCED_BREP_SHAPE_REPRESENTATION('',(#{solid}),#{context})"
+            "ADVANCED_BREP_SHAPE_REPRESENTATION('',{},#{context})",
+            list(solids)
         ));
         self.entity(format_args!(
             "SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation})"
@@ -139,7 +150,12 @@ fn list(ids: &[usize]) -> String {
     )
 }
 
-pub(super) fn encode([width, depth]: [f64; 2], height: f64, holes: &[([f64; 2], f64)]) -> String {
+pub(super) fn encode(
+    [width, depth]: [f64; 2],
+    height: f64,
+    holes: &[([f64; 2], f64)],
+    components: &[Envelope],
+) -> String {
     let mut step = Step {
         text: HEADER.into(),
         next: 1,
@@ -212,7 +228,12 @@ pub(super) fn encode([width, depth]: [f64; 2], height: f64, holes: &[([f64; 2], 
     let upperside = step.plane([0.0, 0.0, height], z_up, x_right);
     faces.push(step.face(&bottom, underside, true));
     faces.push(step.face(&top, upperside, true));
-    step.product(&faces);
+    let mut solids = vec![step.solid("Board", &faces)];
+    for component in components {
+        let faces = extrusion_faces(&mut step, component);
+        solids.push(step.solid(&component.name, &faces));
+    }
+    step.product(&solids);
     step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     step.text
 }
@@ -221,6 +242,7 @@ pub(super) fn encode_profile(
     height: f64,
     contours: &[Vec<[f64; 2]>],
     holes: &[([f64; 2], f64)],
+    components: &[Envelope],
 ) -> String {
     let mut step = Step {
         text: HEADER.into(),
@@ -367,7 +389,71 @@ pub(super) fn encode_profile(
     let upperside = step.plane([0.0, 0.0, height], z_up, x_right);
     faces.push(step.face(&bottom, underside, true));
     faces.push(step.face(&top, upperside, true));
-    step.product(&faces);
+    let mut solids = vec![step.solid("Board", &faces)];
+    for component in components {
+        let faces = extrusion_faces(&mut step, component);
+        solids.push(step.solid(&component.name, &faces));
+    }
+    step.product(&solids);
     step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     step.text
+}
+
+fn extrusion_faces(step: &mut Step, envelope: &Envelope) -> Vec<usize> {
+    let corners = envelope.corners;
+    let z_up = [0.0, 0.0, 1.0];
+    let along = (0..4)
+        .map(|index| {
+            let next = (index + 1) % 4;
+            let [x, y] = corners[index];
+            let [next_x, next_y] = corners[next];
+            let length = (next_x - x).hypot(next_y - y);
+            [(next_x - x) / length, (next_y - y) / length, 0.0]
+        })
+        .collect::<Vec<_>>();
+    let vertices =
+        [envelope.low, envelope.high].map(|z| corners.map(|[x, y]| step.vertex([x, y, z])));
+    let edges = vertices.map(|vertices| {
+        std::array::from_fn::<_, 4, _>(|index| {
+            step.line(vertices[index], vertices[(index + 1) % 4], along[index])
+        })
+    });
+    let risers = std::array::from_fn::<_, 4, _>(|index| {
+        step.line(vertices[0][index], vertices[1][index], z_up)
+    });
+    let mut faces = Vec::new();
+    for index in 0..4 {
+        let next = (index + 1) % 4;
+        let [x, y] = corners[index];
+        let [dx, dy, _] = along[index];
+        let surface = step.plane([x, y, envelope.low], [dy, -dx, 0.0], along[index]);
+        let bound = step.bound(
+            [
+                (edges[0][index], true),
+                (risers[next], true),
+                (edges[1][index], false),
+                (risers[index], false),
+            ],
+            true,
+        );
+        faces.push(step.face(&[bound], surface, true));
+    }
+    let bottom = step.bound(
+        edges[0].iter().rev().copied().map(|edge| (edge, false)),
+        true,
+    );
+    let top = step.bound(edges[1].iter().copied().map(|edge| (edge, true)), true);
+    let underside = step.plane(
+        [corners[0][0], corners[0][1], envelope.low],
+        [0.0, 0.0, -1.0],
+        [1.0, 0.0, 0.0],
+    );
+    let upperside = step.plane(
+        [corners[0][0], corners[0][1], envelope.high],
+        z_up,
+        [1.0, 0.0, 0.0],
+    );
+    faces.push(step.face(&[bottom], underside, true));
+    faces.push(step.face(&[top], upperside, true));
+    faces
 }

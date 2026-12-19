@@ -27,7 +27,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step [--board-only] | --blend [--board-only])\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";

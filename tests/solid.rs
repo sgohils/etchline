@@ -564,14 +564,18 @@ fn prototype_exports_require_opt_in_and_are_deterministic() {
         fs::remove_file(path).unwrap();
         fs::remove_dir(run.0.join("artifacts")).unwrap();
     }
+    let assembled = engine
+        .call(
+            "export",
+            json!({"format":"step","revision":1,"experimental":true}),
+        )
+        .unwrap();
     assert!(
-        engine
-            .call(
-                "export",
-                json!({"format":"step","revision":1,"experimental":true})
-            )
-            .is_err()
+        fs::read(assembled["step"].as_str().unwrap())
+            .unwrap()
+            .starts_with(b"ISO-10303-21;")
     );
+    fs::remove_file(assembled["step"].as_str().unwrap()).unwrap();
     assert!(
         engine
             .call(

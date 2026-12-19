@@ -3,7 +3,7 @@ use super::{
     publish, scene,
 };
 use crate::library::Catalog;
-use crate::model::{Board, Result};
+use crate::model::{Board, ComponentTransform, Result, Side};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,9 +48,6 @@ impl Format {
         path: &Path,
         catalogs: &[Catalog],
     ) -> Result<Value> {
-        if matches!(self, Self::Step) && !board_only {
-            return Err("experimental STEP requires board-only output".into());
-        }
         if matches!(self, Self::Step)
             && board
                 .profile
@@ -128,6 +125,15 @@ impl Format {
                         contours.push(slot_contour(*ends, *radius));
                     }
                 }
+                let components = if board_only {
+                    Vec::new()
+                } else {
+                    component_envelopes(board, &frame, size)
+                };
+                let envelope_refs: std::collections::BTreeSet<_> = components
+                    .iter()
+                    .filter_map(|component| component.name.strip_prefix("Component "))
+                    .collect();
                 let height = f64::from(board.thickness_um()) / 1000.0;
                 let data = if !contours.is_empty() {
                     if board.profile.is_none() {
@@ -141,10 +147,20 @@ impl Format {
                             ],
                         );
                     }
-                    step::encode_profile(height, &contours, &holes)
+                    step::encode_profile(height, &contours, &holes, &components)
                 } else {
-                    step::encode(size, height, &holes)
+                    step::encode(size, height, &holes, &components)
                 };
+                if !board_only {
+                    let approximate: Vec<_> = envelope_refs.iter().copied().collect();
+                    if !approximate.is_empty() {
+                        reply["step_component_envelopes"] = json!(approximate);
+                    }
+                    let omitted = &scene.exact;
+                    if !omitted.is_empty() {
+                        reply["omitted_step_component_models"] = json!(omitted);
+                    }
+                }
                 publish(path, data.as_bytes())?;
             }
             Self::Obj => {
@@ -159,6 +175,54 @@ impl Format {
         }
         Ok(reply)
     }
+}
+
+fn component_envelopes(board: &Board, frame: &super::Frame, size: [f64; 2]) -> Vec<step::Envelope> {
+    board
+        .components
+        .iter()
+        .filter_map(|(reference, component)| {
+            let body = board
+                .local_footprint(&component.part, component.library_revision)
+                .and_then(|footprint| footprint.geometry.body.clone())
+                .or_else(|| crate::parts::body(&component.part, component.library_revision))?;
+            let rect = body.profile;
+            let local = [
+                rect.min,
+                [rect.max[0], rect.min[1]],
+                rect.max,
+                [rect.min[0], rect.max[1]],
+            ];
+            let transform = ComponentTransform::from_component(component);
+            let mut corners = local.map(|point| {
+                let [x, y] = frame.position(transform.point(point));
+                [x / 1000.0, size[1] - y / 1000.0]
+            });
+            let area = (0..4)
+                .map(|index| {
+                    let [x, y] = corners[index];
+                    let [next_x, next_y] = corners[(index + 1) % 4];
+                    x * next_y - next_x * y
+                })
+                .sum::<f64>();
+            if area < 0.0 {
+                corners.reverse();
+            }
+            let height = f64::from(body.height) / 1000.0;
+            let thickness = f64::from(board.thickness_um()) / 1000.0;
+            let (low, high) = if component.side == Side::Top {
+                (thickness, thickness + height)
+            } else {
+                (-height, 0.0)
+            };
+            Some(step::Envelope {
+                name: format!("Component {reference}"),
+                corners,
+                low,
+                high,
+            })
+        })
+        .collect()
 }
 
 fn slot_contour([[ax, ay], [bx, by]]: [[f64; 2]; 2], radius: f64) -> Vec<[f64; 2]> {
