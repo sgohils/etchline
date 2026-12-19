@@ -2,6 +2,8 @@
 
 This roadmap extends the original 150-step proposal with work found incomplete during implementation. Step numbers identify roadmap items, not a required commit count. Each commit must remain useful, reviewable, verified, and pushed before the next dependent item starts. Do not split work to reach a number.
 
+Steps through 160 are complete on `main`. Step 161's land/drill separation already exists in the revisioned `Pad.shape`, `Pad.drill`, `Pad.drill_offset`, and `Pad.slot` fields; preserve that model and its compatibility while extending land shapes. Step 175's verified built-in inventory was completed by commit `docs(library): publish verified built-in inventory`; keep its tests and documentation current rather than repeating the work.
+
 ## Phase 7 — Differential-pair routing
 
 The current `route pair ID` workflow routes both legs sequentially in one atomic revision, applies the saved pair width and clearance, and checks the resulting spacing and lengths. It does not search for a shared corridor through bends, coordinate paired vias, or tune skew. Steps 152–155 describe those remaining improvements; the endpoint-mapping decision below is only a prerequisite for coupled search across multi-terminal nets.
@@ -28,7 +30,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 
 | Step | Commit subject | Depends on | Scope and verification |
 | --- | --- | --- | --- |
-| 161 | `refactor(pads): separate land geometry from drill geometry` | Existing pad model | Introduce a resolved land representation without changing legacy project encoding or bore connectivity. Test old fixtures, malformed saved geometry, and rollback. |
+| 161 | `refactor(pads): separate land geometry from drill geometry` | Existing pad model | **Already satisfied by the existing model.** `Pad.shape` carries copper land geometry separately from `drill`, `drill_offset`, and `slot`; retain this separation and legacy encoding in later pad work. Existing slot and offset-drill tests cover the boundary. |
 | 162 | `feat(pads): add validated polygon lands` | 161 | Store normalized polygon contours with deterministic micrometer rounding and topology checks. Test winding, self-intersection, bounds, degenerate shapes, and serialization. |
 | 163 | `feat(pads): use polygon lands across board consumers` | 162 | Carry polygon lands through placement, DRC, routing, pours, SVG/PNG, Gerber, meshes, and reports. Test geometry agreement and unchanged legacy exports. |
 | 164 | `feat(kicad): import supported custom pad primitives` | 163 | Import a bounded supported subset of KiCad custom polygon primitives; reject unions, per-layer modifiers, and effects that cannot be represented with explicit diagnostics. Test malformed primitives and CLI/MCP preview/apply parity. |
@@ -52,7 +54,7 @@ The current `route pair ID` workflow routes both legs sequentially in one atomic
 | 172 | `feat(schematic): connect typed ports across sheets` | Existing sheet ports and ownership | Resolve parent/child bindings into one deterministic board netlist; keep sheet-local names and route invalidation explicit. Test nested connectivity, name collisions, stale routes, undo, and atomic failure. |
 | 173 | `feat(schematic): instantiate reusable hierarchical sheets` | 172 | Separate sheet definitions from instances and qualify repeated references and endpoints by stable instance paths. Test repeated blocks, cycles, malformed bindings, and legacy root-only output. |
 | 174 | `feat(schematic): render hierarchical instance navigation` | 173 | Show instance boundaries and links in sheet SVG/viewer with stable selection and diagnostics. Test nested links, missing sheets, and deterministic output. |
-| 175 | `docs(library): publish verified built-in part inventory` | Existing library catalog | Audit current symbols, pin electrical types, footprints, and mappings; document verified coverage and gaps before adding parts. Validate every listed entry with pack/library tests. |
+| 175 | `docs(library): publish verified built-in part inventory` | Existing library catalog | **Complete in commit `docs(library): publish verified built-in inventory`.** Maintain the verified inventory and its placement/pin-mapping integration test as built-in families change. |
 | 176 | `feat(library): add verified common part families` | 175 | Add selected passive, protection, regulator, interface, and connector parts only when symbol pins and footprint mappings are verified. Test publication, pin mapping, placement, schematic ERC, and offline pack round trip. |
 
 ## Maintainer decision
@@ -75,3 +77,33 @@ Leave license and copyright unchanged. Do not add a license file without the mai
 | --- | --- | --- | --- |
 | 177 | `feat(kicad): export revisioned board slots` | Existing native board slots and profile exporter | Map supported board-level routed slots to KiCad Edge.Cuts geometry with deterministic coordinates; preserve current board/profile outputs and diagnose slot shapes KiCad cannot represent. Test straight and rotated slots, deterministic export, and independent KiCad readback where available. |
 | 178 | `feat(kicad): import board-level Edge.Cuts slots` | 177; existing profile and board-slot validation | Recognize closed supported capsule cutouts as revisioned board slots, preserve plating and tool dimensions where the source expresses them, and report ambiguous contours without partial writes. Test preview/apply, round trip, malformed paths, and rollback through CLI and MCP. |
+
+## Phase 13 — KiCad keepout interchange
+
+KiCad keepout zones are currently rejected because Etchline keepouts do not represent the full set of KiCad restrictions. Add only behavior represented by the model and emit diagnostics for each omitted restriction.
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 179 | `feat(model): add scoped keepout restrictions` | Existing polygonal keepouts | Represent independently whether tracks, vias, pads, pours, and component placement are restricted, with legacy rectangle/polygon keepouts defaulting to their current all-copper behavior. Test legacy deserialization, defaults, and revisioned edit rollback. |
+| 180 | `feat(kicad): import supported keepout zones` | 179 | Import polygonal KiCad copper keepouts into supported Etchline restrictions and report unsupported layer-scoped or placement semantics. Test preview/apply, topology rejection, and no partial writes. |
+| 181 | `feat(kicad): export scoped keepout zones` | 179 | Export supported restrictions with deterministic zone identities and explicit omissions for behavior KiCad cannot represent. Test supported flag mappings and unchanged board export without keepouts. |
+| 182 | `test(kicad): verify keepout interchange and diagnostics` | 180,181 | Round-trip imported keepouts and assert restriction behavior in routing, DRC, pours, and CLI/MCP reports. Test unsupported combinations and atomic failure. |
+
+## Phase 14 — Stencil manufacturability checks
+
+Stencil generation already exports mask/paste openings and DFM can check aperture area ratio when thickness is supplied. It does not yet check configurable stencil thickness or minimum spacing between apertures. Keep checks opt-in and label all manufacturer-profile values as informational.
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 183 | `feat(dfm): check stencil thickness and aperture spacing` | Existing DFM profiles and paste geometry | Add explicit profile values for minimum web and supported stencil thickness range; report missing assumptions rather than silently selecting them. Test rectangular, polygonal, collapsed, and too-close apertures through CLI and MCP. |
+| 184 | `feat(fab): include stencil DFM assumptions in reports` | 183 | Add selected profile, supplied thickness, applied limits, and issue codes to stencil/fabrication reports while preserving deterministic bundle contents for boards without opt-in stencil checks. Test repeated export and compatibility. |
+
+## Phase 15 — Supported external CAD model boundaries
+
+The KiCad board importer currently reports external 3D model references and assets as omitted. Phase 10 already covers configured local roots, portable mesh assets, KiCad mesh transforms, and rendering. This follow-up closes its diagnostic coverage and keeps STEP/WRL references explicitly unsupported until a deterministic local decoder or converter and its format-validation tests exist.
+
+| Step | Commit subject | Depends on | Scope and verification |
+| --- | --- | --- | --- |
+| 185 | `test(kicad): diagnose unresolved external model references` | Existing KiCad model preview diagnostics | Cover missing, absolute, relative, and network model paths through preview, and assert ordinary board geometry still imports. Do not resolve or fetch model files in this step. |
+
+Do not add steps solely to make the roadmap number equal a commit target. Add further steps only when repository inspection finds a concrete gap with a defined compatibility boundary and verification path.
