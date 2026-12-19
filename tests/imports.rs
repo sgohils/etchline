@@ -417,6 +417,114 @@ fn imports_nonplated_oval_drills_as_placed_mechanical_slots_through_cli_and_mcp(
 }
 
 #[test]
+fn imports_kicad_paste_ratios_with_pad_footprint_precedence_through_cli_and_mcp() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "paste-ratio.kicad_mod",
+        r#"
+        (footprint "PASTE_RATIO" (layer "F.Cu") (attr smd)
+          (solder_paste_ratio -0.1)
+          (pad "1" smd rect (at 0 0) (size 1 1)
+            (solder_paste_margin 0.02) (solder_paste_margin_ratio -0.25)
+            (layers "F.Cu" "F.Mask" "F.Paste"))
+          (pad "2" smd circle (at 2 0) (size 1 1)
+            (layers "F.Cu" "F.Mask" "F.Paste")))
+    "#,
+    );
+    let place = json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[10,8]},
+        {"op":"place","id":"U1","part":"PASTE_RATIO","library_revision":1,
+         "at":[3,3],"rotation":0,"side":"top"}
+    ]});
+    let batch = dir.asset("place.json", &place["edits"].to_string());
+    let cli_project = dir.0.join("ratio-cli.etch");
+    let imported = Command::new(BIN)
+        .args([
+            "import",
+            cli_project.to_str().unwrap(),
+            "0",
+            "kicad",
+            source.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let applied = Command::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            batch.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+
+    let mcp_project = dir.0.join("ratio-mcp.etch");
+    let mut server = mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("ratio-artifacts"), None);
+    server.tool(
+        "import",
+        json!({"revision":0,"format":"kicad","path":source,"preview":false}),
+    );
+    server.tool("apply", place);
+    for project_path in [&cli_project, &mcp_project] {
+        let pads = report::read(
+            Engine::new(project_path, None)
+                .call("inspect", json!({"revision":2,"view":"pads"}))
+                .unwrap(),
+        );
+        assert_eq!(pads["pads"]["U1.1"]["paste_margin_ratio"], -0.25);
+        assert_eq!(pads["pads"]["U1.1"]["paste_expansion_mm"], 0.02);
+        assert_eq!(pads["pads"]["U1.2"]["paste_margin_ratio"], -0.1);
+    }
+    server.close();
+
+    let bad = dir.asset(
+        "bad-ratio.kicad_mod",
+        &fs::read_to_string(source).unwrap().replace("-0.25", "1.5"),
+    );
+    let empty_project = dir.0.join("bad-ratio.etch");
+    let preview = Engine::new(&empty_project, None)
+        .call("import", asset(0, "kicad", &bad, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false);
+    assert!(!empty_project.exists());
+}
+
+#[test]
+fn imports_board_level_kicad_paste_ratio_from_setup() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "board-ratio.kicad_pcb",
+        &fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb")
+            .unwrap()
+            .replace(
+                "(setup (pad_to_mask_clearance 0))",
+                "(setup (pad_to_mask_clearance 0) (solder_paste_ratio -0.2))",
+            ),
+    );
+    let project = dir.project();
+    Engine::new(&project, None)
+        .call("import", asset(0, "kicad_pcb", &source, false))
+        .unwrap();
+    let pads = report::read(
+        Engine::new(&project, None)
+            .call("inspect", json!({"revision":1,"view":"pads"}))
+            .unwrap(),
+    );
+    assert_eq!(pads["pads"]["R1.1"]["paste_margin_ratio"], -0.2);
+    assert_eq!(pads["pads"]["U1.1"]["paste_margin_ratio"], -0.2);
+}
+
+#[test]
 fn native_import_preview_preserves_the_legacy_request_and_projects() {
     let dir = Workspace::new();
     let project = dir.project();

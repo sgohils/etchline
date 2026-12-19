@@ -422,15 +422,13 @@ fn parse_footprint(
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":at,"drill_um":diameter,"slot_um":slot}));
             continue;
         }
-        if let Some(defaults) = board_apertures {
-            match placed_apertures(node, root, defaults, &selector) {
-                Ok(settings) => spec.apertures = settings,
-                Err(error) => {
-                    preview
-                        .unsupported_geometry
-                        .push(format!("pad {selector}: {error}"));
-                    continue;
-                }
+        match placed_apertures(node, root, board_apertures.unwrap_or_default(), &selector) {
+            Ok(settings) => spec.apertures = settings,
+            Err(error) => {
+                preview
+                    .unsupported_geometry
+                    .push(format!("pad {selector}: {error}"));
+                continue;
             }
         }
         let key = if options.pin_map.contains_key(&selector) {
@@ -585,12 +583,20 @@ fn parse_footprint(
 fn aperture_margins(node: &Expr) -> Result<crate::apertures::Settings> {
     use crate::apertures::Input;
     let margin = |key| node.field(key).map(|field| number(field, 1)).transpose();
-    if margin("solder_paste_margin_ratio")?.is_some_and(|ratio| ratio != 0.0) {
-        return Err("relative solder-paste margins are unsupported".into());
+    if node.field("solder_paste_ratio").is_some()
+        && node.field("solder_paste_margin_ratio").is_some()
+    {
+        return Err("KiCad has conflicting board and footprint paste-ratio fields".into());
     }
+    let paste_margin_ratio = if node.field("solder_paste_ratio").is_some() {
+        margin("solder_paste_ratio")?
+    } else {
+        margin("solder_paste_margin_ratio")?
+    };
     Input {
         mask_expansion: margin("solder_mask_margin")?,
         paste_expansion: margin("solder_paste_margin")?,
+        paste_margin_ratio,
         ..Input::default()
     }
     .resolve("KiCad")
