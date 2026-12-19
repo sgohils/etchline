@@ -1138,6 +1138,57 @@ fn schematic_sheet_hierarchy_rejects_cycles_and_parent_removal() {
 }
 
 #[test]
+fn cli_can_create_and_inspect_nested_schematic_sheets() {
+    let run = Run::new("sheet-hierarchy-cli", false);
+    let project = run.root.join("cli-hierarchy.etch");
+    let edits = run.root.join("hierarchy.json");
+    fs::write(
+        &edits,
+        json!([
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"add_schematic_sheet","id":"regulator","name":"Regulator"},
+            {"op":"set_schematic_sheet_parent","id":"regulator","parent":"power"}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let applied = Command::new(BIN)
+        .args([
+            "apply",
+            project.to_str().unwrap(),
+            "0",
+            edits.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let inspected = Command::new(BIN)
+        .args([
+            "inspect",
+            project.to_str().unwrap(),
+            "1",
+            "--schematic",
+            "--sheet",
+            "regulator",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        inspected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspected.stderr)
+    );
+    let reply: Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    let inspect = report(&reply);
+    assert_eq!(inspect["selected_sheet"], "regulator");
+    assert_eq!(inspect["sheets"]["parents"]["regulator"], "power");
+}
+
+#[test]
 fn changed_assignments_require_route_resolution() {
     let run = Run::new("stale", false);
     let file = run.root.join("stale.etch");
