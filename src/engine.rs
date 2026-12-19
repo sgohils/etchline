@@ -37,6 +37,12 @@ struct Apply {
     route: Value,
 }
 
+struct ApplyOutcome {
+    unresolved: Option<(Vec<router::Unresolved>, router::RetryStats, Value)>,
+    references: Option<crate::silk::ReferenceReport>,
+    clears: Vec<crate::copper_lock::ClearReport>,
+}
+
 fn empty_edits() -> Value {
     json!([])
 }
@@ -976,68 +982,85 @@ impl Engine {
             "unsupported_geometry":report.unsupported_geometry.len(),"errors":report.errors.len()}))
     }
 
-    fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
-        with_project(&self.project, true, |p| {
-            let (unresolved, references, clears) = p.apply(revision, |board| {
-                let edits: Vec<Value> = args(edits).map_err(|error| {
-                    CallError::new("invalid_batch", error)
-                        .at("edits")
-                        .at_revision(revision)
-                })?;
-                let route_error = |error: &dyn std::fmt::Display| {
-                    CallError::new("invalid_route", error)
-                        .at("route")
-                        .at_revision(revision)
-                };
-                let command: Option<String> = args(command).map_err(|error| route_error(&error))?;
-                if edits.is_empty() && command.is_none() {
-                    return Err(CallError::new(
-                        "invalid_batch",
-                        "Provide edits or a route command.",
-                    )
+    fn evaluate_apply(
+        &self,
+        board: &mut Board,
+        revision: u64,
+        edits: Value,
+        command: Value,
+    ) -> Result<ApplyOutcome> {
+        let edits: Vec<Value> = args(edits).map_err(|error| {
+            CallError::new("invalid_batch", error)
+                .at("edits")
+                .at_revision(revision)
+        })?;
+        let route_error = |error: &dyn std::fmt::Display| {
+            CallError::new("invalid_route", error)
+                .at("route")
+                .at_revision(revision)
+        };
+        let command: Option<String> = args(command).map_err(|error| route_error(&error))?;
+        if edits.is_empty() && command.is_none() {
+            return Err(
+                CallError::new("invalid_batch", "Provide edits or a route command.")
                     .at("edits")
                     .at_revision(revision)
-                    .into());
+                    .into(),
+            );
+        }
+        let mut references = None;
+        let mut clears = Vec::new();
+        for (index, change) in edits.into_iter().enumerate() {
+            let report = if change["op"] == "use_part" {
+                args(change)
+                    .and_then(|request| self.use_part(board, request))
+                    .map(|()| Default::default())
+            } else {
+                args(change).and_then(|change| edit_with_report(board, change, parts::get))
+            }
+            .map_err(|cause| {
+                let mut error = CallError::new("invalid_edit", &cause)
+                    .at("edits")
+                    .at_revision(revision);
+                error.edit_index = Some(index);
+                if let Some(locked) = cause.downcast_ref::<LockedMove>() {
+                    error.details = Some(json!({"locked_pad_conflicts":locked.0}));
                 }
-                let mut references = None;
-                let mut clears = Vec::new();
-                for (index, change) in edits.into_iter().enumerate() {
-                    let report = if change["op"] == "use_part" {
-                        args(change)
-                            .and_then(|request| self.use_part(board, request))
-                            .map(|()| Default::default())
-                    } else {
-                        args(change).and_then(|change| edit_with_report(board, change, parts::get))
-                    }
-                    .map_err(|cause| {
-                        let mut error = CallError::new("invalid_edit", &cause)
-                            .at("edits")
-                            .at_revision(revision);
-                        error.edit_index = Some(index);
-                        if let Some(locked) = cause.downcast_ref::<LockedMove>() {
-                            error.details = Some(json!({"locked_pad_conflicts":locked.0}));
-                        }
-                        error
-                    })?;
-                    if report.references.is_some() {
-                        references = report.references;
-                    }
-                    if let Some(clear) = report.clear {
-                        clears.push(clear);
-                    }
-                }
-                let mut run = |cmd: &str| -> Result<_> {
-                    let (cmd, options) = router::Options::parse(cmd)?;
-                    let (unresolved, cleared, retry) = router::run(board, &cmd, options)?;
-                    clears.extend(cleared);
-                    Ok((unresolved, retry, options.limits()))
-                };
-                let unresolved = command
-                    .as_deref()
-                    .map(&mut run)
-                    .transpose()
-                    .map_err(|error| route_error(&error))?;
-                Ok((unresolved, references, clears))
+                error
+            })?;
+            if report.references.is_some() {
+                references = report.references;
+            }
+            if let Some(clear) = report.clear {
+                clears.push(clear);
+            }
+        }
+        let mut run = |cmd: &str| -> Result<_> {
+            let (cmd, options) = router::Options::parse(cmd)?;
+            let (unresolved, cleared, retry) = router::run(board, &cmd, options)?;
+            clears.extend(cleared);
+            Ok((unresolved, retry, options.limits()))
+        };
+        let unresolved = command
+            .as_deref()
+            .map(&mut run)
+            .transpose()
+            .map_err(|error| route_error(&error))?;
+        Ok(ApplyOutcome {
+            unresolved,
+            references,
+            clears,
+        })
+    }
+
+    fn apply(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
+        with_project(&self.project, true, |p| {
+            let ApplyOutcome {
+                unresolved,
+                references,
+                clears,
+            } = p.apply(revision, |board| {
+                self.evaluate_apply(board, revision, edits, command)
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});

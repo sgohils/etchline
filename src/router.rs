@@ -10,7 +10,7 @@ mod diagnostics;
 mod plan;
 
 pub use diagnostics::{BlockedConnection, Unresolved};
-pub(crate) use plan::{Options, run};
+pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
