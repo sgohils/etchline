@@ -20,6 +20,7 @@ pub(crate) const REFERENCE: Color = [159, 185, 174];
 pub(crate) struct View {
     pub outline: Rect,
     pub side: Option<Side>,
+    pub inner: Option<usize>,
 }
 
 impl View {
@@ -31,7 +32,7 @@ impl View {
     }
 
     pub(crate) fn includes(self, side: Side) -> bool {
-        self.side.is_none_or(|selected| selected == side)
+        self.inner.is_none() && self.side.is_none_or(|selected| selected == side)
     }
 
     pub(crate) fn silk_color(self, side: Side) -> Color {

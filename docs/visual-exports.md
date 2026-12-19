@@ -19,6 +19,8 @@ Open `board-r2-top.svg` and `board-r2-bottom.svg`.
 
 `board-rN.svg` uses the outline bounding box in mm for its width, height, and `viewBox`. The outer profile and internal cutouts form a compound path. PNG and SVG clip the artwork to the board. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups in the combined view. The drill overlay shows circular hits and straight plated and non-plated slots. The `silk-top` and `silk-bottom` groups hold the legend geometry and marking IDs. The `references` group contains the inspection-only text.
 
+To inspect one named inner copper layer, run `etchline export PROJECT REVISION ARTIFACT_DIR --svg --inner-layer NAME`. Omit `--svg` for PNG. MCP uses `{"format":"svg","inner_layer":"NAME"}` or `"format":"preview"` for PNG. The selected view uses the native top-view frame and includes copper and drills present on that layer. The two outer faces continue to use `--side`.
+
 ## GLB scene
 
 `board-rN.glb` contains its geometry and materials in a single glTF 2.0 binary. `board-rN-glb.json` records the revision, frame, thickness, approximations, approximate body reference IDs, and missing body reference IDs.

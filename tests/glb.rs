@@ -428,6 +428,65 @@ fn inner_layer_tracks_report_real_layer_and_check_its_clearance() {
             .any(|item| item["id"] == "track/inner" && item["layer"] == "signal")
     );
 
+    let svg = session
+        .tool(
+            "export",
+            json!({
+                "revision":1,"format":"svg","inner_layer":"signal"
+            }),
+        )
+        .0;
+    let svg_path = svg["svg"].as_str().unwrap();
+    let svg = std::fs::read_to_string(svg_path).unwrap();
+    assert!(svg.contains("data-view=\"signal\""));
+    assert!(svg.contains("data-item=\"track/inner\""));
+    assert!(!svg.contains("data-item=\"track/outer\""));
+    let png_pixel = |reply: &Value| {
+        let file = std::fs::File::open(reply["png"].as_str().unwrap()).unwrap();
+        let mut decoder = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .unwrap();
+        let mut bytes = vec![0; decoder.output_buffer_size().unwrap()];
+        let info = decoder.next_frame(&mut bytes).unwrap();
+        let index = (384 * info.width as usize + 474) * 3;
+        <[u8; 3]>::try_from(&bytes[index..index + 3]).unwrap()
+    };
+    let signal = session
+        .tool("export", json!({"revision":1,"inner_layer":"signal"}))
+        .0;
+    let plane = session
+        .tool("export", json!({"revision":1,"inner_layer":"plane"}))
+        .0;
+    assert_ne!(png_pixel(&signal), png_pixel(&plane));
+    let preview = Command::new(bin)
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .arg(directory.join("cli"))
+        .args(["--svg", "--inner-layer", "signal"])
+        .output()
+        .unwrap();
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    let preview: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(preview["svg"].as_str().unwrap()).unwrap(),
+        svg
+    );
+    for (revision, layer) in [(0, "signal"), (1, "unknown")] {
+        let (failed, _) = session.request(
+            "tools/call",
+            json!({"name":"export","arguments":{
+                "revision":revision,"format":"svg","inner_layer":layer
+            }}),
+        );
+        assert_eq!(failed["isError"], true);
+        assert!(failed.to_string().contains("unknown inner copper layer"));
+    }
+
     let batch = directory.join("short.json");
     std::fs::write(&batch, br#"[{"op":"inner_track","id":"conflict","net":"A","layer":"signal","from":[6,8],"to":[14,8],"width":0.2}]"#).unwrap();
     let cli = Command::new(bin)

@@ -121,6 +121,7 @@ pub(crate) fn save_apertures(
     let view = preview::View {
         outline: frame.outline,
         side: Some(side),
+        inner: None,
     };
     let face = match side {
         Side::Top => "top",
@@ -179,6 +180,7 @@ pub(crate) fn save(
     board: &Board,
     path: &Path,
     side: Option<Side>,
+    inner: Option<usize>,
     ratsnest: bool,
     courtyards: Option<&crate::placement::Courtyards<'_>>,
 ) -> Result<()> {
@@ -186,19 +188,29 @@ pub(crate) fn save(
     let view = preview::View {
         outline: frame.outline,
         side,
+        inner,
     };
-    let face = match side {
-        Some(Side::Top) => "top",
-        Some(Side::Bottom) => "bottom",
-        None => "combined",
+    let face = if let Some(index) = inner {
+        board.inner_copper_layers[index].as_str()
+    } else {
+        match side {
+            Some(Side::Top) => "top",
+            Some(Side::Bottom) => "bottom",
+            None => "combined",
+        }
     };
     let [width, height] = frame.size().map(|v| mm(f64::from(v)));
     let background = preview::hex(preview::BOARD);
     let edge = preview::hex(preview::EDGE);
+    let description = if inner.is_some() {
+        "Selected inner copper layer and board drills."
+    } else {
+        "Top copper is amber and bottom copper is blue. Silkscreen is stroke artwork. The separate references group contains screen-only labels."
+    };
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="{face}">
 <title>Etchline board {face} view</title>
-<desc>Top copper is amber and bottom copper is blue. Silkscreen is stroke artwork. The separate references group contains screen-only labels.</desc>
+<desc>{description}</desc>
 "##
     );
     let at = |p| frame.position(view.position(p)).map(mm);
@@ -219,7 +231,7 @@ pub(crate) fn save(
     let faces = [(Side::Bottom, "bottom"), (Side::Top, "top")]
         .into_iter()
         .filter(|&(side, _)| view.includes(side));
-    for (side, name) in faces.clone() {
+    for (side, name) in faces.clone().chain(inner.map(|_| (Side::Top, face))) {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
         if let Some((_, fill)) = fill.as_ref().filter(|(layer, _)| *layer == side) {
             let color = preview::hex(preview::pour_color(side));
@@ -240,10 +252,15 @@ pub(crate) fn save(
                 svg.push_str("\"/>\n");
             }
         }
-        for item in items
-            .iter()
-            .filter(|item| item.copper.layers.includes_face(side))
-        {
+        for item in items.iter().filter(|item| {
+            if let Some(index) = inner {
+                item.copper
+                    .layers
+                    .includes(geometry::CopperLayer::Inner(index))
+            } else {
+                item.copper.layers.includes_face(side)
+            }
+        }) {
             let c = item.copper;
             let [x, y] = at(c.a);
             let radius = mm(c.radius);

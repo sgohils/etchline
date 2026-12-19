@@ -212,12 +212,22 @@ impl Raster {
 }
 
 pub fn render(board: &Board, path: &Path) -> Result<()> {
-    render_face(board, path, None, false)
+    render_face(board, path, None, None, false)
 }
 
-fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -> Result<()> {
+fn render_face(
+    board: &Board,
+    path: &Path,
+    side: Option<Side>,
+    inner: Option<usize>,
+    ratsnest: bool,
+) -> Result<()> {
     let outline = board.outline.ok_or("PNG export requires an outline")?;
-    let view = preview::View { outline, side };
+    let view = preview::View {
+        outline,
+        side,
+        inner,
+    };
     let [dx, dy] = [
         outline.max[0] - outline.min[0],
         outline.max[1] - outline.min[1],
@@ -300,8 +310,19 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
             canvas.shape(item.copper, preview::copper(item, side));
         }
     }
+    if let Some(index) = inner {
+        for item in items.iter().filter(|item| {
+            item.copper
+                .layers
+                .includes(geometry::CopperLayer::Inner(index))
+        }) {
+            canvas.shape(item.copper, preview::copper(item, Side::Top));
+        }
+    }
     for (item, bore) in items.iter().filter_map(|item| Some((item, item.bore()?))) {
-        canvas.shape(item.copper, preview::copper(item, Side::Top));
+        if inner.is_none() {
+            canvas.shape(item.copper, preview::copper(item, Side::Top));
+        }
         canvas.shape(bore, preview::DRILL);
     }
     for hole in board.holes.values() {
@@ -393,7 +414,16 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
             }
         }
     }
-    canvas.key(y1 + 23);
+    if let Some(index) = inner {
+        canvas.text(
+            [MARGIN as i32, y1 + 23],
+            &board.inner_copper_layers[index],
+            preview::SILK,
+            2,
+        );
+    } else {
+        canvas.key(y1 + 23);
+    }
     publish_atomic(path, |out| {
         let mut encoder = png::Encoder::new(out, canvas.width, canvas.height);
         encoder.set_color(png::ColorType::Rgb);
@@ -415,7 +445,7 @@ pub fn report(board: &Board, revision: u64, path: &Path) -> Result<usize> {
 }
 
 pub fn save(project: &Project, revision: u64, png: &Path, native: &Path) -> Result<Value> {
-    save_face(project, revision, png, native, None, false)
+    save_face(project, revision, png, native, None, None, false)
 }
 
 pub(crate) fn save_face(
@@ -424,10 +454,11 @@ pub(crate) fn save_face(
     png: &Path,
     native: &Path,
     side: Option<Side>,
+    inner: Option<usize>,
     ratsnest: bool,
 ) -> Result<Value> {
     let selected = project.selected(revision)?;
-    render_face(selected.board(revision)?, png, side, ratsnest)?;
+    render_face(selected.board(revision)?, png, side, inner, ratsnest)?;
     publish_atomic(native, |out| {
         serde_json::to_writer(out, &selected)?;
         Ok(())

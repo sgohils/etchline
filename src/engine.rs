@@ -129,6 +129,7 @@ struct Export {
     revision: Option<u64>,
     format: Option<ExportFormat>,
     side: Option<Side>,
+    inner_layer: Option<String>,
     #[serde(default)]
     board_only: bool,
     #[serde(default)]
@@ -525,6 +526,7 @@ impl Engine {
                     revision,
                     format,
                     side,
+                    inner_layer,
                     board_only,
                     experimental,
                     ratsnest,
@@ -539,6 +541,11 @@ impl Engine {
                     format,
                     None | Some(ExportFormat::Preview | ExportFormat::Svg)
                 );
+                if inner_layer.is_some() && (!board_preview || side.is_some() || ratsnest) {
+                    return Err(
+                        "inner_layer requires a PNG or SVG preview without side or ratsnest".into(),
+                    );
+                }
                 let aperture_preview =
                     matches!(format, Some(ExportFormat::Mask | ExportFormat::Paste));
                 let fab = matches!(format, Some(ExportFormat::Fab));
@@ -638,10 +645,25 @@ impl Engine {
                         };
                         return solid.save(board, revision, board_only, &path, &catalogs);
                     }
+                    let inner = inner_layer
+                        .as_deref()
+                        .map(|name| -> Result<usize> {
+                            project
+                                .board(revision)?
+                                .inner_copper_layers
+                                .iter()
+                                .position(|layer| layer == name)
+                                .ok_or_else(|| format!("unknown inner copper layer {name}").into())
+                        })
+                        .transpose()?;
+                    let suffix = match inner {
+                        Some(index) => format!("-copper-L{}", index + 2),
+                        None => suffix,
+                    };
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
                         let path = self.output_path(&format!("board-r{revision}{suffix}.svg"))?;
-                        crate::visual::svg::save(board, &path, side, ratsnest, None)?;
+                        crate::visual::svg::save(board, &path, side, inner, ratsnest, None)?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Glb)) {
@@ -673,7 +695,7 @@ impl Engine {
                     }
                     let png = self.output_path(&format!("board-r{revision}{suffix}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
-                    export::save_face(project, revision, &png, &native, side, ratsnest)
+                    export::save_face(project, revision, &png, &native, side, inner, ratsnest)
                 })
             }
             _ => Err(format!("unknown tool {name}").into()),
@@ -785,7 +807,7 @@ impl Engine {
                 .expect("report has a filename")
                 .to_string_lossy();
             let svg = self.output_path(&format!("{name}.svg"))?;
-            crate::visual::svg::save(&after, &svg, None, true, Some(&courtyards))?;
+            crate::visual::svg::save(&after, &svg, None, None, true, Some(&courtyards))?;
             summary["svg"] = json!(svg);
         }
         Ok(summary)

@@ -20,7 +20,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--board-only]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom] [--ratsnest]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step --board-only | --blend [--board-only])\n\
@@ -131,6 +131,7 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
+    let mut inner_layer = None;
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
         .as_slice()
     {
@@ -175,6 +176,9 @@ fn run() -> Result<()> {
                     "--stencil" if !stencil => stencil = true,
                     "--variant" if variant.is_none() => {
                         variant = Some(options.next().ok_or(USAGE)?);
+                    }
+                    "--inner-layer" if inner_layer.is_none() => {
+                        inner_layer = Some(options.next().ok_or(USAGE)?);
                     }
                     "--side" if side.is_none() => {
                         side = Some(
@@ -283,7 +287,7 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"ratsnest":ratsnest,
+                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
                         "variant":variant,"stencil":stencil})
                 } else {
                     json!({"revision":rev,"view":option})
