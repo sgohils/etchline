@@ -1,6 +1,6 @@
 mod footprint;
 
-use crate::model::{Assembly, Board, Footprint, PadSpec, Result, Side, SilkLine};
+use crate::model::{Assembly, Board, Footprint, PadSpec, Result, Side, SilkLine, TrackLayer};
 use crate::parts;
 use crate::project::publish_atomic;
 use footprint::{Frame, artwork, coordinates, copper, mm, quoted, silk};
@@ -15,9 +15,6 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
-    if !board.inner_copper_layers.is_empty() {
-        return Err("KiCad export does not support configured inner copper layers".into());
-    }
     if board.pour.is_some() {
         return Err("KiCad board export cannot preserve Etchline's copper pour and fill".into());
     }
@@ -26,11 +23,31 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     }
     let rect = board.outline.ok_or("KiCad export requires an outline")?;
     let thickness = mm(board.thickness_um());
+    let mut layer_definitions = String::from("(0 \"F.Cu\" signal)");
+    for (index, name) in board.inner_copper_layers.iter().enumerate() {
+        if name == &format!("In{}", index + 1) {
+            write!(
+                layer_definitions,
+                " ({} \"In{}.Cu\" signal)",
+                index + 1,
+                index + 1
+            )?;
+        } else {
+            write!(
+                layer_definitions,
+                " ({} \"In{}.Cu\" signal {})",
+                index + 1,
+                index + 1,
+                quoted(name)
+            )?;
+        }
+    }
+    layer_definitions.push_str(" (31 \"B.Cu\" signal)");
     let mut out = format!(
         "(kicad_pcb (version 20240108) (generator \"etchline\")
   (general (thickness {thickness}))
   (paper \"A4\")
-  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)
+  (layers {layer_definitions}
     (34 \"B.Paste\" user) (35 \"F.Paste\" user)
     (36 \"B.SilkS\" user \"B.Silkscreen\") (37 \"F.SilkS\" user \"F.Silkscreen\")
     (38 \"B.Mask\" user) (39 \"F.Mask\" user)
@@ -155,12 +172,17 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         out.push_str("  )\n");
     }
     for (name, track) in &board.tracks {
-        let layer = copper(
-            track
-                .layer
-                .face()
-                .ok_or("KiCad export cannot map inner tracks")?,
-        );
+        let layer = match &track.layer {
+            TrackLayer::Outer { side } => copper(*side).to_owned(),
+            TrackLayer::Inner { layer } => {
+                let index = board
+                    .inner_copper_layers
+                    .iter()
+                    .position(|candidate| candidate == layer)
+                    .ok_or_else(|| format!("unknown inner track layer {layer}"))?;
+                format!("In{}.Cu", index + 1)
+            }
+        };
         let net = nets
             .get(track.net.as_str())
             .ok_or("track net is not declared")?;
@@ -193,6 +215,17 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         let at = coordinates(via.at);
         let size = mm(via.diameter);
         let drill = mm(via.drill);
+        let (from, to, partial) = if let Some(span) = &via.span {
+            let (from, to) = span.indices(&board.inner_copper_layers)?;
+            (
+                kicad_copper_layer(from, board.inner_copper_layers.len()),
+                kicad_copper_layer(to, board.inner_copper_layers.len()),
+                from != 0 || to != board.inner_copper_layers.len() + 1,
+            )
+        } else {
+            ("F.Cu".to_owned(), "B.Cu".to_owned(), false)
+        };
+        let via_type = if partial { "blind " } else { "" };
         let locked = if board.locked_copper.contains(&format!("via/{name}")) {
             " (locked yes)"
         } else {
@@ -200,7 +233,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         };
         writeln!(
             out,
-            "  (via (at {at}) (size {size}) (drill {drill}) (layers \"F.Cu\" \"B.Cu\") (net {net}) (tenting front back){locked})"
+            "  (via {via_type}(at {at}) (size {size}) (drill {drill}) (layers \"{from}\" \"{to}\") (net {net}) (tenting front back){locked})"
         )?;
     }
     let [[x, y], [u, v]] = [rect.min, rect.max];
@@ -255,6 +288,14 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
             .push("Etchline component placement locks are absent from the KiCad board.".to_owned());
     }
     Ok(json!({"revision":revision,"kicad_pcb":path,"omissions":omissions}))
+}
+
+fn kicad_copper_layer(index: usize, inner_count: usize) -> String {
+    match index {
+        0 => "F.Cu".to_owned(),
+        index if index == inner_count + 1 => "B.Cu".to_owned(),
+        index => format!("In{index}.Cu"),
+    }
 }
 
 pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value> {

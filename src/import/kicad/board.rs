@@ -1,6 +1,6 @@
 use super::{Expr, Options, atom, field, legend, nets::Nets, number, parse_footprint, sexpr, xy};
 use crate::import::{Plan, Preview, outline};
-use crate::model::{Board, Edit, Point, Result, Side, edit, id, point};
+use crate::model::{Board, Edit, Point, Result, Side, ViaSpan, edit, id, point};
 use crate::{pad_geometry, parts};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,18 +20,38 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         ..Preview::default()
     };
     let nodes = root.list()?;
-    let copper = field(root, "layers")?[1..]
+    let mut copper: Vec<_> = field(root, "layers")?[1..]
         .iter()
-        .map(|layer| atom(layer.list()?, 1))
-        .collect::<Result<Vec<_>>>()?;
-    let layers: BTreeSet<_> = copper
-        .into_iter()
-        .filter(|name| name.ends_with(".Cu"))
+        .filter_map(|layer| {
+            let values = layer.list().ok()?;
+            let name = atom(values, 1).ok()?;
+            name.ends_with(".Cu")
+                .then(|| {
+                    atom(values, 0)
+                        .ok()?
+                        .parse::<usize>()
+                        .ok()
+                        .map(|id| (id, name))
+                })
+                .flatten()
+        })
         .collect();
-    if layers != BTreeSet::from(["F.Cu", "B.Cu"]) {
+    copper.sort_by_key(|(id, _)| *id);
+    let valid_layers = copper.len() >= 2
+        && copper.len() <= 32
+        && copper.len().is_multiple_of(2)
+        && copper.first() == Some(&(0, "F.Cu"))
+        && copper.last() == Some(&(31, "B.Cu"))
+        && copper
+            .iter()
+            .skip(1)
+            .take(copper.len() - 2)
+            .enumerate()
+            .all(|(index, (id, name))| *id == index + 1 && *name == format!("In{}.Cu", index + 1));
+    if !valid_layers {
         preview
             .unsupported_geometry
-            .push("only two copper layers are supported".into());
+            .push("KiCad copper layer IDs must be contiguous from F.Cu through B.Cu".into());
     }
     let nets = Nets::read(nodes)?;
     let setup = nodes.iter().find(|node| node.tag() == Some("setup"));
@@ -53,6 +73,34 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         }
     };
     let mut board = Board::default();
+    if valid_layers {
+        board.inner_copper_layers = (1..copper.len() - 1)
+            .map(|index| {
+                let canonical = format!("In{index}.Cu");
+                let user_name = field(root, "layers").ok().and_then(|layers| {
+                    layers[1..].iter().find_map(|layer| {
+                        let values = layer.list().ok()?;
+                        (atom(values, 1).ok()? == canonical)
+                            .then(|| values.get(3).and_then(|value| value.atom().ok()))
+                            .flatten()
+                    })
+                });
+                if let Some(name) = user_name.filter(|name| id(name).is_ok()) {
+                    name.to_owned()
+                } else {
+                    format!("In{index}")
+                }
+            })
+            .collect();
+        if Board::validate_copper_layers(&board.inner_copper_layers).is_err() {
+            preview
+                .unsupported_geometry
+                .push("KiCad inner copper user names are invalid or duplicated".into());
+            board.inner_copper_layers = (1..copper.len() - 1)
+                .map(|index| format!("In{index}"))
+                .collect();
+        }
+    }
     for (original, alias) in nets.mapping() {
         board.nets.insert(alias.into(), BTreeSet::new());
         preview
@@ -229,21 +277,34 @@ fn routed(
     let (edit_request, object) = if node.tag() == Some("via") {
         let layers = field(node, "layers")?;
         if layers.len() != 3
-            || !matches!(
-                (atom(layers, 1)?, atom(layers, 2)?),
-                ("F.Cu", "B.Cu") | ("B.Cu", "F.Cu")
-            )
             || node.field("padstack").is_some()
             || node.field("remove_unused_layers").is_some()
-            || node.field("blind").is_some()
-            || node.field("micro").is_some()
             || node
                 .list()?
                 .iter()
-                .any(|entry| matches!(entry.atom(), Ok("blind" | "micro")))
+                .any(|entry| entry.atom().ok() == Some("micro"))
         {
-            return Err("only uniform through vias are supported".into());
+            return Err("KiCad via type or attributes cannot be represented".into());
         }
+        let from_layer = atom(layers, 1)?;
+        let to_layer = atom(layers, 2)?;
+        let from_index = kicad_copper_index(from_layer, board.inner_copper_layers.len())?;
+        let to_index = kicad_copper_index(to_layer, board.inner_copper_layers.len())?;
+        if from_index >= to_index {
+            return Err("KiCad via layers must run in physical top-to-bottom order".into());
+        }
+        let full_span = from_index == 0 && to_index == board.inner_copper_layers.len() + 1;
+        let blind = node
+            .list()?
+            .iter()
+            .any(|entry| entry.atom().ok() == Some("blind"));
+        if blind == full_span {
+            return Err("KiCad blind via type does not match its layer span".into());
+        }
+        let span = (!full_span).then(|| ViaSpan {
+            from: native_copper_layer(from_index, &board.inner_copper_layers),
+            to: native_copper_layer(to_index, &board.inner_copper_layers),
+        });
         (
             Edit::Via {
                 id: name.clone(),
@@ -251,7 +312,7 @@ fn routed(
                 at: xy(field(node, "at")?)?,
                 diameter: number(field(node, "size")?, 1)?,
                 drill: number(field(node, "drill")?, 1)?,
-                span: None,
+                span,
             },
             format!("via/{name}"),
         )
@@ -270,18 +331,53 @@ fn routed(
             format!("track/{name}"),
         )
     } else {
-        let side = side(atom(field(node, "layer")?, 1)?)?;
-        (
-            Edit::Track {
-                id: name.clone(),
-                net,
-                side,
-                from: xy(field(node, "start")?)?,
-                to: xy(field(node, "end")?)?,
-                width: number(field(node, "width")?, 1)?,
-            },
-            format!("track/{name}"),
-        )
+        let kicad_layer = atom(field(node, "layer")?, 1)?;
+        let from = xy(field(node, "start")?)?;
+        let to = xy(field(node, "end")?)?;
+        let width = number(field(node, "width")?, 1)?;
+        let edit_request = if node.tag() == Some("arc") {
+            let mid = xy(field(node, "mid")?)?;
+            match kicad_layer {
+                "F.Cu" | "B.Cu" => Edit::ArcTrack {
+                    id: name.clone(),
+                    net,
+                    side: side(kicad_layer)?,
+                    from,
+                    mid,
+                    to,
+                    width,
+                },
+                _ => Edit::InnerArcTrack {
+                    id: name.clone(),
+                    net,
+                    layer: native_inner_layer(kicad_layer, &board.inner_copper_layers)?,
+                    from,
+                    mid,
+                    to,
+                    width,
+                },
+            }
+        } else {
+            match kicad_layer {
+                "F.Cu" | "B.Cu" => Edit::Track {
+                    id: name.clone(),
+                    net,
+                    side: side(kicad_layer)?,
+                    from,
+                    to,
+                    width,
+                },
+                _ => Edit::InnerTrack {
+                    id: name.clone(),
+                    net,
+                    layer: native_inner_layer(kicad_layer, &board.inner_copper_layers)?,
+                    from,
+                    to,
+                    width,
+                },
+            }
+        };
+        (edit_request, format!("track/{name}"))
     };
     let tenting = if matches!(edit_request, Edit::Via { .. }) {
         if ["covering", "plugging", "filling", "capping"]
@@ -322,6 +418,42 @@ fn routed(
         board.locked_copper.insert(object);
     }
     Ok(())
+}
+
+fn kicad_copper_index(layer: &str, inner_count: usize) -> Result<usize> {
+    match layer {
+        "F.Cu" => Ok(0),
+        "B.Cu" => Ok(inner_count + 1),
+        _ => {
+            let index = layer
+                .strip_prefix("In")
+                .and_then(|name| name.strip_suffix(".Cu"))
+                .ok_or_else(|| format!("unsupported KiCad copper layer {layer}"))?
+                .parse::<usize>()?;
+            if index == 0 || index > inner_count {
+                return Err(
+                    format!("KiCad copper layer {layer} is not active on this board").into(),
+                );
+            }
+            Ok(index)
+        }
+    }
+}
+
+fn native_copper_layer(index: usize, inner: &[String]) -> String {
+    match index {
+        0 => "top".to_owned(),
+        index if index == inner.len() + 1 => "bottom".to_owned(),
+        index => inner[index - 1].clone(),
+    }
+}
+
+fn native_inner_layer(layer: &str, inner: &[String]) -> Result<String> {
+    let index = kicad_copper_index(layer, inner.len())?;
+    if index == 0 || index == inner.len() + 1 {
+        return Err(format!("expected an inner KiCad copper layer, got {layer}").into());
+    }
+    Ok(inner[index - 1].clone())
 }
 
 fn side(layer: &str) -> Result<Side> {

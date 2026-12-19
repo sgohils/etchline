@@ -515,7 +515,6 @@ fn kicad_copper_arcs_round_trip_geometry_and_locks() {
     engine
         .call("import", asset(0, "kicad_pcb", &input, false))
         .unwrap();
-
     let malformed = source.replace("(mid 12 10)", "(mid 12 8)");
     let malformed = dir.asset("malformed-arc.kicad_pcb", &malformed);
     let preview = engine
@@ -568,6 +567,154 @@ fn kicad_copper_arcs_round_trip_geometry_and_locks() {
             let b = after.board(1)?;
             assert_eq!(a.tracks, b.tracks);
             assert_eq!(a.locked_copper, b.locked_copper);
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn kicad_inner_tracks_and_restricted_vias_round_trip_by_layer_order() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let fixture = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source = fixture
+        .replace(
+            "(0 \"F.Cu\" signal) (31 \"B.Cu\" signal)",
+            "(0 \"F.Cu\" signal) (1 \"In1.Cu\" signal \"plane_gnd\") (2 \"In2.Cu\" signal \"power\") (31 \"B.Cu\" signal)",
+        )
+        .replace(
+            "(layer \"F.Cu\") (net 1) (locked yes)",
+            "(layer \"In1.Cu\") (net 1) (locked yes)",
+        )
+        .replace(
+            "(via (at 14 8) (size 0.7) (drill 0.35) (layers \"F.Cu\" \"B.Cu\") (net 1) (tenting front back))",
+            "(via blind (at 14 8) (size 0.7) (drill 0.35) (layers \"In1.Cu\" \"B.Cu\") (net 1) (tenting front back))",
+        );
+    assert_ne!(source, fixture);
+    let input = dir.asset("multilayer.kicad_pcb", &source);
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &input, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let unsupported = source.replace("(via blind", "(via micro");
+    let unsupported = dir.asset("microvia.kicad_pcb", &unsupported);
+    let preview = engine
+        .call("import", asset(1, "kicad_pcb", &unsupported, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false, "{preview}");
+    let unsupported_report: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        unsupported_report["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("via type or attributes"))
+    );
+    let invalid_span = source.replace(
+        "(layers \"In1.Cu\" \"B.Cu\")",
+        "(layers \"In3.Cu\" \"B.Cu\")",
+    );
+    let invalid_span = dir.asset("invalid-span.kicad_pcb", &invalid_span);
+    let preview = engine
+        .call("import", asset(1, "kicad_pcb", &invalid_span, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false, "{preview}");
+    let invalid_span_report: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        invalid_span_report["preview"]["unsupported_geometry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("not active"))
+    );
+    with_project(&project, false, |current| {
+        let board = current.board(1)?;
+        assert_eq!(board.inner_copper_layers, ["plane_gnd", "power"]);
+        assert!(board.tracks.values().any(|track| matches!(
+            &track.layer,
+            etchline::model::TrackLayer::Inner { layer } if layer == "plane_gnd"
+        )));
+        let via = board.vias.values().find(|via| via.span.is_some()).unwrap();
+        assert_eq!(via.span.as_ref().unwrap().from, "plane_gnd");
+        assert_eq!(via.span.as_ref().unwrap().to, "bottom");
+        Ok(())
+    })
+    .unwrap();
+
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let board_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let board_text = fs::read_to_string(board_path).unwrap();
+    assert!(
+        board_text.contains("(1 \"In1.Cu\" signal \"plane_gnd\") (2 \"In2.Cu\" signal \"power\")")
+    );
+    assert!(board_text.contains("(layer \"In1.Cu\")"));
+    assert!(
+        board_text
+            .contains("(via blind (at 14 8) (size 0.7) (drill 0.35) (layers \"In1.Cu\" \"B.Cu\")")
+    );
+
+    let copy = dir.0.join("multilayer-roundtrip.etch");
+    Engine::new(&copy, None)
+        .call("import", asset(0, "kicad_pcb", board_path, false))
+        .unwrap();
+    with_project(&project, false, |before| {
+        with_project(&copy, false, |after| {
+            let a = before.board(1)?;
+            let b = after.board(1)?;
+            assert_eq!(a.inner_copper_layers, b.inner_copper_layers);
+            assert_eq!(a.tracks, b.tracks);
+            assert_eq!(a.vias, b.vias);
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+#[test]
+fn kicad_six_layer_stackup_keeps_tracks_on_declared_layers() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let fixture = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source = fixture
+        .replace(
+            "(0 \"F.Cu\" signal) (31 \"B.Cu\" signal)",
+            "(0 \"F.Cu\" signal) (1 \"In1.Cu\" signal) (2 \"In2.Cu\" signal) (3 \"In3.Cu\" signal) (4 \"In4.Cu\" signal) (31 \"B.Cu\" signal)",
+        )
+        .replace(
+            "(layer \"F.Cu\") (net 1) (locked yes)",
+            "(layer \"In4.Cu\") (net 1) (locked yes)",
+        );
+    let input = dir.asset("six-layer.kicad_pcb", &source);
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let board_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let board_text = fs::read_to_string(board_path).unwrap();
+    assert!(board_text.contains("(4 \"In4.Cu\" signal) (31 \"B.Cu\" signal)"));
+    assert!(board_text.contains("(layer \"In4.Cu\")"));
+    let copy = dir.0.join("six-layer-roundtrip.etch");
+    Engine::new(&copy, None)
+        .call("import", asset(0, "kicad_pcb", board_path, false))
+        .unwrap();
+    with_project(&project, false, |before| {
+        with_project(&copy, false, |after| {
+            let a = before.board(1)?;
+            let b = after.board(1)?;
+            assert_eq!(a.inner_copper_layers, b.inner_copper_layers);
+            assert_eq!(a.tracks, b.tracks);
             Ok(())
         })
     })

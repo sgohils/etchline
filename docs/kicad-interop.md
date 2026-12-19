@@ -15,7 +15,7 @@ Use an empty Etchline revision. Preview reports mapped nets and components, unsu
 
 | Included | Import boundary |
 | --- | --- |
-| Front and back copper, straight and circular traces, and locked traces and vias | Two copper layers and through vias only. Extra copper layers and custom copper artwork block migration. |
+| Front, inner and back copper traces; straight and circular geometry; locked traces and vias | Copper layer IDs must be contiguous from front through back. KiCad microvias, extra custom copper artwork and malformed layer spans are diagnosed. |
 | Components on either side, net assignments, supported pads, circular holes, and plated slots | PCB footprint poses accept fractional degrees to millidegree precision. Sub-micrometer local pad positions are rounded to the nearest micrometer on board export and listed in `omissions`. Custom pads, non-plated slots, and conductive footprint graphics block migration. |
 | Straight and circular outer board edges, straight or circular cutout edges, and supported silkscreen strokes | Circular outer arcs use KiCad’s start, midpoint, and end. Unsupported curve types block migration. Preview lists unsupported nonconductive artwork such as board text. |
 | Supported front and back footprint courtyards | Closed straight-sided contours, including rectangles and polygons. Preview reports open contours and unsupported curves. |
@@ -23,6 +23,8 @@ Use an empty Etchline revision. Preview reports mapped nets and components, unsu
 | Native identifiers from valid KiCad names | Other net names receive deterministic aliases such as `KiCadNet1`, with original names in the preview. Repeated or incompatible pad identifiers receive distinct native endpoints. |
 
 Supported circular outer and cutout edges round-trip as KiCad `gr_arc` objects. Etchline uses the ordered start, midpoint, and end fields and validates the resulting closed contour. [KiCad graphical arc format](https://dev-docs.kicad.org/en/file-formats/sexpr-intro/#_graphical_arc).
+
+KiCad copper layers use their ordered canonical IDs (`F.Cu`, `In1.Cu` through `In30.Cu`, and `B.Cu`). Etchline maps those positions to its ordered inner layers and reads or writes an optional KiCad inner-layer user name when it is a valid Etchline identifier. Partial KiCad via spans map to Etchline restricted spans; through spans remain through vias. Microvias and spans whose endpoints are inactive or out of order are diagnosed. [KiCad layer and via records](https://dev-docs.kicad.org/en/file-formats/sexpr-pcb/#_track_via).
 
 KiCad zones block migration because their fill connectivity and rules need a separate mapping. The import carries board data and reports omitted project settings. Keep the `.kicad_pro` settings, schematic, and external libraries with the source project.
 
@@ -43,7 +45,7 @@ etchline export layout.etch 2 artifacts --kicad-pcb
 etchline export layout.etch 2 artifacts --kicad-footprints
 ```
 
-The board export writes `board-r2.kicad_pcb` with the selected revision's copper, native net names, pads, holes, outline, and silkscreen strokes. Native copper arcs use KiCad's ordered start, midpoint, and end fields; locked arcs preserve their locked state. Etchline text is emitted as strokes. The writer uses the KiCad 8 board header and the selected revision’s substrate thickness, which defaults to 1.6 mm. It blocks revisions with copper pours, stale routes, via tenting overrides, or slot geometry that a KiCad pad cannot describe. The reply lists metadata outside the export, including routing rules and assembly variants. Review the board with its intended KiCad project rules before fabrication.
+The board export writes `board-r2.kicad_pcb` with the selected revision's copper, native net names, pads, holes, outline, and silkscreen strokes. Native copper arcs use KiCad's ordered start, midpoint, and end fields; locked arcs preserve their locked state. Inner-layer positions map to KiCad's `InN.Cu` layers and retain valid Etchline layer names through KiCad's optional user names. Restricted vias write their supported layer span. Etchline text is emitted as strokes. The writer uses the KiCad 8 board header and the selected revision’s substrate thickness, which defaults to 1.6 mm. It blocks revisions with copper pours, stale routes, via tenting overrides, or slot geometry that a KiCad pad cannot describe. The reply lists metadata outside the export, including routing rules and assembly variants. Review the board with its intended KiCad project rules before fabrication.
 
 After opening the board in KiCad, apply the project's intended design rules before running its DRC. An Etchline DRC result describes the checks and rule values used in Etchline. The reference readback below shows how a different clearance threshold affects the result.
 
