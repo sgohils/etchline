@@ -3,7 +3,7 @@ use crate::model::{Board, Point};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-#[derive(Serialize)]
+#[derive(PartialEq, Eq, Serialize)]
 pub(crate) struct Link<'a> {
     pub from: &'a str,
     pub to: &'a str,
@@ -12,7 +12,7 @@ pub(crate) struct Link<'a> {
     pub estimated_length_um: u32,
 }
 
-#[derive(Serialize)]
+#[derive(PartialEq, Eq, Serialize)]
 pub(crate) struct Net<'a> {
     pub groups: Vec<Vec<&'a str>>,
     pub missing_pads: Vec<&'a str>,

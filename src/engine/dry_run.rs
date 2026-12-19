@@ -3,7 +3,7 @@ use crate::model::Result;
 use crate::ratsnest::{Ratsnest, metrics};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
     pub(super) fn dry_run(&self, revision: u64, edits: Value, command: Value) -> Result<Value> {
@@ -12,14 +12,38 @@ impl Engine {
         let before = project.board(revision)?;
         let mut after = before.clone();
         let outcome = self.evaluate_apply(&mut after, revision, edits, command)?;
-        let old = metrics(&Ratsnest::new(before).nets());
-        let new = metrics(&Ratsnest::new(&after).nets());
+        let old_nest = Ratsnest::new(before);
+        let new_nest = Ratsnest::new(&after);
+        let old_nets = old_nest.nets();
+        let new_nets = new_nest.nets();
+        let old = metrics(&old_nets);
+        let new = metrics(&new_nets);
+        let affected = old_nets
+            .keys()
+            .chain(new_nets.keys())
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let changed_nets: BTreeMap<_, _> = affected
+            .into_iter()
+            .filter_map(|name| {
+                let (old, new) = (old_nets.get(name), new_nets.get(name));
+                (old != new).then(|| (name, json!({"before":old,"after":new})))
+            })
+            .collect();
         let mut report = json!({
             "revision": revision,
             "dry_run": true,
             "changed": before != &after,
             "erc": issue_delta(crate::schematic::issues(before), crate::schematic::issues(&after))?,
             "drc": issue_delta(crate::geometry::check(before), crate::geometry::check(&after))?,
+            "copper": {
+                "tracks": object_delta("track", &before.tracks, &after.tracks),
+                "vias": object_delta("via", &before.vias, &after.vias)
+            },
+            "stale_routes": {
+                "added": after.stale_routes.difference(&before.stale_routes).collect::<Vec<_>>(),
+                "cleared": before.stale_routes.difference(&after.stale_routes).collect::<Vec<_>>()
+            },
             "placement": issue_delta(
                 crate::placement::courtyards(before).issues,
                 crate::placement::courtyards(&after).issues
@@ -27,6 +51,7 @@ impl Engine {
             "ratsnest": {
                 "before": old,
                 "after": new,
+                "changed_nets": changed_nets,
                 "connections_delta": new.connections as i64 - old.connections as i64,
                 "estimated_remaining_delta_um": new.estimated_remaining_um as i64 - old.estimated_remaining_um as i64
             }
@@ -36,6 +61,25 @@ impl Engine {
         }
         Ok(report)
     }
+}
+
+fn object_delta<T: PartialEq>(
+    prefix: &str,
+    before: &BTreeMap<String, T>,
+    after: &BTreeMap<String, T>,
+) -> Value {
+    let (mut added, mut removed, mut modified) = (Vec::new(), Vec::new(), Vec::new());
+    for (id, value) in after {
+        match before.get(id) {
+            None => added.push(format!("{prefix}/{id}")),
+            Some(old) if old != value => modified.push(format!("{prefix}/{id}")),
+            Some(_) => {}
+        }
+    }
+    for id in before.keys().filter(|id| !after.contains_key(*id)) {
+        removed.push(format!("{prefix}/{id}"));
+    }
+    json!({"added":added,"removed":removed,"modified":modified})
 }
 
 fn issue_delta<T: Serialize>(before: Vec<T>, after: Vec<T>) -> Result<Value> {

@@ -580,6 +580,19 @@ fn dry_run_matches_cli_and_leaves_project_and_artifacts_untouched() {
         json!({"revision":1,"route":"route","dry_run":true}),
     );
     assert_eq!(route["ratsnest"]["connections_delta"], -3);
+    assert_eq!(
+        route["ratsnest"]["changed_nets"]["VIN"]["after"]["links"],
+        json!([])
+    );
+    assert!(
+        route["copper"]["tracks"]["added"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|id| { id.as_str().unwrap().starts_with("track/") })
+    );
+    assert_ne!(route["copper"]["tracks"]["added"], json!([]));
+    assert_eq!(route["copper"]["tracks"]["removed"], json!([]));
     assert_eq!(route["unresolved"], json!([]));
     assert_eq!(cli(&["route", "1", "--dry-run"]), route);
     let (edge, _) = session.tool(
@@ -604,6 +617,17 @@ fn dry_run_matches_cli_and_leaves_project_and_artifacts_untouched() {
     }
     assert_eq!(std::fs::read(&project).unwrap(), before);
     assert!(!artifacts.exists());
+    session.tool("apply", json!({"revision":1,"route":"route"}));
+    let routed_bytes = std::fs::read(&project).unwrap();
+    let (moved, _) = session.tool(
+        "apply",
+        json!({"revision":2,"dry_run":true,"edits":[
+            {"op":"move_component","id":"R1","at":[9,7],"rotation":0,"side":"bottom"}
+        ]}),
+    );
+    assert_eq!(moved["stale_routes"]["added"], json!(["LED", "VIN"]));
+    assert_eq!(moved["copper"]["tracks"]["modified"], json!([]));
+    assert_eq!(std::fs::read(&project).unwrap(), routed_bytes);
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -2,7 +2,7 @@
 
 ## Preview an edit batch
 
-Run `etchline apply PROJECT REVISION BATCH.json --dry-run` or add `"dry_run":true` to an MCP `apply` request. CLI `route` and `reroute` also accept a trailing `--dry-run`. The preview validates the expected revision and runs the same edit and routing logic against a snapshot. It returns added and removed ERC, DRC, and placement findings, plus before and after ratsnest counts and distances. The reply keeps the snapshot's revision and reports whether the board would change. The preview creates no project, lock, or report files. A later apply still checks its expected revision.
+Run `etchline apply PROJECT REVISION BATCH.json --dry-run` or add `"dry_run":true` to an MCP `apply` request. CLI `route` and `reroute` also accept a trailing `--dry-run`. The preview validates the expected revision and runs the same edit and routing logic against a snapshot. It returns added and removed ERC, DRC, and placement findings, plus before and after ratsnest counts and distances. The reply keeps the snapshot's revision and reports whether the board would change. It identifies changed tracks and vias, newly stale and cleared routes, and per-net connectivity changes. The preview creates no project, lock, or report files. A later apply still checks its expected revision.
 
 ## Inspect unfinished nets
 
