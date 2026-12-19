@@ -10,6 +10,21 @@ etchline inspect board.etch --help-topic library
 
 The MCP `library` tool appears when a catalog is configured. Pass the same request object to that tool or save it in a JSON file for `etchline --catalog PATH.json library PROJECT REQUEST.json`. The MCP `inspect` tool returns the examples and request schema with `{"topic":"library"}`.
 
+## Built-in inventory
+
+Built-ins are revision 1. The inventory test creates and places every listed part through the shared engine, then checks that each placed footprint has nonempty pads with positive copper diameters. It also verifies that every electrical pad maps to exactly one schematic pin.
+
+| Part ID | Footprint pad IDs | Mounting | Source or definition |
+| --- | --- | --- | --- |
+| `LED-5MM` | `A`, `K` | Through-hole | [Kingbright WP7113ID package drawing](https://www.kingbrightusa.com/images/catalog/spec/wp7113id.pdf) |
+| `R-0805` | `1`, `2` | SMD | Generic Etchline 0805 land pattern |
+| `C-0805` | `1`, `2` | SMD | Generic Etchline 0805 land pattern |
+| `POWER-2` | `POS`, `GND` | Wire termination | Generic Etchline 2.54 mm pitch |
+| `FT232RL` | `1`–`28` | SMD | [FTDI FT232R datasheet](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7) and SSOP-28 land pattern |
+| `USB-CABLE` | `VBUS`, `DM`, `DP`, `GND`, `SHIELD` | Bare land | Etchline wired termination; signal labels follow FT232R datasheet terminology |
+
+Resistor, capacitor, two-terminal power, and cable entries are generic Etchline patterns. Only `LED-5MM` and `FT232RL` identify manufacturer-specific parts. See [the inventory coverage test](../tests/offline_library.rs).
+
 ## Publish and place a revision
 
 Create or import a project-local footprint, then add or place a component that uses it. If the default symbol needs changes, apply `define_symbol` to that component. Publish from the selected project revision and component reference. [UART publish request](../fixtures/library/uart-publish.json)

@@ -71,6 +71,67 @@ fn board_at(path: &Path) -> etchline::model::Board {
     project.board(project.head()).unwrap().clone()
 }
 
+#[test]
+fn built_in_part_inventory_has_valid_symbol_mappings_and_footprints() {
+    let root = Workspace::new(None);
+    let path = root.path("builtins.etch");
+    let client = engine(&path, &[]);
+    let ids = [
+        "LED-5MM",
+        "R-0805",
+        "C-0805",
+        "POWER-2",
+        "FT232RL",
+        "USB-CABLE",
+    ];
+    let mut edits = vec![json!({"op":"outline","min":[0,0],"max":[100,100]})];
+    for (index, part) in ids.iter().enumerate() {
+        let reference = format!("U{}", index + 1);
+        edits.push(json!({"op":"add_component","id":reference,"part":part,"library_revision":1}));
+        edits.push(json!({"op":"place_component","id":reference,"at":[10.0+index as f64*12.0,50.0],"rotation":0,"side":"top"}));
+    }
+    let result = client.call("apply", json!({"revision":0,"edits":edits}));
+    assert!(
+        result.is_ok(),
+        "built-in inventory failed validation: {result:?}"
+    );
+    let board = board_at(&path);
+    for (index, part) in ids.iter().enumerate() {
+        let reference = format!("U{}", index + 1);
+        let component = &board.components[&reference];
+        assert_eq!(component.part, *part);
+        assert!(!component.pads.is_empty(), "{part} has no footprint pads");
+        assert!(component.pads.values().all(|pad| pad.diameter > 0));
+    }
+    let reply = client.call("inspect", json!({"view":"schematic"})).unwrap();
+    let schematic = json_at(&read_reply_path(&reply, "report"));
+    let mapping_errors = schematic["issues"].as_array().unwrap().iter().any(|issue| {
+        matches!(
+            issue["code"].as_str(),
+            Some("unmapped_pad" | "duplicate_pad_mapping" | "invalid_pin_mapping")
+        )
+    });
+    assert!(
+        !mapping_errors,
+        "invalid built-in symbol mapping: {schematic}"
+    );
+    for symbol in schematic["symbols"].as_array().unwrap() {
+        let electrical: std::collections::BTreeSet<_> = symbol["electrical_pads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pad| pad.as_str().unwrap())
+            .collect();
+        let mut mapped = std::collections::BTreeSet::new();
+        for pin in symbol["definition"]["pins"].as_array().unwrap() {
+            if let Some(pad) = pin["pad"].as_str() {
+                assert!(mapped.insert(pad), "duplicate mapping to {pad}: {symbol}");
+            }
+        }
+        assert_eq!(mapped, electrical, "incomplete symbol mapping: {symbol}");
+    }
+}
+
 fn pack_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut reader = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
     (0..reader.len())
