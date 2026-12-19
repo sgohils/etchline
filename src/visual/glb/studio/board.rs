@@ -181,8 +181,8 @@ pub(super) fn add(
     }
 
     let substrate = [vec![outer], cutouts].concat();
-    let fill = crate::pour::fill_items(board, &items);
-    results["omitted_copper_pour"] = json!(fill.as_ref().and_then(|fill| fill.failure));
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+    results["omitted_copper_pour"] = json!(fills.primary().and_then(|fill| fill.failure));
     // With only default pad lands, the copper is wholly inside the mask
     // apertures. Skip the three redundant clipping operations on this case.
     let only_exposed_lands = board.tracks.is_empty()
@@ -204,9 +204,9 @@ pub(super) fn add(
         for contour in &mut copper {
             winding(contour, true);
         }
-        let pour = fill
-            .iter()
-            .filter(|_| board.pour.as_ref().is_some_and(|pour| pour.layer == side))
+        let pour = fills
+            .on_layer(side)
+            .into_iter()
             .flat_map(|fill| &fill.regions)
             .flat_map(|region| &region.contours_um);
         let copper = boolean(copper.iter().chain(pour), &substrate, Intersect);

@@ -1207,8 +1207,10 @@ impl Engine {
                 };
             }
             let board = p.board(revision)?;
-            if let Some(fill) = crate::pour::fill(board) {
-                result["pour"] = crate::pour::summary(Some(&fill));
+            let items = crate::geometry::items(board);
+            let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+            if let Some(fill) = fills.primary() {
+                result["pour"] = crate::pour::summary(Some(fill));
             }
             board_sync_summary(board, &mut result);
             Ok(result)

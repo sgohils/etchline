@@ -289,16 +289,12 @@ fn render_face(
         }
     }
     let items = geometry::items(board);
-    let fill = board
-        .pour
-        .as_ref()
-        .filter(|pour| view.includes(pour.layer))
-        .and_then(|pour| crate::pour::fill_items(board, &items).map(|fill| (pour.layer, fill)));
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
     for side in [Side::Bottom, Side::Top]
         .into_iter()
         .filter(|&side| view.includes(side))
     {
-        if let Some((_, fill)) = fill.as_ref().filter(|(layer, _)| *layer == side) {
+        if let Some(fill) = fills.on_layer(side) {
             for region in &fill.regions {
                 canvas.region(&region.contours_um, preview::pour_color(side));
             }

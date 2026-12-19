@@ -24,16 +24,12 @@ struct ArcStroke {
 
 pub fn copper(board: &Board, frame: Frame, side: Side) -> Result<String> {
     let items = geometry::items(board);
-    let fill = board
-        .pour
-        .as_ref()
-        .filter(|pour| pour.layer == side)
-        .and_then(|_| crate::pour::fill_items(board, &items));
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
     let (layer, ordinal) = match side {
         Side::Top => (CopperLayer::Top, 1),
         Side::Bottom => (CopperLayer::Bottom, board.inner_copper_layers.len() + 2),
     };
-    copper_layer(board, &items, frame, layer, ordinal, fill.as_ref())
+    copper_layer(board, &items, frame, layer, ordinal, fills.on_layer(side))
 }
 
 pub(crate) fn copper_layer(

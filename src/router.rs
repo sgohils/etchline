@@ -560,12 +560,12 @@ fn route_net(
     loop {
         let copper = items(board);
         let trace_width = board.net_rules(net).trace_width;
-        let fill = if rerouting {
-            crate::pour::fill_items(board, &copper)
+        let fills = if rerouting {
+            crate::pour::FillSnapshot::evaluate(board, &copper)
         } else {
-            None
+            crate::pour::FillSnapshot::default()
         };
-        let connectivity = Connectivity::with_fill(&copper, fill.as_ref());
+        let connectivity = Connectivity::with_fill(&copper, fills.primary());
         let mut endpoints: Vec<_> = copper
             .iter()
             .enumerate()

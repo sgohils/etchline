@@ -98,10 +98,10 @@ pub(crate) fn detached(before: &Board, after: &Board) -> Vec<DetachedPad> {
     }
     let old = items(before);
     let new = items(after);
-    let old_fill = crate::pour::fill_items(before, &old);
-    let new_fill = crate::pour::fill_items(after, &new);
-    let old_connectivity = Connectivity::with_fill(&old, old_fill.as_ref());
-    let new_connectivity = Connectivity::with_fill(&new, new_fill.as_ref());
+    let old_fill = crate::pour::FillSnapshot::evaluate(before, &old);
+    let new_fill = crate::pour::FillSnapshot::evaluate(after, &new);
+    let old_connectivity = Connectivity::with_fill(&old, old_fill.primary());
+    let new_connectivity = Connectivity::with_fill(&new, new_fill.primary());
     // A move preserves the item inventory and ordering (pad names and copper IDs).
     let locked: Vec<_> = old
         .iter()

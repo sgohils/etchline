@@ -99,6 +99,40 @@ pub struct Fill {
     pub failure: Option<&'static str>,
 }
 
+/// Derived copper fills for one board evaluation. The saved board keeps its
+/// singular legacy pour field; this collection gives consumers a stable
+/// layer-indexed view that can hold multiple resolved pours.
+#[derive(Debug, Default)]
+pub(crate) struct FillSnapshot {
+    layers: Vec<(Side, Fill)>,
+}
+
+impl FillSnapshot {
+    pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
+        let mut snapshot = Self::default();
+        if let Some(config) = board.pour.as_ref()
+            && let Some(fill) = fill_items(board, items)
+        {
+            snapshot.layers.push((config.layer, fill));
+        }
+        snapshot
+    }
+
+    pub(crate) fn on_layer(&self, layer: Side) -> Option<&Fill> {
+        self.layers
+            .iter()
+            .find_map(|(candidate, fill)| (*candidate == layer).then_some(fill))
+    }
+
+    pub(crate) fn primary(&self) -> Option<&Fill> {
+        self.layers.first().map(|(_, fill)| fill)
+    }
+
+    fn into_primary(self) -> Option<Fill> {
+        self.layers.into_iter().next().map(|(_, fill)| fill)
+    }
+}
+
 struct Obstacle {
     path: Contour,
     bounds: Rect,
@@ -275,7 +309,7 @@ pub(crate) fn fill_items(board: &Board, items: &[Item<'_>]) -> Option<Fill> {
 }
 
 pub fn fill(board: &Board) -> Option<Fill> {
-    fill_items(board, &geometry::items(board))
+    FillSnapshot::evaluate(board, &geometry::items(board)).into_primary()
 }
 
 fn keepout_paths(keepout: &Keepout) -> Vec<Contour> {
@@ -468,7 +502,9 @@ fn compute(
 }
 
 pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
-    let fill = fill(board);
+    let items = geometry::items(board);
+    let snapshot = FillSnapshot::evaluate(board, &items);
+    let fill = snapshot.primary();
     crate::project::publish_atomic(path, |out| {
         serde_json::to_writer_pretty(
             out,
@@ -476,7 +512,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         )?;
         Ok(())
     })?;
-    Ok(json!({"revision":revision,"report":path,"pour":summary(fill.as_ref())}))
+    Ok(json!({"revision":revision,"report":path,"pour":summary(fill)}))
 }
 
 pub(crate) fn summary(fill: Option<&Fill>) -> Value {

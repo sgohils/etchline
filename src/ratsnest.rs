@@ -30,8 +30,8 @@ pub(crate) struct Ratsnest<'a> {
 impl<'a> Ratsnest<'a> {
     pub fn new(board: &'a Board) -> Self {
         let items = items(board);
-        let fill = crate::pour::fill_items(board, &items);
-        let connectivity = Connectivity::with_fill(&items, fill.as_ref());
+        let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+        let connectivity = Connectivity::with_fill(&items, fills.primary());
         Self {
             board,
             items,

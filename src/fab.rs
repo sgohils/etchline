@@ -84,8 +84,8 @@ impl Bundle {
         let frame = Frame::new(board.outline);
         let artwork = crate::silk::artwork(board);
         let items = geometry::items(board);
-        let fill = crate::pour::fill_items(board, &items);
-        let mut issues = geometry::check_snapshot(board, &artwork, &items, fill.as_ref());
+        let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+        let mut issues = geometry::check_snapshot(board, &artwork, &items, fills.primary());
         let mut files = BTreeMap::new();
         let mut omitted = BTreeMap::new();
         let stack: Vec<_> = board.copper_layer_names().collect();
@@ -104,15 +104,11 @@ impl Bundle {
                     format!("copper-L{ordinal}.gbr"),
                 ),
             };
-            let regions = fill.as_ref().filter(|_| {
-                board.pour.as_ref().is_some_and(|pour| {
-                    matches!(
-                        (pour.layer, layer),
-                        (Side::Top, geometry::CopperLayer::Top)
-                            | (Side::Bottom, geometry::CopperLayer::Bottom)
-                    )
-                })
-            });
+            let regions = match layer {
+                geometry::CopperLayer::Top => fills.on_layer(Side::Top),
+                geometry::CopperLayer::Bottom => fills.on_layer(Side::Bottom),
+                geometry::CopperLayer::Inner(_) => None,
+            };
             files.insert(
                 filename.clone(),
                 gerber::copper_layer(board, &items, frame, layer, ordinal, regions)?,
@@ -245,8 +241,8 @@ impl Bundle {
         if !partial_drills.is_empty() {
             manifest["partial_drills"] = json!(partial_drills);
         }
-        if fill.is_some() {
-            manifest["copper_pour"] = crate::pour::summary(fill.as_ref());
+        if fills.primary().is_some() {
+            manifest["copper_pour"] = crate::pour::summary(fills.primary());
         }
         if crate::apertures::has_mask_settings(board) {
             manifest["solder_mask"] = json!({

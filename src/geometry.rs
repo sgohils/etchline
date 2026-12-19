@@ -493,8 +493,8 @@ pub struct Issue {
 
 pub fn check(board: &Board) -> Vec<Issue> {
     let items = items(board);
-    let fill = crate::pour::fill_items(board, &items);
-    check_snapshot(board, &crate::silk::artwork(board), &items, fill.as_ref())
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+    check_snapshot(board, &crate::silk::artwork(board), &items, fills.primary())
 }
 
 pub(crate) fn check_snapshot(

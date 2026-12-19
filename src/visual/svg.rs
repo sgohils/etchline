@@ -225,17 +225,13 @@ pub(crate) fn save(
     }
     keepouts(&mut svg, board, at)?;
     let items = geometry::items(board);
-    let fill = board
-        .pour
-        .as_ref()
-        .filter(|pour| view.includes(pour.layer))
-        .and_then(|pour| crate::pour::fill_items(board, &items).map(|fill| (pour.layer, fill)));
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
     let faces = [(Side::Bottom, "bottom"), (Side::Top, "top")]
         .into_iter()
         .filter(|&(side, _)| view.includes(side));
     for (side, name) in faces.clone().chain(inner.map(|_| (Side::Top, face))) {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
-        if let Some((_, fill)) = fill.as_ref().filter(|(layer, _)| *layer == side) {
+        if let Some(fill) = fills.on_layer(side) {
             let color = preview::hex(preview::pour_color(side));
             for region in &fill.regions {
                 write!(
