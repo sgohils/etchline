@@ -12,7 +12,7 @@ use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
-    if !board.net_via_tenting.is_empty() {
+    if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
     if !board.inner_copper_layers.is_empty() {

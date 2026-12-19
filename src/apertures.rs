@@ -1,6 +1,6 @@
 use crate::fab::assembly::{Variant, classification};
 use crate::geometry::{Copper, LayerSet, hole_extent};
-use crate::model::{Assembly, Board, Pad, Result, Side, um};
+use crate::model::{Assembly, Board, Pad, Result, Side, Via, um};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -154,12 +154,49 @@ impl ViaTenting {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ViaTentingOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bottom: Option<bool>,
+}
+
+impl ViaTentingOverride {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.top.is_none() && self.bottom.is_none()
+    }
+
+    fn on(self, side: Side) -> Option<bool> {
+        match side {
+            Side::Top => self.top,
+            Side::Bottom => self.bottom,
+        }
+    }
+
+    pub(crate) fn validate(self, via: &Via, id: &str) -> Result<()> {
+        for side in [Side::Top, Side::Bottom] {
+            if self.on(side).is_some() && !via.reaches(side) {
+                return Err(format!("via/{id} has no {side:?} face for a tenting override").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn has_via_tenting(board: &Board) -> bool {
+    !board.net_via_tenting.is_empty() || board.vias.values().any(|via| !via.tenting.is_empty())
+}
+
 fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
     board.vias.iter().filter_map(move |(id, via)| {
-        let tented = board
-            .net_via_tenting
-            .get(&via.net)
-            .is_none_or(|policy| policy.on(side));
+        let tented = via.tenting.on(side).unwrap_or_else(|| {
+            board
+                .net_via_tenting
+                .get(&via.net)
+                .is_none_or(|policy| policy.on(side))
+        });
         if tented || !via.reaches(side) {
             return None;
         }
@@ -182,17 +219,27 @@ fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
 }
 
 pub(crate) fn via_mask_report(board: &Board) -> Option<Value> {
-    (!board.net_via_tenting.is_empty()).then(|| {
+    has_via_tenting(board).then(|| {
         let openings = |side| {
             via_mask(board, side)
                 .map(|opening| opening.id)
                 .collect::<Vec<_>>()
         };
-        json!({
+        let mut report = json!({
             "default":"tented_both_sides",
             "net_tenting":board.net_via_tenting,
             "openings":{"top":openings(Side::Top),"bottom":openings(Side::Bottom)}
-        })
+        });
+        let overrides: BTreeMap<_, _> = board
+            .vias
+            .iter()
+            .filter(|(_, via)| !via.tenting.is_empty())
+            .map(|(id, via)| (id, via.tenting))
+            .collect();
+        if !overrides.is_empty() {
+            report["via_overrides"] = json!(overrides);
+        }
+        report
     })
 }
 

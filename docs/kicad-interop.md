@@ -9,6 +9,8 @@ etchline import migrated.etch 0 kicad-pcb design.kicad_pcb --preview
 etchline import migrated.etch 0 kicad-pcb design.kicad_pcb
 ```
 
+Import preserves the short KiCad 9 board and per-via tenting forms for uniform through vias. Effective openings become Etchline per-via overrides. Other via protection fields and unrecognized tenting forms produce import diagnostics. Etchline's KiCad 8 board writer diagnoses via tenting overrides. [KiCad 9 tenting parser](https://sources.debian.org/src/kicad/9.0.2%2Bdfsg-1/pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr_parser.cpp#L13854)
+
 Use an empty Etchline revision. Preview reports mapped nets and components, unsupported geometry, and omitted details. A blocked migration leaves the destination unchanged. The `kicad` format also detects a `.kicad_pcb` extension. Library footprints continue to use `kicad` and accept the existing `--options` file. [Footprint import options](asset-imports.md#kicad-footprints)
 
 | Included | Import boundary |

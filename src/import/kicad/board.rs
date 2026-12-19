@@ -39,6 +39,19 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
         .map(super::aperture_margins)
         .transpose()?
         .unwrap_or_default();
+    let board_tenting = setup
+        .and_then(|node| node.field("tenting"))
+        .map(parse_tenting)
+        .transpose();
+    let board_tenting = match board_tenting {
+        Ok(policy) => policy,
+        Err(error) => {
+            preview
+                .unsupported_geometry
+                .push(format!("board via tenting: {error}"));
+            None
+        }
+    };
     let mut board = Board::default();
     for (original, alias) in nets.mapping() {
         board.nets.insert(alias.into(), BTreeSet::new());
@@ -73,7 +86,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
             ),
             ("segment" | "via", _) => {
                 copper_objects += 1;
-                routed(&mut board, &nets, node, copper_objects)
+                routed(&mut board, &nets, node, copper_objects, board_tenting)
             }
             ("arc" | "zone", _) => {
                 Err(format!("{tag} copper geometry cannot be represented").into())
@@ -187,7 +200,29 @@ fn edge(node: &Expr, edges: &mut Vec<outline::Segment>) -> Result<()> {
     Ok(())
 }
 
-fn routed(board: &mut Board, nets: &Nets, node: &Expr, index: usize) -> Result<()> {
+fn parse_tenting(values: &[Expr]) -> Result<crate::apertures::ViaTenting> {
+    let faces = values[1..]
+        .iter()
+        .map(Expr::atom)
+        .collect::<Result<Vec<_>>>()
+        .map_err(|_| "via tenting requires the KiCad 9 short form")?;
+    let (top, bottom) = match faces.as_slice() {
+        ["none"] => (false, false),
+        ["front"] => (true, false),
+        ["back"] => (false, true),
+        ["front", "back"] | ["back", "front"] => (true, true),
+        _ => return Err("expected KiCad 9 front, back, front back or none tenting".into()),
+    };
+    Ok(crate::apertures::ViaTenting { top, bottom })
+}
+
+fn routed(
+    board: &mut Board,
+    nets: &Nets,
+    node: &Expr,
+    index: usize,
+    board_tenting: Option<crate::apertures::ViaTenting>,
+) -> Result<()> {
     let name = format!("KiCadCopper{index}");
     let net = nets
         .get(node)?
@@ -236,7 +271,34 @@ fn routed(board: &mut Board, nets: &Nets, node: &Expr, index: usize) -> Result<(
             format!("track/{name}"),
         )
     };
+    let tenting = if matches!(edit_request, Edit::Via { .. }) {
+        if ["covering", "plugging", "filling", "capping"]
+            .into_iter()
+            .any(|key| node.field(key).is_some())
+        {
+            return Err("via protection other than tenting cannot be represented".into());
+        }
+        node.field("tenting")
+            .map(parse_tenting)
+            .transpose()?
+            .or(board_tenting)
+    } else {
+        None
+    };
     edit(board, edit_request, parts::get)?;
+    if let Some(policy) = tenting.filter(|policy| !policy.top || !policy.bottom) {
+        edit(
+            board,
+            Edit::ViaTenting {
+                id: name,
+                tenting: crate::apertures::ViaTentingOverride {
+                    top: Some(policy.top),
+                    bottom: Some(policy.bottom),
+                },
+            },
+            parts::get,
+        )?;
+    }
     if node
         .field("locked")
         .is_some_and(|values| atom(values, 1).ok() != Some("no"))

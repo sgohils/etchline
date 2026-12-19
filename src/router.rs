@@ -453,6 +453,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                         diameter,
                         drill,
                         span: None,
+                        tenting: Default::default(),
                     },
                 );
             }

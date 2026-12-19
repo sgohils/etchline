@@ -680,4 +680,53 @@ fn net_via_tenting_matches_fabrication_and_mask_preview() {
     let reset = members(&file(&reset, "zip"));
     assert_eq!(reset["mask-top.gbr"], legacy["mask-top.gbr"]);
     assert_eq!(reset["mask-bottom.gbr"], legacy["mask-bottom.gbr"]);
+    let before = fs::read(&run.project).unwrap();
+    let (rejected, _) = mcp.request(
+        "tools/call",
+        json!({
+            "name":"apply","arguments":{"revision":3,"edits":[
+                {"op":"via_tenting","id":"through","tenting":{"top":false}},
+                {"op":"via_tenting","id":"buried","tenting":{"bottom":false}}
+            ]}
+        }),
+    );
+    assert_eq!(rejected["isError"], true);
+    assert!(
+        rejected.to_string().contains("no Bottom face"),
+        "{rejected}"
+    );
+    assert_eq!(fs::read(&run.project).unwrap(), before);
+    mcp.tool(
+        "apply",
+        json!({"revision":3,"edits":[
+            {"op":"net_via_tenting","net":"GND","tenting":{"top":false,"bottom":false}},
+            {"op":"via_tenting","id":"through","tenting":{"top":true}},
+            {"op":"via_tenting","id":"down","tenting":{"bottom":true}}
+        ]}),
+    );
+    let (report, _) = mcp.tool("inspect", json!({"revision":4,"view":"pads"}));
+    let report: Value = serde_json::from_slice(&file(&report, "report")).unwrap();
+    assert_eq!(
+        report["via_mask"]["via_overrides"],
+        json!({
+            "through":{"top":true}, "down":{"bottom":true}
+        })
+    );
+    assert_eq!(
+        report["via_mask"]["openings"],
+        json!({
+            "top":[], "bottom":["via/through"]
+        })
+    );
+    mcp.tool(
+        "apply",
+        json!({"revision":4,"edits":[
+            {"op":"via_tenting","id":"through","tenting":{}}
+        ]}),
+    );
+    let top = run.cli_export("5", &["--mask", "--side", "top"]);
+    assert!(svg(&file(&top, "svg"), "mask", "top").contains_key("via/through"));
+    mcp.tool("tx", json!({"action":"undo","revision":5}));
+    let top = run.cli_export("6", &["--mask", "--side", "top"]);
+    assert!(!svg(&file(&top, "svg"), "mask", "top").contains_key("via/through"));
 }

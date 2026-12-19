@@ -368,6 +368,11 @@ pub struct Via {
     pub net: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span: Option<ViaSpan>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::apertures::ViaTentingOverride::is_empty"
+    )]
+    pub tenting: crate::apertures::ViaTentingOverride,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -627,6 +632,10 @@ pub enum Edit {
     NetViaTenting {
         net: String,
         tenting: crate::apertures::ViaTenting,
+    },
+    ViaTenting {
+        id: String,
+        tenting: crate::apertures::ViaTentingOverride,
     },
     PadApertures {
         pad: String,
@@ -1197,6 +1206,14 @@ pub(crate) fn edit_with_report(
                 board.net_via_tenting.insert(net, tenting);
             }
         }
+        Edit::ViaTenting { id, tenting } => {
+            let via = board
+                .vias
+                .get_mut(&id)
+                .ok_or_else(|| format!("unknown via/{id}"))?;
+            tenting.validate(via, &id)?;
+            via.tenting = tenting;
+        }
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
         Edit::AssemblyVariant { name, populate } => {
             crate::fab::assembly::Variant::put(board, name, populate)?;
@@ -1450,6 +1467,7 @@ pub(crate) fn edit_with_report(
                     drill: size(drill)?,
                     net,
                     span,
+                    tenting: Default::default(),
                 },
             )?;
         }

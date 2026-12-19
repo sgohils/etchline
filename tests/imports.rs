@@ -816,3 +816,51 @@ fn kicad_netlist_resolves_original_footprint_numbers() {
     })
     .unwrap();
 }
+
+#[test]
+fn kicad_via_tenting_import_preserves_effective_mask_openings() {
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    for (source, expected) in [
+        (
+            fixture.replace("(tenting front back)", "(tenting back)"),
+            (Some(false), Some(true)),
+        ),
+        (
+            fixture.replace("(tenting front back)", "").replace(
+                "(setup (pad_to_mask_clearance 0))",
+                "(setup (pad_to_mask_clearance 0) (tenting none))",
+            ),
+            (Some(false), Some(false)),
+        ),
+    ] {
+        let dir = Workspace::new();
+        let project_path = dir.project();
+        let engine = Engine::new(&project_path, None);
+        let path = dir.asset("tenting.kicad_pcb", &source);
+        let result = engine
+            .call("import", asset(0, "kicad_pcb", &path, false))
+            .unwrap();
+        assert_eq!(result["revision"], 1);
+        with_project(&project_path, false, |project| {
+            let via = project.board(1)?.vias.values().next().unwrap();
+            assert_eq!((via.tenting.top, via.tenting.bottom), expected);
+            Ok(())
+        })
+        .unwrap();
+    }
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let source = fixture.replace("(tenting front back)", "(tenting (front yes) (back no))");
+    let path = dir.asset("other-tenting.kicad_pcb", &source);
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &path, true))
+        .unwrap();
+    assert_eq!(preview["ready"], false, "{preview}");
+    assert!(
+        engine
+            .call("import", asset(0, "kicad_pcb", &path, false))
+            .is_err()
+    );
+    assert!(!project.exists());
+}
