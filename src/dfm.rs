@@ -28,6 +28,8 @@ pub struct Rules {
     pub minimum_paste_area_ratio_milli: Option<i32>,
     pub trace_current_copper_thickness_um: Option<i32>,
     pub trace_current_temperature_rise_milli_c: Option<i32>,
+    pub microstrip_reference_plane_distance_um: Option<i32>,
+    pub microstrip_relative_permittivity_milli: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,6 +57,10 @@ pub struct RuleOverrides {
     pub trace_current_copper_thickness_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace_current_temperature_rise_milli_c: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microstrip_reference_plane_distance_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microstrip_relative_permittivity_milli: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -71,6 +77,8 @@ pub struct RuleOverridesInput {
     minimum_paste_area_ratio: Option<f64>,
     trace_current_copper_thickness_mm: Option<f64>,
     trace_current_temperature_rise_c: Option<f64>,
+    microstrip_reference_plane_distance_mm: Option<f64>,
+    microstrip_relative_permittivity: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -99,6 +107,14 @@ impl RuleOverridesInput {
                 .trace_current_temperature_rise_c
                 .map(temperature_rise_milli_c)
                 .transpose()?,
+            microstrip_reference_plane_distance_um: self
+                .microstrip_reference_plane_distance_mm
+                .map(size)
+                .transpose()?,
+            microstrip_relative_permittivity_milli: self
+                .microstrip_relative_permittivity
+                .map(relative_permittivity_milli)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -118,6 +134,8 @@ impl RuleOverrides {
             && self.minimum_paste_area_ratio_milli.is_none()
             && self.trace_current_copper_thickness_um.is_none()
             && self.trace_current_temperature_rise_milli_c.is_none()
+            && self.microstrip_reference_plane_distance_um.is_none()
+            && self.microstrip_relative_permittivity_milli.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -133,6 +151,8 @@ impl RuleOverrides {
             self.minimum_paste_area_ratio_milli,
             self.trace_current_copper_thickness_um,
             self.trace_current_temperature_rise_milli_c,
+            self.microstrip_reference_plane_distance_um,
+            self.microstrip_relative_permittivity_milli,
         ]
         .into_iter()
         .flatten()
@@ -150,6 +170,23 @@ impl RuleOverrides {
         {
             return Err(
                 "trace-current copper thickness and temperature rise must be configured together"
+                    .into(),
+            );
+        }
+        if self.microstrip_reference_plane_distance_um.is_some()
+            != self.microstrip_relative_permittivity_milli.is_some()
+        {
+            return Err(
+                "microstrip plane distance and relative permittivity must be configured together"
+                    .into(),
+            );
+        }
+        if self
+            .microstrip_relative_permittivity_milli
+            .is_some_and(|value| value <= 1000 || value > 128_000)
+        {
+            return Err(
+                "microstrip relative permittivity must be greater than 1 and no more than 128"
                     .into(),
             );
         }
@@ -188,6 +225,12 @@ impl RuleOverrides {
         if let Some(rise) = self.trace_current_temperature_rise_milli_c {
             rules.trace_current_temperature_rise_milli_c = Some(rise);
         }
+        if let Some(distance) = self.microstrip_reference_plane_distance_um {
+            rules.microstrip_reference_plane_distance_um = Some(distance);
+        }
+        if let Some(permittivity) = self.microstrip_relative_permittivity_milli {
+            rules.microstrip_relative_permittivity_milli = Some(permittivity);
+        }
         rules
     }
 }
@@ -212,6 +255,15 @@ fn temperature_rise_milli_c(rise: f64) -> Result<i32> {
         return Err("trace-current temperature rise is out of range".into());
     }
     Ok(scaled as i32)
+}
+
+fn relative_permittivity_milli(value: f64) -> Result<i32> {
+    if !value.is_finite() || value <= 1.0 || value > 128.0 {
+        return Err(
+            "microstrip relative permittivity must be greater than 1 and no more than 128".into(),
+        );
+    }
+    Ok((value * 1000.0).round() as i32)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -417,6 +469,8 @@ impl Preset {
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
                 trace_current_temperature_rise_milli_c: None,
+                microstrip_reference_plane_distance_um: None,
+                microstrip_relative_permittivity_milli: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -430,6 +484,8 @@ impl Preset {
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
                 trace_current_temperature_rise_milli_c: None,
+                microstrip_reference_plane_distance_um: None,
+                microstrip_relative_permittivity_milli: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -443,6 +499,8 @@ impl Preset {
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
                 trace_current_temperature_rise_milli_c: None,
+                microstrip_reference_plane_distance_um: None,
+                microstrip_relative_permittivity_milli: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -456,6 +514,8 @@ impl Preset {
                 minimum_paste_area_ratio_milli: None,
                 trace_current_copper_thickness_um: None,
                 trace_current_temperature_rise_milli_c: None,
+                microstrip_reference_plane_distance_um: None,
+                microstrip_relative_permittivity_milli: None,
             },
         }
     }
@@ -491,6 +551,13 @@ impl Preset {
         ) {
             report["trace_current_estimates"] =
                 trace_current_estimates(board, copper_thickness_um, temperature_rise_milli_c);
+        }
+        if let (Some(plane_distance_um), Some(relative_permittivity_milli)) = (
+            rules.microstrip_reference_plane_distance_um,
+            rules.microstrip_relative_permittivity_milli,
+        ) {
+            report["microstrip_impedance_estimates"] =
+                microstrip_estimates(board, plane_distance_um, relative_permittivity_milli);
         }
         report
     }
@@ -587,6 +654,58 @@ fn trace_current_estimates(
     })
 }
 
+fn hammerstad_microstrip(width_um: i32, height_um: i32, epsilon_r: f64) -> Option<(f64, f64)> {
+    let u = f64::from(width_um) / f64::from(height_um);
+    if !(0.01..=100.0).contains(&u) || !(1.0..=128.0).contains(&epsilon_r) {
+        return None;
+    }
+    let u2 = u * u;
+    let u4 = u2 * u2;
+    let a = 1.0
+        + ((u4 + (u / 52.0).powi(2)) / (u4 + 0.432)).ln() / 49.0
+        + (1.0 + (u / 18.1).powi(3)).ln() / 18.7;
+    let b = 0.564 * ((epsilon_r - 0.9) / (epsilon_r + 3.0)).powf(0.053);
+    let effective_epsilon =
+        (epsilon_r + 1.0) / 2.0 + (epsilon_r - 1.0) / 2.0 * (1.0 + 10.0 / u).powf(-a * b);
+    let f1 = 6.0 + (2.0 * std::f64::consts::PI - 6.0) * (-(30.666 / u).powf(0.7528)).exp();
+    let impedance_air = 60.0 * (f1 / u + (1.0 + (2.0 / u).powi(2)).sqrt()).ln();
+    Some((impedance_air / effective_epsilon.sqrt(), effective_epsilon))
+}
+
+fn microstrip_estimates(board: &Board, plane_distance_um: i32, epsilon_r_milli: i32) -> Value {
+    let epsilon_r = f64::from(epsilon_r_milli) / 1000.0;
+    let mut tracks = Vec::new();
+    let mut diagnostics = Vec::new();
+    for (id, track) in &board.tracks {
+        match &track.layer {
+            crate::model::TrackLayer::Inner { .. } => diagnostics.push(json!({
+                "track":id,"reason":"microstrip estimate applies to outer-surface tracks only"
+            })),
+            crate::model::TrackLayer::Outer { .. } => {
+                if let Some((impedance, effective_epsilon)) =
+                    hammerstad_microstrip(track.width, plane_distance_um, epsilon_r)
+                {
+                    tracks.push(json!({"track":id,"width_um":track.width,
+                        "width_to_plane_distance_milli":(1000.0*f64::from(track.width)/f64::from(plane_distance_um)).round() as i64,
+                        "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64,
+                        "effective_relative_permittivity_milli":(effective_epsilon*1000.0).round() as i64}));
+                } else {
+                    diagnostics.push(json!({"track":id,
+                        "reason":"track width to reference-plane distance must be between 0.01 and 100"}));
+                }
+            }
+        }
+    }
+    json!({"model":"Hammerstad zero-thickness microstrip approximation",
+        "reference_plane_distance_um":plane_distance_um,"relative_permittivity_milli":epsilon_r_milli,
+        "assumptions":["single homogeneous dielectric","continuous reference plane directly beneath the trace",
+            "zero conductor thickness and quasi-static fields"],
+        "limitations":["does not include copper thickness, solder mask, frequency dispersion, roughness, loss, nearby traces or discontinuities",
+            "not an impedance guarantee; verify controlled-impedance geometry with the fabricator or a field solver"],
+        "reference":"https://eng.libretexts.org/Bookshelves/Electrical_Engineering/Electronics/Fundamentals_of_Microwave_and_RF_Design_(Steer)/04:_Planar_Transmission_Lines/4.04:_Microstrip_Transmission_Lines",
+        "track_count":tracks.len(),"tracks":tracks,"diagnostics":diagnostics})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -636,6 +755,17 @@ mod tests {
     }
 
     #[test]
+    fn hammerstad_microstrip_matches_published_example_and_rejects_extrapolation() {
+        let (impedance, effective_epsilon) = hammerstad_microstrip(600, 635, 4.1).unwrap();
+        assert!((impedance - 75.4).abs() < 0.2, "{impedance}");
+        assert!(
+            (effective_epsilon - 2.967).abs() < 0.001,
+            "{effective_epsilon}"
+        );
+        assert!(hammerstad_microstrip(1, 1000, 4.1).is_none());
+    }
+
+    #[test]
     fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {
         let rules = serde_json::from_value::<RuleOverridesInput>(json!({
             "minimum_trace_width_mm":0.201,
@@ -643,7 +773,9 @@ mod tests {
             "stencil_thickness_mm":0.15,
             "minimum_paste_area_ratio":0.66,
             "trace_current_copper_thickness_mm":0.035,
-            "trace_current_temperature_rise_c":10
+            "trace_current_temperature_rise_c":10,
+            "microstrip_reference_plane_distance_mm":0.18,
+            "microstrip_relative_permittivity":4.2
         }))
         .unwrap()
         .native()
@@ -654,6 +786,8 @@ mod tests {
         assert_eq!(rules.minimum_paste_area_ratio_milli, Some(660));
         assert_eq!(rules.trace_current_copper_thickness_um, Some(35));
         assert_eq!(rules.trace_current_temperature_rise_milli_c, Some(10000));
+        assert_eq!(rules.microstrip_reference_plane_distance_um, Some(180));
+        assert_eq!(rules.microstrip_relative_permittivity_milli, Some(4200));
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
                 .unwrap()
@@ -670,6 +804,14 @@ mod tests {
         assert!(
             serde_json::from_value::<RuleOverridesInput>(
                 json!({"trace_current_temperature_rise_c":10})
+            )
+            .unwrap()
+            .native()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(
+                json!({"microstrip_relative_permittivity":4.2})
             )
             .unwrap()
             .native()
