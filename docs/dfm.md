@@ -1,0 +1,27 @@
+# Design-for-manufacturing profiles
+
+Set a revisioned informational profile with dfm_preset:
+
+```json
+{"op":"dfm_preset","preset":"jlcpcb_standard"}
+```
+
+Read its supported minimum dimensions with CLI inspect PROJECT REVISION --dfm or MCP inspect using {"view":"dfm"}. The report includes source links and units in micrometers.
+
+| Preset | Trace width | Trace spacing | Drill | Annular ring | Copper to edge |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| etchline | 150 µm | 250 µm | 250 µm | 125 µm | 250 µm |
+| jlcpcb_standard | 127 µm | 127 µm | 150 µm | 130 µm | 200 µm |
+| pcbway_standard | 100 µm | 100 µm | 150 µm | 150 µm | not listed |
+| oshpark_two_layer | 153 µm | 153 µm | 254 µm | 127 µm | 381 µm |
+
+Vendor values reflect the linked pages checked on 2026-12-19. JLCPCB values describe its standard 1–2 layer FR-4 capability; 150 µm drills can cost more. OSH Park's 152.4 µm dimensions are rounded up to 153 µm so the integer report does not lower the published minimum. PCBWay's page does not list a copper-to-edge value, so that field is absent.
+
+These presets cover only listed dimensions. Process, layer count, copper weight, board thickness, finish, and order options can change capability. Confirm current requirements with the selected vendor. A preset is informational and does not certify manufacturability.
+
+## Sources
+
+- [JLCPCB PCB manufacturing capabilities](https://jlcpcb.com/capabilities/pcb-ca-)
+- [PCBWay PCB capabilities](https://www.pcbway.com/capabilities.html)
+- [OSH Park two-layer prototype service](https://docs.oshpark.com/services/two-layer/)
+- [OSH Park drill specifications](https://docs.oshpark.com/submitting-orders/drill-specs/)

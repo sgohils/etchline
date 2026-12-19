@@ -131,6 +131,7 @@ enum InspectView {
     Profile,
     Stackup,
     Assembly,
+    Dfm,
 }
 
 #[derive(Deserialize)]
@@ -554,6 +555,9 @@ impl Engine {
                             return Ok(
                                 json!({"revision":revision,"variants":board.assembly_variants}),
                             );
+                        }
+                        Some(InspectView::Dfm) => {
+                            return Ok(board.dfm_preset.report(revision));
                         }
                         None | Some(InspectView::Board) => None,
                     };

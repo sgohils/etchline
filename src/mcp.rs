@@ -143,6 +143,7 @@ fn full_tools() -> Value {
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
+        edit("dfm_preset",json!({"preset":{"enum":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"]}}), &["preset"]),
         board_profile,
         keepout,
         footprint,
@@ -221,7 +222,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
@@ -313,7 +314,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup"]},
+                        json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},
                             "copper_diff":{"type":"string"},"trial_route":{"type":"boolean"}}),
@@ -369,7 +370,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","rendering","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
@@ -507,6 +508,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "inspect":{"view":"stackup"},
             "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4},{"op":"set_copper_layers","inner":["plane-gnd","plane-power"]}]},
             "details":"Thickness defaults to 1.6 mm (0.1–10 mm, 1 µm precision). Copper order is top, named inner layers, then bottom. Inner tracks require configured layers. Vias default through; explicit spans restrict connectivity and split fabrication drill files. Engineering GLB estimates blind and buried depths. KiCad maps ordered layers and supported spans; microvias remain unsupported."
+        }),
+        "dfm" => json!({
+            "inspect":{"view":"dfm"},
+            "select":{"op":"dfm_preset","preset":"jlcpcb_standard"},
+            "presets":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"],
+            "details":"DFM presets list informational minimum dimensions for selected common processes. They do not certify a design or replace checking the vendor's current requirements."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",

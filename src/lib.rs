@@ -1,5 +1,6 @@
 pub mod apertures;
 mod copper_lock;
+pub mod dfm;
 pub mod engine;
 pub mod error;
 pub mod export;

@@ -522,6 +522,8 @@ impl MechanicalHole {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     pub outline: Option<Rect>,
+    #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
+    pub dfm_preset: crate::dfm::Preset,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -570,6 +572,10 @@ pub struct Board {
     pub stale_routes: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "crate::schematic::Schematic::is_empty")]
     pub schematic: crate::schematic::Schematic,
+}
+
+fn is_default_dfm_preset(preset: &crate::dfm::Preset) -> bool {
+    *preset == crate::dfm::Preset::Etchline
 }
 
 impl Board {
@@ -729,6 +735,9 @@ pub enum Edit {
     },
     SetBoardThickness {
         thickness_mm: f64,
+    },
+    DfmPreset {
+        preset: crate::dfm::Preset,
     },
     BoardProfile {
         #[serde(default)]
@@ -1256,6 +1265,7 @@ pub(crate) fn edit_with_report(
             }
             board.thickness_um = (thickness != BOARD_THICKNESS_UM_DEFAULT).then_some(thickness);
         }
+        Edit::DfmPreset { preset } => board.dfm_preset = preset,
         Edit::BoardProfile {
             outer,
             cutouts,
