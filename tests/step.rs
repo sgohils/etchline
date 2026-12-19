@@ -116,7 +116,10 @@ fn native_board_arcs_export_as_deterministic_tessellated_step_profiles() {
                 {"type":"line","start":[10,5],"end":[10,10]},
                 {"type":"line","start":[10,10],"end":[0,10]},
                 {"type":"line","start":[0,10],"end":[0,5]}
-            ]}]}),
+            ],"cutout_segments":[[
+                {"type":"arc","start":[4,7],"mid":[5,6],"end":[6,7]},
+                {"type":"arc","start":[6,7],"mid":[5,8],"end":[4,7]}
+            ]]}]}),
         )
         .unwrap();
     let export = || {
@@ -128,7 +131,7 @@ fn native_board_arcs_export_as_deterministic_tessellated_step_profiles() {
             .unwrap()
     };
     let first = export();
-    assert_eq!(first["tessellated_board_arcs"]["count"], 1);
+    assert_eq!(first["tessellated_board_arcs"]["count"], 3);
     assert_eq!(first["tessellated_board_arcs"]["tolerance_um"], 10.0);
     let first_bytes = fs::read(first["step"].as_str().unwrap()).unwrap();
     assert!(String::from_utf8_lossy(&first_bytes).contains("MANIFOLD_SOLID_BREP('Board'"));
