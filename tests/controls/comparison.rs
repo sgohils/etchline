@@ -96,3 +96,50 @@ fn move_preview_routes_both_positions_under_the_requested_limit() {
     assert!(report["trial"]["after"]["physical_drc_count"].is_number());
     session.close();
 }
+
+#[test]
+fn copper_revision_diff_is_deterministic_and_matches_cli_and_mcp() {
+    let demo = Demo::new("copper-diff", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"track","id":"added","net":"POWER","side":"top",
+            "from":[4,5],"to":[9,5],"width":0.4}]),
+    );
+    let request = json!({"view":"compare","against":1,"revision":2,"copper_diff":"top"});
+    let first = session.tool("inspect", request.clone()).0;
+    let second = session.tool("inspect", request).0;
+    assert_eq!(first, second);
+    let svg = fs::read_to_string(path(&first, "copper_diff_svg")).unwrap();
+    assert!(svg.contains("data-state=\"added\" data-item=\"track/added\""));
+    assert!(svg.contains("#48d597"));
+    let detail = report::read(first.clone());
+    assert_eq!(detail["copper_diff"]["layer"], "top");
+    assert_eq!(detail["copper_diff"]["added"][0]["id"], "track/added");
+    assert_eq!(detail["copper_diff"]["added"][0]["net"], "POWER");
+
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("2")
+        .arg("--copper-diff")
+        .arg("1")
+        .arg("top")
+        .arg(demo.root.join("cli-artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_reply["revision"], first["revision"]);
+    assert_eq!(cli_reply["against"], first["against"]);
+    let cli_detail = report::read(cli_reply.clone());
+    assert_eq!(cli_detail["copper_diff"], detail["copper_diff"]);
+    let cli_svg = fs::read_to_string(path(&cli_reply, "copper_diff_svg")).unwrap();
+    assert_eq!(cli_svg, svg);
+    session.close();
+}

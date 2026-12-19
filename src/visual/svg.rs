@@ -4,6 +4,8 @@ use crate::model::{Board, Point, Result, Side};
 use std::fmt::Write;
 use std::path::Path;
 
+pub(crate) mod diff;
+
 fn mm(um: f64) -> f64 {
     um / 1000.0
 }

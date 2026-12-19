@@ -44,7 +44,7 @@ The JSON report includes candidate courtyard bounds and findings, moved pad and 
 
 ## Compare two revisions
 
-Call `inspect` with `{"view":"compare","against":1,"revision":2}`. The reply describes the older selection under `before` and the selected revision under `after`. Both revision numbers may refer to historical snapshots. Omitting `revision` selects head. The report lists footprint additions, removals, and changes, before and after courtyard findings, and per-net link counts and signed length deltas.
+Call `inspect` with `{"view":"compare","against":1,"revision":2}`. The reply describes the older selection under `before` and the selected revision under `after`. Both revision numbers may refer to historical snapshots. Omitting `revision` selects head. The report lists footprint additions, removals, and changes, before and after courtyard findings, and per-net link counts and signed length deltas. Add `"copper_diff":"top"`, `"bottom"`, or a named inner layer to create a deterministic SVG overlay and report added, removed, or modified tracks, vias, and filled-pour regions. The board outline and selected physical layer must match across the revisions. The SVG uses green for additions, red for removals, and amber for changes. The CLI shortcut is `etchline inspect PROJECT REVISION --copper-diff AGAINST LAYER [ARTIFACT_DIR]`.
 
 ## Differential-pair definitions
 

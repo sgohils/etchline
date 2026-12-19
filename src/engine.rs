@@ -86,6 +86,7 @@ struct Selected {
     net: Option<String>,
     movement: Option<Move>,
     against: Option<u64>,
+    copper_diff: Option<String>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -361,6 +362,7 @@ impl Engine {
                     net,
                     movement,
                     against,
+                    copper_diff,
                     trial_route,
                     search_nodes,
                 } = args(input)?;
@@ -370,6 +372,7 @@ impl Engine {
                         || net.is_some()
                         || movement.is_some()
                         || against.is_some()
+                        || copper_diff.is_some()
                         || trial_route
                         || search_nodes.is_some()
                     {
@@ -380,7 +383,8 @@ impl Engine {
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
-                    || (against.is_some() && !matches!(view, Some(InspectView::Compare)))
+                    || ((against.is_some() || copper_diff.is_some())
+                        && !matches!(view, Some(InspectView::Compare)))
                     || ((trial_route || search_nodes.is_some())
                         && !matches!(view, Some(InspectView::Compare))
                         && movement.is_none())
@@ -433,6 +437,7 @@ impl Engine {
                                 board,
                                 revision,
                                 trial,
+                                copper_diff.as_deref(),
                             );
                         }
                         Some(InspectView::Copper) => {
@@ -839,7 +844,11 @@ impl Engine {
         after: &Board,
         revision: u64,
         trial: Option<router::Options>,
+        copper_diff: Option<&str>,
     ) -> Result<Value> {
+        let diff = copper_diff
+            .map(|layer| crate::visual::svg::diff::render(before, after, layer))
+            .transpose()?;
         let old_courtyards = placement::courtyards(before);
         let new_courtyards = placement::courtyards(after);
         let old_ratsnest = crate::ratsnest::Ratsnest::new(before);
@@ -862,6 +871,18 @@ impl Engine {
             report["trial"] = json!({"before":before,"after":after,
                 "search_budget":options.limits()});
             summary["trial"] = trial_summary(&before, &after);
+        }
+        if let Some((svg, details)) = diff {
+            let digest = Sha256::digest(svg.as_bytes());
+            let path = self.output_path(&format!(
+                "copper-diff-r{against}-r{revision}-{digest:x}.svg"
+            ))?;
+            publish_atomic(&path, |out| {
+                out.write_all(svg.as_bytes())?;
+                Ok(())
+            })?;
+            report["copper_diff"] = details;
+            summary["copper_diff_svg"] = json!(path);
         }
         summary["report"] =
             json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);

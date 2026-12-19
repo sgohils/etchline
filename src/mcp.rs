@@ -197,8 +197,8 @@ fn full_tools() -> Value {
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly","stackup"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
-            "against":revision,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
-            "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
+            "against":revision,"copper_diff":name,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
     json!({"tools":[
@@ -387,6 +387,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "compare" => json!({
             "inspect":{"view":"compare","against":3,"revision":4,"trial_route":true},
+            "copper_diff":{"view":"compare","against":3,"revision":4,"copper_diff":"top"},
             "estimate":"Minimum spanning tree of pad centers using max(dx,dy) + floor(414 * min(dx,dy) / 1000) in micrometers. The remaining estimate contracts each connected group before building the tree.",
             "trial":"Trials reroute disposable copies under the same search limits. Set search_nodes with trial_route to override nodes per search on both sides. CLI accepts the same inspect object through --request."
         }),
