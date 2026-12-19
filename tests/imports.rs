@@ -1758,6 +1758,178 @@ fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
 }
 
 #[test]
+fn imported_keepout_controls_routing_drc_pours_and_shared_reports() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let artifacts = dir.0.join("artifacts");
+    let engine = Engine::new(&project, Some(artifacts.clone()));
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let base = fixture.trim_end().strip_suffix(')').unwrap();
+    let zone = |layer: &str, uuid: &str| {
+        format!(
+            "(zone (net 0) (net_name \"\") (layer \"{layer}\") (uuid {uuid})\n\
+                (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed)\n\
+                    (copperpour not_allowed) (footprints allowed))\n\
+                (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14))))"
+        )
+    };
+    let input = dir.asset(
+        "behavior-keepout.kicad_pcb",
+        &format!(
+            "{}{}{})",
+            base,
+            zone("F.Cu", "55555555-5555-4555-8555-555555555555"),
+            zone("B.Cu", "66666666-6666-4666-8666-666666666666")
+        ),
+    );
+    assert_eq!(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap()["ready"],
+        true
+    );
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let applied = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"footprint","id":"route-pad","revision":1,"description":"Keepout route test","source":"Etchline tests",
+                    "pads":{"1":{"at":[0,0],"diameter":0.8}},"courtyard":{"min":[-0.5,-0.5],"max":[0.5,0.5]}},
+                {"op":"place","id":"L","part":"route-pad","library_revision":1,"at":[8,12],"rotation":0,"side":"top"},
+                {"op":"place","id":"R","part":"route-pad","library_revision":1,"at":[16,12],"rotation":0,"side":"top"},
+                {"op":"connect","net":"ROUTE","pads":["L.1","R.1"]},
+                {"op":"copper_pour","id":"ground-fill","net":"GND","layer":"top",
+                    "polygon":[[1,1],[39,1],[39,24],[1,24]],"connection":"solid"}
+            ],"route":"route ROUTE"}),
+        )
+        .unwrap();
+    assert_eq!(applied["revision"], 2, "{applied}");
+    assert_eq!(applied["unresolved"], json!([]), "{applied}");
+
+    with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let fill = etchline::pour::fill(board).ok_or("imported pour did not fill")?;
+        assert!(fill.failure.is_none(), "{:?}", fill.failure);
+        let contains_in = |target: &etchline::pour::Fill, point: [i32; 2]| {
+            target.regions.iter().any(|region| {
+                region.contours_um.iter().fold(false, |inside, contour| {
+                    if contour.len() < 3 {
+                        return inside;
+                    }
+                    let mut contour_contains = false;
+                    let mut previous = contour.len() - 1;
+                    for current in 0..contour.len() {
+                        let [x1, y1] = contour[current];
+                        let [x2, y2] = contour[previous];
+                        let [x, y] = point;
+                        if (y1 > y) != (y2 > y)
+                            && f64::from(x)
+                                < f64::from(x2 - x1) * f64::from(y - y1) / f64::from(y2 - y1)
+                                    + f64::from(x1)
+                        {
+                            contour_contains = !contour_contains;
+                        }
+                        previous = current;
+                    }
+                    if contour_contains { !inside } else { inside }
+                })
+            })
+        };
+        let contains = |point| contains_in(&fill, point);
+        let mut pour_exempt = board.clone();
+        let (keepout_id, keepout) = pour_exempt.keepouts.iter().next().unwrap();
+        let mut serialized = serde_json::to_value(keepout).unwrap();
+        serialized["restrictions"]["pours"] = json!(false);
+        pour_exempt.keepouts.insert(
+            keepout_id.clone(),
+            serde_json::from_value(serialized).unwrap(),
+        );
+        let open_fill = etchline::pour::fill(&pour_exempt).unwrap();
+        let samples: Vec<_> = (10_500..14_000)
+            .step_by(500)
+            .flat_map(|x| (10_500..14_000).step_by(500).map(move |y| [x, y]))
+            .collect();
+        assert!(samples.iter().any(|&point| contains_in(&open_fill, point)));
+        assert!(samples.iter().all(|&point| !contains(point)));
+
+        let issues = etchline::geometry::check(board);
+        assert!(
+            !issues.iter().any(|issue| {
+                issue.code == "keepout"
+                    && issue
+                        .items
+                        .first()
+                        .is_some_and(|id| id.starts_with("track/"))
+            }),
+            "{issues:?}"
+        );
+        let mut blocked = board.clone();
+        blocked.tracks.insert(
+            "forced-crossing".into(),
+            etchline::model::Track {
+                a: [12_000, 9_000],
+                b: [12_000, 15_000],
+                arc: None,
+                layer: etchline::model::TrackLayer::Outer { side: Side::Top },
+                width: 320,
+                net: "GND".into(),
+            },
+        );
+        assert!(etchline::geometry::check(&blocked).iter().any(|issue| {
+            issue.code == "keepout"
+                && issue
+                    .items
+                    .first()
+                    .is_some_and(|id| id == "track/forced-crossing")
+                && issue
+                    .items
+                    .get(1)
+                    .is_some_and(|id| id.starts_with("kicad-keepout-"))
+        }));
+        Ok(())
+    })
+    .unwrap();
+
+    let request = json!({"view":"rules","revision":2});
+    let request_path = dir.asset("inspect.json", &request.to_string());
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(&project)
+        .arg("--request")
+        .arg(&request_path)
+        .arg(&artifacts)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_report = report::read(serde_json::from_slice(&cli.stdout).unwrap());
+    let mut server = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (mcp_reply, _) = server.tool("inspect", request);
+    let mcp_report = report::read(mcp_reply);
+    assert_eq!(cli_report["issues"], mcp_report["issues"]);
+    assert!(
+        !cli_report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "keepout"
+                    && issue["items"]
+                        .as_array()
+                        .unwrap()
+                        .first()
+                        .is_some_and(|id| id.as_str().unwrap().starts_with("track/route"))
+            })
+    );
+    server.close();
+}
+
+#[test]
 fn kicad_zone_cutouts_round_trip_as_polygon_pour_holes() {
     let dir = Workspace::new();
     let source = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
