@@ -934,6 +934,34 @@ fn coupled_differential_pair_route_commits_both_legs_on_a_shared_layer() {
             .all(|issue| issue["code"] != "differential_pair_spacing")
     );
     session.close();
+
+    let cli_demo = Demo::new("pair-routing-cli", None);
+    let mut cli_session = cli_demo.fixture();
+    apply(
+        &mut cli_session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":0.2,"width_mm":0.25}]),
+    );
+    cli_session.close();
+    let output = Command::new(BIN)
+        .args([
+            "route",
+            cli_demo.project().to_str().unwrap(),
+            "2",
+            "pair",
+            "BUS",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli_result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cli_result["revision"], 3);
+    assert_eq!(cli_result["unresolved"], json!([]));
 }
 
 #[test]
