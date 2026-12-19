@@ -277,7 +277,9 @@ pub(crate) fn save(
     settings: &Settings,
 ) -> Result<Value> {
     let start = Instant::now();
-    let thickness = settings.board_thickness_mm.unwrap_or(1.6);
+    let thickness = settings
+        .board_thickness_mm
+        .unwrap_or_else(|| f64::from(board.thickness_um()) / 1000.0);
     let copper = settings.copper_thickness_um.unwrap_or(35.0);
     if !(0.1..=10.0).contains(&thickness) || !(5.0..=350.0).contains(&copper) {
         return Err("render board thickness must be 0.1–10 mm and copper 5–350 µm".into());

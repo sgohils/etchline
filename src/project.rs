@@ -1,5 +1,5 @@
 use crate::error::CallError;
-use crate::model::{Board, Result, id};
+use crate::model::{BOARD_THICKNESS_UM_RANGE, Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -131,6 +131,9 @@ impl Project {
             return Err("invalid or unsupported Etchline project".into());
         }
         for entry in &project.revisions {
+            if !BOARD_THICKNESS_UM_RANGE.contains(&entry.board.thickness_um()) {
+                return Err("invalid board thickness in saved Etchline project".into());
+            }
             if let Some(profile) = &entry.board.profile {
                 profile.check_saved(entry.board.outline)?;
             }

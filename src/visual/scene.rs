@@ -4,11 +4,14 @@ use crate::geometry;
 use crate::library::Catalog;
 use crate::model::{Board, Result, Side};
 
-pub(super) const BOARD_HALF: f64 = 0.0008;
 pub(super) const COPPER: f64 = 0.000035;
 
 pub(super) fn metres(um: f64) -> f64 {
     um / 1_000_000.0
+}
+
+pub(super) fn board_half_m(board: &Board) -> f64 {
+    metres(f64::from(board.thickness_um())) / 2.0
 }
 
 mod bodies;
@@ -63,6 +66,7 @@ pub(super) fn build(
     catalogs: &[Catalog],
 ) -> Result<(Scene, Frame)> {
     let frame = Frame::new(board)?;
+    let half = board_half_m(board);
     let [width, depth] = frame.size().map(|um| metres(f64::from(um)));
     let at = |point| frame.position(point).map(metres);
     let items = geometry::items(board);
@@ -107,8 +111,8 @@ pub(super) fn build(
                 |profile| profile.outer.iter().copied().map(at).collect(),
             ),
             cutouts,
-            -BOARD_HALF,
-            BOARD_HALF,
+            -half,
+            half,
         )?,
     );
     scene.accepted_drills = accepted
@@ -146,14 +150,8 @@ pub(super) fn build(
         );
         let inner: Vec<_> = item.bore().into_iter().map(bore_path).collect();
         for (side, material, name, low, high) in [
-            (Side::Top, top, "top", BOARD_HALF, BOARD_HALF + COPPER),
-            (
-                Side::Bottom,
-                bottom,
-                "bottom",
-                -BOARD_HALF - COPPER,
-                -BOARD_HALF,
-            ),
+            (Side::Top, top, "top", half, half + COPPER),
+            (Side::Bottom, bottom, "bottom", -half - COPPER, -half),
         ] {
             if item
                 .copper
@@ -168,7 +166,7 @@ pub(super) fn build(
             }
         }
     }
-    bodies::add(&mut scene, board, &frame, catalogs)?;
+    bodies::add(&mut scene, board, &frame, half + COPPER, catalogs)?;
     scene.omitted_copper = omitted_copper;
     Ok((scene, frame))
 }

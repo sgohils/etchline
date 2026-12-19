@@ -90,6 +90,7 @@ fn full_tools() -> Value {
     let contour = json!({"type":"array","minItems":4,"items":point});
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
+        edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
         edit("board_profile",json!({"outer":contour,"cutouts":{"type":"array","items":contour}}), &["outer"]),
         edit("keepout",json!({"id":name,"min":point,"max":point}), &["id","min","max"]),
         footprint,
@@ -142,7 +143,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","compare","copper","pads","profile","assembly","stackup"]},
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "topic":{"type":"string","description":"Start with quickstart for the help topics."}}),
@@ -270,7 +271,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","rendering","library"]
+            "topics":["edits","edit:<op>","import","import:<format>","route","silkscreen","net_classes","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","rendering","library"]
         }),
         "edits" => json!({
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
@@ -378,6 +379,11 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"op":"footprint","id":"SLOT","revision":1,"description":"Slotted terminal","source":"Example",
                 "pads":{"1":{"at":[0,0],"shape":{"size":[3,1.5],"corner_radius":0.2},
                     "slot":{"center":[0.1,0],"width":0.8,"length":2.2,"rotation":0}}}}
+        }),
+        "stackup" => json!({
+            "inspect":{"view":"stackup"},
+            "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4}]},
+            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports."
         }),
         "board_profile" => json!({
             "details":"Close each polygon by repeating its first point. Use millimeters to micrometer precision. Cutouts must be strictly inside without touching any other contour.",

@@ -4,7 +4,7 @@ pub(crate) mod studio;
 use super::{
     mesh::Vertex,
     publish,
-    scene::{self, BOARD_HALF, COPPER},
+    scene::{self, COPPER},
 };
 use crate::library::Catalog;
 use crate::model::{Board, Result};
@@ -88,6 +88,7 @@ pub(crate) fn save(
         low,
         high,
     );
+    let thickness_mm = f64::from(board.thickness_um()) / 1000.0;
     let mut report_json = json!({
         "revision":revision,
         "frame":{
@@ -95,8 +96,8 @@ pub(crate) fn save(
             "origin_native_um":[frame.outline.min[0],frame.outline.min[1]],
             "y_zero":"board midplane"
         },
-        "thickness_m":{"board":2.0*BOARD_HALF,"copper":COPPER},
-        "approximations":["1.6 mm board and 35 um copper thickness are nominal",
+        "thickness_m":{"board":scene::board_half_m(board)*2.0,"copper":COPPER},
+        "approximations":[format!("{thickness_mm} mm board and 35 um copper thickness are nominal"),
             "circular copper and bores are tessellated; drill plating and legend are omitted",
             "solder mask is represented by materials on the board faces and trace surfaces",
             "component envelopes and orientation marks are schematic"],

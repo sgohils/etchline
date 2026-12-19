@@ -11,6 +11,8 @@ pub const TRACK: i32 = 200;
 pub const VIA: [i32; 2] = [600, 300];
 pub const MIN_DRILL: i32 = 250;
 pub const ANNULUS: i32 = 125;
+const BOARD_THICKNESS_UM_DEFAULT: i32 = 1600;
+pub(crate) const BOARD_THICKNESS_UM_RANGE: std::ops::RangeInclusive<i32> = 100..=10_000;
 
 pub fn um(value: f64) -> Result<i32> {
     let scaled = value * 1000.0;
@@ -245,6 +247,8 @@ pub struct MechanicalHole {
 pub struct Board {
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thickness_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
     pub keepouts: BTreeMap<String, Rect>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
@@ -281,6 +285,10 @@ pub struct Board {
 }
 
 impl Board {
+    pub fn thickness_um(&self) -> i32 {
+        self.thickness_um.unwrap_or(BOARD_THICKNESS_UM_DEFAULT)
+    }
+
     pub fn pad(&self, endpoint: &str) -> Result<&Pad> {
         let (component, pin) = endpoint.split_once('.').ok_or("use COMPONENT.PIN")?;
         self.components
@@ -317,6 +325,9 @@ pub enum Edit {
     Outline {
         min: [f64; 2],
         max: [f64; 2],
+    },
+    SetBoardThickness {
+        thickness_mm: f64,
     },
     BoardProfile {
         outer: Vec<[f64; 2]>,
@@ -623,6 +634,13 @@ pub(crate) fn edit_with_report(
         Edit::Outline { min, max } => {
             board.outline = Some(Rect::from_mm(min, max)?);
             board.profile = None;
+        }
+        Edit::SetBoardThickness { thickness_mm } => {
+            let thickness = um(thickness_mm)?;
+            if !BOARD_THICKNESS_UM_RANGE.contains(&thickness) {
+                return Err("board thickness must be between 0.1 and 10 mm".into());
+            }
+            board.thickness_um = (thickness != BOARD_THICKNESS_UM_DEFAULT).then_some(thickness);
         }
         Edit::BoardProfile { outer, cutouts } => {
             let profile = crate::profile::Profile::from_mm(outer, cutouts)?;

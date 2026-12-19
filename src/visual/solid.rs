@@ -67,10 +67,11 @@ impl Format {
         }
         let (mut scene, frame) = scene::build(board, board_only, catalogs)?;
         let depth = frame.size()[1] as f32 / 1000.0;
+        let half = scene::board_half_m(board);
         for mesh in &mut scene.meshes {
             for vertex in mesh.triangles.iter_mut().flatten() {
                 let [x, y, z] = vertex.map(|value| value * 1000.0);
-                *vertex = [x, depth - z, y + scene::BOARD_HALF as f32 * 1000.0];
+                *vertex = [x, depth - z, y + half as f32 * 1000.0];
             }
         }
         validate_board(&scene.meshes[0].triangles)?;
@@ -97,7 +98,7 @@ impl Format {
                     .iter()
                     .map(|&([x, z], r)| ([x * 1000.0, size[1] - z * 1000.0], r * 1000.0))
                     .collect();
-                let data = step::encode(size, scene::BOARD_HALF * 2000.0, &holes);
+                let data = step::encode(size, f64::from(board.thickness_um()) / 1000.0, &holes);
                 publish(path, data.as_bytes())?;
             }
             Self::Obj => {

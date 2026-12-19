@@ -1,4 +1,4 @@
-use super::{BOARD_HALF, COPPER, Frame, Scene, metres, rectangle, volume};
+use super::{Frame, Scene, metres, rectangle, volume};
 use crate::library::Catalog;
 use crate::model::{Board, Component, Result, Side, placed_point};
 use crate::parts;
@@ -7,6 +7,7 @@ pub(super) fn add(
     scene: &mut Scene,
     board: &Board,
     frame: &Frame,
+    surface: f64,
     catalogs: &[Catalog],
 ) -> Result<()> {
     let material = scene.material("Component body", [0.08, 0.085, 0.10, 1.0], 0.0);
@@ -26,7 +27,9 @@ pub(super) fn add(
             if let Some(mesh) = mesh {
                 let triangles = mesh
                     .into_iter()
-                    .map(|[a, b, c]| [a, c, b].map(|vertex| model_vertex(vertex, component, frame)))
+                    .map(|[a, b, c]| {
+                        [a, c, b].map(|vertex| model_vertex(vertex, component, frame, surface))
+                    })
                     .collect();
                 scene.mesh(&format!("{side}/body/{reference}"), material, triangles);
                 scene.exact.push(reference.clone());
@@ -44,7 +47,6 @@ pub(super) fn add(
             }
             continue;
         };
-        let surface = BOARD_HALF + COPPER;
         let height = metres(f64::from(body.height));
         let [x, z] = body.profile.min.map(f64::from);
         let [right, far] = body.profile.max.map(f64::from);
@@ -108,7 +110,12 @@ pub(super) fn add(
     Ok(())
 }
 
-fn model_vertex([x, y, height]: [i32; 3], component: &Component, frame: &Frame) -> [f32; 3] {
+fn model_vertex(
+    [x, y, height]: [i32; 3],
+    component: &Component,
+    frame: &Frame,
+    surface: f64,
+) -> [f32; 3] {
     let [x, z] = frame
         .position(placed_point(
             [x, y],
@@ -117,7 +124,7 @@ fn model_vertex([x, y, height]: [i32; 3], component: &Component, frame: &Frame) 
             component.side,
         ))
         .map(metres);
-    let above = BOARD_HALF + COPPER + metres(f64::from(height));
+    let above = surface + metres(f64::from(height));
     let y = if component.side == Side::Top {
         above
     } else {

@@ -19,9 +19,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         return Err("resolve stale routes before exporting a KiCad board".into());
     }
     let rect = board.outline.ok_or("KiCad export requires an outline")?;
-    let mut out = String::from(
+    let thickness = mm(board.thickness_um());
+    let mut out = format!(
         "(kicad_pcb (version 20240108) (generator \"etchline\")
-  (general (thickness 1.6))
+  (general (thickness {thickness}))
   (paper \"A4\")
   (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal)
     (34 \"B.Paste\" user) (35 \"F.Paste\" user)

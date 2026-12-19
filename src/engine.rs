@@ -97,6 +97,7 @@ enum InspectView {
     Copper,
     Pads,
     Profile,
+    Stackup,
     Assembly,
 }
 
@@ -445,6 +446,12 @@ impl Engine {
                             )?;
                             return Ok(json!({"revision":revision,"report":report,
                                 "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())}));
+                        }
+                        Some(InspectView::Stackup) => {
+                            return Ok(
+                                json!({"revision":revision,"thickness_um":board.thickness_um(),
+                                "copper_layers":["top","bottom"]}),
+                            );
                         }
                         Some(InspectView::Assembly) => {
                             return Ok(

@@ -78,6 +78,97 @@ fn legacy_project_exports_two_copper_layers_and_1_6_mm_substrate() {
 }
 
 #[test]
+fn thickness_tracks_revision_and_drives_mechanical_exports() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-board-thickness-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("outputs"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+    );
+    let batch = directory.join("thickness.json");
+    std::fs::write(
+        &batch,
+        br#"[{"op":"set_board_thickness","thickness_mm":2.4}]"#,
+    )
+    .unwrap();
+    let cli = |command: &str, args: &[&str]| {
+        let output = Command::new(bin)
+            .arg(command)
+            .arg(&project)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(cli("apply", &["1", batch.to_str().unwrap()])["revision"], 2);
+    let before = std::fs::read(&project).unwrap();
+    for thickness in [0.05, 10.1, 2.4001] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":2,"edits":[
+                {"op":"outline","min":[0,0],"max":[11,9]},
+                {"op":"set_board_thickness","thickness_mm":thickness}
+            ]}}),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(std::fs::read(&project).unwrap(), before);
+    }
+    assert_eq!(cli("inspect", &["2", "--stackup"])["thickness_um"], 2400);
+    for (revision, half_mm) in [(1, 0.8), (2, 1.2)] {
+        let (info, _) = session.tool("inspect", json!({"revision":revision,"view":"stackup"}));
+        assert_eq!(info["thickness_um"], (half_mm * 2000.0) as i32);
+        let (output, _) = session.tool("export", json!({"revision":revision,"format":"glb"}));
+        Glb::open(Path::new(output["glb"].as_str().unwrap())).bounds_mm(
+            "Board",
+            [0.0, -half_mm as f32, 0.0],
+            [10.0, half_mm as f32, 8.0],
+        );
+    }
+    for (settings, thickness_m) in [
+        (json!({}), 0.0024),
+        (json!({"board_thickness_mm":3}), 0.003),
+    ] {
+        let (output, _) = session.tool(
+            "export",
+            json!({"revision":2,"format":"glb","render":settings}),
+        );
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(output["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        assert!((report["thickness_m"]["board"].as_f64().unwrap() - thickness_m).abs() < 1e-9);
+    }
+    let (step, _) = session.tool(
+        "export",
+        json!({"revision":2,"format":"step","board_only":true,"experimental":true}),
+    );
+    assert!(
+        std::fs::read_to_string(step["step"].as_str().unwrap())
+            .unwrap()
+            .contains("CARTESIAN_POINT('',(10.000000000,8.000000000,2.400000000))")
+    );
+    let (kicad, _) = session.tool("export", json!({"revision":2,"format":"kicad_pcb"}));
+    assert!(
+        std::fs::read_to_string(kicad["kicad_pcb"].as_str().unwrap())
+            .unwrap()
+            .contains("(general (thickness 2.4))")
+    );
+    let (undo, _) = session.tool("tx", json!({"action":"undo","revision":2}));
+    assert_eq!(undo["revision"], 3);
+    assert_eq!(cli("inspect", &["3", "--stackup"])["thickness_um"], 1600);
+    session.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
     let directory =
         std::env::temp_dir().join(format!("etchline-visual-glb-{}", std::process::id()));

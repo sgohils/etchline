@@ -14,7 +14,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]]\n\
     reroute PROJECT REVISION NET [NET ...]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stackup]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
@@ -139,7 +139,8 @@ fn run() -> Result<()> {
             _,
             ..,
             option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
-            | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"),
+            | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"
+            | "--stackup"),
         ] => (
             &args[..args.len() - 1],
             Some(&option[2..]),
