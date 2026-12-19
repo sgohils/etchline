@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const BIN: &str = env!("CARGO_BIN_EXE_etchline");
+
 struct Workspace(PathBuf);
 
 impl Workspace {
@@ -304,7 +306,7 @@ fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
 }
 
 #[test]
-fn kicad_rejects_unsupported_pads_and_nonplated_slots() {
+fn kicad_rejects_unsupported_pad_geometry() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);
     let path = dir.asset(
@@ -325,7 +327,7 @@ fn kicad_rejects_unsupported_pads_and_nonplated_slots() {
             .as_array()
             .unwrap()
             .len(),
-        3
+        2
     );
     assert!(
         engine
@@ -333,6 +335,85 @@ fn kicad_rejects_unsupported_pads_and_nonplated_slots() {
             .is_err()
     );
     assert!(!dir.project().exists());
+}
+
+#[test]
+fn imports_nonplated_oval_drills_as_placed_mechanical_slots_through_cli_and_mcp() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "slot.kicad_mod",
+        r#"
+        (footprint "NPTH_SLOT" (layer "F.Cu")
+          (pad "NPTH" np_thru_hole oval (at 3 0) (size 2 1)
+            (drill oval 1.2 0.5) (layers "*.Cu" "*.Mask")))
+    "#,
+    );
+    let batch = dir.asset(
+        "place.json",
+        r#"[{"op":"outline","min":[0,0],"max":[20,15]},
+             {"op":"place","id":"H1","part":"NPTH_SLOT","library_revision":1,
+              "at":[10,10],"rotation":90,"side":"top"}]"#,
+    );
+    let cli_project = dir.0.join("cli.etch");
+    let imported = Command::new(BIN)
+        .args([
+            "import",
+            cli_project.to_str().unwrap(),
+            "0",
+            "kicad",
+            source.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        imported.status.success(),
+        "{}",
+        String::from_utf8_lossy(&imported.stderr)
+    );
+    let applied = Command::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            batch.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+
+    let mcp_project = dir.0.join("mcp.etch");
+    let mut server = mcp::Session::spawn(BIN, &mcp_project, &dir.0.join("mcp-artifacts"), None);
+    server.tool(
+        "import",
+        json!({"revision":0,"format":"kicad","path":source,"preview":false}),
+    );
+    server.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"place","id":"H1","part":"NPTH_SLOT","library_revision":1,
+             "at":[10,10],"rotation":90,"side":"top"}
+        ]}),
+    );
+
+    for project_path in [&cli_project, &mcp_project] {
+        with_project(project_path, false, |project| {
+            let board = project.board(2)?;
+            assert!(board.components["H1"].pads.is_empty());
+            let hole = &board.holes["H1.hole.1"];
+            let slot = hole.slot.expect("imported non-plated slot");
+            assert_eq!(hole.at, slot.center);
+            assert_eq!((slot.width, slot.length), (500, 1200));
+            assert_eq!(slot.rotation_mdeg, 90_000);
+            Ok(())
+        })
+        .unwrap();
+    }
+    server.close();
 }
 
 #[test]
@@ -414,6 +495,8 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
     })
     .unwrap();
 }
+#[path = "support/mcp.rs"]
+mod mcp;
 #[path = "support/report.rs"]
 mod report;
 

@@ -16,7 +16,7 @@ Use an empty Etchline revision. Preview reports mapped nets and components, unsu
 | Included | Import boundary |
 | --- | --- |
 | Front, inner and back copper traces; straight and circular geometry; locked traces and vias | Copper layer IDs must be contiguous from front through back. KiCad microvias, extra custom copper artwork and malformed layer spans are diagnosed. |
-| Components on either side, net assignments, supported pads, circular holes, and plated slots | PCB footprint poses accept fractional degrees to millidegree precision. Sub-micrometer local pad positions are rounded to the nearest micrometer on board export and listed in `omissions`. Custom pads, non-plated slots, and conductive footprint graphics block migration. |
+| Components on either side, net assignments, supported pads, circular holes, and plated or non-plated oval slots | PCB footprint poses accept fractional degrees to millidegree precision. Sub-micrometer local pad positions are rounded to the nearest micrometer on board export and listed in `omissions`. Custom pads and conductive footprint graphics block migration. |
 | Straight and circular outer board edges, straight or circular cutout edges, and supported silkscreen strokes | Circular outer arcs use KiCad’s start, midpoint, and end. Unsupported curve types block migration. Preview lists unsupported nonconductive artwork such as board text. |
 | Supported front and back footprint courtyards | Closed straight-sided contours, including rectangles and polygons. Preview reports open contours and unsupported curves. |
 | Pad mask and paste layer presence and absolute margins | Relative paste ratios and side-specific through-hole apertures block migration. Etchline uses tented routing vias. |

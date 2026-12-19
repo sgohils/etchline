@@ -186,14 +186,21 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
             None
         }
         (Some(values), "np_thru_hole") if atom(values, 1)? == "oval" => {
-            return Err("non-plated oval drills are unsupported".into());
+            let [dx, dy] = [size(number(values, 2)?)?, size(number(values, 3)?)?];
+            slot = Some(Slot {
+                center: anchor,
+                width: dx.min(dy),
+                length: dx.max(dy),
+                rotation_mdeg: (rotation + if dy > dx { 90_000 } else { 0 }).rem_euclid(360_000),
+            });
+            None
         }
         _ => return Err("expected a centered circular drill on a through pad".into()),
     };
     if drill.is_some() && land.is_none() && width != height {
         return Err("circular drills require a centered circular or rectangular land".into());
     }
-    if mechanical && (drill != Some(diameter) || land.is_some()) {
+    if mechanical && (land.is_some() || (slot.is_none() && drill != Some(diameter))) {
         return Err("non-plated pad opening differs from its drill".into());
     }
     let half = if land.is_none() {
@@ -404,13 +411,15 @@ fn parse_footprint(
             }
         };
         if mechanical {
+            let slot = spec.slot;
+            let at = slot.map_or(spec.a, |slot| slot.center);
+            let diameter = slot.map_or(spec.diameter, |slot| slot.width);
             footprint.geometry.hole_numbers.push(number.into());
-            footprint.geometry.holes.push(MechanicalHole {
-                at: spec.a,
-                diameter: spec.diameter,
-                slot: None,
-            });
-            preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":spec.a,"drill_um":spec.diameter}));
+            footprint
+                .geometry
+                .holes
+                .push(MechanicalHole { at, diameter, slot });
+            preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":at,"drill_um":diameter,"slot_um":slot}));
             continue;
         }
         if let Some(defaults) = board_apertures {
