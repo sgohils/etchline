@@ -31,11 +31,11 @@ impl Drills {
                     drills.plated.entry(slot.width).or_default().insert(ends);
                 } else if let Some(diameter) = pad.drill {
                     if pad.a == pad.b {
-                        drills
-                            .plated
-                            .entry(diameter)
-                            .or_default()
-                            .insert([pad.a; 2]);
+                        drills.plated.entry(diameter).or_default().insert(
+                            [pad.drill_offset.map_or(pad.a, |offset| {
+                                [pad.a[0] + offset[0], pad.a[1] + offset[1]]
+                            }); 2],
+                        );
                     } else {
                         drills.unsupported.push(format!("{reference}.{pin}"));
                     }

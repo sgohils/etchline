@@ -145,6 +145,7 @@ pub struct Item<'a> {
     pub net: Option<&'a str>,
     pub copper: Copper,
     pub drill: Option<i32>,
+    pub drill_offset: Option<crate::model::Point>,
     pub slot: Option<crate::pad_geometry::Slot>,
 }
 
@@ -153,8 +154,12 @@ impl Item<'_> {
         self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             self.drill.map(|width| Copper {
                 land: None,
-                a: self.copper.a,
-                b: self.copper.a,
+                a: self.drill_offset.map_or(self.copper.a, |offset| {
+                    [self.copper.a[0] + offset[0], self.copper.a[1] + offset[1]]
+                }),
+                b: self.drill_offset.map_or(self.copper.a, |offset| {
+                    [self.copper.a[0] + offset[0], self.copper.a[1] + offset[1]]
+                }),
                 radius: f64::from(width) / 2.0,
                 layers: self.copper.layers,
             })
@@ -193,6 +198,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                 id,
                 copper: pad_copper(pad),
                 drill: pad.drill,
+                drill_offset: pad.drill_offset,
                 slot: pad.slot,
             });
         }
@@ -233,6 +239,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                     layers,
                 },
                 drill: None,
+                drill_offset: None,
                 slot: None,
             });
         }
@@ -257,6 +264,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             }),
         },
         drill: Some(via.drill),
+        drill_offset: None,
         slot: None,
     }));
     result

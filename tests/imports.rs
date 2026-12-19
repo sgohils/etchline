@@ -306,6 +306,44 @@ fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
 }
 
 #[test]
+fn kicad_offset_circular_drills_round_trip_through_placement_and_export() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let kicad = dir.asset(
+        "offset.kicad_mod",
+        r#"(footprint "OFFSET-DEMO" (layer "F.Cu")
+            (pad "1" thru_hole circle (at 0 0) (size 2 2) (drill 0.8 (offset 0.2 -0.1)) (layers "*.Cu" "*.Mask")))"#,
+    );
+    engine
+        .call("import", asset(0, "kicad", &kicad, false))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"place","id":"J1","part":"OFFSET-DEMO","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+    with_project(&project, false, |stored| {
+        let pad = &stored.board(2)?.components["J1"].pads["1"];
+        assert_eq!(pad.drill_offset, Some([200, -100]));
+        Ok(())
+    })
+    .unwrap();
+    let result = engine
+        .call("export", json!({"revision":2,"format":"kicad_pcb"}))
+        .unwrap();
+    let text = fs::read_to_string(result["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(
+        text.contains("(drill 0.8 (offset 0.200000 -0.100000))"),
+        "{text}"
+    );
+}
+
+#[test]
 fn kicad_rejects_unsupported_pad_geometry() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);

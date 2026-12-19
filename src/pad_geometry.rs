@@ -141,6 +141,27 @@ impl Slot {
 }
 
 impl PadSpec {
+    pub(crate) fn validate_drill_offset(&self) -> Result<()> {
+        let Some(offset) = self.drill_offset else {
+            return Ok(());
+        };
+        if self.drill.is_none() || self.slot.is_some() {
+            return Err("offset drill center requires a drilled circular pad".into());
+        }
+        if offset
+            .into_iter()
+            .any(|value| !(-LIMIT..=LIMIT).contains(&value))
+            || offset.into_iter().zip(self.a).any(|(delta, anchor)| {
+                anchor
+                    .checked_add(delta)
+                    .is_none_or(|value| !(-LIMIT..=LIMIT).contains(&value))
+            })
+        {
+            return Err("offset drill center outside native coordinate range".into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate_slot(&self) -> Result<()> {
         if let Some(slot) = self.slot {
             slot.validate()?;
@@ -161,6 +182,23 @@ impl PadSpec {
             }
         }
         Ok(())
+    }
+}
+
+impl crate::model::Pad {
+    pub(crate) fn validate_drill_offset(&self) -> Result<()> {
+        PadSpec {
+            a: self.a,
+            b: self.b,
+            diameter: self.diameter,
+            drill: self.drill,
+            drill_offset: self.drill_offset,
+            slot: self.slot,
+            shape: self.shape,
+            opposite: None,
+            apertures: Default::default(),
+        }
+        .validate_drill_offset()
     }
 }
 

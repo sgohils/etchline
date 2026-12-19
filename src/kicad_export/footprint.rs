@@ -179,7 +179,19 @@ pub(super) fn pad(
             format!(" (drill oval {} {}{offset})", mm(width), mm(height)),
         )
     } else if let Some(diameter) = spec.drill {
-        ("thru_hole", format!(" (drill {})", mm(diameter)))
+        let offset = spec
+            .drill_offset
+            .map_or([0.0; 2], |offset| rotated(offset.map(f64::from), -angle));
+        let suffix = if offset == [0.0; 2] {
+            String::new()
+        } else {
+            format!(
+                " (offset {:.6} {:.6})",
+                offset[0] / 1000.0,
+                offset[1] / 1000.0
+            )
+        };
+        ("thru_hole", format!(" (drill {}{suffix})", mm(diameter)))
     } else {
         ("smd", String::new())
     };

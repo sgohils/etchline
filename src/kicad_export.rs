@@ -275,6 +275,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 b: pad.b,
                 diameter: pad.diameter,
                 drill: pad.drill,
+                drill_offset: pad.drill_offset,
                 slot: pad.slot,
                 shape: pad.shape,
                 opposite: None,

@@ -194,8 +194,12 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
         bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             pad.drill.map(|width| Copper {
                 land: None,
-                a: pad.a,
-                b: pad.a,
+                a: pad
+                    .drill_offset
+                    .map_or(pad.a, |offset| [pad.a[0] + offset[0], pad.a[1] + offset[1]]),
+                b: pad
+                    .drill_offset
+                    .map_or(pad.a, |offset| [pad.a[0] + offset[0], pad.a[1] + offset[1]]),
                 radius: f64::from(width) / 2.0,
                 layers: crate::geometry::LayerSet::All,
             })

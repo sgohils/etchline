@@ -153,12 +153,29 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         _ => return Err(format!("unsupported KiCad pad shape {shape}").into()),
     };
     let mut slot = None;
+    let mut drill_offset = None;
     let mut center = anchor;
     let drill = match (node.field("drill"), kind) {
         (None, "smd") => None,
-        (Some(values), "thru_hole" | "np_thru_hole") if values.len() == 2 => {
+        (Some(values), "thru_hole") if values.len() == 2 || values.len() == 3 => {
+            if let Some(offset) = values.get(2) {
+                if offset.tag() != Some("offset") || offset.list()?.len() != 3 {
+                    return Err("unsupported KiCad circular drill parameters".into());
+                }
+                let local = xy(offset.list()?)?.map(|value| value * 1000.0);
+                let placed = rotated(local, rotation);
+                let offset = placed.map(|value| value.round() as i32);
+                if offset
+                    .into_iter()
+                    .any(|value| value.abs() > crate::model::LIMIT)
+                {
+                    return Err("drill offset outside native coordinate range".into());
+                }
+                drill_offset = Some(offset);
+            }
             Some(size(number(values, 1)?)?)
         }
+        (Some(values), "np_thru_hole") if values.len() == 2 => Some(size(number(values, 1)?)?),
         (Some(values), "thru_hole") if atom(values, 1)? == "oval" => {
             let [dx, dy] = [size(number(values, 2)?)?, size(number(values, 3)?)?];
             if let Some(offset) = values.get(4) {
@@ -222,6 +239,7 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         b: std::array::from_fn(|i| center[i] + delta[i]),
         diameter,
         drill,
+        drill_offset,
         slot,
         shape: land,
         opposite,
@@ -235,6 +253,7 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         return Err("pad outside native footprint coordinate range".into());
     }
     spec.validate_slot()?;
+    spec.validate_drill_offset()?;
     Ok((spec, mechanical))
 }
 

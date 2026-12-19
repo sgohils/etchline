@@ -93,6 +93,10 @@ fn local_geometry(
         let mut pad = pad.clone();
         pad.a = transform.local_point(pad.a)?;
         pad.b = transform.local_point(pad.b)?;
+        pad.drill_offset = pad
+            .drill_offset
+            .map(|offset| transform.local_offset(offset))
+            .transpose()?;
         pad.side = if pad.side == component.side {
             Side::Top
         } else {
@@ -269,6 +273,10 @@ pub(crate) fn candidate(
         let mut pad = source.clone();
         pad.a = to.checked_point(source.a)?;
         pad.b = to.checked_point(source.b)?;
+        pad.drill_offset = source
+            .drill_offset
+            .map(|offset| to.checked_offset(offset))
+            .transpose()?;
         pad.side = if source.side == Side::Top {
             side
         } else {

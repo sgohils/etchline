@@ -203,6 +203,14 @@ impl Project {
                 .check_routing_via_spans(&entry.board.inner_copper_layers)?;
             for component in entry.board.components.values() {
                 component.check_rotation()?;
+                for pad in component.pads.values() {
+                    pad.validate_drill_offset()?;
+                }
+                if let Some(local) = &component.local_geometry {
+                    for pad in local.pads.values() {
+                        pad.validate_drill_offset()?;
+                    }
+                }
             }
             for (id, via) in &entry.board.vias {
                 via.tenting.validate(via, id)?;

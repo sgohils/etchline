@@ -603,6 +603,7 @@ fn route_net(
                                 b: item.copper.b,
                                 diameter: (item.copper.radius * 2.0) as i32,
                                 drill: item.drill,
+                                drill_offset: item.drill_offset,
                                 slot: item.slot,
                                 shape: item.copper.land,
                                 side: item.copper.layers.face().unwrap_or(Side::Top),

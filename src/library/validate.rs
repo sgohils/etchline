@@ -120,6 +120,7 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             }
         }
         pad.validate_slot()?;
+        pad.validate_drill_offset()?;
     }
     if shape.mechanical_pads.iter().any(|key| {
         !footprint

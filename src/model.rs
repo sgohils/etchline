@@ -201,6 +201,8 @@ pub struct Pad {
     pub diameter: i32,
     pub drill: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill_offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::pad_geometry::Slot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shape: Option<crate::land::Land>,
@@ -217,6 +219,8 @@ pub struct PadSpec {
     pub b: Point,
     pub diameter: i32,
     pub drill: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drill_offset: Option<Point>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<crate::pad_geometry::Slot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -755,6 +759,7 @@ pub struct PadInput {
     end: Option<[f64; 2]>,
     diameter: Option<f64>,
     drill: Option<f64>,
+    drill_offset: Option<[f64; 2]>,
     slot: Option<crate::pad_geometry::SlotInput>,
     shape: Option<crate::land::LandInput>,
     #[serde(default)]
@@ -1230,6 +1235,26 @@ impl ComponentTransform {
         Ok([convert(x)?, convert(y)?])
     }
 
+    pub(crate) fn checked_offset(self, local: Point) -> Result<Point> {
+        let [x, y] = placed_offset_mdeg(local, self.rotation_mdeg, self.side);
+        let convert =
+            |value| i32::try_from(value).map_err(|_| "placed drill offset outside native range");
+        Ok([convert(x)?, convert(y)?])
+    }
+
+    pub(crate) fn local_offset(self, placed: Point) -> Result<Point> {
+        let [mut x, mut y] = [f64::from(placed[0]), f64::from(placed[1])];
+        [x, y] = crate::pad_geometry::rotated([x, y], (-self.rotation_mdeg).rem_euclid(360_000));
+        if self.side == Side::Bottom {
+            x = -x;
+        }
+        let convert = |value: f64| {
+            i32::try_from(value.round() as i64)
+                .map_err(|_| "component-local drill offset outside native range")
+        };
+        Ok([convert(x)?, convert(y)?])
+    }
+
     pub(crate) fn local_point(self, board: Point) -> Result<Point> {
         let [mut x, mut y] = [
             f64::from(board[0]) - f64::from(self.at[0]),
@@ -1524,6 +1549,7 @@ pub(crate) fn edit_with_report(
                             b,
                             diameter,
                             drill,
+                            drill_offset: pad.drill_offset.map(point).transpose()?,
                             shape,
                             slot: pad
                                 .slot
@@ -1533,6 +1559,7 @@ pub(crate) fn edit_with_report(
                             apertures,
                         };
                         spec.validate_slot()?;
+                        spec.validate_drill_offset()?;
                         Ok((pin, spec))
                     })
                     .collect::<Result<_>>()?;
@@ -1681,6 +1708,7 @@ pub(crate) fn edit_with_report(
                                 b: pad.b,
                                 diameter: pad.diameter,
                                 drill: pad.drill,
+                                drill_offset: pad.drill_offset,
                                 slot: pad.slot,
                                 shape: pad.shape,
                                 aperture_defaults: pad.apertures,
@@ -1734,6 +1762,10 @@ pub(crate) fn edit_with_report(
                             b: transform.checked_point(p.b)?,
                             diameter: p.diameter,
                             drill: p.drill,
+                            drill_offset: p
+                                .drill_offset
+                                .map(|offset| transform.checked_offset(offset))
+                                .transpose()?,
                             slot: p
                                 .slot
                                 .map(|mut slot| -> Result<_> {
