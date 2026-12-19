@@ -700,17 +700,97 @@ impl Board {
     }
 }
 
-pub(crate) fn placed_point([mut x, y]: Point, at: Point, rotation: i16, side: Side) -> Point {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ComponentTransform {
+    at: Point,
+    rotation: i16,
+    side: Side,
+}
+
+impl ComponentTransform {
+    pub(crate) fn new(at: Point, rotation: i16, side: Side) -> Result<Self> {
+        if ![0, 90, 180, 270].contains(&rotation) {
+            return Err("rotation must be 0, 90, 180 or 270 degrees".into());
+        }
+        Ok(Self::from_parts(at, rotation, side))
+    }
+
+    pub(crate) fn from_parts(at: Point, rotation: i16, side: Side) -> Self {
+        Self { at, rotation, side }
+    }
+
+    pub(crate) fn from_component(component: &Component) -> Self {
+        Self::from_parts(component.at, component.rotation, component.side)
+    }
+
+    pub(crate) fn side(self) -> Side {
+        self.side
+    }
+
+    pub(crate) fn point(self, local: Point) -> Point {
+        placed_point(local, self.at, self.rotation, self.side)
+    }
+
+    pub(crate) fn checked_point(self, local: Point) -> Result<Point> {
+        let [x, y] = placed_offset(local, self.rotation, self.side);
+        let x = i64::from(self.at[0]) + x;
+        let y = i64::from(self.at[1]) + y;
+        let convert = |value| {
+            i32::try_from(value).map_err(|_| "placed component coordinate outside native range")
+        };
+        Ok([convert(x)?, convert(y)?])
+    }
+
+    pub(crate) fn local_point(self, board: Point) -> Result<Point> {
+        let [dx, dy] = [
+            i64::from(board[0]) - i64::from(self.at[0]),
+            i64::from(board[1]) - i64::from(self.at[1]),
+        ];
+        let [mut x, y] = match self.rotation {
+            90 => [dy, -dx],
+            180 => [-dx, -dy],
+            270 => [-dy, dx],
+            _ => [dx, dy],
+        };
+        if self.side == Side::Bottom {
+            x = -x;
+        }
+        let convert = |value| {
+            i32::try_from(value).map_err(|_| "component-local coordinate outside native range")
+        };
+        Ok([convert(x)?, convert(y)?])
+    }
+
+    pub(crate) fn placed_angle(self, local: i32) -> i32 {
+        crate::pad_geometry::placed_angle(local, self.rotation, self.side)
+    }
+
+    pub(crate) fn local_angle(self, placed: i32) -> i32 {
+        crate::pad_geometry::placed_angle(
+            (placed - i32::from(self.rotation) * 1000).rem_euclid(360_000),
+            0,
+            self.side,
+        )
+    }
+}
+
+fn placed_offset(local: Point, rotation: i16, side: Side) -> [i64; 2] {
+    let mut x = i64::from(local[0]);
+    let y = i64::from(local[1]);
     if side == Side::Bottom {
         x = -x;
     }
-    let [x, y] = match rotation {
+    match rotation {
         90 => [-y, x],
         180 => [-x, -y],
         270 => [y, -x],
         _ => [x, y],
-    };
-    [at[0] + x, at[1] + y]
+    }
+}
+
+pub(crate) fn placed_point(local: Point, at: Point, rotation: i16, side: Side) -> Point {
+    let [x, y] = placed_offset(local, rotation, side);
+    [(i64::from(at[0]) + x) as i32, (i64::from(at[1]) + y) as i32]
 }
 
 pub fn edit(
@@ -970,42 +1050,34 @@ pub(crate) fn edit_with_report(
             side,
         } => {
             let at = point(at)?;
-            if ![0, 90, 180, 270].contains(&rotation) {
-                return Err("rotation must be 0, 90, 180 or 270 degrees".into());
-            }
+            let transform = ComponentTransform::new(at, rotation, side)?;
             if board.unplaced.get(&id).is_some_and(|saved| {
                 saved.part != part || saved.library_revision != library_revision
             }) {
                 return Err(format!("placement footprint differs from component {id}").into());
             }
             let footprint = board.footprint(&part, library_revision, catalog)?;
-            let transform = |local| placed_point(local, at, rotation, side);
             let pads = footprint
                 .pads
                 .into_iter()
                 .map(|(pin, p)| {
-                    (
+                    Ok((
                         pin,
                         Pad {
-                            a: transform(p.a),
-                            b: transform(p.b),
+                            a: transform.checked_point(p.a)?,
+                            b: transform.checked_point(p.b)?,
                             diameter: p.diameter,
                             drill: p.drill,
-                            slot: p.slot.map(|mut slot| {
-                                slot.center = transform(slot.center);
-                                slot.rotation_mdeg = crate::pad_geometry::placed_angle(
-                                    slot.rotation_mdeg,
-                                    rotation,
-                                    side,
-                                );
-                                slot
-                            }),
+                            slot: p
+                                .slot
+                                .map(|mut slot| -> Result<_> {
+                                    slot.center = transform.checked_point(slot.center)?;
+                                    slot.rotation_mdeg = transform.placed_angle(slot.rotation_mdeg);
+                                    Ok(slot)
+                                })
+                                .transpose()?,
                             shape: p.shape.map(|mut shape| {
-                                shape.rotation_mdeg = crate::pad_geometry::placed_angle(
-                                    shape.rotation_mdeg,
-                                    rotation,
-                                    side,
-                                );
+                                shape.rotation_mdeg = transform.placed_angle(shape.rotation_mdeg);
                                 shape
                             }),
                             aperture_defaults: p.apertures,
@@ -1016,9 +1088,50 @@ pub(crate) fn edit_with_report(
                                 side
                             },
                         },
-                    )
+                    ))
                 })
-                .collect();
+                .collect::<Result<BTreeMap<_, _>>>()?;
+            let holes = footprint
+                .geometry
+                .holes
+                .into_iter()
+                .enumerate()
+                .map(|(index, hole)| {
+                    let at = transform.checked_point(hole.at)?;
+                    let hole = MechanicalHole {
+                        at,
+                        diameter: hole.diameter,
+                        slot: hole.slot.map(|mut slot| {
+                            slot.center = at;
+                            slot.rotation_mdeg = transform.placed_angle(slot.rotation_mdeg);
+                            slot
+                        }),
+                    };
+                    hole.validate_slot()?;
+                    Ok((format!("{id}.hole.{}", index + 1), hole))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let silk = footprint
+                .geometry
+                .silk
+                .into_iter()
+                .enumerate()
+                .map(|(index, line)| {
+                    Ok((
+                        format!("{id}.silk.{}", index + 1),
+                        SilkLine {
+                            a: transform.checked_point(line.a)?,
+                            b: transform.checked_point(line.b)?,
+                            width: line.width,
+                            side: if line.side == Side::Top {
+                                side
+                            } else {
+                                side.other()
+                            },
+                        },
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
             unique(
                 &mut board.components,
                 id.clone(),
@@ -1034,39 +1147,8 @@ pub(crate) fn edit_with_report(
                 },
             )?;
             board.unplaced.remove(&id);
-            for (index, hole) in footprint.geometry.holes.into_iter().enumerate() {
-                board.holes.insert(
-                    format!("{id}.hole.{}", index + 1),
-                    MechanicalHole {
-                        at: transform(hole.at),
-                        diameter: hole.diameter,
-                        slot: hole.slot.map(|mut slot| {
-                            slot.center = transform(slot.center);
-                            slot.rotation_mdeg = crate::pad_geometry::placed_angle(
-                                slot.rotation_mdeg,
-                                rotation,
-                                side,
-                            );
-                            slot
-                        }),
-                    },
-                );
-            }
-            for (index, line) in footprint.geometry.silk.into_iter().enumerate() {
-                board.silk.insert(
-                    format!("{id}.silk.{}", index + 1),
-                    SilkLine {
-                        a: transform(line.a),
-                        b: transform(line.b),
-                        width: line.width,
-                        side: if line.side == Side::Top {
-                            side
-                        } else {
-                            side.other()
-                        },
-                    },
-                );
-            }
+            board.holes.extend(holes);
+            board.silk.extend(silk);
         }
         Edit::Connect { net, pads } => {
             id(&net)?;

@@ -2,7 +2,7 @@ mod check;
 mod font;
 mod references;
 
-use crate::model::{Board, Point, Result, Side, SilkLine, id, placed_point, point, size};
+use crate::model::{Board, ComponentTransform, Point, Result, Side, SilkLine, id, point, size};
 pub(crate) use check::issues;
 pub(crate) use references::{ReferenceReport, generate};
 
@@ -143,19 +143,14 @@ impl Text {
             Align::Right => extent,
         };
         let mut strokes = Vec::new();
+        let transform = ComponentTransform::from_parts(self.at, self.rotation, self.side);
         for (i, byte) in self.text.bytes().enumerate() {
             // Project files written by older or external tools may bypass edit validation.
             if !(b' '..=b'~').contains(&byte) {
                 continue;
             }
-            let position = |[x, y]: Point| {
-                placed_point(
-                    [scale(i as i32 * 6 + x) - anchor, scale(y)],
-                    self.at,
-                    self.rotation,
-                    self.side,
-                )
-            };
+            let position =
+                |[x, y]: Point| transform.point([scale(i as i32 * 6 + x) - anchor, scale(y)]);
             for mut path in font::paths(byte) {
                 let Some(start) = path.next() else { continue };
                 let mut a = position(start);

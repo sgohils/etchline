@@ -1,6 +1,6 @@
 use super::{Frame, Scene, metres, rectangle, volume};
 use crate::library::Catalog;
-use crate::model::{Board, Component, Result, Side, placed_point};
+use crate::model::{Board, Component, ComponentTransform, Result, Side};
 use crate::parts;
 
 pub(super) fn add(
@@ -50,17 +50,13 @@ pub(super) fn add(
         let height = metres(f64::from(body.height));
         let [x, z] = body.profile.min.map(f64::from);
         let [right, far] = body.profile.max.map(f64::from);
+        let placement = ComponentTransform::from_component(component);
         let transform = |points: Vec<[f64; 2]>| {
             points
                 .into_iter()
                 .map(|[x, z]| {
                     frame
-                        .position(placed_point(
-                            [x as i32, z as i32],
-                            component.at,
-                            component.rotation,
-                            component.side,
-                        ))
+                        .position(placement.point([x as i32, z as i32]))
                         .map(metres)
                 })
                 .collect()
@@ -117,12 +113,7 @@ fn model_vertex(
     surface: f64,
 ) -> [f32; 3] {
     let [x, z] = frame
-        .position(placed_point(
-            [x, y],
-            component.at,
-            component.rotation,
-            component.side,
-        ))
+        .position(ComponentTransform::from_component(component).point([x, y]))
         .map(metres);
     let above = surface + metres(f64::from(height));
     let y = if component.side == Side::Top {

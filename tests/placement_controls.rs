@@ -15,6 +15,8 @@ mod report;
 #[path = "controls/sensor.rs"]
 mod sensor;
 
+use etchline::model::{Board, Edit, MechanicalHole, Side, SilkLine, edit};
+use etchline::parts;
 use etchline::project::Project;
 use serde_json::{Value, json};
 use std::fs;
@@ -293,4 +295,89 @@ fn quarter_turn_rotation_cycle_preserves_snapshot_geometry() {
         );
         session.close();
     }
+}
+
+#[test]
+fn placement_coordinate_checks_reject_edits_atomically() {
+    let mut board = Board::default();
+    let footprint: Edit = serde_json::from_value(json!({
+        "op":"footprint","id":"edge","revision":1,
+        "description":"edge coordinate control","source":"Etchline control verification",
+        "pads":{"A":{"at":[0,0],"diameter":1}}
+    }))
+    .unwrap();
+    edit(&mut board, footprint, parts::get).unwrap();
+    let saved = board.custom.get_mut("edge").unwrap().get_mut(&1).unwrap();
+    saved.geometry.holes.push(MechanicalHole {
+        at: [i32::MAX, 0],
+        diameter: 1000,
+        slot: None,
+    });
+    saved.geometry.silk.push(SilkLine {
+        a: [0, 0],
+        b: [1, 0],
+        width: 200,
+        side: Side::Top,
+    });
+    let before = board.clone();
+    let invalid: Edit = serde_json::from_value(json!({
+        "op":"place","id":"E","part":"edge","library_revision":1,
+        "at":[200,10],"rotation":0,"side":"top"
+    }))
+    .unwrap();
+    let error = edit(&mut board, invalid, parts::get)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("outside"), "{error}");
+    assert_eq!(board, before);
+
+    let saved = board.custom.get_mut("edge").unwrap().get_mut(&1).unwrap();
+    saved.geometry.holes.clear();
+    saved.geometry.silk.clear();
+    let valid: Edit = serde_json::from_value(json!({
+        "op":"place","id":"E","part":"edge","library_revision":1,
+        "at":[200,10],"rotation":0,"side":"top"
+    }))
+    .unwrap();
+    edit(&mut board, valid, parts::get).unwrap();
+    assert_eq!(board.components["E"].pads["A"].a, [200_000, 10_000]);
+}
+
+#[test]
+fn move_coordinate_checks_reject_boundary_without_saving() {
+    let demo = Demo::new("checked-move", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, shaped_footprint_edits());
+    let boundary = apply(
+        &mut session,
+        1,
+        json!([move_edit(movement("C", [199.0, 12.0], 0, "top"))]),
+    );
+    assert_eq!(boundary["revision"], 2);
+    assert_eq!(
+        demo.read().board(2).unwrap().pad("C.A").unwrap().a,
+        [200_000, 12_000]
+    );
+    let beyond_pad_range = apply(
+        &mut session,
+        2,
+        json!([move_edit(movement("C", [199.001, 12.0], 0, "top"))]),
+    );
+    assert_eq!(beyond_pad_range["revision"], 3);
+    assert_eq!(
+        demo.read().board(3).unwrap().pad("C.A").unwrap().a,
+        [200_001, 12_000]
+    );
+    let before = demo.bytes();
+    let rejection = fail(
+        &mut session,
+        3,
+        json!([move_edit(movement("C", [200.001, 12.0], 0, "top"))]),
+    );
+    assert!(
+        rejection["message"].as_str().unwrap().contains("outside"),
+        "{rejection}"
+    );
+    assert_eq!(demo.bytes(), before);
+    session.close();
 }

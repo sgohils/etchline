@@ -1,6 +1,6 @@
 use crate::copper_lock::DetachedPad;
 use crate::geometry::Issue;
-use crate::model::{Board, Component, Point, Rect, Result, Side, placed_point, point};
+use crate::model::{Board, Component, ComponentTransform, Point, Rect, Result, Side, point};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,71 +37,52 @@ pub(crate) fn candidate(
     let at = point(movement.at)?;
     let rotation = movement.rotation;
     let side = movement.side;
-    if ![0, 90, 180, 270].contains(&rotation) {
-        return Err("rotation must be 0, 90, 180 or 270 degrees".into());
-    }
+    let from = ComponentTransform::new(old.at, old.rotation, old.side)?;
+    let to = ComponentTransform::new(at, rotation, side)?;
     let mut after = board.clone();
     let component = after
         .components
         .get_mut(&movement.id)
         .expect("component cloned");
-    let transform = |p: Point| {
-        let delta = [p[0] - old.at[0], p[1] - old.at[1]];
-        let mut local = placed_point(delta, [0, 0], (360 - old.rotation) % 360, Side::Top);
-        if old.side == Side::Bottom {
-            local[0] = -local[0];
+    let transform = |p: Point| to.checked_point(from.local_point(p)?);
+    let transform_side = |item: Side| {
+        if from.side() == side {
+            item
+        } else {
+            item.other()
         }
-        placed_point(local, at, rotation, side)
     };
-    let transform_side = |item: Side| if old.side == side { item } else { item.other() };
     component.at = at;
     component.rotation = rotation;
     component.side = side;
     for pad in component.pads.values_mut() {
-        pad.a = transform(pad.a);
-        pad.b = transform(pad.b);
+        pad.a = transform(pad.a)?;
+        pad.b = transform(pad.b)?;
         pad.side = transform_side(pad.side);
         if let Some(slot) = &mut pad.slot {
-            slot.center = transform(slot.center);
-            slot.rotation_mdeg = crate::pad_geometry::moved_angle(
-                slot.rotation_mdeg,
-                old.rotation,
-                old.side,
-                rotation,
-                side,
-            );
+            slot.center = transform(slot.center)?;
+            slot.rotation_mdeg = to.placed_angle(from.local_angle(slot.rotation_mdeg));
         }
         if let Some(shape) = &mut pad.shape {
-            shape.rotation_mdeg = crate::pad_geometry::moved_angle(
-                shape.rotation_mdeg,
-                old.rotation,
-                old.side,
-                rotation,
-                side,
-            );
+            shape.rotation_mdeg = to.placed_angle(from.local_angle(shape.rotation_mdeg));
         }
     }
     let hole_prefix = format!("{}.hole.", movement.id);
     for (id, hole) in &mut after.holes {
         if id.starts_with(&hole_prefix) {
-            hole.at = transform(hole.at);
+            hole.at = transform(hole.at)?;
             if let Some(slot) = &mut hole.slot {
                 slot.center = hole.at;
-                slot.rotation_mdeg = crate::pad_geometry::moved_angle(
-                    slot.rotation_mdeg,
-                    old.rotation,
-                    old.side,
-                    rotation,
-                    side,
-                );
+                slot.rotation_mdeg = to.placed_angle(from.local_angle(slot.rotation_mdeg));
+                hole.validate_slot()?;
             }
         }
     }
     let silk_prefix = format!("{}.silk.", movement.id);
     for (id, line) in &mut after.silk {
         if id.starts_with(&silk_prefix) {
-            line.a = transform(line.a);
-            line.b = transform(line.b);
+            line.a = transform(line.a)?;
+            line.b = transform(line.b)?;
             line.side = transform_side(line.side);
         }
     }
@@ -183,6 +164,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
             continue;
         }
         let mut placed = BTreeMap::new();
+        let transform = ComponentTransform::from_component(component);
         for (face, contours) in local {
             let face = if component.side == Side::Top {
                 face
@@ -191,12 +173,7 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
             };
             let contours: Vec<Vec<Point>> = contours
                 .into_iter()
-                .map(|contour| {
-                    contour
-                        .into_iter()
-                        .map(|p| placed_point(p, component.at, component.rotation, component.side))
-                        .collect()
-                })
+                .map(|contour| contour.into_iter().map(|p| transform.point(p)).collect())
                 .collect();
             if let Some(profile) = &boundary {
                 let clearance = profile.with_tessellation_margin(crate::model::EDGE);

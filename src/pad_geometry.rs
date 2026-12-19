@@ -67,15 +67,6 @@ pub(crate) fn placed_angle(angle: i32, rotation: i16, side: Side) -> i32 {
     (angle + i32::from(rotation) * 1000).rem_euclid(360_000)
 }
 
-pub(crate) fn moved_angle(angle: i32, old: i16, old_side: Side, new: i16, new_side: Side) -> i32 {
-    let local = placed_angle(
-        (angle - i32::from(old) * 1000).rem_euclid(360_000),
-        0,
-        old_side,
-    );
-    placed_angle(local, new, new_side)
-}
-
 impl SlotInput {
     pub(crate) fn resolve(self) -> Result<Slot> {
         let slot = Slot {
@@ -169,7 +160,7 @@ pub(crate) fn slot_surrounded(slot: Slot, land: Copper) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::placed_point;
+    use crate::model::ComponentTransform;
 
     #[test]
     fn slots_keep_their_grid_endpoints_through_quarter_turns_and_mirrors() {
@@ -183,13 +174,13 @@ mod tests {
             };
             for side in [Side::Top, Side::Bottom] {
                 for rotation in [0, 90, 180, 270] {
-                    let transform = |p| placed_point(p, at, rotation, side);
+                    let transform = ComponentTransform::from_parts(at, rotation, side);
                     let placed = Slot {
-                        center: transform(slot.center),
-                        rotation_mdeg: placed_angle(rotation_mdeg, rotation, side),
+                        center: transform.point(slot.center),
+                        rotation_mdeg: transform.placed_angle(rotation_mdeg),
                         ..slot
                     };
-                    let mut expected = slot.ends().map(transform);
+                    let mut expected = slot.ends().map(|p| transform.point(p));
                     let mut got = placed.ends();
                     expected.sort_unstable();
                     got.sort_unstable();
