@@ -1228,11 +1228,21 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
 fn kicad_board_preview_reports_unsupported_external_models_through_all_interfaces() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let model_references = [
+        "./missing-model.step",
+        "/absolute/model.step",
+        "${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0805.step",
+        "https://models.example.invalid/part.step",
+    ];
+    let models = model_references
+        .iter()
+        .map(|path| format!("\n    (model \"{path}\" (at (xyz 0 0 0)) (scale (xyz 1 1 1)))"))
+        .collect::<String>();
     let source = dir.asset(
         "model-board.kicad_pcb",
         &original.replacen(
             "(footprint \"Fixture:Resistor\"",
-            "(footprint \"Fixture:Resistor\"\n    (model \"${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0805.step\" (at (xyz 0 0 0)) (scale (xyz 1 1 1)))",
+            &format!("(footprint \"Fixture:Resistor\"{models}"),
             1,
         ),
     );
@@ -1245,7 +1255,15 @@ fn kicad_board_preview_reports_unsupported_external_models_through_all_interface
     assert_eq!(fallback["object"], "R1");
     assert_eq!(fallback["feature"], "external_3d_model");
     assert_eq!(fallback["disposition"], "omitted");
-    assert!(fallback["reason"].as_str().unwrap().contains("R_0805.step"));
+    let fallbacks = expected["preview"]["fallbacks"].as_array().unwrap();
+    for path in model_references {
+        assert!(
+            fallbacks
+                .iter()
+                .any(|fallback| { fallback["reason"].as_str().unwrap().contains(path) }),
+            "missing diagnostic for model reference {path}"
+        );
+    }
 
     let cli_project = dir.0.join("model-cli.etch");
     let cli = Command::new(BIN)
@@ -1285,6 +1303,19 @@ fn kicad_board_preview_reports_unsupported_external_models_through_all_interface
     assert!(!cli_project.exists());
     assert!(!mcp_project.exists());
     session.close();
+
+    engine
+        .call("import", asset(0, "kicad_pcb", &source, false))
+        .unwrap();
+    with_project(&dir.project(), false, |project| {
+        let board = project.board(1)?;
+        assert!(board.components.len() >= 2);
+        assert_eq!(board.tracks.len(), 2);
+        assert_eq!(board.vias.len(), 1);
+        assert!(board.components.contains_key("R1"));
+        Ok(())
+    })
+    .unwrap();
 }
 
 #[test]
