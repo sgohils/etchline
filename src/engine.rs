@@ -820,11 +820,12 @@ impl Engine {
         let courtyards = placement::courtyards(&after);
         let before_ratsnest = crate::ratsnest::Ratsnest::new(board);
         let after_ratsnest = crate::ratsnest::Ratsnest::new(&after);
-        if let Some(pour) = &board.pour
-            && board.nets.contains_key(&pour.net)
-            && before_ratsnest.net(&pour.net).groups != after_ratsnest.net(&pour.net).groups
-        {
-            affected.insert(pour.net.clone());
+        for pour in board.pour.iter().chain(board.pours.values()) {
+            if board.nets.contains_key(&pour.net)
+                && before_ratsnest.net(&pour.net).groups != after_ratsnest.net(&pour.net).groups
+            {
+                affected.insert(pour.net.clone());
+            }
         }
         let before = affected
             .iter()

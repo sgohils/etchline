@@ -29,7 +29,9 @@ fn layer(board: &Board, name: &str) -> Result<CopperLayer> {
 fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeMap<String, Mark>> {
     let at = |point| frame.position(point).map(mm);
     let mut marks = BTreeMap::new();
-    for item in geometry::items(board)
+    let items = geometry::items(board);
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+    for item in items
         .into_iter()
         .filter(|item| item.id.contains('/') && item.copper.layers.includes(selected))
     {
@@ -65,20 +67,23 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
             },
         );
     }
-    if let Some(config) = board.pour.as_ref()
-        && matches!(
+    for config in board.pour.iter().chain(board.pours.values()) {
+        if !matches!(
             (config.layer, selected),
             (Side::Top, CopperLayer::Top) | (Side::Bottom, CopperLayer::Bottom)
-        )
-        && let Some(fill) = crate::pour::fill(board)
-    {
+        ) {
+            continue;
+        }
+        let Some(fill) = fills.on_layer(config.layer) else {
+            continue;
+        };
         for (index, region) in fill.regions.iter().enumerate() {
             let mut d = String::new();
             for contour in &region.contours_um {
                 contour_path(&mut d, contour, at)?;
             }
             marks.insert(
-                format!("pour/region/{index}"),
+                format!("pour/{}/{index}", config.id.as_deref().unwrap_or("region")),
                 Mark {
                     net: Some(config.net.clone()),
                     svg: format!(

@@ -324,7 +324,12 @@ fn matches_filled_geometry(native: &[Paths], gerber: &Paths, exhaustive: bool) {
 }
 
 fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
-    let config = board.pour.as_ref().unwrap();
+    let config = board
+        .pour
+        .iter()
+        .chain(board.pours.values())
+        .find(|pour| pour.layer == side)
+        .unwrap();
     let items = geometry::items(board);
     let mut explicit = Vec::new();
     let boundaries: Vec<_> = gerber
@@ -473,9 +478,9 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
     assert_eq!(applied["pour"]["failure"], Value::Null, "{applied}");
 
     let (mcp_archive, gerber, _, board) = preview_and_fab(&mut session, 1, Side::Top, true);
-    let pour = board.pour.as_ref().unwrap();
-    assert_eq!(pour.id.as_deref(), Some("ground-plane"));
-    assert!(pour.polygon.is_some());
+    let polygon_pour = &board.pours["ground-plane"];
+    assert_eq!(polygon_pour.id.as_deref(), Some("ground-plane"));
+    assert!(polygon_pour.polygon.is_some());
     assert!(gerber_at(&gerber.regions, 5000.0, 5000.5));
     assert!(!gerber_at(&gerber.regions, 10000.0, 10000.5));
 
@@ -543,6 +548,137 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
         .read_to_end(&mut mcp_copper)
         .unwrap();
     assert_eq!(zip(&cli_export)["copper-top.gbr"], mcp_copper);
+
+    let legacy_project = run.dir.join("legacy-named-pour.etch");
+    let legacy_edits = run.dir.join("legacy-named-pour-edits.json");
+    fs::write(&legacy_edits, serde_json::to_vec(&edits).unwrap()).unwrap();
+    cli(
+        BIN,
+        "apply",
+        &legacy_project,
+        &["0", legacy_edits.to_str().unwrap()],
+    );
+    let mut saved: Value = serde_json::from_slice(&fs::read(&legacy_project).unwrap()).unwrap();
+    let board = &mut saved["revisions"][1]["board"];
+    board["pour"] = board["pours"]["ground-plane"].take();
+    board.as_object_mut().unwrap().remove("pours");
+    fs::write(&legacy_project, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let migrated = cli(
+        BIN,
+        "inspect",
+        &legacy_project,
+        &[
+            "1",
+            run.dir.join("legacy-migration-artifacts").to_str().unwrap(),
+            "--pour",
+        ],
+    );
+    let report: Value =
+        serde_json::from_slice(&fs::read(migrated["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["pours_um"]["ground-plane"]["net"], "GND");
+}
+
+#[test]
+fn named_pours_resolve_on_separate_layers_and_delete_by_id() {
+    let run = Run::new("multiple-layers");
+    let project = run.dir.join("board.etch");
+    let artifacts = run.dir.join("mcp-artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.extend([
+        json!({"op":"copper_pour","id":"top-ground","net":"GND","layer":"top",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+        json!({"op":"copper_pour","id":"bottom-ground","net":"GND","layer":"bottom",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+    ]);
+    let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1, "{applied}");
+    assert_eq!(applied["pour"]["connected_pads"], 2);
+    let (selection, _) = session.tool("inspect", json!({"revision":1,"view":"pour"}));
+    let details = report(&selection);
+    assert_eq!(details["pours_um"]["top-ground"]["layer"], "top");
+    assert_eq!(details["pours_um"]["bottom-ground"]["layer"], "bottom");
+    assert_eq!(
+        details["fills"]["top-ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        details["fills"]["bottom-ground"]["regions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let baseline = fs::read(&project).unwrap();
+    for edit in [
+        json!({"op":"copper_pour","id":"duplicate-top","net":"GND","layer":"top",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+        json!({"op":"copper_pour","net":"GND","layer":"top",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+    ] {
+        let (rejected, _) = session.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":1,"edits":[edit]}}),
+        );
+        assert_eq!(rejected["isError"], true, "{rejected}");
+        assert_eq!(fs::read(&project).unwrap(), baseline);
+    }
+    let (fabrication, _) = session.tool("export", json!({"revision":1,"format":"fab"}));
+    let mcp_files = zip(&fabrication);
+    let outline = Rect {
+        min: [0, 0],
+        max: [24_000, 16_000],
+    };
+    for (member, side) in [
+        ("copper-top.gbr", Side::Top),
+        ("copper-bottom.gbr", Side::Bottom),
+    ] {
+        let copper = read_gerber(&mcp_files[member], outline, side);
+        assert!(!copper.regions.is_empty(), "{member}");
+    }
+
+    let cli_project = run.dir.join("cli.etch");
+    let edit_path = run.dir.join("named-layer-pours.json");
+    fs::write(&edit_path, serde_json::to_vec(&edits).unwrap()).unwrap();
+    cli(
+        BIN,
+        "apply",
+        &cli_project,
+        &["0", edit_path.to_str().unwrap()],
+    );
+    let cli_fab = cli(
+        BIN,
+        "export",
+        &cli_project,
+        &[
+            "1",
+            run.dir.join("cli-artifacts").to_str().unwrap(),
+            "--fab",
+        ],
+    );
+    let cli_files = zip(&cli_fab);
+    for member in ["copper-top.gbr", "copper-bottom.gbr"] {
+        assert_eq!(cli_files[member], mcp_files[member], "{member}");
+    }
+
+    let (deleted, _) = session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"delete_copper_pour","id":"bottom-ground"}
+        ]}),
+    );
+    assert_eq!(deleted["revision"], 2, "{deleted}");
+    let remaining = session
+        .tool("inspect", json!({"revision":2,"view":"pour"}))
+        .0;
+    let remaining = report(&remaining);
+    assert!(remaining["pours_um"].get("bottom-ground").is_none());
+    assert!(remaining["pours_um"].get("top-ground").is_some());
+    session.close();
 }
 
 fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {

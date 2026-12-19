@@ -505,13 +505,21 @@ pub(crate) fn check_snapshot(
 ) -> Vec<Issue> {
     let connectivity = Connectivity::with_fill(items, fill);
     let mut issues = Vec::new();
+    let failed_pour = fill
+        .and_then(|fill| fill.failing_pour.as_ref())
+        .and_then(|id| board.pours.get(id))
+        .or(board.pour.as_ref());
     if let Some(reason) = fill.and_then(|fill| fill.failure)
-        && let Some(pour) = &board.pour
+        && let Some(pour) = failed_pour
     {
         issues.push(Issue {
             code: "pour_fill_failed",
             net: Some(pour.net.clone()),
-            items: vec!["pour".into()],
+            items: vec![
+                pour.id
+                    .as_ref()
+                    .map_or_else(|| "pour".to_owned(), |id| format!("pour/{id}")),
+            ],
             at_um: None,
             side: Some(pour.layer),
             layer: None,

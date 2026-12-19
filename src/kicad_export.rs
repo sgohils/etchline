@@ -15,7 +15,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
-    if board.pour.is_some() {
+    if board.pour.is_some() || !board.pours.is_empty() {
         return Err("KiCad board export cannot preserve Etchline's copper pour and fill".into());
     }
     if !board.stale_routes.is_empty() {

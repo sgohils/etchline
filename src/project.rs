@@ -139,7 +139,24 @@ impl Project {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        let project: Self = serde_json::from_reader(File::open(path)?)?;
+        let mut project: Self = serde_json::from_reader(File::open(path)?)?;
+        for entry in &mut project.revisions {
+            if entry
+                .board
+                .pour
+                .as_ref()
+                .is_some_and(|pour| pour.id.is_some())
+            {
+                if !entry.board.pours.is_empty() {
+                    return Err("saved project mixes legacy and named copper pour storage".into());
+                }
+                let pour = entry.board.pour.take().expect("checked legacy pour");
+                let id = pour.id.clone().expect("checked named pour");
+                if entry.board.pours.insert(id.clone(), pour).is_some() {
+                    return Err(format!("duplicate migrated copper pour id {id}").into());
+                }
+            }
+        }
         if !matches!(
             project.format,
             TWO_LAYER_FORMAT | MULTILAYER_FORMAT | NATIVE_ARC_TRACK_FORMAT
@@ -207,7 +224,22 @@ impl Project {
                 profile.check_saved(entry.board.outline)?;
             }
             if let Some(pour) = &entry.board.pour {
+                if !entry.board.pours.is_empty() {
+                    return Err("saved project mixes named and legacy copper pours".into());
+                }
                 pour.check_saved(&entry.board)?;
+            }
+            let mut pour_layers = std::collections::BTreeSet::new();
+            for (id, pour) in &entry.board.pours {
+                pour.check_saved(&entry.board)?;
+                if pour.id.as_deref() != Some(id.as_str()) {
+                    return Err(format!("saved copper pour key {id} does not match its id").into());
+                }
+                if !pour_layers.insert(pour.layer) {
+                    return Err(
+                        "saved project has more than one named copper pour per layer".into(),
+                    );
+                }
             }
         }
         Ok(project)

@@ -86,13 +86,31 @@ impl PourEdit {
             spoke_width: self.spoke_width.map(size).transpose()?,
         };
         config.dimensions(board)?;
-        board.pour = Some(config);
+        if let Some(id) = config.id.as_ref() {
+            if board.pour.is_some() {
+                return Err("named and legacy copper pours cannot coexist".into());
+            }
+            if board
+                .pours
+                .iter()
+                .any(|(other_id, other)| other_id != id && other.layer == config.layer)
+            {
+                return Err("only one named copper pour per layer is currently supported".into());
+            }
+            board.pours.insert(id.clone(), config);
+        } else {
+            if !board.pours.is_empty() {
+                return Err("named and legacy copper pours cannot coexist".into());
+            }
+            board.pour = Some(config);
+        }
         Ok(())
     }
 }
 
 impl Pour {
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        board.require_net(&self.net)?;
         if let Some(id) = &self.id {
             crate::model::id(id)?;
         }
@@ -141,7 +159,7 @@ impl Pour {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Region {
     pub contours_um: Shape,
     #[serde(skip)]
@@ -150,19 +168,21 @@ pub struct Region {
     pub(crate) contacts: Vec<usize>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Island {
     pub bounds_um: Rect,
     pub area_um2: f64,
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Fill {
     pub regions: Vec<Region>,
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
     pub thermal_spokes: BTreeMap<String, usize>,
     pub failure: Option<&'static str>,
+    #[serde(skip)]
+    pub(crate) failing_pour: Option<String>,
 }
 
 /// Derived copper fills for one board evaluation. The saved board keeps its
@@ -170,16 +190,33 @@ pub struct Fill {
 /// layer-indexed view that can hold multiple resolved pours.
 #[derive(Debug, Default)]
 pub(crate) struct FillSnapshot {
-    layers: Vec<(Side, Fill)>,
+    layers: Vec<(Option<String>, Side, Fill)>,
+    combined: Option<Fill>,
 }
 
 impl FillSnapshot {
     pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
         let mut snapshot = Self::default();
-        if let Some(config) = board.pour.as_ref()
-            && let Some(fill) = fill_items(board, items)
-        {
-            snapshot.layers.push((config.layer, fill));
+        if let Some(config) = board.pour.as_ref() {
+            snapshot.layers.push((
+                config.id.clone(),
+                config.layer,
+                fill_config_items(board, config, items),
+            ));
+        }
+        for (id, config) in &board.pours {
+            snapshot.layers.push((
+                Some(id.clone()),
+                config.layer,
+                fill_config_items(board, config, items),
+            ));
+        }
+        for (_, _, fill) in &snapshot.layers {
+            if let Some(combined) = snapshot.combined.as_mut() {
+                combined.append(fill.clone());
+            } else {
+                snapshot.combined = Some(fill.clone());
+            }
         }
         snapshot
     }
@@ -187,15 +224,37 @@ impl FillSnapshot {
     pub(crate) fn on_layer(&self, layer: Side) -> Option<&Fill> {
         self.layers
             .iter()
-            .find_map(|(candidate, fill)| (*candidate == layer).then_some(fill))
+            .find_map(|(_, candidate, fill)| (*candidate == layer).then_some(fill))
+    }
+
+    fn named_fills(&self) -> BTreeMap<String, &Fill> {
+        self.layers
+            .iter()
+            .filter_map(|(id, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
+            .collect()
     }
 
     pub(crate) fn primary(&self) -> Option<&Fill> {
-        self.layers.first().map(|(_, fill)| fill)
+        self.combined.as_ref()
     }
 
     fn into_primary(self) -> Option<Fill> {
-        self.layers.into_iter().next().map(|(_, fill)| fill)
+        self.combined
+    }
+}
+
+impl Fill {
+    fn append(&mut self, other: Self) {
+        self.regions.extend(other.regions);
+        self.removed_islands.extend(other.removed_islands);
+        self.connected_pads.extend(other.connected_pads);
+        for (pad, count) in other.thermal_spokes {
+            *self.thermal_spokes.entry(pad).or_default() += count;
+        }
+        if self.failure.is_none() {
+            self.failure = other.failure;
+            self.failing_pour = other.failing_pour;
+        }
     }
 }
 
@@ -363,15 +422,15 @@ fn thermals(
     spokes
 }
 
-pub(crate) fn fill_items(board: &Board, items: &[Item<'_>]) -> Option<Fill> {
-    let config = board.pour.as_ref()?;
+fn fill_config_items(board: &Board, config: &Pour, items: &[Item<'_>]) -> Fill {
     let mut report = Fill::default();
     if let Err(reason) = compute(board, config, items, &mut report) {
         report.failure = Some(reason);
+        report.failing_pour = config.id.clone();
         report.regions.clear();
         report.connected_pads.clear();
     }
-    Some(report)
+    report
 }
 
 pub fn fill(board: &Board) -> Option<Fill> {
@@ -586,14 +645,26 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
     let items = geometry::items(board);
     let snapshot = FillSnapshot::evaluate(board, &items);
     let fill = snapshot.primary();
+    let named_fills = snapshot.named_fills();
     crate::project::publish_atomic(path, |out| {
-        serde_json::to_writer_pretty(
-            out,
-            &json!({"revision":revision,"pour_um":board.pour,"fill":fill}),
-        )?;
+        let mut result =
+            json!({"revision":revision,"pour_um":board.pour,"pours_um":board.pours,"fill":fill});
+        if !named_fills.is_empty() {
+            result["fills"] = json!(named_fills);
+        }
+        serde_json::to_writer_pretty(out, &result)?;
         Ok(())
     })?;
-    Ok(json!({"revision":revision,"report":path,"pour":summary(fill)}))
+    let mut result = json!({"revision":revision,"report":path,"pour":summary(fill)});
+    if !named_fills.is_empty() {
+        result["pours"] = json!(
+            named_fills
+                .iter()
+                .map(|(id, fill)| (id, summary(Some(fill))))
+                .collect::<BTreeMap<_, _>>()
+        );
+    }
+    Ok(result)
 }
 
 pub(crate) fn summary(fill: Option<&Fill>) -> Value {

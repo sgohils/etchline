@@ -188,6 +188,7 @@ pub(super) fn add(
     let only_exposed_lands = board.tracks.is_empty()
         && board.vias.is_empty()
         && board.pour.is_none()
+        && board.pours.is_empty()
         && !crate::apertures::has_mask_settings(board);
     let copper_view = matches!(settings.view, View::Copper);
     let artwork = crate::silk::artwork(board);

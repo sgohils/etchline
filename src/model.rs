@@ -476,6 +476,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour: Option<crate::pour::Pour>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pours: BTreeMap<String, crate::pour::Pour>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk: BTreeMap<String, SilkLine>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub silk_text: BTreeMap<String, crate::silk::Text>,
@@ -748,7 +750,10 @@ pub enum Edit {
         id: String,
     },
     CopperPour(crate::pour::PourEdit),
-    DeleteCopperPour,
+    DeleteCopperPour {
+        #[serde(default)]
+        id: Option<String>,
+    },
     GenerateSchematic,
     RelayoutSchematic,
     DefineSymbol {
@@ -1122,7 +1127,16 @@ pub(crate) fn edit_with_report(
         Edit::DifferentialPair(pair) => pair.put(board)?,
         Edit::DeleteDifferentialPair { id } => crate::pairs::remove(board, &id)?,
         Edit::CopperPour(pour) => pour.put(board)?,
-        Edit::DeleteCopperPour => board.pour = None,
+        Edit::DeleteCopperPour { id: None } => {
+            if board.pour.take().is_none() && !board.pours.is_empty() {
+                return Err("delete_copper_pour requires the named pour id".into());
+            }
+        }
+        Edit::DeleteCopperPour { id: Some(id) } => {
+            if board.pours.remove(&id).is_none() {
+                return Err(format!("unknown copper pour '{id}'").into());
+            }
+        }
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineSymbol { id, name, pins } => crate::schematic::define(board, id, name, pins)?,
         Edit::MoveSymbol { id, at, rotation } => {

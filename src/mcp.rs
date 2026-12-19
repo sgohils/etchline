@@ -176,7 +176,7 @@ fn full_tools() -> Value {
             &["id","nets","spacing_mm","width_mm"]),
         edit("delete_differential_pair",json!({"id":name}), &["id"]),
         copper_pour,
-        edit("delete_copper_pour",json!({}), &[]),
+        edit("delete_copper_pour",json!({"id":name}), &[]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
         edit("define_symbol",json!({"id":name,"name":text,"pins":{"type":"array","items":symbol_pin}}), &["id","name","pins"]),
@@ -461,7 +461,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 "min":[0,0],"max":[38,27],"connection":"thermal","thermal_gap":0.25,"spoke_width":0.25}]},
             "polygon_example":{"revision":3,"edits":[{"op":"copper_pour","id":"ground-plane","net":"GND","layer":"bottom",
                 "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}]},
-            "edit":"Set bounds or a named polygon to replace the single pour. Solid connections omit thermal dimensions. Use delete_copper_pour to remove it.",
+            "edit":"Set bounds or a named polygon to replace a pour. Add named pours on separate layers. Solid connections omit thermal dimensions. Use delete_copper_pour with id for named pours.",
             "routing":"Routing works on explicit copper first. The pour is recalculated from the resulting revision. Review final connectivity using inspect.",
             "units":"Native top-view mm. The fill report contains contours in micrometers."
         }),
