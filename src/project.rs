@@ -7,6 +7,9 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+const TWO_LAYER_FORMAT: u32 = 1;
+const MULTILAYER_FORMAT: u32 = 2;
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
     parent: Option<u64>,
@@ -24,7 +27,7 @@ pub struct Project {
 impl Default for Project {
     fn default() -> Self {
         Self {
-            format: 1,
+            format: TWO_LAYER_FORMAT,
             head: 0,
             revisions: vec![Revision {
                 parent: None,
@@ -75,6 +78,9 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
+        if !board.inner_copper_layers.is_empty() {
+            self.format = MULTILAYER_FORMAT;
+        }
         self.head = self.revisions.len() as u64;
         self.revisions.push(Revision { parent, board });
     }
@@ -111,12 +117,20 @@ impl Project {
         selected.head = revision;
         selected.revisions.truncate(revision as usize + 1);
         selected.checkpoints.retain(|_, saved| *saved <= revision);
+        if selected.format == MULTILAYER_FORMAT
+            && selected
+                .revisions
+                .iter()
+                .all(|entry| entry.board.inner_copper_layers.is_empty())
+        {
+            selected.format = TWO_LAYER_FORMAT;
+        }
         Ok(selected)
     }
 
     fn read(path: &Path) -> Result<Self> {
         let project: Self = serde_json::from_reader(File::open(path)?)?;
-        if project.format != 1
+        if !matches!(project.format, TWO_LAYER_FORMAT | MULTILAYER_FORMAT)
             || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -131,9 +145,15 @@ impl Project {
             return Err("invalid or unsupported Etchline project".into());
         }
         for entry in &project.revisions {
+            if project.format == TWO_LAYER_FORMAT && !entry.board.inner_copper_layers.is_empty() {
+                return Err(
+                    "configured inner copper layers require Etchline project format 2".into(),
+                );
+            }
             if !BOARD_THICKNESS_UM_RANGE.contains(&entry.board.thickness_um()) {
                 return Err("invalid board thickness in saved Etchline project".into());
             }
+            Board::validate_copper_layers(&entry.board.inner_copper_layers)?;
             for hole in entry.board.holes.values() {
                 hole.validate_slot()?;
             }

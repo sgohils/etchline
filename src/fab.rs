@@ -76,6 +76,11 @@ impl Bundle {
 
     pub fn build_with_options(snapshot: Snapshot<'_>, options: Options<'_>) -> Result<Self> {
         let Snapshot { revision, board } = snapshot;
+        if !board.inner_copper_layers.is_empty() {
+            return Err(
+                "fabrication export does not support configured inner copper layers".into(),
+            );
+        }
         let variant = assembly::Variant::select(board, options.variant)?;
         let stencil = options
             .stencil

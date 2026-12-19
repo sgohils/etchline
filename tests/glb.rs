@@ -299,3 +299,93 @@ fn independent_gltf_reader_checks_board_holes_copper_and_side_orientation() {
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn revisioned_copper_stack_preserves_order_and_guards_unmapped_fabrication() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-copper-stack-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+    );
+    let layer_names = [
+        "plane-gnd",
+        "signal-a",
+        "plane-power",
+        "signal-b",
+        "return",
+        "signal-c",
+    ];
+    for (revision, count) in [(1, 0), (2, 2), (3, 4), (4, 6)] {
+        let inner = &layer_names[..count];
+        let (applied, _) = session.tool(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"set_copper_layers","inner":inner}
+            ]}),
+        );
+        assert_eq!(applied["revision"], revision + 1);
+        let expected: Vec<_> = std::iter::once("top")
+            .chain(inner.iter().copied())
+            .chain(std::iter::once("bottom"))
+            .collect();
+        let (report, _) =
+            session.tool("inspect", json!({"view":"stackup","revision":revision + 1}));
+        assert_eq!(report["copper_layers"], json!(expected));
+        assert_eq!(report["thickness_um"], 1600);
+    }
+    let legacy = Command::new(bin)
+        .arg("inspect")
+        .arg(&project)
+        .args(["1", "--stackup"])
+        .output()
+        .unwrap();
+    assert!(
+        legacy.status.success(),
+        "{}",
+        String::from_utf8_lossy(&legacy.stderr)
+    );
+    let legacy: Value = serde_json::from_slice(&legacy.stdout).unwrap();
+    assert_eq!(legacy["copper_layers"], json!(["top", "bottom"]));
+
+    let baseline = std::fs::read(&project).unwrap();
+    let saved: Value = serde_json::from_slice(&baseline).unwrap();
+    assert_eq!(saved["format"], 2);
+    let (legacy_export, _) = session.tool("export", json!({"revision":1}));
+    let legacy: Value =
+        serde_json::from_slice(&std::fs::read(legacy_export["native"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(legacy["format"], 1);
+    for inner in [
+        vec!["first", "TOP"],
+        vec!["plane", "Plane"],
+        vec!["invalid name"],
+    ] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{
+                "revision":5,"edits":[{"op":"set_board_thickness","thickness_mm":2.0},
+                {"op":"set_copper_layers","inner":inner}]
+            }}),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert_eq!(std::fs::read(&project).unwrap(), baseline);
+    }
+    for format in ["fab", "kicad_pcb"] {
+        let (reply, _) = session.request(
+            "tools/call",
+            json!({"name":"export","arguments":{
+                "revision":5,"format":format
+            }}),
+        );
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(reply.to_string().contains("inner copper layers"), "{reply}");
+        session.tool("export", json!({"revision":1,"format":format}));
+    }
+    session.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}

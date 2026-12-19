@@ -24,9 +24,11 @@ All three formats use a right-handed desktop mesh frame. +X points to the right 
 
 Projects without an explicit thickness use a 1.6 mm substrate. Copper is modeled at 35 µm per face. The substrate can have a concave polygonal profile, tessellated native outer arcs, polygonal cutouts, circular holes, and straight plated and non-plated slots. Circular bores and slot caps use 32 segments per full circle. Assembled exports use the same rectangular and rounded-rectangular pad contours as Gerber and SVG. The writers reject a degenerate, open, or inconsistently wound substrate. Etchline reports draft drills that overlap or meet another accepted opening or the board edge. Assembled exports contain separate, potentially touching or overlapping solids. For workflows that require one watertight printable part, export the substrate with `--board-only`. Geometry detail and component model coverage match the [engineering GLB export](visual-exports.md#glb-scene). Use the [product scene](visual-exports.md#product-scenes-and-copper-inspection) for cosmetic geometry and render materials.
 
-## Board thickness
+## Board stackup
 
 Save a batch such as `[{"op":"set_board_thickness","thickness_mm":2.4}]` and apply it with `etchline apply PROJECT REVISION BATCH.json`. MCP accepts the same edit array with the expected `revision`. Thickness must be between 0.1 and 10 mm at micrometer precision. Use `inspect PROJECT --stackup` or MCP `inspect` with `{"view":"stackup"}` to read the selected revision's thickness and copper layers. The edit changes substrate thickness. Existing copper layer definitions continue to apply.
+
+A board starts with two copper layers, `top` and `bottom`. Use `{"op":"set_copper_layers","inner":["plane-gnd","plane-power"]}` in the same apply interface to configure four copper layers. Names must be valid, unique identifiers, with `top` and `bottom` reserved. The inner list is ordered from top to bottom. Use an empty list to restore the two-layer configuration. At this stage copper editing and previews still show only the outer layers. Fabrication and KiCad board export diagnose a configured multilayer board. Projects with multilayer history use format 2 so older Etchline versions reject them. New projects with only two-layer revisions and historical snapshots from before the first multilayer edit keep the original format.
 
 ## Experimental formats
 

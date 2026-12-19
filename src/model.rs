@@ -360,6 +360,8 @@ pub struct Board {
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inner_copper_layers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
     pub keepouts: BTreeMap<String, Keepout>,
@@ -401,6 +403,23 @@ impl Board {
         self.thickness_um.unwrap_or(BOARD_THICKNESS_UM_DEFAULT)
     }
 
+    pub fn copper_layer_names(&self) -> impl Iterator<Item = &str> {
+        std::iter::once("top")
+            .chain(self.inner_copper_layers.iter().map(String::as_str))
+            .chain(std::iter::once("bottom"))
+    }
+
+    pub(crate) fn validate_copper_layers(inner: &[String]) -> Result<()> {
+        let mut names = BTreeSet::from(["top".to_owned(), "bottom".to_owned()]);
+        for name in inner {
+            id(name)?;
+            if !names.insert(name.to_ascii_lowercase()) {
+                return Err(format!("duplicate or reserved copper layer name {name}").into());
+            }
+        }
+        Ok(())
+    }
+
     pub fn pad(&self, endpoint: &str) -> Result<&Pad> {
         let (component, pin) = endpoint.split_once('.').ok_or("use COMPONENT.PIN")?;
         self.components
@@ -437,6 +456,9 @@ pub enum Edit {
     Outline {
         min: [f64; 2],
         max: [f64; 2],
+    },
+    SetCopperLayers {
+        inner: Vec<String>,
     },
     SetBoardThickness {
         thickness_mm: f64,
@@ -845,6 +867,10 @@ pub(crate) fn edit_with_report(
         Edit::Outline { min, max } => {
             board.outline = Some(Rect::from_mm(min, max)?);
             board.profile = None;
+        }
+        Edit::SetCopperLayers { inner } => {
+            Board::validate_copper_layers(&inner)?;
+            board.inner_copper_layers = inner;
         }
         Edit::SetBoardThickness { thickness_mm } => {
             let thickness = um(thickness_mm)?;

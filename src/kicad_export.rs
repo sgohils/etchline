@@ -12,6 +12,9 @@ use std::path::Path;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    if !board.inner_copper_layers.is_empty() {
+        return Err("KiCad export does not support configured inner copper layers".into());
+    }
     if board.pour.is_some() {
         return Err("KiCad board export cannot preserve Etchline's copper pour and fill".into());
     }

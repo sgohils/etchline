@@ -472,7 +472,7 @@ impl Engine {
                         Some(InspectView::Stackup) => {
                             return Ok(
                                 json!({"revision":revision,"thickness_um":board.thickness_um(),
-                                "copper_layers":["top","bottom"]}),
+                                "copper_layers":board.copper_layer_names().collect::<Vec<_>>()}),
                             );
                         }
                         Some(InspectView::Assembly) => {
