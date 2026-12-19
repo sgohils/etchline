@@ -24,6 +24,8 @@ pub struct Rules {
     pub minimum_copper_edge_clearance_um: Option<i32>,
     pub minimum_mask_web_um: Option<i32>,
     pub minimum_copper_web_um: Option<i32>,
+    pub stencil_thickness_um: Option<i32>,
+    pub minimum_paste_area_ratio_milli: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -43,6 +45,10 @@ pub struct RuleOverrides {
     pub minimum_mask_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_copper_web_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stencil_thickness_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_paste_area_ratio_milli: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -55,6 +61,8 @@ pub struct RuleOverridesInput {
     minimum_copper_edge_clearance_mm: Option<f64>,
     minimum_mask_web_mm: Option<f64>,
     minimum_copper_web_mm: Option<f64>,
+    stencil_thickness_mm: Option<f64>,
+    minimum_paste_area_ratio: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -70,6 +78,11 @@ impl RuleOverridesInput {
                 .transpose()?,
             minimum_mask_web_um: self.minimum_mask_web_mm.map(size).transpose()?,
             minimum_copper_web_um: self.minimum_copper_web_mm.map(size).transpose()?,
+            stencil_thickness_um: self.stencil_thickness_mm.map(size).transpose()?,
+            minimum_paste_area_ratio_milli: self
+                .minimum_paste_area_ratio
+                .map(area_ratio_milli)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -85,6 +98,8 @@ impl RuleOverrides {
             && self.minimum_copper_edge_clearance_um.is_none()
             && self.minimum_mask_web_um.is_none()
             && self.minimum_copper_web_um.is_none()
+            && self.stencil_thickness_um.is_none()
+            && self.minimum_paste_area_ratio_milli.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -96,12 +111,19 @@ impl RuleOverrides {
             self.minimum_copper_edge_clearance_um,
             self.minimum_mask_web_um,
             self.minimum_copper_web_um,
+            self.stencil_thickness_um,
+            self.minimum_paste_area_ratio_milli,
         ]
         .into_iter()
         .flatten()
         .any(|value| value <= 0)
         {
             return Err("DFM minimum dimensions must be positive".into());
+        }
+        if self.minimum_paste_area_ratio_milli.is_some() != self.stencil_thickness_um.is_some() {
+            return Err(
+                "stencil thickness and minimum paste area ratio must be configured together".into(),
+            );
         }
         Ok(())
     }
@@ -126,8 +148,25 @@ impl RuleOverrides {
         if let Some(web) = self.minimum_copper_web_um {
             rules.minimum_copper_web_um = Some(web);
         }
+        if let Some(thickness) = self.stencil_thickness_um {
+            rules.stencil_thickness_um = Some(thickness);
+        }
+        if let Some(ratio) = self.minimum_paste_area_ratio_milli {
+            rules.minimum_paste_area_ratio_milli = Some(ratio);
+        }
         rules
     }
+}
+
+fn area_ratio_milli(ratio: f64) -> Result<i32> {
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return Err("minimum paste area ratio must be greater than zero".into());
+    }
+    let scaled = (ratio * 1000.0).round();
+    if scaled > f64::from(i32::MAX) {
+        return Err("minimum paste area ratio is out of range".into());
+    }
+    Ok(scaled as i32)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -329,6 +368,8 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(250),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                stencil_thickness_um: None,
+                minimum_paste_area_ratio_milli: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -338,6 +379,8 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(200),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                stencil_thickness_um: None,
+                minimum_paste_area_ratio_milli: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -347,6 +390,8 @@ impl Preset {
                 minimum_copper_edge_clearance_um: None,
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                stencil_thickness_um: None,
+                minimum_paste_area_ratio_milli: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -356,13 +401,15 @@ impl Preset {
                 minimum_copper_edge_clearance_um: Some(381),
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
+                stencil_thickness_um: None,
+                minimum_paste_area_ratio_milli: None,
             },
         }
     }
 
     pub fn report(self, revision: u64, board: &Board) -> Value {
         let issues = evaluate(board, self);
-        json!({
+        let mut report = json!({
             "revision":revision,
             "preset":self,
             "informational":true,
@@ -376,7 +423,62 @@ impl Preset {
                 "Check selected vendor process, stackup, board thickness, and order options before fabrication.",
                 "This report does not certify manufacturability."
             ]
-        })
+        });
+        let rules = board.dfm_rules.apply(self.rules());
+        if let (Some(thickness_um), Some(minimum_ratio_milli)) = (
+            rules.stencil_thickness_um,
+            rules.minimum_paste_area_ratio_milli,
+        ) {
+            report["stencil_area_ratio"] =
+                stencil_area_ratio_report(board, thickness_um, minimum_ratio_milli);
+        }
+        report
+    }
+}
+
+fn paste_area_ratio_milli(shape: crate::geometry::Copper, thickness_um: i32) -> i32 {
+    let (area, perimeter) = if let Some(land) = shape.land {
+        let [width, height] = land.size.map(f64::from);
+        let radius = f64::from(land.corner_radius);
+        (
+            width * height - (4.0 - std::f64::consts::PI) * radius * radius,
+            2.0 * (width + height - 4.0 * radius) + 2.0 * std::f64::consts::PI * radius,
+        )
+    } else {
+        let dx = f64::from(shape.b[0] - shape.a[0]);
+        let dy = f64::from(shape.b[1] - shape.a[1]);
+        let length = dx.hypot(dy);
+        let radius = shape.radius;
+        (
+            2.0 * radius * length + std::f64::consts::PI * radius * radius,
+            2.0 * length + 2.0 * std::f64::consts::PI * radius,
+        )
+    };
+    (1000.0 * area / (perimeter * f64::from(thickness_um))).round() as i32
+}
+
+fn stencil_area_ratio_report(board: &Board, thickness_um: i32, minimum_ratio_milli: i32) -> Value {
+    match crate::apertures::Stencil::build(board, None) {
+        Ok(stencil) => {
+            let findings: Vec<_> = stencil
+                .layers
+                .iter()
+                .flat_map(|(side, openings)| {
+                    openings.iter().filter_map(move |opening| {
+                        let actual = paste_area_ratio_milli(opening.shape, thickness_um);
+                        (actual < minimum_ratio_milli).then(|| {
+                            json!({"code":"paste_area_ratio","items":[opening.id],"side":side,
+                                "actual_ratio_milli":actual,"minimum_ratio_milli":minimum_ratio_milli})
+                        })
+                    })
+                })
+                .collect();
+            json!({"thickness_um":thickness_um,"minimum_ratio_milli":minimum_ratio_milli,
+                "formula":"aperture_area / (aperture_perimeter * stencil_thickness)",
+                "issue_count":findings.len(),"issues":findings})
+        }
+        Err(error) => json!({"thickness_um":thickness_um,"minimum_ratio_milli":minimum_ratio_milli,
+            "diagnostic":error.to_string(),"issue_count":0,"issues":[]}),
     }
 }
 
@@ -408,16 +510,41 @@ mod tests {
     }
 
     #[test]
+    fn paste_area_ratio_uses_supplied_thickness_and_exact_shape_dimensions() {
+        let circle = crate::geometry::Copper {
+            land: None,
+            a: [0, 0],
+            b: [0, 0],
+            radius: 500.0,
+            layers: crate::geometry::LayerSet::All,
+        };
+        assert_eq!(paste_area_ratio_milli(circle, 1000), 250);
+        let round_rect = crate::geometry::Copper {
+            land: Some(crate::land::Land {
+                size: [1000, 1000],
+                corner_radius: 0,
+                rotation_mdeg: 0,
+            }),
+            ..circle
+        };
+        assert_eq!(paste_area_ratio_milli(round_rect, 1000), 250);
+    }
+
+    #[test]
     fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {
         let rules = serde_json::from_value::<RuleOverridesInput>(json!({
             "minimum_trace_width_mm":0.201,
-            "minimum_copper_edge_clearance_mm":0.3
+            "minimum_copper_edge_clearance_mm":0.3,
+            "stencil_thickness_mm":0.15,
+            "minimum_paste_area_ratio":0.66
         }))
         .unwrap()
         .native()
         .unwrap();
         assert_eq!(rules.minimum_trace_width_um, Some(201));
         assert_eq!(rules.minimum_copper_edge_clearance_um, Some(300));
+        assert_eq!(rules.stencil_thickness_um, Some(150));
+        assert_eq!(rules.minimum_paste_area_ratio_milli, Some(660));
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
                 .unwrap()
@@ -425,6 +552,12 @@ mod tests {
                 .is_err()
         );
         assert!(serde_json::from_value::<RuleOverridesInput>(json!({"unknown":0.2})).is_err());
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(json!({"minimum_paste_area_ratio":0.66}))
+                .unwrap()
+                .native()
+                .is_err()
+        );
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({}))
                 .unwrap()

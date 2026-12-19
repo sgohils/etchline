@@ -43,7 +43,7 @@ fn edits(preset: &str) -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[20,15]},
         {"op":"dfm_preset","preset":preset},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1}}
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0}}
     ])
 }
 
@@ -80,7 +80,7 @@ fn fab_manifest_includes_opt_in_dfm_findings_without_changing_check_status() {
         {"op":"outline","min":[0,0],"max":[10,8]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
         {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25}},
-        {"op":"footprint","id":"LAND","revision":1,"description":"Fab DFM test","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.5}}},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Fab DFM test","source":"Etchline test","assembly":"smd","pads":{"1":{"at":[0,0],"diameter":0.5}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,4],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[6,4],"rotation":0,"side":"top"},
         {"op":"connect","net":"N","pads":["A.1","B.1"]},
@@ -141,6 +141,11 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
             ["type"],
         "number"
     );
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["minimum_paste_area_ratio"]
+            ["exclusiveMinimum"],
+        0
+    );
     let cli_rules_schema = cli(&[
         "inspect",
         mcp_project.to_str().unwrap(),
@@ -158,6 +163,7 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     let mcp_report = session
         .tool("inspect", json!({"revision":1,"view":"dfm"}))
         .0;
+    assert_eq!(mcp_report["stencil_area_ratio"]["thickness_um"], 150);
     assert_eq!(mcp_report["preset"], "jlcpcb_standard");
     assert_eq!(mcp_report["rules_um"]["minimum_trace_width_um"], 250);
     assert_eq!(
@@ -176,6 +182,14 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
         "tools/call",
         json!({"name":"apply","arguments":{"revision":1,"edits":[
             {"op":"dfm_preset","preset":"made_up"}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(fs::read(&mcp_project).unwrap(), before);
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"dfm_rules","rules":{"minimum_paste_area_ratio":0.66}}
         ]}}),
     );
     assert_eq!(rejected["isError"], true);
@@ -215,6 +229,10 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     assert_eq!(inspected["preset"], mcp_report["preset"]);
     assert_eq!(inspected["rules_um"], mcp_report["rules_um"]);
     assert_eq!(inspected["overrides_um"], mcp_report["overrides_um"]);
+    assert_eq!(
+        inspected["stencil_area_ratio"],
+        mcp_report["stencil_area_ratio"]
+    );
 }
 
 #[test]
@@ -223,8 +241,8 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let profile_edits = json!([
         {"op":"outline","min":[0,0],"max":[10,10]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2}},
-        {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.1}}},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":1.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":1.0}},
+        {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","assembly":"smd","pads":{"1":{"at":[0,0],"diameter":0.1}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
         {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[1,0.2],"rotation":0,"side":"top"},
@@ -259,6 +277,15 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let mcp_report = session
         .tool("inspect", json!({"revision":1,"view":"dfm"}))
         .0;
+    assert_eq!(mcp_report["stencil_area_ratio"]["thickness_um"], 150);
+    assert!(
+        mcp_report["stencil_area_ratio"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "paste_area_ratio"
+                && issue["actual_ratio_milli"].as_i64().unwrap() < 1000)
+    );
     session.close();
 
     let cli_project = workspace.path("cli-findings.etch");

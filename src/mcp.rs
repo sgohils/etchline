@@ -151,7 +151,9 @@ fn full_tools() -> Value {
             "minimum_annular_ring_mm":dimension,
             "minimum_copper_edge_clearance_mm":dimension,
             "minimum_mask_web_mm":dimension,
-            "minimum_copper_web_mm":dimension
+            "minimum_copper_web_mm":dimension,
+            "stencil_thickness_mm":dimension,
+            "minimum_paste_area_ratio":{"type":"number","exclusiveMinimum":0}
         }), &[])}), &["rules"]),
         board_profile,
         keepout,
@@ -523,9 +525,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "dfm" => json!({
             "inspect":{"view":"dfm"},
             "select":{"op":"dfm_preset","preset":"jlcpcb_standard"},
-            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2}},
+            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":0.66}},
             "presets":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"],
-            "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. Reports include effective rules and active overrides. They do not certify a design or replace checking the vendor's current requirements."
+            "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. Set stencil_thickness_mm and minimum_paste_area_ratio together to check resolved paste openings using aperture area divided by perimeter times thickness. Reports state these assumptions and do not certify a design or replace checking the vendor's current requirements."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",
