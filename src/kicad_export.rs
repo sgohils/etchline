@@ -47,9 +47,6 @@ fn write_zone(
     board: &Board,
     nets: &BTreeMap<&str, usize>,
 ) -> Result<()> {
-    if !pour.cutouts.is_empty() {
-        return Err(format!("KiCad export cannot preserve copper zone {id} cutouts").into());
-    }
     let net = nets
         .get(pour.net.as_str())
         .ok_or("copper zone net is not declared")?;
@@ -115,11 +112,19 @@ fn write_zone(
             )?;
         }
     }
-    out.push_str(" (polygon (pts");
-    for point in points {
-        write!(out, " (xy {})", coordinates(point))?;
+    let mut contours = vec![points];
+    contours.extend(pour.cutouts.iter().cloned());
+    for mut contour in contours {
+        if contour.first() == contour.last() {
+            contour.pop();
+        }
+        out.push_str(" (polygon (pts");
+        for point in contour {
+            write!(out, " (xy {})", coordinates(point))?;
+        }
+        out.push_str("))");
     }
-    out.push_str(")))\n");
+    out.push_str(")\n");
     Ok(())
 }
 

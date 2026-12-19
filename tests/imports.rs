@@ -1330,7 +1330,7 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|item| item.as_str().unwrap().contains("fill is recalculated"))
+            .any(|item| item.as_str().unwrap().contains("fill and island behavior"))
     );
     let inner_source = source
         .replace(
@@ -1553,6 +1553,84 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn kicad_zone_cutouts_round_trip_as_polygon_pour_holes() {
+    let dir = Workspace::new();
+    let source = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let source = format!(
+        "{}(zone (net 1) (net_name \"GND\") (layer \"F.Cu\")\n\
+            (connect_pads yes (clearance 0.25)) (fill yes)\n\
+            (polygon (pts (xy 1 1) (xy 30 1) (xy 30 22) (xy 1 22)))\n\
+            (polygon (pts (xy 10 10) (xy 12 10) (xy 12 12) (xy 10 12)))))",
+        source.trim_end().strip_suffix(')').unwrap()
+    );
+    let input = dir.asset("zone-with-cutout.kicad_pcb", &source);
+    let project = dir.0.join("zone-with-cutout.etch");
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    let preview = engine
+        .call("import", asset(0, "kicad_pcb", &input, true))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(preview["ready"], true, "{preview}: {report}");
+    let zone = report["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["kind"] == "copper_zone")
+        .unwrap();
+    assert_eq!(zone["cutouts_um"].as_array().unwrap().len(), 1);
+    assert!(
+        report["preview"]["omissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item.as_str().unwrap().contains("island behavior"))
+    );
+
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let exported_path = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let exported_text = fs::read_to_string(exported_path).unwrap();
+    let zone_text = exported_text
+        .split("(zone (net 1) (net_name \"GND\")")
+        .nth(1)
+        .unwrap();
+    assert_eq!(zone_text.matches("(polygon (pts").count(), 2);
+
+    let round_trip_project = dir.0.join("round-trip-cutout.etch");
+    Engine::new(&round_trip_project, None)
+        .call("import", asset(0, "kicad_pcb", exported_path, false))
+        .unwrap();
+    with_project(&project, false, |project| {
+        let source_pour = project.board(1)?.pours.values().next().unwrap();
+        let round_trip_pour = with_project(&round_trip_project, false, |project| {
+            Ok(project.board(1)?.pours.values().next().unwrap().clone())
+        })?;
+        assert_eq!(source_pour.polygon, round_trip_pour.polygon);
+        assert_eq!(source_pour.cutouts, round_trip_pour.cutouts);
+        Ok(())
+    })
+    .unwrap();
+
+    let invalid_source = source.replace(
+        "(xy 10 10) (xy 12 10) (xy 12 12) (xy 10 12)",
+        "(xy 0 10) (xy 2 10) (xy 2 12) (xy 0 12)",
+    );
+    let invalid_input = dir.asset("invalid-zone-cutout.kicad_pcb", &invalid_source);
+    let invalid_project = dir.0.join("invalid-zone-cutout.etch");
+    assert!(
+        Engine::new(&invalid_project, None)
+            .call("import", asset(0, "kicad_pcb", &invalid_input, false))
+            .is_err()
+    );
+    assert!(!invalid_project.exists());
 }
 
 #[test]

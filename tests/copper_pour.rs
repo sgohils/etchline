@@ -525,17 +525,11 @@ fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
     let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
     assert!(svg.contains("data-item=\"pour\""));
     assert!(svg.contains("fill-rule=\"evenodd\""));
-    let (unsupported_kicad, _) = session.request(
+    let (kicad_export, _) = session.request(
         "tools/call",
         json!({"name":"export","arguments":{"revision":1,"format":"kicad_pcb"}}),
     );
-    assert_eq!(unsupported_kicad["isError"], true);
-    assert!(
-        unsupported_kicad["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("cannot preserve copper zone ground-plane cutouts")
-    );
+    assert_ne!(kicad_export["isError"], true, "{kicad_export}");
 
     let before = fs::read(&project).unwrap();
     let (rejected, _) = session.request(

@@ -407,18 +407,44 @@ fn zone(
             layers.push(layer);
         }
     }
-    let contours: Vec<_> = field(node, "polygon")?
+    let contours: Vec<_> = node
+        .list()?
         .iter()
-        .filter(|entry| entry.tag() == Some("pts"))
+        .filter(|entry| entry.tag() == Some("polygon"))
         .collect();
-    let [polygon] = contours.as_slice() else {
-        return Err("KiCad zone requires exactly one explicit polygon contour".into());
-    };
-    let points: Vec<Point> = polygon.list()?[1..]
+    if contours.is_empty() {
+        return Err("KiCad zone requires one or more explicit polygon contours".into());
+    }
+    let contours = contours
         .iter()
-        .map(|entry| point(xy(entry.list()?)?))
-        .collect::<Result<_>>()?;
-    let polygon = crate::model::Polygon::new(points)?;
+        .map(|contour| {
+            let pts = field(contour, "pts")?;
+            let points = pts[1..]
+                .iter()
+                .map(|entry| point(xy(entry.list()?)?))
+                .collect::<Result<Vec<_>>>()?;
+            crate::model::Polygon::new(points)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let polygon = contours[0].clone();
+    let cutouts = if contours.len() > 1 {
+        let close = |mut contour: Vec<Point>| {
+            if contour.first() != contour.last() {
+                contour.push(contour[0]);
+            }
+            contour
+        };
+        crate::profile::Profile::new(
+            close(polygon.points().to_vec()),
+            contours[1..]
+                .iter()
+                .map(|contour| close(contour.points().to_vec()))
+                .collect(),
+        )?
+        .cutouts
+    } else {
+        Vec::new()
+    };
     let bounds = polygon.points().iter().fold(
         Rect {
             min: polygon.points()[0],
@@ -501,7 +527,7 @@ fn zone(
                 },
                 bounds,
                 polygon: Some(polygon.points().to_vec()),
-                cutouts: Vec::new(),
+                cutouts: cutouts.clone(),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
                 connection,
@@ -518,9 +544,9 @@ fn zone(
             crate::geometry::CopperLayer::Top => "Top".to_owned(),
             crate::geometry::CopperLayer::Bottom => "Bottom".to_owned(),
             crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[*index].clone(),
-        }).collect::<Vec<_>>(),"polygon_um":polygon.points()}));
+        }).collect::<Vec<_>>(),"polygon_um":polygon.points(),"cutouts_um":cutouts}));
     preview.omissions.push(format!(
-        "KiCad zone {index} fill is recalculated by Etchline; vendor-specific fill settings are not imported."
+        "KiCad zone {index} fill and island behavior are recalculated by Etchline; vendor-specific fill settings are not imported."
     ));
     Ok(())
 }
