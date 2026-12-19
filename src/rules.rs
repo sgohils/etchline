@@ -91,11 +91,17 @@ impl Board {
     }
 
     pub fn copper_clearance(&self, first: Option<&str>, second: Option<&str>) -> f64 {
-        first
+        let minimum = first
             .into_iter()
             .chain(second)
             .map(|net| f64::from(self.net_rules(net).clearance))
-            .fold(CLEARANCE, f64::max)
+            .fold(CLEARANCE, f64::max);
+        match (first, second) {
+            (Some(first), Some(second)) => self
+                .paired_spacing(first, second)
+                .map_or(minimum, |(_, spacing)| minimum.max(f64::from(spacing))),
+            _ => minimum,
+        }
     }
 
     pub(crate) fn assign_class(&mut self, net: String, class: String) -> Result<()> {
@@ -137,6 +143,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
                     | "drill_clearance"
                     | "hole_copper_clearance"
                     | "differential_pair_max_length"
+                    | "differential_pair_spacing"
                     | "differential_pair_skew"
             )
         })

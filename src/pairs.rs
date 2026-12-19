@@ -89,6 +89,14 @@ pub(crate) fn remove(board: &mut Board, pair_id: &str) -> Result<()> {
 }
 
 impl Board {
+    pub(crate) fn paired_spacing(&self, first: &str, second: &str) -> Option<(&str, i32)> {
+        self.differential_pairs.iter().find_map(|(id, pair)| {
+            ((pair.nets[0] == first && pair.nets[1] == second)
+                || (pair.nets[0] == second && pair.nets[1] == first))
+                .then_some((id.as_str(), pair.spacing_um))
+        })
+    }
+
     pub(crate) fn validate_pairs(&self) -> Result<()> {
         let mut assigned = BTreeSet::new();
         for (name, pair) in &self.differential_pairs {

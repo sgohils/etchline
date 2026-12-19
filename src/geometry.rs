@@ -545,6 +545,7 @@ pub(crate) fn check_snapshot(
 ) -> Vec<Issue> {
     let connectivity = Connectivity::with_fill(items, fill);
     let mut issues = Vec::new();
+    let mut pair_spacing_issues = Vec::new();
     let failed_pour = fill
         .and_then(|fill| fill.failing_pour.as_ref())
         .and_then(|id| board.pours.get(id))
@@ -707,6 +708,26 @@ pub(crate) fn check_snapshot(
                 && copper.near(second.copper, clearance)
             {
                 let gap = copper.gap(second.copper);
+                if let (Some(first_net), Some(second_net)) = (first.net, second.net)
+                    && let Some((pair_id, spacing)) = board.paired_spacing(first_net, second_net)
+                    && gap < f64::from(spacing) - 1e-7
+                {
+                    pair_spacing_issues.push(Issue {
+                        code: "differential_pair_spacing",
+                        net: None,
+                        items: vec![
+                            format!("pair/{pair_id}"),
+                            first.id.clone(),
+                            second.id.clone(),
+                        ],
+                        at_um: None,
+                        side: None,
+                        layer: None,
+                        reason: None,
+                        actual_um: Some(gap.round() as i64),
+                        limit_um: Some(i64::from(spacing)),
+                    });
+                }
                 if gap <= 1e-7 {
                     add("short", None, vec![first.id.clone(), second.id.clone()]);
                 } else if gap < clearance - 1e-7 {
@@ -738,6 +759,7 @@ pub(crate) fn check_snapshot(
     for reference in board.unplaced.keys() {
         add("unplaced_component", None, vec![reference.clone()]);
     }
+    issues.extend(pair_spacing_issues);
     issues.extend(crate::apertures::via_mask_issues(board, items));
     issues.extend(crate::silk::issues(board, artwork));
     issues.extend(crate::placement::courtyards(board).issues);
@@ -750,6 +772,10 @@ pub(crate) fn check_snapshot(
         .collect();
     let mut seen_arc_issues = BTreeSet::new();
     issues.retain(|issue| {
+        if issue.code == "differential_pair_spacing" {
+            return serde_json::to_string(issue)
+                .is_ok_and(|serialized| seen_arc_issues.insert(serialized));
+        }
         if issue.items.iter().any(|item| arc_ids.contains(item)) {
             serde_json::to_string(issue).is_ok_and(|serialized| seen_arc_issues.insert(serialized))
         } else {
