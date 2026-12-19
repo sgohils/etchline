@@ -200,6 +200,7 @@ pub(crate) fn drc_issues(
             std::collections::BTreeMap::new(),
         ];
         let mut detached_tracks = [Vec::new(), Vec::new()];
+        let mut junction_tracks = [BTreeSet::new(), BTreeSet::new()];
         let mut complete = true;
         for (leg, net) in pair.nets.iter().enumerate() {
             let pads = board.resolved_net_endpoints(net);
@@ -217,11 +218,12 @@ pub(crate) fn drc_issues(
                 break;
             }
             let connected_root = *pad_groups.keys().next().expect("one pad group");
-            for (track_id, track) in board
+            let leg_tracks: Vec<_> = board
                 .tracks
                 .iter()
                 .filter(|(_, track)| resolved_names.get(&track.net) == resolved_names.get(net))
-            {
+                .collect();
+            for (track_index, (track_id, track)) in leg_tracks.iter().enumerate() {
                 let item_id = format!("track/{track_id}");
                 if track_items.get(track_id.as_str()).is_some_and(|indices| {
                     indices
@@ -247,6 +249,15 @@ pub(crate) fn drc_issues(
                     *endpoint_degrees[leg]
                         .entry((layer, point))
                         .or_insert(0usize) += 1;
+                    for (other_index, (other_id, other)) in leg_tracks.iter().enumerate() {
+                        if track_index != other_index
+                            && track.layer == other.layer
+                            && track_has_interior_point(other, point)
+                        {
+                            junction_tracks[leg].insert(item_id.clone());
+                            junction_tracks[leg].insert(format!("track/{other_id}"));
+                        }
+                    }
                 }
                 let length = track.arc.as_ref().map_or_else(
                     || f64::from(track.a[0] - track.b[0]).hypot(f64::from(track.a[1] - track.b[1])),
@@ -268,7 +279,8 @@ pub(crate) fn drc_issues(
             .iter()
             .enumerate()
             .filter_map(|(leg, net)| {
-                let branched = endpoint_degrees[leg].values().any(|degree| *degree > 2);
+                let branched = !junction_tracks[leg].is_empty()
+                    || endpoint_degrees[leg].values().any(|degree| *degree > 2);
                 let via_branch = board
                     .vias
                     .values()
@@ -355,4 +367,29 @@ pub(crate) fn drc_issues(
         }
     }
     issues
+}
+
+fn track_has_interior_point(track: &crate::model::Track, point: crate::model::Point) -> bool {
+    if point == track.a || point == track.b {
+        return false;
+    }
+    if let Some(arc) = &track.arc {
+        return crate::profile::circular_arc(track.a, arc.mid, track.b)
+            .is_ok_and(|circle| circle.contains_interior_point(point));
+    }
+    let [ax, ay] = track.a;
+    let [bx, by] = track.b;
+    let [px, py] = point;
+    let ab = [
+        i128::from(bx) - i128::from(ax),
+        i128::from(by) - i128::from(ay),
+    ];
+    let ap = [
+        i128::from(px) - i128::from(ax),
+        i128::from(py) - i128::from(ay),
+    ];
+    let cross = ab[0] * ap[1] - ab[1] * ap[0];
+    let projection = ab[0] * ap[0] + ab[1] * ap[1];
+    let length_squared = ab[0] * ab[0] + ab[1] * ab[1];
+    cross == 0 && projection > 0 && projection < length_squared
 }

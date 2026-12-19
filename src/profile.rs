@@ -424,6 +424,23 @@ pub(crate) struct CircularArc {
     pub sweep: f64,
 }
 
+impl CircularArc {
+    pub(crate) fn contains_interior_point(&self, point: Point) -> bool {
+        let dx = f64::from(point[0]) - self.center[0];
+        let dy = f64::from(point[1]) - self.center[1];
+        if (dx.hypot(dy) - self.radius).abs() > 1e-6 {
+            return false;
+        }
+        let angle = dy.atan2(dx);
+        let distance = if self.sweep > 0.0 {
+            (angle - self.start_angle).rem_euclid(std::f64::consts::TAU)
+        } else {
+            (self.start_angle - angle).rem_euclid(std::f64::consts::TAU)
+        };
+        distance > 1e-9 && distance < self.sweep.abs() - 1e-9
+    }
+}
+
 pub(crate) fn circular_arc(start: Point, mid: Point, end: Point) -> Result<CircularArc> {
     for point in [start, mid, end] {
         if !(-LIMIT..=LIMIT).contains(&point[0]) || !(-LIMIT..=LIMIT).contains(&point[1]) {

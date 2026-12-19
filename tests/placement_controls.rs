@@ -954,6 +954,120 @@ fn differential_pair_detached_track_skips_length_checks() {
 }
 
 #[test]
+fn differential_pair_detects_track_endpoints_inside_lines_and_arcs() {
+    for (name, route, branch) in [
+        (
+            "pair-line-interior-junction",
+            json!([
+                {"op":"track","id":"sig-main","net":"SIGNAL","side":"top",
+                 "from":[6,9],"to":[13,9],"width":0.32},
+                {"op":"via","id":"sig-via","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+                {"op":"track","id":"sig-tail","net":"SIGNAL","side":"bottom",
+                 "from":[13,9],"to":[24,9],"width":0.32}
+            ]),
+            json!({"op":"track","id":"sig-branch","net":"SIGNAL","side":"top",
+                "from":[10,9],"to":[10,12],"width":0.32}),
+        ),
+        (
+            "pair-arc-interior-junction",
+            json!([
+                {"op":"arc_track","id":"sig-main","net":"SIGNAL","side":"top",
+                 "from":[6,9],"mid":[9.5,11],"to":[13,9],"width":0.32},
+                {"op":"via","id":"sig-via","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+                {"op":"track","id":"sig-tail","net":"SIGNAL","side":"bottom",
+                 "from":[13,9],"to":[24,9],"width":0.32}
+            ]),
+            json!({"op":"track","id":"sig-branch","net":"SIGNAL","side":"top",
+                "from":[9.5,11],"to":[9.5,14],"width":0.32}),
+        ),
+    ] {
+        let demo = Demo::new(name, None);
+        let mut session = demo.fixture();
+        apply(
+            &mut session,
+            1,
+            json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+                "spacing_mm":0.2,"width_mm":0.25,"max_length_mm":100,"max_skew_mm":100}]),
+        );
+        let mut copper = route;
+        copper.as_array_mut().unwrap().push(branch);
+        apply(&mut session, 2, copper);
+        let cli_issues =
+            cli_inspect_report(&demo, &json!({"view":"rules","revision":3}))["issues"].clone();
+        let mcp_issues = report::read(
+            session
+                .tool("inspect", json!({"view":"rules","revision":3}))
+                .0,
+        )["issues"]
+            .clone();
+        assert_eq!(cli_issues, mcp_issues);
+        assert!(
+            cli_issues.as_array().unwrap().iter().any(|issue| {
+                issue["code"] == "differential_pair_route_ambiguous"
+                    && issue["reason"] == "branched_track_graph"
+                    && issue["net"] == "SIGNAL"
+                    && issue["items"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("track/sig-main"))
+                    && issue["items"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("track/sig-branch"))
+            }),
+            "{cli_issues}"
+        );
+        assert!(
+            !cli_issues.as_array().unwrap().iter().any(|issue| {
+                issue["code"] == "differential_pair_max_length"
+                    || issue["code"] == "differential_pair_skew"
+            }),
+            "{cli_issues}"
+        );
+        session.close();
+    }
+}
+
+#[test]
+fn differential_pair_nearby_track_endpoint_is_not_an_interior_junction() {
+    let demo = Demo::new("pair-nearby-not-junction", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
+            "spacing_mm":0.2,"width_mm":0.25,"max_length_mm":100,"max_skew_mm":100}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([
+            {"op":"track","id":"sig-main","net":"SIGNAL","side":"top",
+             "from":[6,9],"to":[13,9],"width":0.32},
+            {"op":"via","id":"sig-via","net":"SIGNAL","at":[13,9],"diameter":0.8,"drill":0.4},
+            {"op":"track","id":"sig-tail","net":"SIGNAL","side":"bottom",
+             "from":[13,9],"to":[24,9],"width":0.32},
+            {"op":"track","id":"sig-nearby","net":"SIGNAL","side":"top",
+             "from":[10,10],"to":[10,12],"width":0.32}
+        ]),
+    );
+    let issues = report::read(
+        session
+            .tool("inspect", json!({"view":"rules","revision":3}))
+            .0,
+    )["issues"]
+        .clone();
+    assert!(
+        !issues.as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "differential_pair_route_ambiguous"
+                && issue["reason"] == "branched_track_graph"
+        }),
+        "{issues}"
+    );
+    session.close();
+}
+
+#[test]
 fn differential_pair_length_checks_include_bound_alias_endpoints() {
     let demo = Demo::new("pair-bound-alias-length", None);
     let mut session = demo.fixture();
