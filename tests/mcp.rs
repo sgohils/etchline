@@ -475,3 +475,60 @@ fn separate_cli_processes_recover_and_reject_stale_or_malformed_updates() {
 mod mcp;
 #[path = "support/report.rs"]
 mod report;
+
+#[test]
+fn apply_validation_and_report_failure_preserve_checkpointed_project() {
+    let dir = temporary("apply-contract");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let setup = json!([
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"add_component","id":"R1","part":"R-0805","library_revision":1},
+        {"op":"connect_pins","net":"N","pins":["R1.1"]}
+    ]);
+    session.tool("apply", json!({"revision":0,"edits":setup}));
+    session.tool(
+        "tx",
+        json!({"action":"checkpoint","revision":1,"name":"baseline"}),
+    );
+    let before = std::fs::read(&project).unwrap();
+    for (arguments, code) in [
+        (
+            json!({"revision":0,"edits":"malformed","route":"wrong"}),
+            "stale_revision",
+        ),
+        (json!({"revision":1,"edits":[]}), "invalid_batch"),
+        (
+            json!({"revision":1,"edits":[{"op":"outline","min":[0,0],"max":[30,20]}],"route":"wrong"}),
+            "invalid_route",
+        ),
+    ] {
+        let (reply, _) =
+            session.request("tools/call", json!({"name":"apply","arguments":arguments}));
+        assert_eq!(reply["isError"], true, "{reply}");
+        assert!(reply.to_string().contains(code), "{reply}");
+        assert_eq!(std::fs::read(&project).unwrap(), before);
+        assert!(!artifacts.exists());
+    }
+    std::fs::write(&artifacts, b"blocked").unwrap();
+    let engine = etchline::engine::Engine::new(&project, Some(artifacts.clone()));
+    assert!(
+        engine
+            .call("apply", json!({"revision":1,"route":"route"}))
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    assert_eq!(std::fs::read(&artifacts).unwrap(), b"blocked");
+    std::fs::remove_file(&artifacts).unwrap();
+    let (reply, _) = session.tool("apply", json!({"revision":1,"edits":[setup[0].clone()]}));
+    assert_eq!(reply["revision"], 2);
+    let after: Value = serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    assert_eq!(after["checkpoints"]["baseline"], 1);
+    assert_eq!(
+        after["revisions"][1]["board"],
+        after["revisions"][2]["board"]
+    );
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
