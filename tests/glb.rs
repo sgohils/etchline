@@ -465,3 +465,67 @@ fn inner_layer_tracks_report_real_layer_and_check_its_clearance() {
     session.close();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn through_vias_and_pads_connect_inner_layers_of_a_multilayer_board() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-through-via-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let mut session = mcp::Session::spawn(bin, &project, &directory.join("mcp"), None);
+    session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"footprint","id":"smd-test","revision":1,"description":"Terminal","source":"Test fixture",
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"footprint","id":"pth-test","revision":1,"description":"Terminal","source":"Test fixture",
+            "pads":{"1":{"at":[0,0],"diameter":1.2,"drill":0.6}}},
+        {"op":"place","id":"A","part":"smd-test","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"pth-test","library_revision":1,"at":[16,6],"rotation":0,"side":"bottom"},
+        {"op":"connect","net":"N","pads":["A.1","B.1"]},
+        {"op":"track","id":"entry","net":"N","side":"top","from":[4,6],"to":[8,6],"width":0.2},
+        {"op":"inner_track","id":"bridge","net":"N","layer":"signal","from":[8,6],"to":[16,6],"width":0.2}
+    ]}));
+    let inspect = |session: &mut mcp::Session, revision| {
+        session
+            .tool(
+                "inspect",
+                json!({"revision":revision,"view":"ratsnest","net":"N"}),
+            )
+            .0
+    };
+    assert_eq!(inspect(&mut session, 1)["connections"], 1);
+    let batch = directory.join("via.json");
+    std::fs::write(
+        &batch,
+        br#"[{"op":"via","id":"transition","net":"N","at":[8,6],"diameter":0.6,"drill":0.3}]"#,
+    )
+    .unwrap();
+    let output = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("1")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(inspect(&mut session, 2)["connections"], 0);
+    assert_eq!(inspect(&mut session, 1)["connections"], 1);
+    let copper = session
+        .tool("inspect", json!({"revision":2,"view":"copper"}))
+        .0;
+    let copper: Value =
+        serde_json::from_slice(&std::fs::read(copper["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(copper["objects"].as_array().unwrap().iter().any(|item| {
+        item["id"] == "via/transition"
+            && item["layers"] == json!(["top", "signal", "plane", "bottom"])
+    }));
+    session.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}

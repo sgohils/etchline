@@ -842,6 +842,8 @@ impl Engine {
                 "diameter_um":item.copper.radius * 2.0,"drill_um":item.drill});
                 if let crate::geometry::LayerSet::Single(crate::geometry::CopperLayer::Inner(index)) = item.copper.layers {
                     report["layer"] = json!(board.inner_copper_layers[index]);
+                } else if item.id.starts_with("via/") && !board.inner_copper_layers.is_empty() {
+                    report["layers"] = json!(board.copper_layer_names().collect::<Vec<_>>());
                 }
                 report
             })
