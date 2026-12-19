@@ -123,7 +123,7 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
                 a: pad.a,
                 b: pad.a,
                 radius: f64::from(width) / 2.0,
-                side: None,
+                layers: crate::geometry::LayerSet::All,
             })
         }),
         shape: Copper {
@@ -133,7 +133,7 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
             radius: land.map_or(f64::from(width) / 2.0, |shape| {
                 f64::from(shape.corner_radius)
             }),
-            side: Some(side),
+            layers: crate::geometry::LayerSet::on_face(side),
         },
     }
 }

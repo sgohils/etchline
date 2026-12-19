@@ -407,7 +407,7 @@ fn explicit_kicad_mechanical_pad_keeps_copper_without_a_pin() {
         let items = etchline::geometry::items(board);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].copper.a, [5000, 6000]);
-        assert_eq!(items[0].copper.side, None);
+        assert_eq!(items[0].copper.layers, etchline::geometry::LayerSet::All);
         assert_eq!(items[0].drill, Some(1000));
         assert_eq!(items[0].net, None);
         Ok(())

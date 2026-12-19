@@ -242,7 +242,7 @@ pub(crate) fn save(
         }
         for item in items
             .iter()
-            .filter(|item| item.copper.side.is_none_or(|value| value == side))
+            .filter(|item| item.copper.layers.includes_face(side))
         {
             let c = item.copper;
             let [x, y] = at(c.a);

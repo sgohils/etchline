@@ -153,11 +153,7 @@ pub(super) fn build(
             (Side::Top, top, "top", half, half + COPPER),
             (Side::Bottom, bottom, "bottom", -half - COPPER, -half),
         ] {
-            if item
-                .copper
-                .side
-                .is_none_or(|copper_side| copper_side == side)
-            {
+            if item.copper.layers.includes_face(side) {
                 scene.mesh(
                     &format!("{name}/{}", item.id),
                     material,

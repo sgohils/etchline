@@ -122,7 +122,7 @@ impl Slot {
             a,
             b,
             radius: f64::from(self.width) / 2.0,
-            side: None,
+            layers: crate::geometry::LayerSet::All,
         }
     }
 }
@@ -138,7 +138,7 @@ impl PadSpec {
                 radius: self.shape.map_or(f64::from(self.diameter) / 2.0, |land| {
                     f64::from(land.corner_radius)
                 }),
-                side: None,
+                layers: crate::geometry::LayerSet::All,
             };
             if self.drill.is_some() || self.opposite == Some(true) || !slot_surrounded(slot, land) {
                 return Err(

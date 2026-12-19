@@ -197,7 +197,7 @@ pub(super) fn add(
     ] {
         let mut copper = items
             .iter()
-            .filter(|item| item.copper.side.is_none_or(|value| value == side))
+            .filter(|item| item.copper.layers.includes_face(side))
             .filter(|item| item.copper.radius > 0.0 || item.copper.land.is_some())
             .map(|item| path(item.copper, detail))
             .collect::<Vec<_>>();
@@ -276,7 +276,7 @@ pub(super) fn add(
                             b: line.b,
                             radius: f64::from(line.width) / 2.0,
                             land: None,
-                            side: Some(side),
+                            layers: crate::geometry::LayerSet::on_face(side),
                         },
                         detail,
                     );

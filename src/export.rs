@@ -293,7 +293,10 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                 canvas.region(&region.contours_um, preview::pour_color(side));
             }
         }
-        for item in items.iter().filter(|item| item.copper.side == Some(side)) {
+        for item in items
+            .iter()
+            .filter(|item| item.copper.layers.face() == Some(side))
+        {
             canvas.shape(item.copper, preview::copper(item, side));
         }
     }
@@ -326,7 +329,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                     a: line.a,
                     b: line.b,
                     radius: f64::from(line.width) / 2.0,
-                    side: Some(side),
+                    layers: crate::geometry::LayerSet::on_face(side),
                 },
                 view.silk_color(side),
                 0.0,
@@ -363,7 +366,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                             a: interpolate(dash * 3),
                             b: interpolate(dash * 3 + 2),
                             radius: 60.0,
-                            side: None,
+                            layers: crate::geometry::LayerSet::All,
                         },
                         [240, 169, 255],
                     );
@@ -379,7 +382,7 @@ fn render_face(board: &Board, path: &Path, side: Option<Side>, ratsnest: bool) -
                     a,
                     b,
                     radius: 1.5 / scale,
-                    side: None,
+                    layers: crate::geometry::LayerSet::All,
                 },
                 preview::EDGE,
             );

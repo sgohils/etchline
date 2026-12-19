@@ -33,7 +33,7 @@ pub(crate) fn copper_layer(
     let shapes = items
         .iter()
         .map(|item| item.copper)
-        .filter(|copper| copper.side.is_none() || copper.side == Some(side));
+        .filter(|copper| copper.layers.includes_face(side));
     let function = match side {
         Side::Top => "Copper,L1,Top",
         Side::Bottom => "Copper,L2,Bot",

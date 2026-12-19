@@ -103,7 +103,12 @@ pub(crate) fn references<'a>(
     let margin = height / 3;
     let mut obstacles: Vec<_> = items
         .iter()
-        .filter(|item| item.copper.side.is_none_or(|side| view.includes(side)))
+        .filter(|item| {
+            item.copper
+                .layers
+                .face()
+                .is_none_or(|side| view.includes(side))
+        })
         .map(|item| extent(item.copper, margin))
         .collect();
     for line in artwork
@@ -117,7 +122,7 @@ pub(crate) fn references<'a>(
                 a: line.a,
                 b: line.b,
                 radius: f64::from(line.width) / 2.0,
-                side: Some(line.side),
+                layers: crate::geometry::LayerSet::on_face(line.side),
             },
             margin,
         ));

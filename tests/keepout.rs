@@ -52,7 +52,7 @@ fn track(a: Point, b: Point) -> Copper {
         a,
         b,
         radius: 100.0,
-        side: Some(Side::Top),
+        layers: etchline::geometry::LayerSet::on_face(Side::Top),
     }
 }
 

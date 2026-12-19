@@ -79,7 +79,7 @@ fn diagnose(
             a: point,
             b: point,
             land: None,
-            side: Some(side),
+            layers: crate::geometry::LayerSet::on_face(side),
             radius: f64::from(trace_width) / 2.0,
         };
         let mut blockers = BTreeSet::new();
@@ -121,7 +121,7 @@ fn diagnose(
         let corridor = Copper {
             a: link.from_um,
             b: link.to_um,
-            side: None,
+            layers: crate::geometry::LayerSet::All,
             land: None,
             radius: f64::from(board.net_rules(net).trace_width) / 2.0,
         };

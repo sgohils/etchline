@@ -335,7 +335,7 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
             land: None,
             a,
             b,
-            side: Some(side),
+            layers: etchline::geometry::LayerSet::on_face(side),
             radius: 0.0,
         })
         .collect();
@@ -358,7 +358,7 @@ fn compare_clearances(board: &Board, side: Side, gerber: &Gerber) {
     };
     for item in items
         .iter()
-        .filter(|item| item.copper.side.is_none_or(|layer| layer == side))
+        .filter(|item| item.copper.layers.includes_face(side))
     {
         let copper = item.copper;
         explicit.push((copper.a, copper.b, (2.0 * copper.radius) as i32));

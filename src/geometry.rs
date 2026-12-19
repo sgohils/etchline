@@ -4,18 +4,55 @@ use crate::model::{
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopperLayer {
+    Top,
+    Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayerSet {
+    All,
+    Single(CopperLayer),
+}
+
+impl LayerSet {
+    pub fn on_face(side: Side) -> Self {
+        Self::Single(match side {
+            Side::Top => CopperLayer::Top,
+            Side::Bottom => CopperLayer::Bottom,
+        })
+    }
+
+    pub fn face(self) -> Option<Side> {
+        match self {
+            Self::All => None,
+            Self::Single(CopperLayer::Top) => Some(Side::Top),
+            Self::Single(CopperLayer::Bottom) => Some(Side::Bottom),
+        }
+    }
+
+    pub fn includes_face(self, side: Side) -> bool {
+        self == Self::All || self == Self::on_face(side)
+    }
+
+    fn intersects(self, other: Self) -> bool {
+        self == Self::All || other == Self::All || self == other
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Copper {
     pub land: Option<crate::land::Land>,
     pub a: Point,
     pub b: Point,
     pub radius: f64,
-    pub side: Option<Side>,
+    pub layers: LayerSet,
 }
 
 impl Copper {
     pub fn layers_overlap(self, other: Self) -> bool {
-        self.side.is_none() || other.side.is_none() || self.side == other.side
+        self.layers.intersects(other.layers)
     }
 
     pub fn gap(self, other: Self) -> f64 {
@@ -91,7 +128,7 @@ impl Item<'_> {
                 a: self.copper.a,
                 b: self.copper.a,
                 radius: f64::from(width) / 2.0,
-                side: None,
+                layers: LayerSet::All,
             })
         })
     }
@@ -105,10 +142,10 @@ pub(crate) fn pad_copper(pad: &Pad) -> Copper {
         radius: pad.shape.map_or(f64::from(pad.diameter) / 2.0, |land| {
             f64::from(land.corner_radius)
         }),
-        side: if pad.drill.is_some() || pad.slot.is_some() {
-            None
+        layers: if pad.drill.is_some() || pad.slot.is_some() {
+            LayerSet::All
         } else {
-            Some(pad.side)
+            LayerSet::on_face(pad.side)
         },
     }
 }
@@ -140,7 +177,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             a: track.a,
             b: track.b,
             radius: f64::from(track.width) / 2.0,
-            side: Some(track.side),
+            layers: LayerSet::on_face(track.side),
         },
         drill: None,
         slot: None,
@@ -153,7 +190,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
             a: via.at,
             b: via.at,
             radius: f64::from(via.diameter) / 2.0,
-            side: None,
+            layers: LayerSet::All,
         },
         drill: Some(via.drill),
         slot: None,
@@ -206,7 +243,7 @@ pub(crate) fn clear_profile(
                     a,
                     b,
                     radius: 0.0,
-                    side: None,
+                    layers: LayerSet::All,
                 }) >= clearance
             })
 }
@@ -247,7 +284,7 @@ fn intersects_rectangle_keepout(copper: Copper, rect: Rect) -> bool {
         a: rect.min,
         b: rect.max,
         radius: 0.0,
-        side: None,
+        layers: LayerSet::All,
     };
     copper.near(extent, CLEARANCE)
         && ([copper.a, copper.b]
@@ -301,7 +338,7 @@ pub fn hole_extent(hole: &MechanicalHole) -> Copper {
         a: hole.at,
         b: hole.at,
         radius: f64::from(hole.diameter) / 2.0,
-        side: None,
+        layers: LayerSet::All,
     }
 }
 

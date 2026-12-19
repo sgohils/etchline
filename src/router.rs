@@ -162,7 +162,7 @@ impl Space<'_> {
                 land: None,
                 a,
                 b,
-                side: Some(side),
+                layers: crate::geometry::LayerSet::on_face(side),
                 radius: f64::from(self.trace_width) / 2.0,
             },
             None,
@@ -175,7 +175,7 @@ impl Space<'_> {
                 land: None,
                 a: at,
                 b: at,
-                side: None,
+                layers: crate::geometry::LayerSet::All,
                 radius: f64::from(self.via[0]) / 2.0,
             },
             Some(self.via[1]),
@@ -344,7 +344,7 @@ fn access(pad: &Pad, trace_width: i32) -> Vec<Node> {
                     a: at,
                     b: at,
                     radius,
-                    side: Some(pad.side),
+                    layers: crate::geometry::LayerSet::on_face(pad.side),
                 };
                 if trace.gap(bore) >= 0.0 && trace.gap(land) < 0.0 {
                     points.push(at);
@@ -527,7 +527,7 @@ fn route_net(
                                 drill: item.drill,
                                 slot: item.slot,
                                 shape: item.copper.land,
-                                side: item.copper.side.unwrap_or(Side::Top),
+                                side: item.copper.layers.face().unwrap_or(Side::Top),
                                 aperture_defaults: Default::default(),
                                 aperture_overrides: Default::default(),
                             },

@@ -130,7 +130,7 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
 }
 
 fn layer(config: &Pour, item: &Item<'_>) -> bool {
-    item.copper.side.is_none_or(|side| config.layer == side)
+    item.copper.layers.includes_face(config.layer)
 }
 
 fn pad_on_net(config: &Pour, item: &Item<'_>) -> bool {
@@ -170,7 +170,7 @@ fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
         a: rect.min,
         b: rect.max,
         radius: 0.0,
-        side: None,
+        layers: crate::geometry::LayerSet::All,
     };
     if !copper.near(box_extent(extent), limit) {
         return f64::INFINITY;
@@ -193,7 +193,7 @@ fn gap(shape: &Shape, extent: Rect, copper: Copper, limit: f64) -> f64 {
             a,
             b,
             radius: 0.0,
-            side: None,
+            layers: crate::geometry::LayerSet::All,
         })
         .filter(|edge| copper.near(*edge, limit))
         .map(|edge| copper.gap(edge))
@@ -292,7 +292,7 @@ fn keepout_paths(keepout: &Keepout) -> Vec<Contour> {
                         a: points[i],
                         b: points[(i + 1) % points.len()],
                         radius: 0.0,
-                        side: None,
+                        layers: crate::geometry::LayerSet::All,
                     },
                     CLEARANCE,
                 ));
@@ -360,7 +360,7 @@ fn compute(
                         a,
                         b,
                         radius: 0.0,
-                        side: None,
+                        layers: crate::geometry::LayerSet::All,
                     };
                     (None, Obstacle::new(obstacle(edge, clearance)))
                 }),
