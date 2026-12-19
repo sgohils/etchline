@@ -346,6 +346,9 @@ pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
     {
         return Err(format!("schematic sheet {id:?} still has child sheets").into());
     }
+    if board.schematic.ports.contains_key(id) {
+        return Err(format!("schematic sheet {id:?} still has declared ports").into());
+    }
     board.schematic.sheets.remove(id);
     Ok(())
 }

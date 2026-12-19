@@ -1081,6 +1081,14 @@ fn sheet_ports_report_net_and_direction_mismatches() {
             .any(|code| code == "missing_parent_port")
     );
     let before = fs::read(&project).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":4,"edits":[{"op":"delete_schematic_sheet","id":"power"}]}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("still has declared ports"));
+    assert_eq!(fs::read(&project).unwrap(), before);
     assert!(engine
         .call("apply", json!({"revision":4,"edits":[{"op":"schematic_port","sheet":"unknown","name":"SUPPLY","net":"VBUS","direction":"input"}]}))
         .is_err());

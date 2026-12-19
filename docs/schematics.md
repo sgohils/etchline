@@ -15,7 +15,7 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `connect_pins`, `disconnect_pins` | `net` and `pins` such as `["U1.1","J2.TX"]`. `connect` and `disconnect` take footprint `pads` instead. Both edit the same net. |
 | `generate_schematic` | Saves deterministic positions for symbols without saved poses. Existing poses, labels, and no-connect markers are preserved. |
 | `relayout_schematic` | Regenerates all symbol poses and clears saved net-label positions. Custom symbols, no-connect markers, and electrical and PCB data are preserved. |
-| `add_schematic_sheet`, `rename_schematic_sheet`, `delete_schematic_sheet` | Manage named sheet IDs in the revision history. The legacy root sheet is implicit and cannot be renamed or deleted. A sheet cannot be deleted while symbols are assigned to it. |
+| `add_schematic_sheet`, `rename_schematic_sheet`, `delete_schematic_sheet` | Manage named sheet IDs in the revision history. The legacy root sheet is implicit and cannot be renamed or deleted. A sheet cannot be deleted while symbols, ports, or child sheets remain assigned to it. |
 | `set_schematic_sheet_parent` | Sets a named sheet's parent to `root` or another named sheet. The hierarchy must remain a rooted acyclic tree; a sheet with children cannot be deleted. |
 | `assign_symbol_sheet` | Assigns a component symbol to a saved sheet ID or `root`. Existing projects and unassigned symbols remain on root. |
 | `schematic_port` | Saves a named `input`, `output`, or `bidirectional` port on a sheet. `net` must name an existing board net. Each child port must match a same-named parent port on the same net, with complementary input/output or bidirectional directions. |
