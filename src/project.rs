@@ -206,6 +206,9 @@ impl Project {
             if let Some(profile) = &entry.board.profile {
                 profile.check_saved(entry.board.outline)?;
             }
+            if let Some(pour) = &entry.board.pour {
+                pour.check_saved(&entry.board)?;
+            }
         }
         Ok(project)
     }

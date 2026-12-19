@@ -456,6 +456,95 @@ fn thermal_edit(side: Side, max: [f64; 2]) -> Value {
         "connection":"thermal","thermal_gap":0.3,"spoke_width":0.25})
 }
 
+#[test]
+fn named_polygon_pour_clips_exports_and_rejects_invalid_edits_atomically() {
+    let run = Run::new("polygon");
+    let project = run.dir.join("mcp.etch");
+    let artifacts = run.dir.join("mcp-artifacts");
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.push(
+        json!({"op":"copper_pour","id":"ground-plane","net":"GND","layer":"top",
+        "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}),
+    );
+    let (applied, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(applied["revision"], 1, "{applied}");
+    assert_eq!(applied["pour"]["failure"], Value::Null, "{applied}");
+
+    let (mcp_archive, gerber, _, board) = preview_and_fab(&mut session, 1, Side::Top, true);
+    let pour = board.pour.as_ref().unwrap();
+    assert_eq!(pour.id.as_deref(), Some("ground-plane"));
+    assert!(pour.polygon.is_some());
+    assert!(gerber_at(&gerber.regions, 5000.0, 5000.5));
+    assert!(!gerber_at(&gerber.regions, 10000.0, 10000.5));
+
+    let svg = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("data-item=\"pour\""));
+
+    let before = fs::read(&project).unwrap();
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":[
+            {"op":"copper_pour","id":"bad","net":"GND","layer":"top",
+                "polygon":[[1,1],[10,10],[1,10],[10,1]],"connection":"solid"}
+        ]}}),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+    session.close();
+
+    let cli_project = run.dir.join("cli.etch");
+    let cli_edits = run.dir.join("polygon-edits.json");
+    fs::write(&cli_edits, serde_json::to_vec(&edits).unwrap()).unwrap();
+    let cli_apply = cli(
+        BIN,
+        "apply",
+        &cli_project,
+        &["0", cli_edits.to_str().unwrap()],
+    );
+    assert_eq!(cli_apply["revision"], 1, "{cli_apply}");
+    let cli_before = fs::read(&cli_project).unwrap();
+    let bad_edits = run.dir.join("bad-polygon-edits.json");
+    fs::write(
+        &bad_edits,
+        br#"[{"op":"copper_pour","id":"bad","net":"GND","layer":"top","polygon":[[1,1],[10,10],[1,10],[10,1]],"connection":"solid"}]"#,
+    )
+    .unwrap();
+    let rejected = Process::new(BIN)
+        .args([
+            "apply",
+            cli_project.to_str().unwrap(),
+            "1",
+            bad_edits.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert_eq!(fs::read(&cli_project).unwrap(), cli_before);
+    let cli_export = cli(
+        BIN,
+        "export",
+        &cli_project,
+        &[
+            "1",
+            run.dir.join("cli-artifacts").to_str().unwrap(),
+            "--fab",
+        ],
+    );
+    let mut archive = zip::ZipArchive::new(Cursor::new(mcp_archive)).unwrap();
+    let mut mcp_copper = Vec::new();
+    archive
+        .by_name("copper-top.gbr")
+        .unwrap()
+        .read_to_end(&mut mcp_copper)
+        .unwrap();
+    assert_eq!(zip(&cli_export)["copper-top.gbr"], mcp_copper);
+}
+
 fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
     let mut reader = png::Decoder::new(Cursor::new(data)).read_info().unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];

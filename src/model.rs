@@ -143,7 +143,7 @@ impl Polygon {
         })
     }
 
-    fn from_mm(points: Vec<[f64; 2]>) -> Result<Self> {
+    pub(crate) fn from_mm(points: Vec<[f64; 2]>) -> Result<Self> {
         Self::new(points.into_iter().map(point).collect::<Result<_>>()?)
     }
 

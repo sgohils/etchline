@@ -117,6 +117,17 @@ fn full_tools() -> Value {
         {"required":["min","max"],"not":{"required":["polygon"]}},
         {"required":["polygon"],"not":{"anyOf":[{"required":["min"]},{"required":["max"]}]}}
     ]);
+    let mut copper_pour = edit(
+        "copper_pour",
+        json!({"id":name,"net":name,"layer":side,"min":point,"max":point,
+            "polygon":{"type":"array","minItems":3,"items":point},
+            "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
+        &["net", "layer", "connection"],
+    );
+    copper_pour["oneOf"] = json!([
+        {"required":["min","max"],"not":{"required":["polygon"]}},
+        {"required":["polygon"],"not":{"anyOf":[{"required":["min"]},{"required":["max"]}]}}
+    ]);
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
@@ -164,9 +175,7 @@ fn full_tools() -> Value {
             "max_skew_mm":json!({"type":"number","minimum":0})}),
             &["id","nets","spacing_mm","width_mm"]),
         edit("delete_differential_pair",json!({"id":name}), &["id"]),
-        edit("copper_pour",json!({"net":name,"layer":side,"min":point,"max":point,
-            "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
-            &["net","layer","min","max","connection"]),
+        copper_pour,
         edit("delete_copper_pour",json!({}), &[]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
@@ -450,7 +459,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "review":{"view":"pour"},
             "example":{"revision":3,"edits":[{"op":"copper_pour","net":"GND","layer":"bottom",
                 "min":[0,0],"max":[38,27],"connection":"thermal","thermal_gap":0.25,"spoke_width":0.25}]},
-            "edit":"Set the full definition to replace the single pour. For solid connections omit the thermal dimensions. Use delete_copper_pour to remove it.",
+            "polygon_example":{"revision":3,"edits":[{"op":"copper_pour","id":"ground-plane","net":"GND","layer":"bottom",
+                "polygon":[[1,1],[14,1],[14,6],[7,6],[7,14],[1,14]],"connection":"solid"}]},
+            "edit":"Set bounds or a named polygon to replace the single pour. Solid connections omit thermal dimensions. Use delete_copper_pour to remove it.",
             "routing":"Routing works on explicit copper first. The pour is recalculated from the resulting revision. Review final connectivity using inspect.",
             "units":"Native top-view mm. The fill report contains contours in micrometers."
         }),

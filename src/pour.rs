@@ -1,7 +1,7 @@
 pub(crate) mod polygon;
 
 use crate::geometry::{self, Connectivity, Copper, Item, hole_extent};
-use crate::model::{Board, CLEARANCE, EDGE, Keepout, Rect, Result, Side, size};
+use crate::model::{Board, CLEARANCE, EDGE, Keepout, Point, Rect, Result, Side, size};
 use i_overlay::core::overlay_rule::OverlayRule;
 use polygon::{Path as Contour, Shape, boolean, bounds, corners, edges, obstacle, overlaps};
 use serde::{Deserialize, Serialize};
@@ -18,9 +18,13 @@ pub enum Connection {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pour {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     pub net: String,
     pub layer: Side,
     pub bounds: Rect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub polygon: Option<Vec<Point>>,
     pub connection: Connection,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
@@ -29,10 +33,12 @@ pub struct Pour {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PourEdit {
+    id: Option<String>,
     net: String,
     layer: Side,
-    min: [f64; 2],
-    max: [f64; 2],
+    min: Option<[f64; 2]>,
+    max: Option<[f64; 2]>,
+    polygon: Option<Vec<[f64; 2]>>,
     connection: Connection,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
@@ -41,10 +47,40 @@ pub struct PourEdit {
 impl PourEdit {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         board.require_net(&self.net)?;
+        let (bounds, polygon) = match (self.min, self.max, self.polygon) {
+            (Some(min), Some(max), None) => (Rect::from_mm(min, max)?, None),
+            (None, None, Some(vertices)) => {
+                let polygon = crate::model::Polygon::from_mm(vertices)?;
+                let points = polygon.points().to_vec();
+                let bounds = points.iter().fold(
+                    Rect {
+                        min: [i32::MAX; 2],
+                        max: [i32::MIN; 2],
+                    },
+                    |mut bounds, point| {
+                        for axis in 0..2 {
+                            bounds.min[axis] = bounds.min[axis].min(point[axis]);
+                            bounds.max[axis] = bounds.max[axis].max(point[axis]);
+                        }
+                        bounds
+                    },
+                );
+                if self.id.is_none() {
+                    return Err("polygonal copper pours require an id".into());
+                }
+                (bounds, Some(points))
+            }
+            _ => return Err("set either min/max bounds or a polygon contour".into()),
+        };
+        if let Some(id) = &self.id {
+            crate::model::id(id)?;
+        }
         let config = Pour {
+            id: self.id,
             net: self.net,
             layer: self.layer,
-            bounds: Rect::from_mm(self.min, self.max)?,
+            bounds,
+            polygon,
             connection: self.connection,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
@@ -56,6 +92,36 @@ impl PourEdit {
 }
 
 impl Pour {
+    pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        if let Some(id) = &self.id {
+            crate::model::id(id)?;
+        }
+        if let Some(points) = &self.polygon {
+            let polygon = crate::model::Polygon::new(points.clone())?;
+            if polygon.points() != points {
+                return Err("saved polygonal pour contour is not normalized".into());
+            }
+            let bounds = points.iter().fold(
+                Rect {
+                    min: points[0],
+                    max: points[0],
+                },
+                |mut bounds, point| {
+                    for axis in 0..2 {
+                        bounds.min[axis] = bounds.min[axis].min(point[axis]);
+                        bounds.max[axis] = bounds.max[axis].max(point[axis]);
+                    }
+                    bounds
+                },
+            );
+            if bounds != self.bounds || self.id.is_none() {
+                return Err("saved polygonal pour has inconsistent bounds or no id".into());
+            }
+        }
+        self.dimensions(board)?;
+        Ok(())
+    }
+
     fn dimensions(&self, board: &Board) -> std::result::Result<Option<[i32; 2]>, &'static str> {
         match (self.connection, self.thermal_gap, self.spoke_width) {
             (Connection::Solid, None, None) => Ok(None),
@@ -353,7 +419,15 @@ fn compute(
     }
     let area = clipped_bounds(config, board)?;
     let thermal = config.dimensions(board)?;
-    let domain = corners(area).to_vec();
+    let area_path = corners(area).to_vec();
+    let domains = if let Some(polygon) = &config.polygon {
+        boolean([polygon], [&area_path], OverlayRule::Intersect)
+    } else {
+        vec![vec![area_path]]
+    };
+    if domains.is_empty() {
+        return Err("polygonal pour does not intersect the board edge setback");
+    }
     let profile_paths = board.profile.as_ref().map(|profile| {
         let mut paths = vec![profile.outer.clone()];
         paths.extend(
@@ -418,11 +492,11 @@ fn compute(
     };
     let hard_paths = || hard.iter().map(|(_, obstacle)| &obstacle.path);
     let base = boolean(
-        [&domain],
+        domains.iter().flat_map(|shape| shape.iter()),
         hard_paths().chain(reliefs.iter().map(|(_, relief)| &relief.path)),
         OverlayRule::Difference,
     );
-    let shapes = if let Some([_, width]) = thermal {
+    let mut shapes = if let Some([_, width]) = thermal {
         let spokes = thermals(items, area, &hard, &reliefs, width, report);
         boolean(
             base.iter().flatten().chain(&spokes),
@@ -432,6 +506,13 @@ fn compute(
     } else {
         base
     };
+    if config.polygon.is_some() && thermal.is_some() {
+        shapes = boolean(
+            shapes.iter().flat_map(|shape| shape.iter()),
+            domains.iter().flat_map(|shape| shape.iter()),
+            OverlayRule::Intersect,
+        );
+    }
     let shapes = if let Some(paths) = &profile_paths {
         boolean(shapes.iter().flatten(), paths, OverlayRule::Intersect)
     } else {
