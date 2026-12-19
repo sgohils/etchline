@@ -580,7 +580,7 @@ fn relative_paste_margin_scales_apertures_with_cli_and_mcp_parity() {
     let (schema, _) = server.tool("inspect", json!({"topic":"edit:pad_apertures"}));
     assert_eq!(
         schema["help"]["schema"]["properties"]["settings"]["properties"]["paste_margin_ratio"]["minimum"],
-        -1
+        -0.5
     );
     let edits: Value =
         serde_json::from_str(include_str!("../fixtures/assembly-stencils.json")).unwrap();
@@ -629,7 +629,7 @@ fn relative_paste_margin_scales_apertures_with_cli_and_mcp_parity() {
             )
             .unwrap();
         let apertures = svg(&file(&reply, "svg"), "paste", "bottom");
-        assert_eq!(apertures["M1.2"], ([12500, 5000], [12500, 5000], 450));
+        assert_eq!(apertures["M1.2"], ([12500, 5000], [12500, 5000], 300));
     }
     let engine = mcp_run.engine();
     let before = fs::read(&mcp_run.project).unwrap();
@@ -648,7 +648,7 @@ fn relative_paste_margin_scales_apertures_with_cli_and_mcp_parity() {
         .call(
             "apply",
             json!({"revision":2,"edits":[
-                {"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":-1,"paste_expansion":0}}
+                {"op":"pad_apertures","pad":"M1.2","settings":{"paste_margin_ratio":-0.5,"paste_expansion":0}}
             ]}),
         )
         .unwrap();

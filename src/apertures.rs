@@ -55,7 +55,7 @@ impl Settings {
         self.validate_mask(width, id)?;
         if self
             .paste_margin_ratio_ppm
-            .is_some_and(|ratio| !(-1_000_000..=1_000_000).contains(&ratio))
+            .is_some_and(|ratio| !(-500_000..=1_000_000).contains(&ratio))
         {
             return Err(format!("solder-paste margin ratio is out of bounds for pad {id}").into());
         }
@@ -74,7 +74,7 @@ fn adjusted(width: i32, expansion: Option<i32>) -> Option<i32> {
 }
 
 fn adjusted_ratio(width: i32, expansion: Option<i32>, ratio_ppm: Option<i32>) -> Option<i32> {
-    let factor = 1_000_000_i64 + i64::from(ratio_ppm.unwrap_or_default());
+    let factor = 1_000_000_i64 + 2 * i64::from(ratio_ppm.unwrap_or_default());
     let scaled = (i64::from(width) * factor + 500_000) / 1_000_000;
     let adjusted = scaled + 2 * i64::from(expansion.unwrap_or_default());
     i32::try_from(adjusted).ok().filter(|width| *width > 0)
@@ -90,7 +90,7 @@ fn rounded_div(value: i64, divisor: i64) -> i32 {
 }
 
 fn scale_pad(pad: &Pad, ratio_ppm: Option<i32>) -> Option<Pad> {
-    let factor = 1_000_000_i64 + i64::from(ratio_ppm.unwrap_or_default());
+    let factor = 1_000_000_i64 + 2 * i64::from(ratio_ppm.unwrap_or_default());
     let scale = |value: i32| -> Option<i32> {
         let scaled = (i64::from(value) * factor + 500_000) / 1_000_000;
         i32::try_from(scaled).ok().filter(|value| *value > 0)
@@ -138,7 +138,7 @@ impl Input {
         let paste_margin_ratio_ppm = self
             .paste_margin_ratio
             .map(|ratio| {
-                if !ratio.is_finite() || !(-1.0..=1.0).contains(&ratio) {
+                if !ratio.is_finite() || !(-0.5..=1.0).contains(&ratio) {
                     return Err(format!("invalid solder-paste margin ratio for pad {id}"));
                 }
                 Ok((ratio * 1_000_000.0).round() as i32)
@@ -167,7 +167,7 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
         .validate_mask(pad.diameter, id)?;
     if settings
         .paste_margin_ratio_ppm
-        .is_some_and(|ratio| !(-1_000_000..=1_000_000).contains(&ratio))
+        .is_some_and(|ratio| !(-500_000..=1_000_000).contains(&ratio))
     {
         return Err(format!("solder-paste margin ratio is out of bounds for pad {id}").into());
     }
