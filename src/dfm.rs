@@ -20,6 +20,7 @@ pub struct Rules {
     pub minimum_drill_um: i32,
     pub minimum_annular_ring_um: i32,
     pub minimum_copper_edge_clearance_um: Option<i32>,
+    pub minimum_mask_web_um: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -35,6 +36,8 @@ pub struct RuleOverrides {
     pub minimum_annular_ring_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_copper_edge_clearance_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_mask_web_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -45,6 +48,7 @@ pub struct RuleOverridesInput {
     minimum_drill_mm: Option<f64>,
     minimum_annular_ring_mm: Option<f64>,
     minimum_copper_edge_clearance_mm: Option<f64>,
+    minimum_mask_web_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -58,6 +62,7 @@ impl RuleOverridesInput {
                 .minimum_copper_edge_clearance_mm
                 .map(size)
                 .transpose()?,
+            minimum_mask_web_um: self.minimum_mask_web_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -71,6 +76,7 @@ impl RuleOverrides {
             && self.minimum_drill_um.is_none()
             && self.minimum_annular_ring_um.is_none()
             && self.minimum_copper_edge_clearance_um.is_none()
+            && self.minimum_mask_web_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -80,6 +86,7 @@ impl RuleOverrides {
             self.minimum_drill_um,
             self.minimum_annular_ring_um,
             self.minimum_copper_edge_clearance_um,
+            self.minimum_mask_web_um,
         ]
         .into_iter()
         .flatten()
@@ -103,6 +110,9 @@ impl RuleOverrides {
             .unwrap_or(rules.minimum_annular_ring_um);
         if let Some(clearance) = self.minimum_copper_edge_clearance_um {
             rules.minimum_copper_edge_clearance_um = Some(clearance);
+        }
+        if let Some(web) = self.minimum_mask_web_um {
+            rules.minimum_mask_web_um = Some(web);
         }
         rules
     }
@@ -193,6 +203,27 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
             });
         }
     }
+    if let Some(minimum) = rules.minimum_mask_web_um {
+        for side in [crate::model::Side::Top, crate::model::Side::Bottom] {
+            let openings: Vec<_> = crate::apertures::mask(board, side).collect();
+            for (index, opening) in openings.iter().enumerate() {
+                for other in &openings[..index] {
+                    if !opening.shape.near(other.shape, f64::from(minimum)) {
+                        continue;
+                    }
+                    let actual = opening.shape.gap(other.shape).round() as i32;
+                    if actual < minimum {
+                        issues.push(Issue {
+                            code: "mask_web",
+                            items: ordered_openings(&opening.id, &other.id),
+                            actual_um: actual,
+                            minimum_um: minimum,
+                        });
+                    }
+                }
+            }
+        }
+    }
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues
@@ -200,6 +231,12 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
 
 fn ordered_items(first: &Item<'_>, second: &Item<'_>) -> Vec<String> {
     let mut items = [first.id.clone(), second.id.clone()];
+    items.sort();
+    items.into()
+}
+
+fn ordered_openings(first: &str, second: &str) -> Vec<String> {
+    let mut items = [first.to_owned(), second.to_owned()];
     items.sort();
     items.into()
 }
@@ -225,6 +262,7 @@ impl Preset {
                 minimum_drill_um: 250,
                 minimum_annular_ring_um: 125,
                 minimum_copper_edge_clearance_um: Some(250),
+                minimum_mask_web_um: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -232,6 +270,7 @@ impl Preset {
                 minimum_drill_um: 150,
                 minimum_annular_ring_um: 130,
                 minimum_copper_edge_clearance_um: Some(200),
+                minimum_mask_web_um: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -239,6 +278,7 @@ impl Preset {
                 minimum_drill_um: 150,
                 minimum_annular_ring_um: 150,
                 minimum_copper_edge_clearance_um: None,
+                minimum_mask_web_um: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -246,6 +286,7 @@ impl Preset {
                 minimum_drill_um: 254,
                 minimum_annular_ring_um: 127,
                 minimum_copper_edge_clearance_um: Some(381),
+                minimum_mask_web_um: None,
             },
         }
     }

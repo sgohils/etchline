@@ -42,7 +42,7 @@ fn edits(preset: &str) -> Value {
     json!([
         {"op":"outline","min":[0,0],"max":[20,15]},
         {"op":"dfm_preset","preset":preset},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4}}
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_copper_edge_clearance_mm":0.4,"minimum_mask_web_mm":0.1}}
     ])
 }
 
@@ -76,6 +76,11 @@ fn dfm_profile_selection_and_report_match_across_mcp_and_cli() {
     let rules_schema = session.tool("inspect", json!({"topic":"edit:dfm_rules"})).0;
     assert_eq!(
         rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["minimum_trace_width_mm"]
+            ["type"],
+        "number"
+    );
+    assert_eq!(
+        rules_schema["help"]["schema"]["properties"]["rules"]["properties"]["minimum_mask_web_mm"]
             ["type"],
         "number"
     );
@@ -161,16 +166,20 @@ fn dfm_findings_match_across_mcp_and_cli() {
     let profile_edits = json!([
         {"op":"outline","min":[0,0],"max":[10,10]},
         {"op":"dfm_preset","preset":"jlcpcb_standard"},
-        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25}},
+        {"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1}},
         {"op":"footprint","id":"LAND","revision":1,"description":"DFM test land","source":"Etchline test","pads":{"1":{"at":[0,0],"diameter":0.1}}},
         {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
         {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[1,1.1],"rotation":0,"side":"top"},
         {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[1,0.2],"rotation":0,"side":"top"},
         {"op":"place","id":"D","part":"LAND","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"E","part":"LAND","library_revision":1,"at":[8,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"F","part":"LAND","library_revision":1,"at":[8.15,8],"rotation":0,"side":"top"},
         {"op":"connect","net":"A","pads":["A.1"]},
         {"op":"connect","net":"B","pads":["B.1"]},
         {"op":"connect","net":"C","pads":["C.1"]},
         {"op":"connect","net":"D","pads":["D.1"]},
+        {"op":"pad_apertures","pad":"E.1","settings":{"mask_expansion":0.05}},
+        {"op":"pad_apertures","pad":"F.1","settings":{"mask_expansion":0.05}},
         {"op":"track","id":"thin-a","net":"A","side":"top","from":[1,1],"to":[9,1],"width":0.1},
         {"op":"track","id":"thin-b","net":"B","side":"top","from":[1,1.1],"to":[9,1.1],"width":0.1},
         {"op":"track","id":"edge","net":"C","side":"top","from":[1,0.2],"to":[9,0.2],"width":0.1},
@@ -222,7 +231,22 @@ fn dfm_findings_match_across_mcp_and_cli() {
         "copper_to_edge",
         "annular_ring",
         "drill_size",
+        "mask_web",
     ] {
         assert!(codes.contains(&expected), "missing {expected}: {codes:?}");
     }
+    assert!(
+        cli_report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "mask_web"
+                    && issue["items"] == json!(["E.1", "F.1"])
+                    && issue["actual_um"] == -50
+                    && issue["minimum_um"] == 100
+            }),
+        "{}",
+        cli_report["issues"]
+    );
 }
