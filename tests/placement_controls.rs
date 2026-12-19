@@ -19,6 +19,7 @@ use etchline::project::Project;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_etchline");
@@ -110,4 +111,186 @@ fn movement(id: &str, at: [f64; 2], rotation: u16, side: &str) -> Value {
 fn move_edit(mut movement: Value) -> Value {
     movement["op"] = json!("move_component");
     movement
+}
+
+fn shaped_footprint_edits() -> Value {
+    json!([
+        {"op":"outline","min":[0,0],"max":[40,30]},
+        {"op":"footprint","id":"shaped","revision":1,"description":"shaped pad and slot control","source":"Etchline control verification","courtyard":{"min":[-2,-1],"max":[1,2]},
+         "pads":{
+           "A":{"at":[1,0],"shape":{"size":[1.4,0.6],"corner_radius":0.1,"rotation":0}},
+           "B":{"at":[-1,0],"shape":{"size":[1.6,0.9]},
+                "slot":{"center":[-1,0],"width":0.5,"length":1.2,"rotation":0}}
+         }},
+        {"op":"place","id":"C","part":"shaped","library_revision":1,"at":[10,12],"rotation":0,"side":"top"}
+    ])
+}
+
+fn write_json(demo: &Demo, name: &str, value: &Value) -> PathBuf {
+    let path = demo.root.join(name);
+    fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
+    path
+}
+
+fn cli_apply(demo: &Demo, revision: u64, edits: &Value) -> Value {
+    let batch = write_json(demo, "batch.json", edits);
+    let output = Command::new(BIN)
+        .arg("apply")
+        .arg(demo.project())
+        .arg(revision.to_string())
+        .arg(batch)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "CLI apply failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn cli_inspect_report(demo: &Demo, request: &Value) -> Value {
+    let request = write_json(demo, "request.json", request);
+    let output = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("--request")
+        .arg(request)
+        .arg(demo.root.join("artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "CLI inspect failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    report::read(serde_json::from_slice(&output.stdout).unwrap())
+}
+
+#[test]
+fn quarter_turn_placement_is_equivalent_between_cli_and_mcp() {
+    for side in ["top", "bottom"] {
+        for (rotation, front_pad) in [
+            (0, [11000, 12000]),
+            (90, [10000, 13000]),
+            (180, [9000, 12000]),
+            (270, [10000, 11000]),
+        ] {
+            let label = format!("{side}-{rotation}-deg");
+            let at = [10.0, 12.0];
+
+            let mcp_demo = Demo::new(&format!("mcp-{label}"), None);
+            let mut session = mcp_demo.connect();
+            apply(&mut session, 0, shaped_footprint_edits());
+            let mcp_apply = apply(
+                &mut session,
+                1,
+                json!([move_edit(movement("C", at, rotation, side))]),
+            );
+            assert_eq!(mcp_apply["revision"], 2);
+            let project = mcp_demo.read();
+            let board = project.board(2).unwrap();
+            let opposite_pad = [20000 - front_pad[0], 24000 - front_pad[1]];
+            let (expected_pad, expected_slot, expected_angle) = if side == "top" {
+                (front_pad, opposite_pad, i32::from(rotation) * 1000)
+            } else {
+                (
+                    opposite_pad,
+                    front_pad,
+                    (i32::from(rotation) + 180).rem_euclid(360) * 1000,
+                )
+            };
+            let shaped = board.pad("C.A").unwrap();
+            let slot = board.pad("C.B").unwrap().slot.unwrap();
+            assert_eq!(shaped.a, expected_pad, "{label}");
+            assert_eq!(
+                shaped.shape.unwrap().rotation_mdeg,
+                expected_angle,
+                "{label}"
+            );
+            assert_eq!(slot.center, expected_slot, "{label}");
+            assert_eq!(slot.rotation_mdeg, expected_angle, "{label}");
+            let mcp_bytes = mcp_demo.bytes();
+            let mcp_placement = session
+                .tool("inspect", json!({"revision":2,"view":"placement"}))
+                .0;
+            let mcp_pads = session
+                .tool("inspect", json!({"revision":2,"view":"pads"}))
+                .0;
+            session.close();
+
+            let cli_demo = Demo::new(&format!("cli-{label}"), None);
+            cli_apply(&cli_demo, 0, &shaped_footprint_edits());
+            let cli_move = json!([move_edit(movement("C", at, rotation, side))]);
+            let cli_apply = cli_apply(&cli_demo, 1, &cli_move);
+            assert_eq!(cli_apply["revision"], 2);
+            assert_eq!(
+                mcp_bytes,
+                cli_demo.bytes(),
+                "project bytes diverge for {label}"
+            );
+
+            let cli_placement =
+                cli_inspect_report(&cli_demo, &json!({"revision":2,"view":"placement"}));
+            let cli_pads = cli_inspect_report(&cli_demo, &json!({"revision":2,"view":"pads"}));
+
+            assert_eq!(
+                report::read(mcp_placement),
+                cli_placement,
+                "placement output diverges between MCP and CLI for {label}"
+            );
+            assert_eq!(
+                report::read(mcp_pads),
+                cli_pads,
+                "pad snapshot diverges between MCP and CLI for {label}"
+            );
+        }
+    }
+}
+
+#[test]
+fn quarter_turn_rotation_cycle_preserves_snapshot_geometry() {
+    for side in ["top", "bottom"] {
+        let label = format!("cycle-{side}");
+        let demo = Demo::new(&label, None);
+        let mut session = demo.connect();
+        apply(&mut session, 0, shaped_footprint_edits());
+        let at = [10.0, 12.0];
+        let mut revision = 1u64;
+        let mut snapshots = Vec::new();
+        for rotation in [0, 90, 180, 270, 0] {
+            let reply = apply(
+                &mut session,
+                revision,
+                json!([move_edit(movement("C", at, rotation, side))]),
+            );
+            assert_eq!(reply["revision"], revision + 1, "{label} at {rotation} deg");
+            revision += 1;
+            let placement = report::read(
+                session
+                    .tool("inspect", json!({"revision":revision,"view":"placement"}))
+                    .0,
+            );
+            let pads = report::read(
+                session
+                    .tool("inspect", json!({"revision":revision,"view":"pads"}))
+                    .0,
+            );
+            snapshots.push((placement["courtyards"].clone(), pads["pads"].clone()));
+        }
+        let (initial, restored) = (snapshots.first().unwrap(), snapshots.last().unwrap());
+        assert_eq!(
+            initial.0, restored.0,
+            "{label} courtyard snapshot not restored after a full rotation cycle"
+        );
+        assert_eq!(
+            initial.1, restored.1,
+            "{label} pad snapshot not restored after a full rotation cycle"
+        );
+        assert_ne!(
+            snapshots[0].0, snapshots[1].0,
+            "{label} 90-degree turn did not change the asymmetric courtyard placement"
+        );
+        session.close();
+    }
 }
