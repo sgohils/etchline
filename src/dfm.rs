@@ -26,6 +26,8 @@ pub struct Rules {
     pub minimum_copper_web_um: Option<i32>,
     pub stencil_thickness_um: Option<i32>,
     pub minimum_paste_area_ratio_milli: Option<i32>,
+    pub trace_current_copper_thickness_um: Option<i32>,
+    pub trace_current_temperature_rise_milli_c: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,6 +51,10 @@ pub struct RuleOverrides {
     pub stencil_thickness_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_paste_area_ratio_milli: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace_current_copper_thickness_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace_current_temperature_rise_milli_c: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -63,6 +69,8 @@ pub struct RuleOverridesInput {
     minimum_copper_web_mm: Option<f64>,
     stencil_thickness_mm: Option<f64>,
     minimum_paste_area_ratio: Option<f64>,
+    trace_current_copper_thickness_mm: Option<f64>,
+    trace_current_temperature_rise_c: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -83,6 +91,14 @@ impl RuleOverridesInput {
                 .minimum_paste_area_ratio
                 .map(area_ratio_milli)
                 .transpose()?,
+            trace_current_copper_thickness_um: self
+                .trace_current_copper_thickness_mm
+                .map(size)
+                .transpose()?,
+            trace_current_temperature_rise_milli_c: self
+                .trace_current_temperature_rise_c
+                .map(temperature_rise_milli_c)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -100,6 +116,8 @@ impl RuleOverrides {
             && self.minimum_copper_web_um.is_none()
             && self.stencil_thickness_um.is_none()
             && self.minimum_paste_area_ratio_milli.is_none()
+            && self.trace_current_copper_thickness_um.is_none()
+            && self.trace_current_temperature_rise_milli_c.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -113,6 +131,8 @@ impl RuleOverrides {
             self.minimum_copper_web_um,
             self.stencil_thickness_um,
             self.minimum_paste_area_ratio_milli,
+            self.trace_current_copper_thickness_um,
+            self.trace_current_temperature_rise_milli_c,
         ]
         .into_iter()
         .flatten()
@@ -123,6 +143,14 @@ impl RuleOverrides {
         if self.minimum_paste_area_ratio_milli.is_some() != self.stencil_thickness_um.is_some() {
             return Err(
                 "stencil thickness and minimum paste area ratio must be configured together".into(),
+            );
+        }
+        if self.trace_current_copper_thickness_um.is_some()
+            != self.trace_current_temperature_rise_milli_c.is_some()
+        {
+            return Err(
+                "trace-current copper thickness and temperature rise must be configured together"
+                    .into(),
             );
         }
         Ok(())
@@ -154,6 +182,12 @@ impl RuleOverrides {
         if let Some(ratio) = self.minimum_paste_area_ratio_milli {
             rules.minimum_paste_area_ratio_milli = Some(ratio);
         }
+        if let Some(thickness) = self.trace_current_copper_thickness_um {
+            rules.trace_current_copper_thickness_um = Some(thickness);
+        }
+        if let Some(rise) = self.trace_current_temperature_rise_milli_c {
+            rules.trace_current_temperature_rise_milli_c = Some(rise);
+        }
         rules
     }
 }
@@ -165,6 +199,17 @@ fn area_ratio_milli(ratio: f64) -> Result<i32> {
     let scaled = (ratio * 1000.0).round();
     if scaled > f64::from(i32::MAX) {
         return Err("minimum paste area ratio is out of range".into());
+    }
+    Ok(scaled as i32)
+}
+
+fn temperature_rise_milli_c(rise: f64) -> Result<i32> {
+    if !rise.is_finite() || rise <= 0.0 {
+        return Err("trace-current temperature rise must be greater than zero".into());
+    }
+    let scaled = (rise * 1000.0).round();
+    if scaled > f64::from(i32::MAX) {
+        return Err("trace-current temperature rise is out of range".into());
     }
     Ok(scaled as i32)
 }
@@ -370,6 +415,8 @@ impl Preset {
                 minimum_copper_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
+                trace_current_copper_thickness_um: None,
+                trace_current_temperature_rise_milli_c: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -381,6 +428,8 @@ impl Preset {
                 minimum_copper_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
+                trace_current_copper_thickness_um: None,
+                trace_current_temperature_rise_milli_c: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -392,6 +441,8 @@ impl Preset {
                 minimum_copper_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
+                trace_current_copper_thickness_um: None,
+                trace_current_temperature_rise_milli_c: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -403,6 +454,8 @@ impl Preset {
                 minimum_copper_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
+                trace_current_copper_thickness_um: None,
+                trace_current_temperature_rise_milli_c: None,
             },
         }
     }
@@ -431,6 +484,13 @@ impl Preset {
         ) {
             report["stencil_area_ratio"] =
                 stencil_area_ratio_report(board, thickness_um, minimum_ratio_milli);
+        }
+        if let (Some(copper_thickness_um), Some(temperature_rise_milli_c)) = (
+            rules.trace_current_copper_thickness_um,
+            rules.trace_current_temperature_rise_milli_c,
+        ) {
+            report["trace_current_estimates"] =
+                trace_current_estimates(board, copper_thickness_um, temperature_rise_milli_c);
         }
         report
     }
@@ -480,6 +540,51 @@ fn stencil_area_ratio_report(board: &Board, thickness_um: i32, minimum_ratio_mil
         Err(error) => json!({"thickness_um":thickness_um,"minimum_ratio_milli":minimum_ratio_milli,
             "diagnostic":error.to_string(),"issue_count":0,"issues":[]}),
     }
+}
+
+fn trace_current_estimates(
+    board: &Board,
+    copper_thickness_um: i32,
+    temperature_rise_milli_c: i32,
+) -> Value {
+    let temperature_rise_c = f64::from(temperature_rise_milli_c) / 1000.0;
+    let estimates: Vec<_> = board
+        .tracks
+        .iter()
+        .map(|(id, track)| {
+            let (layer, coefficient) = match &track.layer {
+                crate::model::TrackLayer::Outer { side } => (
+                    match side {
+                        crate::model::Side::Top => "outer_top".to_owned(),
+                        crate::model::Side::Bottom => "outer_bottom".to_owned(),
+                    },
+                    0.048,
+                ),
+                crate::model::TrackLayer::Inner { layer } => (format!("inner/{layer}"), 0.024),
+            };
+            let width_mil = f64::from(track.width) / 25.4;
+            let thickness_mil = f64::from(copper_thickness_um) / 25.4;
+            let area_mil2 = width_mil * thickness_mil;
+            let current_a = coefficient * temperature_rise_c.powf(0.44) * area_mil2.powf(0.725);
+            json!({"track":id,"layer":layer,"width_um":track.width,
+                "cross_section_mil2_milli":(area_mil2 * 1000.0).round() as i64,
+                "estimated_current_a_milli":(current_a * 1000.0).round() as i64})
+        })
+        .collect();
+    json!({
+        "model":"IPC-2221A empirical curve fit",
+        "formula":"I = k * temperature_rise_C^0.44 * cross_section_mil2^0.725",
+        "copper_thickness_um":copper_thickness_um,
+        "temperature_rise_milli_c":temperature_rise_milli_c,
+        "units":{"current":"mA","cross_section":"mil^2"},
+        "coefficients":{"outer":0.048,"inner":0.024},
+        "reference":"https://www-eng.lbl.gov/~shuman/NEXT/CURRENT_DESIGN/TP/MATERIALS/IPC-2221A%28L%29.pdf#page=50",
+        "limitations":["Historical empirical estimate, not a current rating or certification.",
+            "Uses one supplied copper thickness for every layer.",
+            "Does not model cooling, nearby copper, vias, board materials, current waveform, or temperature-dependent resistance."],
+        "track_count":estimates.len(),
+        "tracks":estimates
+    })
 }
 
 #[cfg(test)]
@@ -536,7 +641,9 @@ mod tests {
             "minimum_trace_width_mm":0.201,
             "minimum_copper_edge_clearance_mm":0.3,
             "stencil_thickness_mm":0.15,
-            "minimum_paste_area_ratio":0.66
+            "minimum_paste_area_ratio":0.66,
+            "trace_current_copper_thickness_mm":0.035,
+            "trace_current_temperature_rise_c":10
         }))
         .unwrap()
         .native()
@@ -545,6 +652,8 @@ mod tests {
         assert_eq!(rules.minimum_copper_edge_clearance_um, Some(300));
         assert_eq!(rules.stencil_thickness_um, Some(150));
         assert_eq!(rules.minimum_paste_area_ratio_milli, Some(660));
+        assert_eq!(rules.trace_current_copper_thickness_um, Some(35));
+        assert_eq!(rules.trace_current_temperature_rise_milli_c, Some(10000));
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({"minimum_drill_mm":0.0}))
                 .unwrap()
@@ -557,6 +666,14 @@ mod tests {
                 .unwrap()
                 .native()
                 .is_err()
+        );
+        assert!(
+            serde_json::from_value::<RuleOverridesInput>(
+                json!({"trace_current_temperature_rise_c":10})
+            )
+            .unwrap()
+            .native()
+            .is_err()
         );
         assert!(
             serde_json::from_value::<RuleOverridesInput>(json!({}))

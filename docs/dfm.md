@@ -9,7 +9,7 @@ Set a revisioned informational profile with dfm_preset:
 Override selected minimums in the same revisioned edit stream. Values use millimeters and 1 µm precision; omitted fields keep the selected preset value. An empty `rules` object clears all overrides.
 
 ```json
-{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":0.66}}
+{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2,"stencil_thickness_mm":0.15,"minimum_paste_area_ratio":0.66,"trace_current_copper_thickness_mm":0.035,"trace_current_temperature_rise_c":10}}
 ```
 
 Read its supported minimum dimensions and findings with CLI inspect PROJECT REVISION --dfm or MCP inspect using {"view":"dfm"}. The report includes source links and units in micrometers. Current checks cover trace width, copper spacing, drill size, annular ring, copper-to-edge clearance, configured solder-mask webs, and narrow regions in resolved copper pours. Findings are separate from the existing DRC result.
@@ -17,6 +17,8 @@ Read its supported minimum dimensions and findings with CLI inspect PROJECT REVI
 The report's `rules_um` contains effective dimensions after overrides. `overrides_um` lists only explicitly configured fields. Override values must be positive and fit the project's native micrometer range. `minimum_mask_web_mm` enables a board-wide check between all generated top and bottom solder-mask openings. `minimum_copper_web_mm` erodes resolved pour regions with deterministic integer offsets and flags topology changes below the configured width. Region width is an estimate at micrometer resolution. Neither web check has a vendor default.
 
 Set `stencil_thickness_mm` and `minimum_paste_area_ratio` together to check eligible paste apertures using `area / (perimeter × thickness)`. The `stencil_area_ratio` report states the supplied thickness and threshold, and gives each opening's ratio in thousandths. Circle, capsule, rectangle, and rounded-rectangle apertures use their analytic area and perimeter formulas. This check is opt-in and has no vendor default. Saved projects validate overrides on read, and old projects without `dfm_rules` use no overrides.
+
+Set `trace_current_copper_thickness_mm` and `trace_current_temperature_rise_c` together to estimate current for each track in the selected revision. The report applies the historical IPC-2221A curve fit `I = k × ΔT^0.44 × A^0.725`, with cross-section `A` in square mils, `ΔT` in °C, and `k` values 0.048 for outer and 0.024 for inner layers. The same explicitly supplied copper thickness is used for every layer. Results are rounded to milliamps and labeled estimates. This equation does not model board stack, thermal environment, nearby copper, vias, or waveform, and does not establish a safe current rating. See [IPC-2221A, section 6.2](https://www-eng.lbl.gov/~shuman/NEXT/CURRENT_DESIGN/TP/MATERIALS/IPC-2221A%28L%29.pdf#page=50); the newer IPC-2152 standard uses different evidence and methods.
 
 | Preset | Trace width | Trace spacing | Drill | Annular ring | Copper to edge |
 | --- | ---: | ---: | ---: | ---: | ---: |
