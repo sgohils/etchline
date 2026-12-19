@@ -692,6 +692,9 @@ fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
     design.call("library", request.clone()).unwrap();
     request["catalog"] = json!(1);
     request["metadata"]["package"] = json!("TERMINAL-3");
+    request["metadata"]["manufacturer"] = json!("Example Devices");
+    request["metadata"]["supplier_sku"] = json!("STOCK-3");
+    request["metadata"]["package_height_um"] = json!(3200);
     request["metadata"]["verification"] = json!("unverified");
     design.call("library", request).unwrap();
     let query = json!({"queries":["REF-UART-3"],"limit":1,"exact":true});
@@ -745,6 +748,19 @@ fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
     assert_eq!(
         board_at(&project).library[PART][&1].metadata.package,
         "TERMINAL-3"
+    );
+    assert_eq!(
+        board_at(&project).library[PART][&1]
+            .metadata
+            .manufacturer
+            .as_deref(),
+        Some("Example Devices")
+    );
+    assert_eq!(
+        board_at(&project).library[PART][&1]
+            .metadata
+            .package_height_um,
+        Some(3200)
     );
     edit["catalog"] = json!(0);
     let error = client

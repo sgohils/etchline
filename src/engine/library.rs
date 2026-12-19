@@ -15,7 +15,7 @@ pub(super) enum Request {
         component: String,
         key: Key,
         #[serde(default)]
-        metadata: Metadata,
+        metadata: Box<Metadata>,
         model: Option<PathBuf>,
         #[serde(default)]
         preview: bool,
@@ -83,7 +83,7 @@ impl Engine {
                     project.board(revision)?,
                     &component,
                     key.clone(),
-                    metadata,
+                    *metadata,
                     model.as_deref(),
                 )?;
                 let added = update(path, incoming, preview)?;

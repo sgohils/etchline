@@ -27,6 +27,15 @@ impl Metadata {
         if let Some(number) = &self.manufacturer_part_number {
             printable(number, 100)?;
         }
+        if let Some(manufacturer) = &self.manufacturer {
+            printable(manufacturer, 256)?;
+        }
+        if let Some(supplier_sku) = &self.supplier_sku {
+            printable(supplier_sku, 256)?;
+        }
+        if self.package_height_um.is_some_and(|height| height <= 0) {
+            return Err("package height must be positive micrometers".into());
+        }
         for (key, value) in &self.electrical {
             id(key)?;
             if key != &key.to_ascii_lowercase() {

@@ -133,6 +133,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
             body: body(id, revision),
             ..Default::default()
         },
+        metadata: crate::model::AssemblyMetadata::default(),
     })
 }
 

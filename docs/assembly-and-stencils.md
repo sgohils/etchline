@@ -1,5 +1,9 @@
 # Assembly variants and stencils
 
+Library part metadata and footprint revisions may carry optional manufacturer, manufacturer part number, supplier SKU, and package height. Library part packs store height as positive integer `package_height_um`; footprint edits and component overrides accept positive `package_height_mm`, rounded to micrometers. An `assembly_metadata` edit sets a placed component's override. Each provided component field overrides the library/footprint value, while omitted fields inherit it. Use an empty metadata object to clear the component override.
+
+When any populated assembly item has metadata, fabrication `bom.csv` and `placement.csv` include the four metadata columns. BOM rows group by effective metadata as well as part and mounting, so different overrides remain distinct. Projects without metadata retain the existing CSV columns and bytes. Fabrication bundles include the same deterministic tables.
+
 To define two variants at the current revision, submit these edits in one `apply` batch. A variant edit replaces that variant’s full map. An empty map populates all eligible components. References must exist at the selected revision.
 
 ```json

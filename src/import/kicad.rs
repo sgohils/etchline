@@ -362,6 +362,7 @@ fn parse_footprint(
             .unwrap_or_else(|| format!("KiCad {name} ({})", path.display())),
         pads: BTreeMap::new(),
         assembly,
+        metadata: crate::model::AssemblyMetadata::default(),
         geometry: FootprintGeometry {
             kicad_name: Some(name.into()),
             body: options

@@ -574,6 +574,80 @@ fn bottom_adjustments_share_mask_paste_preview_and_gerber_geometry() {
 }
 
 #[test]
+fn assembly_metadata_inherits_footprint_values_and_component_overrides() {
+    let run = Run::new("assembly-metadata");
+    let mut mcp = mcp::Session::spawn(BIN, &run.project, &run.artifacts, None);
+    let (schema, _) = mcp.tool("inspect", json!({"topic":"edit:assembly_metadata"}));
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["metadata"]["type"],
+        "object"
+    );
+    let mut edits: Value =
+        serde_json::from_str(include_str!("../fixtures/assembly-stencils.json")).unwrap();
+    edits[1]["metadata"] = json!({
+        "manufacturer":"Example Devices",
+        "manufacturer_part_number":"STENCIL-100",
+        "supplier_sku":"SUP-100",
+        "package_height_mm":1.25
+    });
+    mcp.tool("apply", json!({"revision":0,"edits":edits}));
+    let override_file = run.root.join("metadata-override.json");
+    fs::write(
+        &override_file,
+        serde_json::to_vec(&json!([{
+            "op":"assembly_metadata","id":"M1",
+            "metadata":{"manufacturer_part_number":"CUSTOM-200","package_height_mm":2.5}
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    let applied = Process::new(BIN)
+        .args(["apply", run.project.to_str().unwrap(), "1"])
+        .arg(&override_file)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+
+    let engine = run.engine();
+    let exported = engine
+        .call("export", json!({"revision":2,"format":"fab"}))
+        .unwrap();
+    let archive = members(&file(&exported, "zip"));
+    let bom = String::from_utf8(archive["bom.csv"].clone()).unwrap();
+    let placement = String::from_utf8(archive["placement.csv"].clone()).unwrap();
+    assert_eq!(
+        bom.lines().next().unwrap(),
+        "part,library_revision,package,mounting,quantity,references,manufacturer,manufacturer_part_number,supplier_sku,package_height_mm"
+    );
+    assert!(bom.contains("STENCIL,1,STENCIL,smd,1,M1,Example Devices,CUSTOM-200,SUP-100,2.500\r"));
+    assert!(
+        placement
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with(",manufacturer,manufacturer_part_number,supplier_sku,package_height_mm")
+    );
+    assert!(placement.contains(
+        "M1,STENCIL,1,STENCIL,7.000,8.000,bottom,270,Example Devices,CUSTOM-200,SUP-100,2.500\r"
+    ));
+
+    let before = fs::read(&run.project).unwrap();
+    let rejected = engine.call(
+        "apply",
+        json!({"revision":2,"edits":[
+            {"op":"assembly_metadata","id":"M1","metadata":{"package_height_mm":0}}
+        ]}),
+    );
+    assert!(rejected.is_err());
+    assert_eq!(fs::read(&run.project).unwrap(), before);
+    mcp.close();
+}
+
+#[test]
 fn net_via_tenting_matches_fabrication_and_mask_preview() {
     let run = Run::new("net-tenting");
     let mut mcp = mcp::Session::spawn(BIN, &run.project, &run.artifacts, None);

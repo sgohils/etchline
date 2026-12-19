@@ -43,6 +43,8 @@ fn full_tools() -> Value {
     );
     let metadata = object(
         json!({"manufacturer_part_number":text,"package":text,
+            "manufacturer":text,"supplier_sku":text,
+            "package_height_um":{"type":"integer","minimum":1},
             "electrical":electrical,"verification":verification,"sources":{"type":"array",
                 "items":object(json!({"document":text,"revision":text}), &["document"])}
         }),
@@ -81,11 +83,17 @@ fn full_tools() -> Value {
     let rectangle = object(json!({"min":point,"max":point}), &["min", "max"]);
     let movement = json!({"id":name,"at":point,"rotation":component_rotation,"side":side});
     let copper_ids = json!({"type":"array","minItems":1,"items":{"type":"string","pattern":"^(track|via)/[a-zA-Z0-9_-]{1,64}$"}});
+    let assembly_metadata = object(
+        json!({"manufacturer":text,"manufacturer_part_number":text,
+        "supplier_sku":text,"package_height_mm":dimension}),
+        &[],
+    );
     let footprint = edit(
         "footprint",
         json!({"id":name,"revision":library_rev,"description":text,
         "source":text,"pads":{"type":"object","additionalProperties":pad},
-        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},"courtyard":rectangle}),
+        "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
+        "metadata":assembly_metadata.clone(),"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],
     );
     let contour = json!({"type":"array","minItems":4,"items":point});
@@ -149,6 +157,7 @@ fn full_tools() -> Value {
             &["id","tenting"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
+        edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata}), &["id","metadata"]),
         edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
             &["part","library_revision"]),
         edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
@@ -381,13 +390,19 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},
+            "library_metadata":{"op":"footprint","id":"USB-C","revision":2,
+                "description":"USB connector","source":"catalog","pads":{},
+                "metadata":{"manufacturer":"Example","manufacturer_part_number":"ABC-123",
+                    "supplier_sku":"STOCK-42","package_height_mm":3.2}},
+            "component_override":{"op":"assembly_metadata","id":"J1",
+                "metadata":{"manufacturer_part_number":"ABC-123","package_height_mm":3.2}},
             "pad":{"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025}},
             "net_via_tenting":{"op":"net_via_tenting","net":"GND","tenting":{"top":false,"bottom":true}},
             "via_tenting":{"op":"via_tenting","id":"stitch-1","tenting":{"top":true}},
             "inspect":[{"view":"assembly"},{"view":"pads"}],
             "fabrication":{"format":"fab","variant":"partial","stencil":true},
             "preview":[{"format":"paste","side":"bottom","variant":"partial"},{"format":"mask","side":"top"}],
-            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
+            "details":"Populate defaults to true. Pad edits replace the override, with unspecified settings inherited from the footprint. Assembly metadata on a footprint revision can be overridden per component; effective values appear in BOM/CPL when present. Package height is in mm. Expansions are signed distances per edge in mm. Set paste_enabled to false to deliberately omit an eligible aperture. Exposed vias are checked for a 0.10 mm mask web and 0.25 mm board-edge clearance."
         }),
         "library" => json!({
             "configure":"Prepend --catalog PATH.json before the CLI subcommand or mcp. Repeat for additional catalogs. Indices start at zero in configured order. Use an existing parent directory.",

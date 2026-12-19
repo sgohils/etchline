@@ -1,5 +1,5 @@
 use super::{Frame, mm};
-use crate::model::{Assembly, Board, Component, Result, Side, id};
+use crate::model::{Assembly, AssemblyMetadata, Board, Component, Result, Side, id};
 use crate::parts;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -94,18 +94,67 @@ pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
     variant_tables(board, frame, None)
 }
 
+fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata {
+    let mut base = board
+        .local_footprint(&component.part, component.library_revision)
+        .map(|footprint| footprint.metadata.clone())
+        .or_else(|| {
+            parts::get(&component.part, component.library_revision)
+                .map(|footprint| footprint.metadata)
+        })
+        .unwrap_or_default();
+    if let Some(saved) = board.library_part(&component.part, component.library_revision) {
+        if base.manufacturer.is_none() {
+            base.manufacturer = saved.metadata.manufacturer.clone();
+        }
+        if base.manufacturer_part_number.is_none() {
+            base.manufacturer_part_number = saved.metadata.manufacturer_part_number.clone();
+        }
+        if base.supplier_sku.is_none() {
+            base.supplier_sku = saved.metadata.supplier_sku.clone();
+        }
+        if base.package_height_um.is_none() {
+            base.package_height_um = saved.metadata.package_height_um;
+        }
+    }
+    component.metadata.overlay(&base)
+}
+
+fn has_metadata(metadata: &AssemblyMetadata) -> bool {
+    metadata.manufacturer.is_some()
+        || metadata.manufacturer_part_number.is_some()
+        || metadata.supplier_sku.is_some()
+        || metadata.package_height_um.is_some()
+}
+
+fn metadata_fields(metadata: &AssemblyMetadata) -> [String; 4] {
+    [
+        metadata.manufacturer.clone().unwrap_or_default(),
+        metadata
+            .manufacturer_part_number
+            .clone()
+            .unwrap_or_default(),
+        metadata.supplier_sku.clone().unwrap_or_default(),
+        metadata
+            .package_height_um
+            .map(|height| mm(i64::from(height)))
+            .unwrap_or_default(),
+    ]
+}
+
 pub(super) fn variant_tables<'a>(
     board: &'a Board,
     frame: Frame,
     variant: Option<&Variant>,
 ) -> Tables<'a> {
     let mut output = Tables {
-        bom: "part,library_revision,package,mounting,quantity,references\r\n".into(),
-        placement: "reference,part,library_revision,package,x_mm,y_mm,side,rotation_ccw_deg\r\n"
-            .into(),
+        bom: "part,library_revision,package,mounting,quantity,references".into(),
+        placement: "reference,part,library_revision,package,x_mm,y_mm,side,rotation_ccw_deg".into(),
         omitted: BTreeMap::new(),
     };
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    let mut groups = BTreeMap::<(&str, u32, &str, &str, AssemblyMetadata), Vec<&str>>::new();
+    let mut component_data = Vec::new();
+    let mut include_metadata = false;
     for (reference, component) in &board.components {
         let part = component.part.as_str();
         let revision = component.library_revision;
@@ -126,10 +175,33 @@ pub(super) fn variant_tables<'a>(
         if !Variant::populated(variant, reference) {
             continue;
         }
+        let metadata = effective_metadata(board, component);
+        include_metadata |= has_metadata(&metadata);
         groups
-            .entry((part, revision, package, mounting))
+            .entry((part, revision, package, mounting, metadata.clone()))
             .or_default()
             .push(reference.as_str());
+        component_data.push((
+            reference.as_str(),
+            component,
+            part,
+            revision,
+            package,
+            mounting,
+            metadata,
+        ));
+    }
+    if include_metadata {
+        output
+            .bom
+            .push_str(",manufacturer,manufacturer_part_number,supplier_sku,package_height_mm");
+        output
+            .placement
+            .push_str(",manufacturer,manufacturer_part_number,supplier_sku,package_height_mm");
+    }
+    output.bom.push_str("\r\n");
+    output.placement.push_str("\r\n");
+    for (reference, component, part, revision, package, mounting, metadata) in component_data {
         if mounting == "smd" {
             let [x, y] = frame.point(component.at).map(mm);
             let side = match component.side {
@@ -141,39 +213,42 @@ pub(super) fn variant_tables<'a>(
             } else {
                 (-i32::from(component.rotation)).rem_euclid(360).to_string()
             };
-            row(
-                &mut output.placement,
-                [
-                    reference,
-                    part,
-                    &revision.to_string(),
-                    package,
-                    &x,
-                    &y,
-                    side,
-                    &rotation,
-                ],
-            );
+            let mut fields = vec![
+                reference.to_owned(),
+                part.to_owned(),
+                revision.to_string(),
+                package.to_owned(),
+                x,
+                y,
+                side.to_owned(),
+                rotation,
+            ];
+            if include_metadata {
+                fields.extend(metadata_fields(&metadata));
+            }
+            row_fields(&mut output.placement, &fields);
         }
     }
-    for ((part, revision, package, mounting), references) in groups {
-        row(
-            &mut output.bom,
-            [
-                part,
-                &revision.to_string(),
-                package,
-                mounting,
-                &references.len().to_string(),
-                &references.join(" "),
-            ],
-        );
+    for ((part, revision, package, mounting, metadata), references) in groups {
+        let mut fields = vec![
+            part.to_owned(),
+            revision.to_string(),
+            package.to_owned(),
+            mounting.to_owned(),
+            references.len().to_string(),
+            references.join(" "),
+        ];
+        if include_metadata {
+            fields.extend(metadata_fields(&metadata));
+        }
+        row_fields(&mut output.bom, &fields);
     }
     output
 }
 
-fn row<const N: usize>(output: &mut String, fields: [&str; N]) {
-    for (index, field) in fields.into_iter().enumerate() {
+fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
+    for (index, field) in fields.iter().enumerate() {
+        let field = field.as_ref();
         if index != 0 {
             output.push(',');
         }

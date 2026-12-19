@@ -289,6 +289,85 @@ pub struct Footprint {
     pub assembly: Option<Assembly>,
     #[serde(default, skip_serializing_if = "FootprintGeometry::is_empty")]
     pub geometry: FootprintGeometry,
+    #[serde(default, skip_serializing_if = "AssemblyMetadata::is_empty")]
+    pub metadata: AssemblyMetadata,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+pub struct AssemblyMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer_part_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_sku: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_height_um: Option<i32>,
+}
+
+impl AssemblyMetadata {
+    fn is_empty(&self) -> bool {
+        self.manufacturer.is_none()
+            && self.manufacturer_part_number.is_none()
+            && self.supplier_sku.is_none()
+            && self.package_height_um.is_none()
+    }
+
+    pub(crate) fn overlay(&self, base: &Self) -> Self {
+        Self {
+            manufacturer: self
+                .manufacturer
+                .clone()
+                .or_else(|| base.manufacturer.clone()),
+            manufacturer_part_number: self
+                .manufacturer_part_number
+                .clone()
+                .or_else(|| base.manufacturer_part_number.clone()),
+            supplier_sku: self
+                .supplier_sku
+                .clone()
+                .or_else(|| base.supplier_sku.clone()),
+            package_height_um: self.package_height_um.or(base.package_height_um),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AssemblyMetadataInput {
+    manufacturer: Option<String>,
+    manufacturer_part_number: Option<String>,
+    supplier_sku: Option<String>,
+    package_height_mm: Option<f64>,
+}
+
+impl AssemblyMetadataInput {
+    pub(crate) fn native(self) -> Result<AssemblyMetadata> {
+        let text = |value: Option<String>| -> Result<Option<String>> {
+            value
+                .map(|value| {
+                    let value = value.trim();
+                    if value.is_empty() || value.chars().any(char::is_control) {
+                        return Err("assembly metadata text must be nonempty and contain no control characters".into());
+                    }
+                    if value.len() > 256 {
+                        return Err("assembly metadata text exceeds 256 bytes".into());
+                    }
+                    Ok(value.to_owned())
+                })
+                .transpose()
+        };
+        let package_height_um = self.package_height_mm.map(size).transpose()?;
+        if package_height_um.is_some_and(|height| height <= 0) {
+            return Err("package height must be positive".into());
+        }
+        Ok(AssemblyMetadata {
+            manufacturer: text(self.manufacturer)?,
+            manufacturer_part_number: text(self.manufacturer_part_number)?,
+            supplier_sku: text(self.supplier_sku)?,
+            package_height_um,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -313,6 +392,8 @@ pub struct Component {
     pub pads: BTreeMap<String, Pad>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub mechanical_pads: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "AssemblyMetadata::is_empty")]
+    pub metadata: AssemblyMetadata,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -674,7 +755,12 @@ pub enum Edit {
         source: String,
         pads: BTreeMap<String, PadInput>,
         assembly: Option<Assembly>,
+        metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
+    },
+    AssemblyMetadata {
+        id: String,
+        metadata: AssemblyMetadataInput,
     },
     Place {
         id: String,
@@ -1294,6 +1380,7 @@ pub(crate) fn edit_with_report(
             source,
             pads,
             assembly,
+            metadata,
             courtyard,
         } => {
             let pads =
@@ -1343,12 +1430,23 @@ pub(crate) fn edit_with_report(
                 source,
                 pads,
                 assembly,
+                metadata: metadata
+                    .map(AssemblyMetadataInput::native)
+                    .transpose()?
+                    .unwrap_or_default(),
                 geometry: FootprintGeometry {
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     ..FootprintGeometry::default()
                 },
             };
             board.add_footprint(footprint, catalog)?;
+        }
+        Edit::AssemblyMetadata { id, metadata } => {
+            let component = board
+                .components
+                .get_mut(&id)
+                .ok_or_else(|| format!("unknown component {id}"))?;
+            component.metadata = metadata.native()?;
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::SetComponentLock { id, locked } => {
@@ -1578,6 +1676,7 @@ pub(crate) fn edit_with_report(
                     side,
                     local_geometry,
                     pads,
+                    metadata: AssemblyMetadata::default(),
                 },
             )?;
             board

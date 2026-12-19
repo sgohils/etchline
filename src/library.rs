@@ -71,6 +71,12 @@ pub struct Source {
 #[serde(default, deny_unknown_fields)]
 pub struct Metadata {
     pub manufacturer_part_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manufacturer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_sku: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_height_um: Option<i32>,
     pub package: String,
     pub electrical: BTreeMap<String, String>,
     pub verification: Verification,
