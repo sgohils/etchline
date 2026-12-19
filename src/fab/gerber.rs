@@ -14,7 +14,15 @@ struct Stroke {
     width: i32,
 }
 
-pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
+#[derive(Clone, Copy)]
+struct ArcStroke {
+    start: Point,
+    mid: Point,
+    end: Point,
+    width: i32,
+}
+
+pub fn copper(board: &Board, frame: Frame, side: Side) -> Result<String> {
     let items = geometry::items(board);
     let fill = board
         .pour
@@ -25,18 +33,50 @@ pub fn copper(board: &Board, frame: Frame, side: Side) -> String {
         Side::Top => (CopperLayer::Top, 1),
         Side::Bottom => (CopperLayer::Bottom, board.inner_copper_layers.len() + 2),
     };
-    copper_layer(&items, frame, layer, ordinal, fill.as_ref())
+    copper_layer(board, &items, frame, layer, ordinal, fill.as_ref())
 }
 
 pub(crate) fn copper_layer(
+    board: &Board,
     items: &[Item<'_>],
     frame: Frame,
     layer: CopperLayer,
     ordinal: usize,
     fill: Option<&Fill>,
-) -> String {
+) -> Result<String> {
+    let arcs: Vec<_> = board
+        .tracks
+        .iter()
+        .filter_map(|(id, track)| {
+            let belongs = match &track.layer {
+                crate::model::TrackLayer::Outer { side } => match layer {
+                    CopperLayer::Top => *side == Side::Top,
+                    CopperLayer::Bottom => *side == Side::Bottom,
+                    CopperLayer::Inner(_) => false,
+                },
+                crate::model::TrackLayer::Inner { layer: name } => {
+                    matches!(layer, CopperLayer::Inner(index) if board.inner_copper_layers.get(index) == Some(name))
+                }
+            };
+            let arc = track.arc.as_ref()?;
+            belongs.then_some((id, ArcStroke {
+                start: track.a,
+                mid: arc.mid,
+                end: track.b,
+                width: track.width,
+            }))
+        })
+        .collect();
+    for (_, arc) in &arcs {
+        circular_arc(arc.start, arc.mid, arc.end)?;
+        let [i, j] = center_offset_nm(arc.start, arc.mid, arc.end).ok_or(ARC_CENTER_ERROR)?;
+        if i.unsigned_abs() > GERBER_FIXED_MAX || j.unsigned_abs() > GERBER_FIXED_MAX {
+            return Err(ARC_CENTER_ERROR.into());
+        }
+    }
     let shapes = items
         .iter()
+        .filter(|item| !arcs.iter().any(|(id, _)| item.id == format!("track/{id}")))
         .map(|item| item.copper)
         .filter(|copper| copper.layers.includes(layer));
     let role = match layer {
@@ -49,7 +89,14 @@ pub(crate) fn copper_layer(
         .into_iter()
         .flat_map(|fill| &fill.regions)
         .flat_map(|region| region.gerber_regions.iter().map(Vec::as_slice));
-    write_shapes(frame, &function, "Positive", shapes, fill)
+    Ok(write_shapes_with_arcs(
+        frame,
+        &function,
+        "Positive",
+        shapes,
+        fill,
+        arcs.iter().map(|(_, arc)| *arc),
+    ))
 }
 
 pub fn profile(outline: Rect, frame: Frame) -> String {
@@ -85,7 +132,7 @@ pub(super) fn polygonal_profile(profile: &Profile, frame: Frame) -> String {
 
 const GERBER_FIXED_MAX: u64 = 9_999_999_999;
 const ARC_CENTER_ERROR: &str =
-    "Gerber outline arc center cannot be faithfully quantized to the 4.6 coordinate format";
+    "Gerber circular arc center cannot be faithfully quantized to the 4.6 coordinate format";
 
 // The native arc parameters are grid integers. Check center representability
 // separately so writing an artifact cannot change the persisted tessellation.
@@ -192,6 +239,17 @@ fn write_shapes<'a>(
     shapes: impl IntoIterator<Item = Copper>,
     extra: impl IntoIterator<Item = &'a [Point]>,
 ) -> String {
+    write_shapes_with_arcs(frame, function, polarity, shapes, extra, [])
+}
+
+fn write_shapes_with_arcs<'a>(
+    frame: Frame,
+    function: &str,
+    polarity: &str,
+    shapes: impl IntoIterator<Item = Copper>,
+    extra: impl IntoIterator<Item = &'a [Point]>,
+    arcs: impl IntoIterator<Item = ArcStroke>,
+) -> String {
     let mut strokes = Vec::new();
     let mut regions = Vec::new();
     for shape in shapes {
@@ -205,11 +263,79 @@ fn write_shapes<'a>(
             });
         }
     }
-    let mut output = write(frame, function, polarity, &strokes);
+    let arcs: Vec<_> = arcs.into_iter().collect();
+    if arcs.is_empty() {
+        let mut output = write(frame, function, polarity, &strokes);
+        append_regions(&mut output, frame, regions, extra, strokes.is_empty());
+        return output;
+    }
+    let mut widths: BTreeMap<i32, usize> = strokes
+        .iter()
+        .map(|stroke| (stroke.width, 0))
+        .chain(arcs.iter().map(|arc| (arc.width, 0)))
+        .collect();
+    let mut output = format!(
+        "%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,{function}*%\n%TF.FilePolarity,{polarity}*%\n%LPD*%\nG01*\n"
+    );
+    for (index, (width, aperture)) in widths.iter_mut().enumerate() {
+        *aperture = index + 10;
+        writeln!(output, "%ADD{aperture}C,{}*%", mm(i64::from(*width))).unwrap();
+    }
+    let mut active = None;
+    for stroke in &strokes {
+        let aperture = widths[&stroke.width];
+        if active != Some(aperture) {
+            writeln!(output, "D{aperture}*").unwrap();
+            active = Some(aperture);
+        }
+        let [x, y] = fixed_point(frame, stroke.a);
+        if stroke.a == stroke.b {
+            writeln!(output, "X{x}Y{y}D03*").unwrap();
+        } else {
+            let [end_x, end_y] = fixed_point(frame, stroke.b);
+            writeln!(output, "X{x}Y{y}D02*\nX{end_x}Y{end_y}D01*").unwrap();
+        }
+    }
+    output.push_str("G75*\n");
+    for arc in arcs {
+        let geometry = circular_arc(arc.start, arc.mid, arc.end)
+            .expect("saved arc track geometry is validated");
+        let [i, j] = center_offset_nm(arc.start, arc.mid, arc.end)
+            .expect("arc center was checked before serialization");
+        let j = j
+            .checked_neg()
+            .expect("arc center offset was range checked");
+        let aperture = widths[&arc.width];
+        if active != Some(aperture) {
+            writeln!(output, "D{aperture}*").unwrap();
+            active = Some(aperture);
+        }
+        let [x, y] = fixed_point(frame, arc.start);
+        writeln!(output, "X{x}Y{y}D02*").unwrap();
+        output.push_str(if geometry.sweep < 0.0 {
+            "G02*\n"
+        } else {
+            "G03*\n"
+        });
+        let [end_x, end_y] = fixed_point(frame, arc.end);
+        writeln!(output, "X{end_x}Y{end_y}I{i}J{j}D01*").unwrap();
+    }
+    output.push_str("G01*\nM02*\n");
+    append_regions(&mut output, frame, regions, extra, false);
+    output
+}
+
+fn append_regions<'a>(
+    output: &mut String,
+    frame: Frame,
+    regions: Vec<Vec<Point>>,
+    extra: impl IntoIterator<Item = &'a [Point]>,
+    needs_tool: bool,
+) {
     let mut extra = extra.into_iter().peekable();
     if !regions.is_empty() || extra.peek().is_some() {
         output.truncate(output.len() - "M02*\n".len());
-        if strokes.is_empty() {
+        if needs_tool {
             // Region edges ignore the aperture diameter, but the file still selects a tool.
             output.push_str("%ADD10C,0.100*%\nD10*\n");
         }
@@ -226,7 +352,6 @@ fn write_shapes<'a>(
         extra.for_each(append);
         output.push_str("M02*\n");
     }
-    output
 }
 
 pub fn silk(board: &Board, frame: Frame, side: Side) -> Option<String> {
@@ -286,7 +411,7 @@ fn write(frame: Frame, function: &str, polarity: &str, strokes: &[Stroke]) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Edit, edit};
+    use crate::model::{Edit, Track, TrackArc, TrackLayer, edit};
     use crate::parts;
 
     #[test]
@@ -339,5 +464,96 @@ mod tests {
         let bottom = silk(&board, frame, Side::Bottom).unwrap();
         assert!(bottom.contains("%TF.FileFunction,Legend,Bot*%"));
         assert!(bottom.contains("X1000000Y2000000D02*\nX2000000Y2000000D01*"));
+    }
+
+    #[test]
+    fn copper_arc_uses_native_gerber_interpolation_with_exact_center() {
+        use gerber_parser::gerber_types::{
+            Command, Coordinates, DCode, FunctionCode, GCode, InterpolationMode, Operation,
+        };
+        use std::io::BufReader;
+
+        let mut board = Board {
+            outline: Some(Rect {
+                min: [0, 0],
+                max: [20_000, 20_000],
+            }),
+            ..Board::default()
+        };
+        board.tracks.insert(
+            "arc".into(),
+            Track {
+                a: [5_000, 10_000],
+                b: [15_000, 10_000],
+                arc: Some(TrackArc {
+                    mid: [10_000, 15_000],
+                }),
+                layer: TrackLayer::Outer { side: Side::Top },
+                width: 200,
+                net: "N".into(),
+            },
+        );
+        board.tracks.insert(
+            "reverse".into(),
+            Track {
+                a: [5_000, 10_000],
+                b: [15_000, 10_000],
+                arc: Some(TrackArc {
+                    mid: [10_000, 5_000],
+                }),
+                layer: TrackLayer::Outer { side: Side::Top },
+                width: 300,
+                net: "N".into(),
+            },
+        );
+        let bytes = copper(&board, Frame::new(board.outline), Side::Top).unwrap();
+        let parsed = gerber_parser::parse(BufReader::new(bytes.as_bytes())).unwrap();
+        assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+        assert!(
+            parsed.commands().iter().any(|command| matches!(
+                command,
+                Command::FunctionCode(FunctionCode::GCode(GCode::InterpolationMode(
+                    InterpolationMode::ClockwiseCircular
+                )))
+            )),
+            "{}\n{:?}",
+            bytes,
+            parsed.commands()
+        );
+        assert!(
+            parsed.commands().iter().any(|command| matches!(
+                command,
+                Command::FunctionCode(FunctionCode::GCode(GCode::InterpolationMode(
+                    InterpolationMode::CounterclockwiseCircular
+                )))
+            )),
+            "{}\n{:?}",
+            bytes,
+            parsed.commands()
+        );
+        assert!(parsed.commands().iter().any(|command| matches!(
+            command,
+            Command::FunctionCode(FunctionCode::DCode(DCode::Operation(
+                Operation::Interpolate(Some(Coordinates { .. }), Some(_offset))
+            )))
+        )));
+        assert!(bytes.contains("%ADD10C,0.200*%"));
+        assert!(bytes.contains("X15000000Y10000000I5000000J0D01*"));
+
+        let unrepresentable = Track {
+            a: [0, 0],
+            b: [1_000, 3_000],
+            arc: Some(TrackArc { mid: [2_000, 0] }),
+            layer: TrackLayer::Outer { side: Side::Top },
+            width: 200,
+            net: "N".into(),
+        };
+        board.tracks.insert("bad-center".into(), unrepresentable);
+        assert!(
+            copper(&board, Frame::new(board.outline), Side::Top)
+                .unwrap_err()
+                .to_string()
+                .contains("cannot be faithfully quantized")
+        );
     }
 }

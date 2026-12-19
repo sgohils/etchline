@@ -6,7 +6,7 @@ Run `etchline apply PROJECT REVISION BATCH.json --dry-run` or add `"dry_run":tru
 
 ## Add circular copper tracks
 
-Use `arc_track` for an outer copper face or `inner_arc_track` for a configured inner layer. Each edit gives `from`, `mid`, and `to` points in millimeters plus the track width. All three points must define a non-degenerate circle on the native micrometer grid. Geometry checks, connectivity, routing obstacles, and previews use deterministic tessellation with at most 10 µm chord sagitta. Strokes expand by that bound so checks remain conservative; near-boundary connectivity and clearance can therefore report up to 10 µm of extra overlap. KiCad board and fabrication exports currently reject boards with these tracks until their writers support native arcs.
+Use `arc_track` for an outer copper face or `inner_arc_track` for a configured inner layer. Each edit gives `from`, `mid`, and `to` points in millimeters plus the track width. All three points must define a non-degenerate circle on the native micrometer grid. Geometry checks, connectivity, routing obstacles, and previews use deterministic tessellation with at most 10 µm chord sagitta. Strokes expand by that bound so checks remain conservative; near-boundary connectivity and clearance can therefore report up to 10 µm of extra overlap. Fabrication Gerber output preserves arcs with circular interpolation when the center fits the 4.6 coordinate grid; unrepresentable centers fail with a diagnostic. KiCad board export still rejects boards with arc tracks until it can preserve them.
 
 ## Inspect unfinished nets
 

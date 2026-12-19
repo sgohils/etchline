@@ -427,7 +427,19 @@ fn native_arc_tracks_connect_and_detect_curve_crossings() {
         .0;
     assert!(path(&svg, "svg").is_file());
 
-    for format in ["fab", "kicad_pcb"] {
+    let fab = session
+        .tool("export", json!({"revision":1,"format":"fab"}))
+        .0;
+    assert!(path(&fab, "zip").is_file());
+    let mut archive =
+        zip::ZipArchive::new(std::fs::File::open(path(&fab, "zip")).unwrap()).unwrap();
+    let mut copper = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("copper-top.gbr").unwrap(), &mut copper)
+        .unwrap();
+    assert!(copper.contains("G02*"));
+
+    {
+        let format = "kicad_pcb";
         let (reply, _) = session.request(
             "tools/call",
             json!({"name":"export","arguments":{"revision":1,"format":format}}),
