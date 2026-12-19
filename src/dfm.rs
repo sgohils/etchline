@@ -1,5 +1,7 @@
 use crate::geometry::{self, Item};
 use crate::model::{Board, Result, size};
+use i_overlay::i_float::int::point::IntPoint;
+use i_overlay::mesh::int::{outline::offset::IntOutlineOffset, style::IntOutlineStyle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -21,6 +23,7 @@ pub struct Rules {
     pub minimum_annular_ring_um: i32,
     pub minimum_copper_edge_clearance_um: Option<i32>,
     pub minimum_mask_web_um: Option<i32>,
+    pub minimum_copper_web_um: Option<i32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -38,6 +41,8 @@ pub struct RuleOverrides {
     pub minimum_copper_edge_clearance_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_mask_web_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_copper_web_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -49,6 +54,7 @@ pub struct RuleOverridesInput {
     minimum_annular_ring_mm: Option<f64>,
     minimum_copper_edge_clearance_mm: Option<f64>,
     minimum_mask_web_mm: Option<f64>,
+    minimum_copper_web_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -63,6 +69,7 @@ impl RuleOverridesInput {
                 .map(size)
                 .transpose()?,
             minimum_mask_web_um: self.minimum_mask_web_mm.map(size).transpose()?,
+            minimum_copper_web_um: self.minimum_copper_web_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -77,6 +84,7 @@ impl RuleOverrides {
             && self.minimum_annular_ring_um.is_none()
             && self.minimum_copper_edge_clearance_um.is_none()
             && self.minimum_mask_web_um.is_none()
+            && self.minimum_copper_web_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -87,6 +95,7 @@ impl RuleOverrides {
             self.minimum_annular_ring_um,
             self.minimum_copper_edge_clearance_um,
             self.minimum_mask_web_um,
+            self.minimum_copper_web_um,
         ]
         .into_iter()
         .flatten()
@@ -113,6 +122,9 @@ impl RuleOverrides {
         }
         if let Some(web) = self.minimum_mask_web_um {
             rules.minimum_mask_web_um = Some(web);
+        }
+        if let Some(web) = self.minimum_copper_web_um {
+            rules.minimum_copper_web_um = Some(web);
         }
         rules
     }
@@ -224,6 +236,33 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
             }
         }
     }
+    if let Some(minimum) = rules.minimum_copper_web_um {
+        let snapshot = crate::pour::FillSnapshot::evaluate(board, &items);
+        let fills: Vec<_> = if board.pours.is_empty() {
+            snapshot
+                .primary()
+                .into_iter()
+                .map(|fill| ("pour".to_owned(), fill))
+                .collect()
+        } else {
+            snapshot.named_fills().into_iter().collect()
+        };
+        for (id, fill) in fills {
+            if fill.failure.is_some() {
+                continue;
+            }
+            for (index, region) in fill.regions.iter().enumerate() {
+                if let Some(actual) = minimum_region_web_um(&region.contours_um, minimum) {
+                    issues.push(Issue {
+                        code: "copper_web",
+                        items: vec![format!("pour/{id}/region/{index}")],
+                        actual_um: actual,
+                        minimum_um: minimum,
+                    });
+                }
+            }
+        }
+    }
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues
@@ -239,6 +278,32 @@ fn ordered_openings(first: &str, second: &str) -> Vec<String> {
     let mut items = [first.to_owned(), second.to_owned()];
     items.sort();
     items.into()
+}
+
+fn minimum_region_web_um(contours: &[Vec<[i32; 2]>], minimum: i32) -> Option<i32> {
+    let paths: Vec<Vec<IntPoint<i32>>> = contours
+        .iter()
+        .map(|path| path.iter().map(|&[x, y]| IntPoint::new(x, y)).collect())
+        .collect();
+    let component_count = |distance: i32| {
+        paths
+            .outline(&IntOutlineStyle::new(-distance))
+            .map_or(0, |shapes| shapes.len())
+    };
+    let mut high = (minimum / 2 + minimum % 2).max(1);
+    if component_count(high) == 1 {
+        return None;
+    }
+    let mut low = 0;
+    while low + 1 < high {
+        let middle = low + (high - low) / 2;
+        if component_count(middle) == 1 {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    Some((high * 2 - 1).max(0))
 }
 
 impl Preset {
@@ -263,6 +328,7 @@ impl Preset {
                 minimum_annular_ring_um: 125,
                 minimum_copper_edge_clearance_um: Some(250),
                 minimum_mask_web_um: None,
+                minimum_copper_web_um: None,
             },
             Self::JlcpcbStandard => Rules {
                 minimum_trace_width_um: 127,
@@ -271,6 +337,7 @@ impl Preset {
                 minimum_annular_ring_um: 130,
                 minimum_copper_edge_clearance_um: Some(200),
                 minimum_mask_web_um: None,
+                minimum_copper_web_um: None,
             },
             Self::PcbwayStandard => Rules {
                 minimum_trace_width_um: 100,
@@ -279,6 +346,7 @@ impl Preset {
                 minimum_annular_ring_um: 150,
                 minimum_copper_edge_clearance_um: None,
                 minimum_mask_web_um: None,
+                minimum_copper_web_um: None,
             },
             Self::OshparkTwoLayer => Rules {
                 minimum_trace_width_um: 153,
@@ -287,6 +355,7 @@ impl Preset {
                 minimum_annular_ring_um: 127,
                 minimum_copper_edge_clearance_um: Some(381),
                 minimum_mask_web_um: None,
+                minimum_copper_web_um: None,
             },
         }
     }
@@ -316,6 +385,27 @@ mod tests {
     use super::*;
     use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn integer_erosion_estimates_a_narrow_pour_bridge() {
+        let dumbbell = vec![vec![
+            [0, 0],
+            [4000, 0],
+            [4000, 1500],
+            [6000, 1500],
+            [6000, 0],
+            [10000, 0],
+            [10000, 4000],
+            [6000, 4000],
+            [6000, 2500],
+            [4000, 2500],
+            [4000, 4000],
+            [0, 4000],
+        ]];
+        assert_eq!(minimum_region_web_um(&dumbbell, 800), None);
+        let estimated = minimum_region_web_um(&dumbbell, 1200).unwrap();
+        assert!(estimated > 0 && estimated < 1200, "{estimated}");
+    }
 
     #[test]
     fn custom_rule_overrides_use_positive_micrometer_values_and_can_be_cleared() {

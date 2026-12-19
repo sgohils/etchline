@@ -150,7 +150,8 @@ fn full_tools() -> Value {
             "minimum_drill_mm":dimension,
             "minimum_annular_ring_mm":dimension,
             "minimum_copper_edge_clearance_mm":dimension,
-            "minimum_mask_web_mm":dimension
+            "minimum_mask_web_mm":dimension,
+            "minimum_copper_web_mm":dimension
         }), &[])}), &["rules"]),
         board_profile,
         keepout,
@@ -522,7 +523,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "dfm" => json!({
             "inspect":{"view":"dfm"},
             "select":{"op":"dfm_preset","preset":"jlcpcb_standard"},
-            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1}},
+            "override":{"op":"dfm_rules","rules":{"minimum_trace_width_mm":0.2,"minimum_copper_edge_clearance_mm":0.3,"minimum_mask_web_mm":0.1,"minimum_copper_web_mm":0.2}},
             "presets":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"],
             "details":"DFM presets list informational minimum dimensions for selected common processes. Use dfm_rules to override supported minimums in millimeters; omitted values inherit from the selected preset. An empty rules object clears all overrides. Reports include effective rules and active overrides. They do not certify a design or replace checking the vendor's current requirements."
         }),

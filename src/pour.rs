@@ -291,7 +291,7 @@ impl FillSnapshot {
         self.by_layer.get(&layer)
     }
 
-    fn named_fills(&self) -> BTreeMap<String, &Fill> {
+    pub(crate) fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()
             .filter_map(|(id, _, _, _, _, fill)| id.as_ref().map(|id| (id.clone(), fill)))
