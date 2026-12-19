@@ -747,11 +747,26 @@ fn partial_vias_connect_and_project_only_their_declared_layers() {
         assert_eq!(svg.contains(r#"data-item="via/blind""#), has_blind);
         assert_eq!(svg.contains(r#"data-item="via/buried""#), has_buried);
     }
-    for format in ["glb", "stl"] {
+    let (engineering, _) = session.tool("export", json!({"revision":1,"format":"glb"}));
+    let mesh = Glb::open(Path::new(engineering["glb"].as_str().unwrap()));
+    assert!(!mesh.solid_face_at_mm("Board", [8.0, 0.8, 6.0]));
+    assert!(mesh.solid_face_at_mm("Board", [8.0, -0.8, 6.0]));
+    assert!(mesh.solid_face_at_mm("Board", [8.0, 0.24916667, 6.0]));
+    for y in [-0.8, -0.28416667, 0.28416667, 0.8] {
+        assert!(
+            mesh.solid_face_at_mm("Board", [12.0, y, 6.0]),
+            "buried cap at {y}"
+        );
+    }
+    assert!(!mesh.solid_face_at_mm("inner/signal/via/buried", [12.0, 0.24916667, 6.0]));
+    for arguments in [
+        json!({"revision":1,"format":"glb","render":{}}),
+        json!({"revision":1,"format":"stl"}),
+    ] {
         let (reply, _) = session.request(
             "tools/call",
             json!({
-                "name":"export","arguments":{"revision":1,"format":format}
+                "name":"export","arguments":arguments
             }),
         );
         assert_eq!(reply["isError"], true, "{reply}");

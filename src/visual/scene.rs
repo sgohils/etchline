@@ -1,4 +1,4 @@
-use super::mesh::{Plane, Triangle, capsule, rectangle, volume};
+use super::mesh::{Plane, ScopedBore, Triangle, capsule, rectangle, volume, volume_with_bores};
 use super::{Frame, drills};
 use crate::geometry;
 use crate::library::Catalog;
@@ -80,7 +80,7 @@ pub(super) fn build(
     include_inner_copper: bool,
     catalogs: &[Catalog],
 ) -> Result<(Scene, Frame)> {
-    if board.vias.values().any(|via| via.span.is_some()) {
+    if !include_inner_copper && board.vias.values().any(|via| via.span.is_some()) {
         return Err("3D export does not yet support blind or buried vias".into());
     }
     let frame = Frame::new(board)?;
@@ -92,11 +92,31 @@ pub(super) fn build(
 
     let substrate = scene.material("Board substrate", [0.035, 0.19, 0.13, 1.0], 0.0);
     let mut omitted_drills = Vec::new();
-    let mut accepted: Vec<geometry::Copper> = Vec::new();
+    let mut accepted: Vec<(geometry::Copper, [f64; 2])> = Vec::new();
     let bore_path = |bore: geometry::Copper| capsule(at(bore.a), at(bore.b), metres(bore.radius));
 
+    let inner: Vec<_> = inner_layers(board).collect();
+    let layer_boundary = |layer, upper| match layer {
+        geometry::CopperLayer::Top => half,
+        geometry::CopperLayer::Bottom => -half,
+        geometry::CopperLayer::Inner(index) => {
+            let (_, center, thickness) = inner[index];
+            center
+                + if upper {
+                    thickness / 2.0
+                } else {
+                    -thickness / 2.0
+                }
+        }
+    };
     for drill in drills(board, &items) {
         let bore = drill.shape;
+        let [low, high] = match bore.layers {
+            geometry::LayerSet::Span { from, to } => {
+                [layer_boundary(to, false), layer_boundary(from, true)]
+            }
+            _ => [-half, half],
+        };
         let r = metres(bore.radius);
         if r <= 0.0
             || [at(bore.a), at(bore.b)]
@@ -106,12 +126,14 @@ pub(super) fn build(
                 .profile
                 .as_ref()
                 .is_some_and(|profile| !geometry::clear_profile(bore, profile, 0.001))
-            || accepted.iter().any(|&previous| bore.gap(previous) <= 0.0)
+            || accepted.iter().any(|&(previous, [bottom, top])| {
+                low <= top && high >= bottom && bore.gap(previous) <= 0.0
+            })
         {
             omitted_drills.push(drill.id);
             continue;
         }
-        accepted.push(bore);
+        accepted.push((bore, [low, high]));
     }
     let mut cutouts: Vec<_> = board
         .profile
@@ -119,24 +141,37 @@ pub(super) fn build(
         .flat_map(|profile| &profile.cutouts)
         .map(|contour| contour.iter().copied().map(at).collect())
         .collect();
-    cutouts.extend(accepted.iter().copied().map(bore_path));
-    scene.mesh(
-        "Board",
-        substrate,
-        volume(
-            board.profile.as_ref().map_or_else(
-                || rectangle([0.0, 0.0], [width, depth]),
-                |profile| profile.outer.iter().copied().map(at).collect(),
-            ),
-            cutouts,
-            -half,
-            half,
-        )?,
-    );
+    let mut partial_bores = Vec::new();
+    for &(bore, [low, high]) in &accepted {
+        let boundary = bore_path(bore);
+        if low == -half && high == half {
+            cutouts.push(boundary);
+        } else {
+            partial_bores.push(ScopedBore {
+                boundary,
+                low,
+                high,
+            });
+        }
+    }
+    let board_triangles = volume_with_bores(
+        board.profile.as_ref().map_or_else(
+            || rectangle([0.0, 0.0], [width, depth]),
+            |profile| profile.outer.iter().copied().map(at).collect(),
+        ),
+        cutouts,
+        -half,
+        half,
+        &partial_bores,
+    )?;
+    if !partial_bores.is_empty() {
+        super::solid::validate_board(&board_triangles)?;
+    }
+    scene.mesh("Board", substrate, board_triangles);
     scene.accepted_drills = accepted
         .iter()
-        .filter(|bore| bore.a == bore.b)
-        .map(|bore| (at(bore.a), metres(bore.radius)))
+        .filter(|(bore, limits)| bore.a == bore.b && *limits == [-half, half])
+        .map(|(bore, _)| (at(bore.a), metres(bore.radius)))
         .collect();
     scene.omitted_drills = omitted_drills;
     if board_only {

@@ -159,7 +159,7 @@ fn indexed(triangles: &[Triangle]) -> Result<Indexed> {
     Ok((vertices, faces))
 }
 
-fn validate_board(triangles: &[Triangle]) -> Result<()> {
+pub(super) fn validate_board(triangles: &[Triangle]) -> Result<()> {
     let (_, faces) = indexed(triangles)?;
     let mut edges = BTreeMap::new();
     let mut signed_volume = 0.0;

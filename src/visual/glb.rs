@@ -54,10 +54,11 @@ pub(crate) fn save(
         }
         if mesh.name == "Board" {
             // Reuse the exact substrate geometry and give its horizontal faces a mask finish.
+            let half = scene::board_half_m(board) as f32;
             let (faces, walls) = mesh
                 .triangles
                 .into_iter()
-                .partition(|[a, b, c]| a[1] == b[1] && a[1] == c[1]);
+                .partition(|[a, b, c]| a[1].abs() == half && a[1] == b[1] && a[1] == c[1]);
             scene.mesh_parts(&mesh.name, [(mask, faces), (laminate, walls)])?;
         } else {
             let (face, item) = mesh
@@ -119,6 +120,10 @@ pub(crate) fn save(
             .push(json!(
                 "inner copper depths are evenly spaced between the substrate faces"
             ));
+    }
+    if board.vias.values().any(|via| via.span.is_some()) {
+        report_json["approximations"].as_array_mut().expect("approximation list")
+            .push(json!("blind and buried bores terminate at the outer edges of their nominal endpoint copper foils"));
     }
     if !geometry.exact.is_empty() {
         report_json["exact_component_models"] = json!(geometry.exact);

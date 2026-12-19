@@ -119,6 +119,68 @@ pub(super) fn volume(
     Ok(triangles)
 }
 
+pub(super) struct ScopedBore {
+    pub boundary: Vec<Plane>,
+    pub low: f64,
+    pub high: f64,
+}
+
+pub(super) fn volume_with_bores(
+    outer: Vec<Plane>,
+    holes: Vec<Vec<Plane>>,
+    low: f64,
+    high: f64,
+    bores: &[ScopedBore],
+) -> Result<Vec<Triangle>> {
+    let mut shell = volume(outer.clone(), holes.clone(), low, high)?;
+    if bores.is_empty() {
+        return Ok(shell);
+    }
+
+    for (surface, upper) in [(low, false), (high, true)] {
+        let openings: Vec<_> = bores
+            .iter()
+            .filter(|bore| {
+                if upper {
+                    bore.high == surface
+                } else {
+                    bore.low == surface
+                }
+            })
+            .map(|bore| bore.boundary.clone())
+            .collect();
+        if openings.is_empty() {
+            continue;
+        }
+        shell.retain(|face| !on_plane(face, surface));
+        let mut cutouts = holes.clone();
+        cutouts.extend(openings);
+        shell.extend(
+            volume(outer.clone(), cutouts, low, high)?
+                .into_iter()
+                .filter(|face| on_plane(face, surface)),
+        );
+    }
+
+    for bore in bores {
+        let cavity = volume(bore.boundary.clone(), Vec::new(), bore.low, bore.high)?;
+        shell.extend(
+            cavity
+                .into_iter()
+                .filter(|face| {
+                    !(bore.low == low && on_plane(face, low)
+                        || bore.high == high && on_plane(face, high))
+                })
+                .map(|[a, b, c]| [a, c, b]),
+        );
+    }
+    Ok(shell)
+}
+
+fn on_plane(face: &Triangle, height: f64) -> bool {
+    face.iter().all(|vertex| vertex[1] == height as f32)
+}
+
 pub(super) fn normal([a, b, c]: Triangle) -> Option<Vertex> {
     let [u, v, w]: Vertex = std::array::from_fn(|i| b[i] - a[i]);
     let [x, y, z]: Vertex = std::array::from_fn(|i| c[i] - a[i]);
