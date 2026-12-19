@@ -506,6 +506,8 @@ fn publication_validates_geometry_mapping_provenance_and_model_units() {
             "apply",
             json!({"revision":revision,"edits":[
                 {"op":"define_symbol","id":"J2","name":"UART with no-connect marker","pins":pins}
+                ,{"op":"schematic_power_flag","net":"GND","enabled":true}
+                ,{"op":"schematic_power_flag","net":"VBUS","enabled":true}
             ]}),
         )
         .unwrap();
