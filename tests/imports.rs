@@ -503,7 +503,8 @@ fn kicad_rejects_unsupported_pad_geometry() {
         .unwrap();
     assert!(diagnostics.iter().any(|diagnostic| {
         let diagnostic = diagnostic.as_str().unwrap();
-        diagnostic.contains("pad #1 \"1\"") && diagnostic.contains("shape trapezoid")
+        diagnostic.contains("pad #1 \"1\"")
+            && diagnostic.contains("trapezoid pads require rect_delta")
     }));
     assert!(diagnostics.iter().any(|diagnostic| {
         let diagnostic = diagnostic.as_str().unwrap();
@@ -515,6 +516,92 @@ fn kicad_rejects_unsupported_pad_geometry() {
             .is_err()
     );
     assert!(!dir.project().exists());
+}
+
+#[test]
+fn kicad_imports_trapezoid_pad_geometry_into_a_placed_component() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let source = dir.asset(
+        "trapezoid.kicad_mod",
+        r#"
+        (footprint "TRAPEZOID"
+          (pad "1" smd trapezoid (at 0 0) (size 2 1)
+            (rect_delta 0.4 0) (layers "F.Cu" "F.Mask" "F.Paste")))
+    "#,
+    );
+
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad", &source, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    engine
+        .call("import", asset(0, "kicad", &source, false))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]},
+                {"op":"place","id":"U1","part":"TRAPEZOID","library_revision":1,"at":[10,8],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+
+    with_project(&dir.project(), false, |project| {
+        let board = project.board(2)?;
+        let shape = board.components["U1"].pads["1"].shape.unwrap();
+        assert_eq!(shape.trapezoid_delta, Some([400, 0]));
+        assert!(etchline::geometry::check(board).is_empty());
+        Ok(())
+    })
+    .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"move_component","id":"U1","at":[10,8],"rotation":0,"side":"bottom"}
+            ]}),
+        )
+        .unwrap();
+    with_project(&dir.project(), false, |project| {
+        assert_eq!(
+            project.board(3)?.components["U1"].pads["1"]
+                .shape
+                .unwrap()
+                .trapezoid_delta,
+            Some([-400, 0])
+        );
+        Ok(())
+    })
+    .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[
+                {"op":"move_component","id":"U1","at":[10,8],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+    with_project(&dir.project(), false, |project| {
+        assert_eq!(
+            project.board(4)?.components["U1"].pads["1"]
+                .shape
+                .unwrap()
+                .trapezoid_delta,
+            Some([400, 0])
+        );
+        Ok(())
+    })
+    .unwrap();
+    let exported = engine
+        .call("export", json!({"revision":4,"format":"kicad_pcb"}))
+        .unwrap();
+    let exported = fs::read_to_string(exported["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(exported.contains("smd trapezoid"));
+    assert!(exported.contains("(rect_delta 0.4 0)"));
 }
 
 #[test]

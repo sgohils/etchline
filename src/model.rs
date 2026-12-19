@@ -1576,6 +1576,7 @@ pub(crate) fn edit_with_report(
                             };
                         let pad_id = format!("{name}.{pin}");
                         let apertures = pad.apertures.resolve(&pad_id)?;
+                        crate::apertures::validate_land_settings(shape, apertures, &pad_id)?;
                         apertures.validate_mask(diameter, &pad_id)?;
                         let spec = PadSpec {
                             a,

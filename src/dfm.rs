@@ -654,12 +654,27 @@ impl Preset {
 
 fn paste_area_ratio_milli(shape: crate::geometry::Copper, thickness_um: i32) -> i32 {
     let (area, perimeter) = if let Some(land) = shape.land {
-        let [width, height] = land.size.map(f64::from);
-        let radius = f64::from(land.corner_radius);
-        (
-            width * height - (4.0 - std::f64::consts::PI) * radius * radius,
-            2.0 * (width + height - 4.0 * radius) + 2.0 * std::f64::consts::PI * radius,
-        )
+        if land.trapezoid_delta.is_some() {
+            let contour = land.contour(shape.a);
+            let mut area = 0_i64;
+            let mut perimeter = 0.0;
+            for (&[x1, y1], &[x2, y2]) in contour
+                .iter()
+                .zip(contour.iter().cycle().skip(1))
+                .take(contour.len())
+            {
+                area += i64::from(x1) * i64::from(y2) - i64::from(x2) * i64::from(y1);
+                perimeter += f64::from(x2 - x1).hypot(f64::from(y2 - y1));
+            }
+            (area.unsigned_abs() as f64 / 2.0, perimeter)
+        } else {
+            let [width, height] = land.size.map(f64::from);
+            let radius = f64::from(land.corner_radius);
+            (
+                width * height - (4.0 - std::f64::consts::PI) * radius * radius,
+                2.0 * (width + height - 4.0 * radius) + 2.0 * std::f64::consts::PI * radius,
+            )
+        }
     } else {
         let dx = f64::from(shape.b[0] - shape.a[0]);
         let dy = f64::from(shape.b[1] - shape.a[1]);
@@ -923,10 +938,28 @@ mod tests {
                 size: [1000, 1000],
                 corner_radius: 0,
                 rotation_mdeg: 0,
+                trapezoid_delta: None,
             }),
             ..circle
         };
         assert_eq!(paste_area_ratio_milli(round_rect, 1000), 250);
+    }
+
+    #[test]
+    fn trapezoid_paste_ratio_uses_its_polygon_perimeter() {
+        let pad = crate::geometry::Copper {
+            land: Some(crate::land::Land {
+                size: [2000, 1000],
+                corner_radius: 0,
+                rotation_mdeg: 0,
+                trapezoid_delta: Some([400, 0]),
+            }),
+            a: [0, 0],
+            b: [0, 0],
+            radius: 0.0,
+            layers: crate::geometry::LayerSet::All,
+        };
+        assert_eq!(paste_area_ratio_milli(pad, 1000), 317);
     }
 
     #[test]

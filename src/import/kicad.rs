@@ -7,7 +7,7 @@ use super::{
 };
 use crate::model::{
     Assembly, Body, Footprint, FootprintGeometry, MechanicalHole, PadSpec, Rect, RectInput, Result,
-    Side, SilkLine, id, point, size,
+    Side, SilkLine, id, point, size, um,
 };
 use crate::pad_geometry::{Slot, angle, rotated};
 use serde::Deserialize;
@@ -116,7 +116,6 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         _ => return Err(format!("unsupported {kind} pad copper layers {copper:?}").into()),
     };
     let unsupported_geometry: Vec<_> = [
-        "rect_delta",
         "primitives",
         "offset",
         "padstack",
@@ -136,10 +135,22 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         .into());
     }
     let diameter = width.min(height);
+    let trapezoid_delta = node
+        .field("rect_delta")
+        .map(|values| -> Result<_> {
+            if values.len() != 3 {
+                return Err("rect_delta requires two coordinates".into());
+            }
+            Ok([um(number(values, 1)?)?, um(number(values, 2)?)?])
+        })
+        .transpose()?;
+    if (shape == "trapezoid") != trapezoid_delta.is_some() {
+        return Err("trapezoid pads require rect_delta; other pad shapes must omit it".into());
+    }
     let land = match shape {
         "circle" if width == height => None,
         "oval" => None,
-        "rect" | "roundrect" => {
+        "rect" | "roundrect" | "trapezoid" => {
             let corner_radius = if shape == "roundrect" {
                 let ratio = number(field(node, "roundrect_rratio")?, 1)?;
                 if !(0.0..=0.5).contains(&ratio) {
@@ -155,13 +166,14 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
                 size: [width, height],
                 corner_radius,
                 rotation_mdeg: rotation,
+                trapezoid_delta,
             };
             land.validate()?;
             Some(land)
         }
         _ => {
             return Err(format!(
-                "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, and roundrect"
+                "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, roundrect, and trapezoid"
             )
             .into());
         }
@@ -467,7 +479,17 @@ fn parse_footprint(
             continue;
         }
         match placed_apertures(node, root, board_apertures.unwrap_or_default(), &selector) {
-            Ok(settings) => spec.apertures = settings,
+            Ok(settings) => {
+                if let Err(error) =
+                    crate::apertures::validate_land_settings(spec.shape, settings, &selector)
+                {
+                    preview
+                        .unsupported_geometry
+                        .push(format!("pad {selector}: {error}"));
+                    continue;
+                }
+                spec.apertures = settings;
+            }
             Err(error) => {
                 preview
                     .unsupported_geometry

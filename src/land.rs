@@ -10,6 +10,8 @@ pub struct Land {
     pub size: Point,
     pub corner_radius: i32,
     pub rotation_mdeg: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trapezoid_delta: Option<Point>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -20,6 +22,8 @@ pub struct LandInput {
     pub corner_radius: f64,
     #[serde(default)]
     pub rotation: f64,
+    #[serde(default)]
+    pub trapezoid_delta: Option<[f64; 2]>,
 }
 
 impl LandInput {
@@ -28,6 +32,10 @@ impl LandInput {
             size: [size(self.size[0])?, size(self.size[1])?],
             corner_radius: um(self.corner_radius)?,
             rotation_mdeg: angle(self.rotation)?,
+            trapezoid_delta: self
+                .trapezoid_delta
+                .map(|[x, y]| -> Result<Point> { Ok([um(x)?, um(y)?]) })
+                .transpose()?,
         };
         land.validate()?;
         Ok(land)
@@ -35,12 +43,29 @@ impl LandInput {
 }
 
 impl Land {
+    pub(crate) fn mirror_x(&mut self) {
+        if let Some(delta) = &mut self.trapezoid_delta {
+            delta[0] = -delta[0];
+        }
+    }
+
     pub(crate) fn validate(self) -> Result<()> {
         if !self.size.into_iter().all(|v| (1..=LIMIT).contains(&v))
             || !(0..=self.width() / 2).contains(&self.corner_radius)
             || !(0..360_000).contains(&self.rotation_mdeg)
         {
             return Err("rectangular pad needs positive dimensions and a corner radius between zero and half its smaller dimension".into());
+        }
+        if let Some([dx, dy]) = self.trapezoid_delta {
+            if self.corner_radius != 0 || (dx != 0 && dy != 0) {
+                return Err(
+                    "trapezoid pads require square corners and at most one nonzero delta".into(),
+                );
+            }
+            let closed = self
+                .local_corners()
+                .map(|[x, y]| [x.round() as i32, y.round() as i32]);
+            crate::profile::validate(closed.into_iter().chain([closed[0]]).collect())?;
         }
         if self.contour([0, 0]).len() < 3 {
             return Err("pad contour collapses at micrometer precision".into());
@@ -70,6 +95,15 @@ impl Land {
     }
 
     fn local_corners(self) -> [Position; 4] {
+        if let Some([dx, dy]) = self.trapezoid_delta {
+            let [half_x, half_y] = self.size.map(|value| f64::from(value) / 2.0);
+            return [
+                [-half_x + f64::from(dy), -half_y - f64::from(dx)],
+                [half_x - f64::from(dy), -half_y + f64::from(dx)],
+                [half_x + f64::from(dy), half_y - f64::from(dx)],
+                [-half_x - f64::from(dy), half_y + f64::from(dx)],
+            ];
+        }
         let [x, y] = self.half_core();
         [[-x, -y], [x, -y], [x, y], [-x, y]]
     }
@@ -86,6 +120,9 @@ impl Land {
     pub(crate) fn signed_distance(self, center: Point, p: Point) -> f64 {
         let delta = std::array::from_fn(|i| f64::from(p[i]) - f64::from(center[i]));
         let local = rotated(delta, -self.rotation_mdeg);
+        if self.trapezoid_delta.is_some() {
+            return polygon_signed_distance(&self.local_corners(), local);
+        }
         let half = self.half_core();
         let [x, y] = std::array::from_fn(|i| local[i].abs() - half[i]);
         x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - f64::from(self.corner_radius)
@@ -132,6 +169,20 @@ impl Land {
             })
             .collect()
     }
+}
+
+fn polygon_signed_distance(polygon: &[Position], point: Position) -> f64 {
+    let mut inside = false;
+    let mut distance = f64::INFINITY;
+    for (a, b) in edges(polygon) {
+        if (a[1] > point[1]) != (b[1] > point[1])
+            && point[0] < (b[0] - a[0]) * (point[1] - a[1]) / (b[1] - a[1]) + a[0]
+        {
+            inside = !inside;
+        }
+        distance = distance.min(point_gap(point, a, b));
+    }
+    if inside { -distance } else { distance }
 }
 
 fn cross(a: Position, b: Position, c: Position) -> f64 {
@@ -185,4 +236,26 @@ pub(crate) fn core_gap(first: &[Position], second: &[Position]) -> f64 {
         }
     }
     minimum
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trapezoid_delta_changes_land_contour_and_signed_distance() {
+        let land = Land {
+            size: [2000, 1000],
+            corner_radius: 0,
+            rotation_mdeg: 0,
+            trapezoid_delta: Some([400, 0]),
+        };
+        land.validate().unwrap();
+        assert_eq!(
+            land.contour([0, 0]),
+            vec![[-1000, -900], [1000, -100], [1000, 100], [-1000, 900]]
+        );
+        assert!(land.signed_distance([0, 0], [0, 0]) < 0.0);
+        assert!(land.signed_distance([0, 0], [500, 450]) > 0.0);
+    }
 }

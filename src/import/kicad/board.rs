@@ -889,6 +889,7 @@ fn component(
             }
             if let Some(shape) = &mut pad.shape {
                 shape.rotation_mdeg = pad_geometry::placed_angle(shape.rotation_mdeg, 0, side);
+                shape.mirror_x();
             }
             if let Some(slot) = &mut pad.slot {
                 slot.center = mirror(slot.center);

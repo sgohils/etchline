@@ -108,6 +108,9 @@ fn local_geometry(
         }
         if let Some(shape) = &mut pad.shape {
             shape.rotation_mdeg = transform.local_angle(shape.rotation_mdeg);
+            if component.side == Side::Bottom {
+                shape.mirror_x();
+            }
         }
         pads.insert(pin.clone(), pad);
     }
@@ -297,6 +300,9 @@ pub(crate) fn candidate(
         if let Some(shape) = &mut pad.shape {
             shape.rotation_mdeg =
                 to.placed_angle(source.shape.expect("shape source").rotation_mdeg);
+            if side == Side::Bottom {
+                shape.mirror_x();
+            }
         }
         new_pads.insert(pin.clone(), pad);
     }

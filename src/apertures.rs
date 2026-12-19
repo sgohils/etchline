@@ -162,9 +162,9 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
         .and_then(|component| component.pads.get_mut(pin))
         .ok_or_else(|| format!("unknown pad {id}"))?;
     let settings = input.resolve(id)?;
-    settings
-        .over(pad.aperture_defaults)
-        .validate_mask(pad.diameter, id)?;
+    let effective = settings.over(pad.aperture_defaults);
+    validate_land_settings(pad.shape, effective, id)?;
+    effective.validate_mask(pad.diameter, id)?;
     if settings
         .paste_margin_ratio_ppm
         .is_some_and(|ratio| !(-500_000..=1_000_000).contains(&ratio))
@@ -172,6 +172,26 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
         return Err(format!("solder-paste margin ratio is out of bounds for pad {id}").into());
     }
     pad.aperture_overrides = settings;
+    Ok(())
+}
+
+pub(crate) fn validate_land_settings(
+    shape: Option<crate::land::Land>,
+    settings: Settings,
+    id: &str,
+) -> Result<()> {
+    if shape.is_some_and(|shape| shape.trapezoid_delta.is_some())
+        && (settings.mask_expansion.is_some_and(|value| value != 0)
+            || settings.paste_expansion.is_some_and(|value| value != 0)
+            || settings
+                .paste_margin_ratio_ppm
+                .is_some_and(|value| value != 0))
+    {
+        return Err(format!(
+            "KiCad trapezoid pad {id} does not support expanded mask or paste apertures"
+        )
+        .into());
+    }
     Ok(())
 }
 

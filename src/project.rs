@@ -205,10 +205,20 @@ impl Project {
                 component.check_rotation()?;
                 for pad in component.pads.values() {
                     pad.validate_drill_offset()?;
+                    crate::apertures::validate_land_settings(
+                        pad.shape,
+                        pad.aperture_overrides.over(pad.aperture_defaults),
+                        "saved component pad",
+                    )?;
                 }
                 if let Some(local) = &component.local_geometry {
                     for pad in local.pads.values() {
                         pad.validate_drill_offset()?;
+                        crate::apertures::validate_land_settings(
+                            pad.shape,
+                            pad.aperture_overrides.over(pad.aperture_defaults),
+                            "saved local component pad",
+                        )?;
                     }
                 }
             }

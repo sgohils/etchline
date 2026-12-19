@@ -115,6 +115,11 @@ fn geometry(footprint: &Footprint) -> Result<()> {
         pad.apertures.validate_library(pad.diameter, key)?;
         if let Some(shape) = pad.shape {
             shape.validate()?;
+            crate::apertures::validate_land_settings(
+                Some(shape),
+                pad.apertures,
+                &format!("{}.{key}", footprint.id),
+            )?;
             if pad.a != pad.b || pad.diameter != shape.width() {
                 return Err(format!("inconsistent rectangular land geometry for pad {key}").into());
             }
