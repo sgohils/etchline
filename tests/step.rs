@@ -196,6 +196,70 @@ fn open_cascade_reads_component_envelopes() {
 
 #[test]
 #[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
+fn open_cascade_checks_offset_drill_and_revisioned_thickness() {
+    let root = std::env::temp_dir().join(format!(
+        "etchline-step-common-geometry-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&root).unwrap();
+    let engine = Engine::new(root.join("board.etch"), Some(root.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[1,2],"max":[11,10]},
+                {"op":"set_board_thickness","thickness_mm":2.4},
+                {"op":"hole","id":"mount","at":[3,4],"diameter":1.2}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"step","board_only":true,"experimental":true}),
+        )
+        .unwrap();
+    let python = std::env::var_os("ETCHLINE_OCCT_PYTHON").unwrap();
+    let output = experimental::read_process(
+        Command::new(python)
+            .args(["-c", READER])
+            .arg(reply["step"].as_str().unwrap())
+            .output()
+            .unwrap(),
+    );
+    let report: Value = serde_json::from_str(output.lines().last().unwrap()).unwrap();
+    assert_eq!(report["valid"], true);
+    assert_eq!(report["solids"], 1);
+    let bounds: [[f64; 3]; 2] = serde_json::from_value(report["bounds"].clone()).unwrap();
+    assert!(bounds[0].iter().all(|value| value.abs() < 1e-8));
+    assert!(
+        bounds[1]
+            .iter()
+            .zip([10.0, 8.0, 2.4])
+            .all(|(actual, expected)| (actual - expected).abs() < 1e-8)
+    );
+    let cylinders: Vec<[f64; 5]> = serde_json::from_value(report["cylinders"].clone()).unwrap();
+    assert_eq!(cylinders.len(), 2);
+    assert!(
+        cylinders.iter().all(|face| {
+            (face[0] - 2.0).abs() < 1e-8
+                && (face[1] - 6.0).abs() < 1e-8
+                && (face[2] - 0.6).abs() < 1e-8
+                && (face[4] - face[3] - 2.4).abs() < 1e-8
+        }),
+        "{cylinders:?}"
+    );
+    let expected_volume = (80.0 - std::f64::consts::PI * 0.6_f64.powi(2)) * 2.4;
+    assert!((report["volume"].as_f64().unwrap() - expected_volume).abs() < 1e-5);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires ETCHLINE_OCCT_PYTHON with Open CASCADE installed"]
 fn open_cascade_reads_polygon_profile_with_cutout_and_drill() {
     let root = std::env::temp_dir().join(format!(
         "etchline-step-profile-occt-{}-{}",

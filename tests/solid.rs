@@ -321,7 +321,7 @@ fn three_mf(path: &Path) -> Vec<(String, Vec<Triangle>)> {
     objects
 }
 
-fn glb(path: &Path, depth: f32) -> Vec<(String, Vec<Triangle>)> {
+fn glb(path: &Path, depth: f32, half_thickness: f32) -> Vec<(String, Vec<Triangle>)> {
     let glb = gltf::Gltf::open(path).unwrap();
     let blob = glb.blob.as_ref().unwrap();
     glb.default_scene()
@@ -336,7 +336,9 @@ fn glb(path: &Path, depth: f32) -> Vec<(String, Vec<Triangle>)> {
                         .reader(|_| Some(blob))
                         .read_positions()
                         .unwrap()
-                        .map(|[x, y, z]| [x * 1000.0, depth - z * 1000.0, y * 1000.0 + 0.8])
+                        .map(|[x, y, z]| {
+                            [x * 1000.0, depth - z * 1000.0, y * 1000.0 + half_thickness]
+                        })
                 })
                 .collect();
             Some((
@@ -411,7 +413,7 @@ fn usb_uart_meshes_over_mcp_match_glb_and_cli() {
     let (check, _) = server.tool("inspect", json!({"revision":2}));
     assert_eq!(check["ok"], true);
     let (visual, _) = server.tool("export", json!({"format":"glb","revision":2}));
-    let reference = glb(&artifact(&visual, "glb"), 27.0);
+    let reference = glb(&artifact(&visual, "glb"), 27.0, 0.8);
     let mut meshes = Vec::new();
     for format in ["stl", "obj", "3mf"] {
         let (value, size) = server.tool("export", json!({"format":format,"revision":2}));
@@ -489,13 +491,68 @@ fn offset_bottom_fixture_preserves_orientation_and_build_lift() {
             .unwrap();
         artifact(&reply, format)
     };
-    let reference = glb(&export("glb"), 15.0);
+    let reference = glb(&export("glb"), 15.0, 0.8);
     let bottom = |name| bounds(&reference.iter().find(|(mesh, _)| mesh == name).unwrap().1);
     let body = bottom("bottom/body/B1");
     let mark = bottom("bottom/orientation/B1");
     assert!(mark[1][2] <= body[0][2] && mark[0][2] < body[0][2]);
     assert!(mark[0][0] > (body[0][0] + body[1][0]) / 2.0);
     verify_parity(&["stl", "obj", "3mf"].map(export), &reference);
+}
+
+#[test]
+fn substrate_mesh_formats_share_offsets_thickness_and_drill_geometry() {
+    let run = Run::new("cross-format-board");
+    let engine = run.engine();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[1,2],"max":[11,10]},
+                {"op":"set_board_thickness","thickness_mm":2.4},
+                {"op":"hole","id":"mount","at":[3,4],"diameter":1.2}
+            ]}),
+        )
+        .unwrap();
+    let export = |format| {
+        let mut request = json!({"revision":1,"format":format});
+        if format != "glb" {
+            request["board_only"] = json!(true);
+        }
+        let reply = engine.call("export", request).unwrap();
+        artifact(&reply, format)
+    };
+    let glb_path = export("glb");
+    let reference = glb(&glb_path, 8.0, 1.2);
+    let (name, triangles) = reference.first().unwrap();
+    assert_eq!(name, "Board");
+    let [low, high] = bounds(triangles);
+    for (actual, expected) in low
+        .into_iter()
+        .chain(high)
+        .zip([0.0, 0.0, 0.0, 10.0, 8.0, 2.4])
+    {
+        assert!((actual - expected).abs() < 0.000_01);
+    }
+    let paths = ["stl", "obj", "3mf"].map(export);
+    verify_parity(&paths, &reference);
+    let triangles = stl(&paths[0]);
+    assert_eq!(bounds(&triangles), [[0.0; 3], [10.0, 8.0, 2.4]]);
+    closed(&triangles, 1);
+    let center = [2.0, 6.0];
+    let radius = 0.6;
+    let walls = triangles
+        .iter()
+        .filter(|face| {
+            let levels = bounds(&[**face]);
+            levels[0][2] < 0.000_01
+                && (levels[1][2] - 2.4).abs() < 0.000_01
+                && face.iter().all(|point| {
+                    ((point[0] - center[0]).hypot(point[1] - center[1]) - radius).abs() < 0.000_01
+                })
+        })
+        .count();
+    assert_eq!(walls, 64);
 }
 
 #[test]
