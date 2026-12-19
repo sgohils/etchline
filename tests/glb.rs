@@ -873,5 +873,54 @@ fn router_uses_inner_copper_when_both_outer_faces_are_blocked() {
         std::fs::read(&cli_project).unwrap(),
         std::fs::read(&project).unwrap()
     );
+    let partial_project = directory.join("partial.etch");
+    std::fs::write(&partial_project, &input).unwrap();
+    let mut partial = mcp::Session::spawn(bin, &partial_project, &directory.join("partial"), None);
+    let spans = json!([{"from":"top","to":"signal"}]);
+    let (rejected, _) = partial.request(
+        "tools/call",
+        json!({
+            "name":"apply","arguments":{"revision":1,"edits":[
+                {"op":"set_via_spans","net":"SDA","spans":[spans[0].clone(),spans[0].clone()]}
+            ]}
+        }),
+    );
+    assert_eq!(rejected["isError"], true, "{rejected}");
+    assert_eq!(std::fs::read(&partial_project).unwrap(), input);
+    partial.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"set_via_spans","net":"SDA","spans":spans}
+        ]}),
+    );
+    let (stackup, _) = partial.tool("inspect", json!({"revision":2,"view":"stackup"}));
+    assert_eq!(stackup["routing_via_spans"]["SDA"], spans);
+    let output = Command::new(bin)
+        .arg("route")
+        .arg(&partial_project)
+        .arg("2")
+        .arg("SDA")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["unresolved"], json!([]), "{result}");
+    etchline::project::with_project(&partial_project, false, |project| {
+        let board = project.board(3)?;
+        assert_eq!(board.vias.len(), 2);
+        assert!(board.vias.values().all(|via| {
+            via.span
+                .as_ref()
+                .is_some_and(|span| span.from == "top" && span.to == "signal")
+        }));
+        let issues = etchline::geometry::check(board);
+        assert!(issues.is_empty(), "{issues:?}");
+        Ok(())
+    })
+    .unwrap();
     std::fs::remove_dir_all(directory).unwrap();
 }

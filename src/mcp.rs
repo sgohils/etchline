@@ -126,6 +126,9 @@ fn full_tools() -> Value {
         edit("net_via_tenting",json!({"net":name,
             "tenting":object(json!({"top":boolean,"bottom":boolean}), &["top","bottom"])}),
             &["net","tenting"]),
+        edit("set_via_spans",json!({"net":name,
+            "spans":{"type":"array","items":object(json!({"from":name,"to":name}), &["from", "to"])}}),
+            &["net","spans"]),
         edit("via_tenting",json!({"id":name,
             "tenting":object(json!({"top":boolean,"bottom":boolean}), &[])}),
             &["id","tenting"]),
@@ -323,7 +326,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "example":{"revision":1,"route":"route"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"},
             "full_board":{"revision":4,"route":"reroute --all"},
-            "options":"Append --search-nodes N (1–12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up.",
+            "options":"Append --search-nodes N (1–12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up. Autorouted vias are through holes by default; use the set_via_spans edit to allow exact partial transitions for a net, after which only those spans (or none, reverting to through-only) are permitted.",
             "diagnostics":"Open the route report for endpoint groups and nearby object IDs for each remaining connection. Nearby copper is a candidate obstruction. The reason identifies a proven barrier or the stage that stopped the search."}),
         "rendering" => json!({
             "schema":schema("export")["properties"]["render"],
@@ -427,7 +430,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "stackup" => json!({
             "inspect":{"view":"stackup"},
             "apply":{"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.4},{"op":"set_copper_layers","inner":["plane-gnd","plane-power"]}]},
-            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports. Copper order starts at top, lists the named inner layers in request order, and ends at bottom. Use inner_track for straight manual traces on a named inner layer. Use inner_layer to select an inner-layer SVG or PNG preview. Vias default to through holes. A via span from an earlier layer to a later layer limits connectivity to that inclusive interval. Fabrication separates drill files by span, and 3D exports reject blind and buried vias. Fabrication outputs use the configured copper order. Automatic routing searches configured copper layers using through vias. KiCad board export currently requires two copper layers."
+            "details":"The default substrate thickness is 1.6 mm. Edits accept 0.1 to 10 mm at micrometer precision and apply to the selected revision's physical exports. Copper order starts at top, lists the named inner layers in request order, and ends at bottom. Use inner_track for straight manual traces on a named inner layer. Use inner_layer to select an inner-layer SVG or PNG preview. Vias default to through holes. A via span from an earlier layer to a later layer limits connectivity to that inclusive interval. Fabrication separates drill files by span, and 3D exports reject blind and buried vias. Fabrication outputs use the configured copper order. Automatic routing searches configured copper layers using through vias by default. Use set_via_spans to allow exact partial transitions (for example top to signal, or signal to plane); when spans are configured for a net, only those transitions are permitted for its autorouted vias. KiCad board export currently requires two copper layers."
         }),
         "keepout" => json!({
             "units":"Edit coordinates use millimeters with micrometer precision. Saved board coordinates are native micrometers.",

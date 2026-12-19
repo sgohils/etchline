@@ -443,6 +443,8 @@ pub struct Board {
     pub net_assignments: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_via_tenting: BTreeMap<String, crate::apertures::ViaTenting>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub via_spans: BTreeMap<String, Vec<ViaSpan>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour: Option<crate::pour::Pour>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -486,6 +488,24 @@ impl Board {
             if let Some(span) = &via.span {
                 span.indices(inner)
                     .map_err(|error| format!("via/{id}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_routing_via_spans(&self, inner: &[String]) -> Result<()> {
+        for (net, spans) in &self.via_spans {
+            self.require_net(net)?;
+            Self::validate_routing_via_spans(spans, inner)?;
+        }
+        Ok(())
+    }
+
+    fn validate_routing_via_spans(spans: &[ViaSpan], inner: &[String]) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        for span in spans {
+            if !seen.insert(span.indices(inner)?) {
+                return Err("duplicate routing via span".into());
             }
         }
         Ok(())
@@ -638,6 +658,10 @@ pub enum Edit {
     NetViaTenting {
         net: String,
         tenting: crate::apertures::ViaTenting,
+    },
+    SetViaSpans {
+        net: String,
+        spans: Vec<ViaSpan>,
     },
     ViaTenting {
         id: String,
@@ -1014,6 +1038,7 @@ pub(crate) fn edit_with_report(
             Board::validate_copper_layers(&inner)?;
             board.check_track_layers(&inner)?;
             board.check_via_spans(&inner)?;
+            board.check_routing_via_spans(&inner)?;
             board.inner_copper_layers = inner;
         }
         Edit::SetBoardThickness { thickness_mm } => {
@@ -1220,6 +1245,15 @@ pub(crate) fn edit_with_report(
                 board.net_via_tenting.remove(&net);
             } else {
                 board.net_via_tenting.insert(net, tenting);
+            }
+        }
+        Edit::SetViaSpans { net, spans } => {
+            board.require_net(&net)?;
+            Board::validate_routing_via_spans(&spans, &board.inner_copper_layers)?;
+            if spans.is_empty() {
+                board.via_spans.remove(&net);
+            } else {
+                board.via_spans.insert(net, spans);
             }
         }
         Edit::ViaTenting { id, tenting } => {
@@ -1429,6 +1463,7 @@ pub(crate) fn edit_with_report(
                 board.nets.remove(&net);
                 board.net_assignments.remove(&net);
                 board.net_via_tenting.remove(&net);
+                board.via_spans.remove(&net);
             }
             board.mark_route_stale(&net);
         }

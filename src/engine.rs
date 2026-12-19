@@ -473,10 +473,12 @@ impl Engine {
                             return Ok(reply);
                         }
                         Some(InspectView::Stackup) => {
-                            return Ok(
-                                json!({"revision":revision,"thickness_um":board.thickness_um(),
-                                "copper_layers":board.copper_layer_names().collect::<Vec<_>>()}),
-                            );
+                            let mut stackup = json!({"revision":revision,"thickness_um":board.thickness_um(),
+                                "copper_layers":board.copper_layer_names().collect::<Vec<_>>()});
+                            if !board.via_spans.is_empty() {
+                                stackup["routing_via_spans"] = json!(board.via_spans);
+                            }
+                            return Ok(stackup);
                         }
                         Some(InspectView::Assembly) => {
                             return Ok(

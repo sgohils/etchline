@@ -54,7 +54,7 @@ impl LayerSet {
         self.intersects(Self::on_face(side))
     }
 
-    fn intersects(self, other: Self) -> bool {
+    pub(crate) fn intersects(self, other: Self) -> bool {
         let (start, end) = self.bounds();
         let (other_start, other_end) = other.bounds();
         start <= other_end && other_start <= end

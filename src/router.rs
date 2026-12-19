@@ -3,7 +3,8 @@ use crate::geometry::{
     items, within_profile,
 };
 use crate::model::{
-    Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, point,
+    Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, ViaSpan,
+    point,
 };
 mod diagnostics;
 mod plan;
@@ -46,6 +47,24 @@ fn routing_layers(inner_count: usize) -> impl Iterator<Item = CopperLayer> {
         .into_iter()
         .chain((0..inner_count).map(CopperLayer::Inner))
 }
+
+struct ViaTransitions {
+    through: bool,
+    partial: BTreeSet<(CopperLayer, CopperLayer)>,
+}
+
+impl ViaTransitions {
+    fn scope(&self, from: CopperLayer, to: CopperLayer) -> Option<LayerSet> {
+        let (from, to) = (from.min(to), from.max(to));
+        if from == to {
+            None
+        } else if self.partial.contains(&(from, to)) {
+            Some(LayerSet::Span { from, to })
+        } else {
+            self.through.then_some(LayerSet::All)
+        }
+    }
+}
 type Path = Vec<Node>;
 
 pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
@@ -73,6 +92,7 @@ struct Space<'a> {
     trace_width: i32,
     inner_count: usize,
     via: [i32; 2],
+    transitions: &'a ViaTransitions,
     budget: &'a Budget,
     dense: bool,
 }
@@ -156,6 +176,7 @@ impl Space<'_> {
                     }
                 }
                 if let (Some(a), Some(b)) = (drill, item.bore())
+                    && b.layers_overlap(copper)
                     && b.gap(Copper {
                         land: None,
                         radius: f64::from(a) / 2.0,
@@ -184,13 +205,13 @@ impl Space<'_> {
         )
     }
 
-    fn via(&self, at: Point) -> bool {
+    fn via(&self, at: Point, layers: LayerSet) -> bool {
         self.allowed(
             Copper {
                 land: None,
                 a: at,
                 b: at,
-                layers: crate::geometry::LayerSet::All,
+                layers,
                 radius: f64::from(self.via[0]) / 2.0,
             },
             Some(self.via[1]),
@@ -306,14 +327,26 @@ impl Space<'_> {
                     add((q, side), distance(p, q), last_via);
                 }
             }
-            if self.via(p)
-                && (!(self.dense || self.budget.recovery)
-                    || last_via.is_none_or(|prior| {
-                        drill_gap(prior, self.via[1], p, self.via[1]) >= CLEARANCE - 1e-7
-                    }))
-            {
-                for layer in routing_layers(self.inner_count).filter(|&layer| layer != side) {
-                    add((p, layer), 2500, Some(p));
+            let through = self.transitions.through && self.via(p, LayerSet::All);
+            for layer in routing_layers(self.inner_count) {
+                let Some(scope) = self.transitions.scope(side, layer) else {
+                    continue;
+                };
+                if (self.dense || self.budget.recovery)
+                    && last_via.is_some_and(|(prior, prior_scope): (Point, LayerSet)| {
+                        scope.intersects(prior_scope)
+                            && drill_gap(prior, self.via[1], p, self.via[1]) < CLEARANCE - 1e-7
+                    })
+                {
+                    continue;
+                }
+                let clear = if scope == LayerSet::All {
+                    through
+                } else {
+                    self.via(p, scope)
+                };
+                if clear {
+                    add((p, layer), 2500, Some((p, scope)));
                 }
             }
         }
@@ -438,7 +471,7 @@ fn unique_id<T>(items: &BTreeMap<String, T>, next: &mut usize) -> String {
     }
 }
 
-fn add_path(board: &mut Board, net: &str, mut path: Path) {
+fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTransitions) {
     let width = board.net_rules(net).trace_width;
     let [diameter, drill] = board.routing_via(net);
     let mut index = 1;
@@ -456,11 +489,23 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
     let (mut track_id, mut via_id) = (board.tracks.len() + 1, board.vias.len() + 1);
     for pair in path.windows(2) {
         let [(a, side), (b, next_side)] = [pair[0], pair[1]];
-        if side != next_side {
+        if let Some(scope) = transitions.scope(side, next_side) {
+            let name = |layer| match layer {
+                CopperLayer::Top => "top",
+                CopperLayer::Bottom => "bottom",
+                CopperLayer::Inner(i) => board.inner_copper_layers[i].as_str(),
+            };
+            let span = match scope {
+                LayerSet::Span { from, to } => Some(ViaSpan {
+                    from: name(from).into(),
+                    to: name(to).into(),
+                }),
+                _ => None,
+            };
             if !board
                 .vias
                 .values()
-                .any(|v| v.at == a && v.net == net && v.span.is_none())
+                .any(|v| v.at == a && v.net == net && v.span == span)
             {
                 let id = unique_id(&board.vias, &mut via_id);
                 board.automatic_copper.insert(format!("via/{id}"));
@@ -471,7 +516,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path) {
                         net: net.into(),
                         diameter,
                         drill,
-                        span: None,
+                        span,
                         tenting: Default::default(),
                     },
                 );
@@ -594,6 +639,26 @@ fn route_net(
             return None;
         }
         pairs.sort_unstable();
+        let mut transitions = ViaTransitions {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        if let Some(spans) = board.via_spans.get(net) {
+            transitions.through = false;
+            for span in spans {
+                let count = inner_count + 2;
+                let (lo, hi) = span
+                    .indices(&board.inner_copper_layers)
+                    .expect("validated routing span");
+                if lo == 0 && hi + 1 == count {
+                    transitions.through = true;
+                } else {
+                    transitions
+                        .partial
+                        .insert((CopperLayer::at(lo, count), CopperLayer::at(hi, count)));
+                }
+            }
+        }
         let mut space = Space {
             outline,
             profile: board.profile.as_ref(),
@@ -611,6 +676,7 @@ fn route_net(
             trace_width,
             inner_count,
             via: board.routing_via(net),
+            transitions: &transitions,
             budget,
             dense,
         };
@@ -668,7 +734,9 @@ fn route_net(
                     direct(&space, starts, ends).ok_or("no_path")
                 };
                 match attempt {
-                    Ok(candidate) if valid_drill_spacing(&candidate, space.via[1]) => {
+                    Ok(candidate)
+                        if valid_drill_spacing(&candidate, space.via[1], &transitions) =>
+                    {
                         path = Some(candidate);
                         break 'attempt;
                     }
@@ -681,22 +749,25 @@ fn route_net(
         let Some(path) = path else {
             return Some(reason);
         };
-        add_path(board, net, path);
+        add_path(board, net, path, &transitions);
         waypoint = None;
     }
 }
 
-fn valid_drill_spacing(path: &[Node], drill: i32) -> bool {
+fn valid_drill_spacing(path: &[Node], drill: i32, transitions: &ViaTransitions) -> bool {
     let mut vias = Vec::new();
     for pair in path.windows(2) {
-        if pair[0].1 != pair[1].1 && !vias.contains(&pair[0].0) {
-            if vias
-                .iter()
-                .any(|&p| drill_gap(p, drill, pair[0].0, drill) < CLEARANCE - 1e-7)
-            {
+        if let Some(scope) = transitions.scope(pair[0].1, pair[1].1) {
+            let at = pair[0].0;
+            if vias.contains(&(at, scope)) {
+                continue;
+            }
+            if vias.iter().any(|&(other, layers)| {
+                scope.intersects(layers) && drill_gap(other, drill, at, drill) < CLEARANCE - 1e-7
+            }) {
                 return false;
             }
-            vias.push(pair[0].0);
+            vias.push((at, scope));
         }
     }
     true
@@ -705,4 +776,34 @@ fn valid_drill_spacing(path: &[Node], drill: i32) -> bool {
 pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
     let (command, options) = Options::parse(command)?;
     Ok(run(board, &command, options)?.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drill_spacing_respects_the_intersection_of_spans() {
+        use CopperLayer::{Bottom, Inner, Top};
+        let transitions = ViaTransitions {
+            through: false,
+            partial: [(Top, Inner(0)), (Inner(0), Inner(1)), (Inner(1), Bottom)]
+                .into_iter()
+                .collect(),
+        };
+        let a = [5000, 5000];
+        let b = [9000, 5000];
+        let disjoint = [
+            (a, Top),
+            (a, Inner(0)),
+            (b, Inner(0)),
+            (b, Inner(1)),
+            (a, Inner(1)),
+            (a, Bottom),
+        ];
+        assert!(valid_drill_spacing(&disjoint, 300, &transitions));
+        let near = [5200, 5000];
+        let intersecting = [(a, Top), (a, Inner(0)), (near, Inner(0)), (near, Inner(1))];
+        assert!(!valid_drill_spacing(&intersecting, 300, &transitions));
+    }
 }

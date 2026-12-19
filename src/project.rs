@@ -160,6 +160,9 @@ impl Project {
             entry
                 .board
                 .check_via_spans(&entry.board.inner_copper_layers)?;
+            entry
+                .board
+                .check_routing_via_spans(&entry.board.inner_copper_layers)?;
             for (id, via) in &entry.board.vias {
                 via.tenting.validate(via, id)?;
             }
