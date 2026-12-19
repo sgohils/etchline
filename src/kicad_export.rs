@@ -333,7 +333,11 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         }
         out.push_str("  )\n");
     }
-    if consumed_holes.len() != board.holes.len() {
+    if board
+        .holes
+        .iter()
+        .any(|(name, hole)| !consumed_holes.contains(name.as_str()) && hole.slot.is_none())
+    {
         out.push_str("  (footprint \"Etchline:BoardHoles\" (layer \"F.Cu\") (at 0 0)\n");
         let mut name = "EtchlineHoles".to_owned();
         while board.components.contains_key(&name) {
@@ -341,8 +345,9 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         }
         footprint::reference(&mut out, &name, Side::Top)?;
         for (name, hole) in &board.holes {
-            if !consumed_holes.contains(name.as_str()) {
+            if !consumed_holes.contains(name.as_str()) && hole.slot.is_none() {
                 footprint::hole(&mut out, hole, Frame::default())?;
+                consumed_holes.insert(name.as_str());
             }
         }
         out.push_str("  )\n");
@@ -448,6 +453,41 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         for (a, b) in crate::profile::edges(&rectangle) {
             line(&mut out, a, b)?;
         }
+    }
+    for (name, hole) in &board.holes {
+        if consumed_holes.contains(name.as_str()) {
+            continue;
+        }
+        let Some(slot) = hole.slot else {
+            continue;
+        };
+        let [a, b] = slot.ends();
+        let radius = f64::from(slot.width) / 2.0;
+        let normal = crate::pad_geometry::rotated([0.0, radius], slot.rotation_mdeg)
+            .map(|value| value.round() as i32);
+        let tangent = crate::pad_geometry::rotated([radius, 0.0], slot.rotation_mdeg)
+            .map(|value| value.round() as i32);
+        let plus_a = [a[0] + normal[0], a[1] + normal[1]];
+        let plus_b = [b[0] + normal[0], b[1] + normal[1]];
+        let minus_b = [b[0] - normal[0], b[1] - normal[1]];
+        let minus_a = [a[0] - normal[0], a[1] - normal[1]];
+        line(&mut out, plus_a, plus_b)?;
+        writeln!(
+            out,
+            "  (gr_arc (start {}) (mid {}) (end {}) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\"))",
+            coordinates(plus_b),
+            coordinates([b[0] + tangent[0], b[1] + tangent[1]]),
+            coordinates(minus_b)
+        )?;
+        line(&mut out, minus_b, minus_a)?;
+        writeln!(
+            out,
+            "  (gr_arc (start {}) (mid {}) (end {}) (stroke (width 0.05) (type default)) (layer \"Edge.Cuts\"))",
+            coordinates(minus_a),
+            coordinates([a[0] - tangent[0], a[1] - tangent[1]]),
+            coordinates(plus_a)
+        )?;
+        omissions.push(format!("Board slot {name} is exported as Edge.Cuts geometry; import does not yet reconstruct board-level slots."));
     }
     for marking in crate::silk::artwork(board) {
         for line in marking.lines {

@@ -488,7 +488,8 @@ fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
         &batch,
         br#"[
             {"op":"outline","min":[0,0],"max":[20,15]},
-            {"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}}
+            {"op":"board_slot","id":"key","slot":{"center":[8,6],"width":0.8,"length":4}},
+            {"op":"board_slot","id":"rotated-key","slot":{"center":[15,10],"width":0.8,"length":3,"rotation":30}}
         ]"#,
     )
     .unwrap();
@@ -515,7 +516,27 @@ fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
     assert!(!files.contains_key("plated.drl"));
     assert_eq!(
         readers::slots(&files["non-plated.drl"], board, false),
-        [([[6400, 6000], [9600, 6000]], 800)].into()
+        [
+            ([[6400, 6000], [9600, 6000]], 800),
+            ([[14047, 9450], [15953, 10550]], 800)
+        ]
+        .into()
+    );
+    let kicad = mcp
+        .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .0;
+    let kicad_path = Path::new(kicad["kicad_pcb"].as_str().unwrap());
+    let kicad_text = fs::read_to_string(kicad_path).unwrap();
+    assert_eq!(kicad_text.matches("(gr_arc ").count(), 4);
+    assert_eq!(kicad_text.matches("(gr_line ").count(), 8);
+    assert!(kicad_text.contains("(gr_arc (start 9.6 6.4) (mid 10 6) (end 9.6 5.6)"));
+    assert!(!kicad_text.contains("Etchline:BoardHoles"));
+    let repeated = mcp
+        .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .0;
+    assert_eq!(
+        fs::read(kicad_path).unwrap(),
+        fs::read(repeated["kicad_pcb"].as_str().unwrap()).unwrap()
     );
     let preview = mcp.tool("export", json!({"revision":1,"format":"glb"})).0;
     let glb = glb::Glb::open(Path::new(preview["glb"].as_str().unwrap()));
