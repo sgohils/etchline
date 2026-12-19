@@ -891,6 +891,63 @@ fn differential_pair_length_and_skew_limits_are_reported_by_cli_and_mcp() {
 }
 
 #[test]
+fn via_stitching_uses_filled_outer_layers_deterministically_through_cli_and_mcp() {
+    fn edits() -> Value {
+        json!([
+            {"op":"delete_copper_pour"},
+            {"op":"copper_pour","id":"ground-top","net":"GND","layer":"top",
+                "min":[0,0],"max":[30,20],"connection":"solid"},
+            {"op":"copper_pour","id":"ground-bottom","net":"GND","layer":"bottom",
+                "min":[0,0],"max":[30,20],"connection":"solid"},
+            {"op":"keepout","id":"logic-clearance","min":[9,5],"max":[16,15]},
+            {"op":"stitch_vias","id_prefix":"GND-STITCH","net":"GND","pitch_mm":5,
+                "clearance_mm":0.25,"edge_setback_mm":1,"avoid_keepouts":true}
+        ])
+    }
+    let mcp_demo = Demo::new("via-stitch-mcp", None);
+    let mut session = mcp_demo.fixture();
+    apply(&mut session, 1, edits());
+    let mcp_vias = mcp_demo.read().board(2).unwrap().vias.clone();
+    let stitched: Vec<_> = mcp_vias
+        .iter()
+        .filter(|(id, _)| id.starts_with("GND-STITCH-"))
+        .collect();
+    assert!(!stitched.is_empty());
+    assert!(stitched.iter().all(|(_, via)| via.net == "GND"));
+    let board = mcp_demo.read();
+    let board = board.board(2).unwrap();
+    assert!(stitched.iter().all(|(_, via)| {
+        !board.keepouts["logic-clearance"].contains(via.at)
+            && via.at[0] - via.diameter / 2 >= 1000
+            && via.at[1] - via.diameter / 2 >= 1000
+            && board.outline.unwrap().max[0] - via.at[0] - via.diameter / 2 >= 1000
+            && board.outline.unwrap().max[1] - via.at[1] - via.diameter / 2 >= 1000
+    }));
+    let (schema, _) = session.tool("inspect", json!({"topic":"edit:stitch_vias"}));
+    assert_eq!(
+        schema["help"]["schema"]["properties"]["pitch_mm"]["type"],
+        "number"
+    );
+    let before = mcp_demo.bytes();
+    let (failed, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":2,"edits":[{
+            "op":"stitch_vias","id_prefix":"bad","net":"GND","pitch_mm":0.1
+        }]}}),
+    );
+    assert_eq!(failed["isError"], true);
+    assert_eq!(mcp_demo.bytes(), before);
+    session.close();
+
+    let cli_demo = Demo::new("via-stitch-cli", None);
+    let cli_session = cli_demo.fixture();
+    cli_apply(&cli_demo, 1, &edits());
+    let cli_vias = cli_demo.read().board(2).unwrap().vias.clone();
+    assert_eq!(cli_vias, mcp_vias);
+    cli_session.close();
+}
+
+#[test]
 fn moving_between_anchors_preserves_component_local_pad_and_slot_geometry() {
     let demo = Demo::new("component-local-moves", None);
     let mut session = demo.connect();

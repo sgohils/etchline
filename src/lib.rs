@@ -24,4 +24,5 @@ pub mod router;
 pub mod rules;
 pub mod schematic;
 pub mod silk;
+mod stitch;
 mod visual;

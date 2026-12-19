@@ -995,6 +995,8 @@ pub enum Edit {
         drill: f64,
         span: Option<ViaSpan>,
     },
+    #[serde(rename = "stitch_vias")]
+    ViaStitch(crate::stitch::ViaStitchEdit),
     SilkLine {
         id: String,
         side: Side,
@@ -1308,6 +1310,7 @@ pub(crate) fn edit_with_report(
                 return Err(format!("unknown copper pour '{id}'").into());
             }
         }
+        Edit::ViaStitch(edit) => edit.apply(board)?,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
         Edit::RenameSchematicSheet { id, name } => {

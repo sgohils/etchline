@@ -291,6 +291,23 @@ impl FillSnapshot {
         self.by_layer.get(&layer)
     }
 
+    pub(crate) fn contains_net(&self, net: &str, layer: Side, point: Point) -> bool {
+        self.layers
+            .iter()
+            .any(|(_, fill_layer, fill_net, _, _, fill)| {
+                *fill_layer == layer
+                    && fill_net == net
+                    && fill.regions.iter().any(|region| {
+                        region.contours_um.first().is_some_and(|outer| {
+                            polygon::contains(outer, point)
+                                && !region.contours_um[1..]
+                                    .iter()
+                                    .any(|hole| polygon::contains(hole, point))
+                        })
+                    })
+            })
+    }
+
     pub(crate) fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()
