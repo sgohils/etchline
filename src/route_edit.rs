@@ -545,3 +545,43 @@ impl SlideTrack {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DragTrackCorner {
+    tracks: [String; 2],
+    at: [f64; 2],
+}
+
+fn octilinear(a: Point, b: Point) -> bool {
+    let dx = (a[0] - b[0]).abs();
+    let dy = (a[1] - b[1]).abs();
+    a != b && (dx == 0 || dy == 0 || dx == dy)
+}
+
+impl DragTrackCorner {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let (first, second, a, joint, b) = join_context(board, &self.tracks)?;
+        if first.arc.is_some() || second.arc.is_some() {
+            return Err("drag_track_corner requires straight neighboring tracks".into());
+        }
+        let target = point(self.at)?;
+        if target == joint {
+            return Ok(());
+        }
+        if !octilinear(a, target) || !octilinear(target, b) {
+            return Err("both corner legs must follow a 45 degree or orthogonal direction".into());
+        }
+        let updates = [
+            moved_endpoint(first, joint, target)?,
+            moved_endpoint(second, joint, target)?,
+        ];
+        let mut candidate = board.clone();
+        for (id, track) in self.tracks.into_iter().zip(updates) {
+            store_manual(&mut candidate, id, track);
+        }
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

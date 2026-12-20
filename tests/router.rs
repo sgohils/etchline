@@ -878,3 +878,44 @@ fn slide_track_moves_both_adjacent_endpoints_and_rolls_back_blocked_slides() {
     assert_eq!(std::fs::read(&project).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn corner_drag_checks_direction_and_rolls_back_when_a_leg_hits_a_keepout() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-corner-drag-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"first","net":"N","side":"top","from":[3,4],"to":[7,4],"width":0.25},
+        {"op":"track","id":"second","net":"N","side":"top","from":[7,10],"to":[7,4],"width":0.25},
+        {"op":"keepout","id":"block","min":[5,5.5],"max":[6,6.5]}
+    ]})).unwrap();
+    let drag = |at| {
+        engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"drag_track_corner","tracks":["first","second"],"at":at}
+            ]}),
+        )
+    };
+    let before = std::fs::read(&project).unwrap();
+    assert!(drag([4, 5]).unwrap_err().to_string().contains("45 degree"));
+    assert!(drag([7, 8]).unwrap_err().to_string().contains("keepout"));
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    drag([3, 6]).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        assert_eq!(board.tracks["first"].a, [3000, 4000]);
+        assert_eq!(board.tracks["first"].b, [3000, 6000]);
+        assert_eq!(board.tracks["second"].a, [7000, 10000]);
+        assert_eq!(board.tracks["second"].b, [3000, 6000]);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

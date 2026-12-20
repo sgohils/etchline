@@ -1247,6 +1247,7 @@ pub enum Edit {
     SplitTrack(crate::route_edit::SplitTrack),
     JoinTracks(crate::route_edit::JoinTracks),
     SlideTrack(crate::route_edit::SlideTrack),
+    DragTrackCorner(crate::route_edit::DragTrackCorner),
     CopperPour(crate::pour::PourEdit),
     SetPourPriorities {
         priorities: Vec<crate::pour::PriorityChange>,
@@ -1707,6 +1708,7 @@ pub(crate) fn edit_with_report(
         Edit::SplitTrack(split) => split.put(board)?,
         Edit::JoinTracks(join) => join.put(board)?,
         Edit::SlideTrack(slide) => slide.put(board)?,
+        Edit::DragTrackCorner(drag) => drag.put(board)?,
         Edit::CopperPour(pour) => pour.put(board)?,
         Edit::SetPourPriorities { priorities } => crate::pour::set_priorities(board, priorities)?,
         Edit::DeleteCopperPour { id: None } => {
