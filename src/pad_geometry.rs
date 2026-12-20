@@ -318,21 +318,21 @@ impl LayerPadGeometry {
 
     /// Geometric contact with the plated wall on this layer. Callers still check net identity.
     pub fn touches_barrel(&self, copper: &Copper) -> bool {
-        const TOUCH: f64 = 1e-7;
-        let Some(bore) = self.plated_barrel() else {
-            return false;
-        };
-        if !copper.layers.includes(self.layer) || bore.gap(copper) > TOUCH {
-            return false;
-        }
-        // Copper entirely inside the drilled void never touches its wall.
-        copper.core().into_iter().any(|point| {
+        self.plated_barrel().is_some_and(|bore| {
+            copper.layers.includes(self.layer) && copper_touches_wall(bore, copper)
+        })
+    }
+}
+
+pub(crate) fn copper_touches_wall(bore: &Copper, copper: &Copper) -> bool {
+    const TOUCH: f64 = 1e-7;
+    bore.gap(copper) <= TOUCH
+        && copper.core().into_iter().any(|point| {
             crate::land::point_gap(point, bore.a.map(f64::from), bore.b.map(f64::from))
                 + copper.radius
                 + TOUCH
                 >= bore.radius
         })
-    }
 }
 
 /// Editable list deliberately preserves duplicate names until validation.

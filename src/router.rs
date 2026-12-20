@@ -132,11 +132,22 @@ fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
 impl Space<'_> {
     fn index_items(&mut self) {
         for (index, (item, clearance)) in self.items.iter().enumerate() {
-            for tile in tiles(item.copper.clone(), *clearance) {
-                self.tiles.entry(tile).or_default().push(index);
+            for tile in item
+                .lands()
+                .flat_map(|land| tiles(land.clone(), *clearance))
+            {
+                let items = self.tiles.entry(tile).or_default();
+                if items.last() != Some(&index) {
+                    items.push(index);
+                }
             }
             if let Some(bore) = item.bore() {
-                for tile in tiles(bore, CLEARANCE) {
+                let margin = if item.has_layer_overrides() {
+                    CLEARANCE.max(*clearance)
+                } else {
+                    CLEARANCE
+                };
+                for tile in tiles(bore, margin) {
                     let items = self.tiles.entry(tile).or_default();
                     if items.last() != Some(&index) {
                         items.push(index);
@@ -193,9 +204,7 @@ impl Space<'_> {
                     return true;
                 }
                 item.net_identity.as_deref() != Some(&self.net_identity)
-                    && copper.layers_overlap(&item.copper)
-                    && copper.near(&item.copper, *clearance)
-                    && copper.gap(&item.copper) < *clearance - 1e-7
+                    && item.blocks_copper(&copper, *clearance)
             })
     }
 
@@ -379,26 +388,68 @@ fn path_cost(path: &[Node]) -> i32 {
 }
 
 fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> Vec<Node> {
+    let geometry = crate::geometry::pad_copper(pad);
+    let points = access_points(pad, &geometry, trace_width);
+    points
+        .into_iter()
+        .flat_map(|point| {
+            access_layers(pad.side, inner_count)
+                .filter(move |&layer| layers.includes(layer))
+                .map(move |layer| (point, layer))
+        })
+        .collect()
+}
+
+fn access_layers(side: Side, inner_count: usize) -> impl Iterator<Item = CopperLayer> {
+    [face_layer(side), face_layer(side.other())]
+        .into_iter()
+        .chain((0..inner_count).map(CopperLayer::Inner))
+}
+
+fn pad_access(pad: &Pad, item: &Item<'_>, trace_width: i32, inner_count: usize) -> Vec<Node> {
+    if !item.has_layer_overrides() {
+        return access(pad, trace_width, item.copper.layers, inner_count);
+    }
+    let mut candidates = Vec::new();
+    for (order, layer) in access_layers(pad.side, inner_count).enumerate() {
+        if let Some(land) = item.copper_on_layer(layer) {
+            candidates.extend(
+                access_points(pad, land, trace_width)
+                    .into_iter()
+                    .map(|p| (p, order, layer)),
+            );
+        }
+    }
+    candidates.sort_unstable();
+    candidates
+        .into_iter()
+        .map(|(p, _, layer)| (p, layer))
+        .collect()
+}
+
+fn access_points(pad: &Pad, geometry: &Copper, trace_width: i32) -> Vec<Point> {
     let mut points = vec![
-        pad.a,
-        pad.b,
-        [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2],
+        geometry.a,
+        geometry.b,
+        [
+            (geometry.a[0] + geometry.b[0]) / 2,
+            (geometry.a[1] + geometry.b[1]) / 2,
+        ],
     ];
-    if let Some(land) = &pad.shape
+    if let Some(land) = &geometry.land
         && land.polygon.is_some()
-        && let contour = land.contour(pad.a)
+        && let contour = land.contour(geometry.a)
     {
         points.extend(contour.windows(2).filter_map(|edge| {
             let midpoint = [
                 (i64::from(edge[0][0]) + i64::from(edge[1][0])).div_euclid(2) as i32,
                 (i64::from(edge[0][1]) + i64::from(edge[1][1])).div_euclid(2) as i32,
             ];
-            (land.signed_distance(pad.a, midpoint) <= 0.0).then_some(midpoint)
+            (land.signed_distance(geometry.a, midpoint) <= 0.0).then_some(midpoint)
         }));
     }
     if let Some(slot) = pad.slot {
         let bore = slot.bore();
-        let land = crate::geometry::pad_copper(pad);
         let radius = f64::from(trace_width) / 2.0;
         // Account for rounding the final trace position to the micrometer grid.
         let reach = bore.radius + radius + 2.0;
@@ -415,7 +466,7 @@ fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> 
                     radius,
                     layers: crate::geometry::LayerSet::on_face(pad.side),
                 };
-                if trace.gap(&bore) >= 0.0 && trace.gap(&land) < 0.0 {
+                if trace.gap(&bore) >= 0.0 && trace.gap(geometry) < 0.0 {
                     points.push(at);
                 }
             }
@@ -424,15 +475,6 @@ fn access(pad: &Pad, trace_width: i32, layers: LayerSet, inner_count: usize) -> 
     points.sort_unstable();
     points.dedup();
     points
-        .into_iter()
-        .flat_map(|p| {
-            [face_layer(pad.side), face_layer(pad.side.other())]
-                .into_iter()
-                .chain((0..inner_count).map(CopperLayer::Inner))
-                .filter(move |&layer| layers.includes(layer))
-                .map(move |layer| (p, layer))
-        })
-        .collect()
 }
 
 fn direct(space: &Space<'_>, starts: &[Node], ends: &[Node]) -> Option<Path> {
@@ -590,10 +632,10 @@ fn route_net(
                 if pads.contains(&item.id) {
                     Some((
                         connectivity.root(i),
-                        access(
+                        pad_access(
                             board.pad(&item.id).expect("assigned pad exists"),
+                            item,
                             trace_width,
-                            item.copper.layers,
                             inner_count,
                         ),
                     ))
@@ -826,4 +868,66 @@ mod tests {
         let intersecting = [(a, Top), (a, Inner(0)), (near, Inner(0)), (near, Inner(1))];
         assert!(!valid_drill_spacing(&intersecting, 300, &transitions));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn suppressed_pad_land_has_no_routing_access_but_barrel_connects() {
+    let mut board = Board {
+        inner_copper_layers: vec!["blocked".into(), "open".into()],
+        ..Default::default()
+    };
+    let placement = serde_json::from_str(
+        r#"{"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}"#,
+    ).unwrap();
+    crate::model::edit(&mut board, placement, crate::parts::get).unwrap();
+    let pad = board
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap();
+    pad.layer_overrides.insert(
+        "blocked".into(),
+        crate::pad_geometry::LayerLandOverride::Suppress,
+    );
+    let [x, y] = pad.a;
+    let radius = pad.drill.unwrap() / 2;
+    board
+        .nets
+        .insert("N".into(), BTreeSet::from(["J1.POS".into()]));
+    board.tracks.insert(
+        "T1".into(),
+        Track {
+            a: [x - radius - 100, y],
+            b: [x - radius - 700, y],
+            arc: None,
+            width: 200,
+            layer: crate::model::TrackLayer::Inner {
+                layer: "blocked".into(),
+            },
+            net: "N".into(),
+        },
+    );
+    let geometry = items(&board);
+    let pad_index = geometry
+        .iter()
+        .position(|item| item.id == "J1.POS")
+        .unwrap();
+    let track_index = geometry
+        .iter()
+        .position(|item| item.id == "track/T1")
+        .unwrap();
+    let pad = board.pad("J1.POS").unwrap();
+    let access = pad_access(pad, &geometry[pad_index], 200, 2);
+    assert!(
+        !access
+            .iter()
+            .any(|(_, layer)| *layer == CopperLayer::Inner(0))
+    );
+    assert!(access.contains(&(pad.a, CopperLayer::Inner(1))));
+    assert!(access.contains(&(pad.a, CopperLayer::Top)));
+    let connected = Connectivity::new(&geometry);
+    assert_eq!(connected.root(pad_index), connected.root(track_index));
 }

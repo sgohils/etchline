@@ -181,6 +181,56 @@ impl Item<'_> {
         )
     }
 
+    pub(crate) fn has_layer_overrides(&self) -> bool {
+        !self.layer_copper.is_empty()
+    }
+
+    pub(crate) fn lands(&self) -> impl Iterator<Item = &Copper> {
+        self.layer_copper
+            .values()
+            .filter_map(Option::as_ref)
+            .chain((!self.has_layer_overrides()).then_some(&self.copper))
+    }
+
+    pub(crate) fn blocks_copper(&self, probe: &Copper, clearance: f64) -> bool {
+        let blocks = |land: &Copper| {
+            probe.layers_overlap(land)
+                && probe.near(land, clearance)
+                && probe.gap(land) < clearance - 1e-7
+        };
+        self.lands().any(blocks)
+            || self.layer_copper.iter().any(|(layer, land)| {
+                land.is_none()
+                    && probe.layers.includes(*layer)
+                    && self.bore().as_ref().is_some_and(blocks)
+            })
+    }
+
+    fn touches(&self, other: &Self) -> bool {
+        let contact = |a: &Copper, b: &Copper| a.near(b, 0.0) && a.gap(b) <= 1e-7;
+        if !self.has_layer_overrides() && !other.has_layer_overrides() {
+            return self.copper.layers_overlap(&other.copper)
+                && contact(&self.copper, &other.copper);
+        }
+        let layers = if self.has_layer_overrides() {
+            &self.layer_copper
+        } else {
+            &other.layer_copper
+        };
+        layers.keys().copied().any(|layer| {
+            match (self.copper_on_layer(layer), other.copper_on_layer(layer)) {
+                (Some(a), Some(b)) => contact(a, b),
+                (None, Some(b)) if self.has_layer_overrides() => self
+                    .bore()
+                    .is_some_and(|bore| crate::pad_geometry::copper_touches_wall(&bore, b)),
+                (Some(a), None) if other.has_layer_overrides() => other
+                    .bore()
+                    .is_some_and(|bore| crate::pad_geometry::copper_touches_wall(&bore, a)),
+                _ => false,
+            }
+        })
+    }
+
     pub(crate) fn bore(&self) -> Option<Copper> {
         self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             self.drill.map(|width| Copper {
@@ -589,9 +639,7 @@ impl Connectivity {
             for (j, second) in items[..i].iter().enumerate() {
                 if first.net_identity.is_some()
                     && first.net_identity == second.net_identity
-                    && first.copper.layers_overlap(&second.copper)
-                    && first.copper.near(&second.copper, 0.0)
-                    && first.copper.gap(&second.copper) <= 1e-7
+                    && first.touches(second)
                 {
                     connectivity.join(i, j);
                 }

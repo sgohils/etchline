@@ -1,6 +1,6 @@
-use super::access;
+use super::pad_access;
 use crate::geometry::{
-    Copper, Item, KeepoutClass, LayerSet, hole_extent, intersects_keepout_class, items, pad_copper,
+    Copper, Item, KeepoutClass, LayerSet, hole_extent, intersects_keepout_class, items,
 };
 use crate::model::{Board, CLEARANCE, Keepout};
 use crate::ratsnest::{Net, Ratsnest};
@@ -77,14 +77,14 @@ fn diagnose(
     let access_block = |pads: &[String]| {
         let points: Vec<_> = pads
             .iter()
-            .filter_map(|id| board.pad(id).ok())
-            .flat_map(|pad| {
-                access(
-                    pad,
-                    trace_width,
-                    pad_copper(pad).layers,
-                    board.inner_copper_layers.len(),
-                )
+            .filter_map(|id| {
+                Some((
+                    board.pad(id).ok()?,
+                    copper.iter().find(|item| item.id == *id)?,
+                ))
+            })
+            .flat_map(|(pad, item)| {
+                pad_access(pad, item, trace_width, board.inner_copper_layers.len())
             })
             .collect();
         let local = |point, side| Copper {
