@@ -863,6 +863,9 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     if !BOARD_THICKNESS_UM_RANGE.contains(&board.thickness_um()) {
         return Err("invalid board thickness in saved Etchline project".into());
     }
+    if let Some(stackup) = &board.physical_stackup {
+        stackup.validate(board)?;
+    }
     board.imported_models.validate(board)?;
     board.mechanical.validate()?;
     for clearance in board.mechanical.mating_clearances.values() {

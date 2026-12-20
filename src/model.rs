@@ -928,6 +928,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inner_copper_layers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) physical_stackup: Option<crate::stackup::Stackup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
     #[serde(default, skip_serializing_if = "crate::mechanical::Rules::is_empty")]
     pub(crate) mechanical: crate::mechanical::Rules,
@@ -1205,6 +1207,9 @@ pub enum Edit {
     Outline {
         min: [f64; 2],
         max: [f64; 2],
+    },
+    SetCopperThicknesses {
+        layers: Vec<crate::stackup::CopperInput>,
     },
     SetCopperLayers {
         inner: Vec<String>,
@@ -1912,6 +1917,7 @@ pub(crate) fn edit_with_report(
             board.outline = Some(Rect::from_mm(min, max)?);
             board.profile = None;
         }
+        Edit::SetCopperThicknesses { layers } => crate::stackup::set_copper(board, layers)?,
         Edit::SetCopperLayers { inner } => {
             Board::validate_copper_layers(&inner)?;
             crate::pad_geometry::validate_inner_layer_replacement(

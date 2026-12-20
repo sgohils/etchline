@@ -760,3 +760,33 @@ fn non_plated_board_slot_exports_as_a_capsule_and_rolls_back_invalid_edits() {
     }));
     mcp.close();
 }
+
+#[test]
+fn explicit_copper_thicknesses_cover_each_active_conductor_once() {
+    let mut board = etchline::model::Board::default();
+    let mut edit = serde_json::json!({"op":"set_copper_thicknesses","layers":[{"layer":"top","thickness_mm":0.035}]});
+    let apply = |board: &mut etchline::model::Board, edit| {
+        etchline::model::edit(
+            board,
+            serde_json::from_value(edit).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    let error = apply(&mut board, edit.clone()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("missing copper thickness for bottom")
+    );
+    assert_eq!(board, etchline::model::Board::default());
+    edit["layers"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({"layer":"bottom","thickness_mm":0.018}));
+    apply(&mut board, edit).unwrap();
+    let saved = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        saved["physical_stackup"]["copper_um"],
+        serde_json::json!({"bottom":18,"top":35})
+    );
+}
