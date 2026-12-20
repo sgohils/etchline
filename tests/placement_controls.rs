@@ -1949,3 +1949,56 @@ fn blocked_coupled_corridor_reports_an_object_and_rejected_mate() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn coupled_route_preserves_polarity_and_clearance_on_rotated_bottom_connectors() {
+    let mut routed = Vec::new();
+    for side in [Side::Top, Side::Bottom] {
+        let mut edits = coupled_terminal_board();
+        if side == Side::Bottom {
+            for change in edits.as_array_mut().unwrap() {
+                if change["op"] == "place" {
+                    change["rotation"] = json!(180);
+                    change["side"] = json!("bottom");
+                    change["at"][1] = json!(6);
+                }
+            }
+        }
+        let mut board = Board::default();
+        for change in serde_json::from_value::<Vec<Edit>>(edits).unwrap() {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        let pair = &board.differential_pairs["BUS"];
+        let plan = etchline::router::plan_coupled_pair(&board, pair)
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.layer.face(), Some(side));
+        for (path, pad) in plan.paths_um.iter().zip(["P", "N"]) {
+            assert_eq!(
+                path.first(),
+                Some(&board.pad(&format!("J1.{pad}")).unwrap().a)
+            );
+            assert_eq!(
+                path.last(),
+                Some(&board.pad(&format!("J2.{pad}")).unwrap().a)
+            );
+        }
+        etchline::router::apply_coupled_plan(&mut board, "BUS", &plan).unwrap();
+        assert!(etchline::geometry::check(&board).is_empty());
+        let copper = etchline::geometry::items(&board);
+        let positive = copper
+            .iter()
+            .filter(|item| item.id.starts_with("track/") && item.net == Some("DP"));
+        let min_gap = positive
+            .flat_map(|first| {
+                copper
+                    .iter()
+                    .filter(|item| item.id.starts_with("track/") && item.net == Some("DM"))
+                    .map(move |second| first.copper.gap(&second.copper))
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(min_gap >= 250.0 - 1e-7);
+        routed.push(min_gap);
+    }
+    assert!((routed[0] - routed[1]).abs() < 1e-7);
+}
