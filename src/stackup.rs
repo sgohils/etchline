@@ -192,3 +192,42 @@ pub(crate) fn set_dielectrics(board: &mut Board, intervals: Vec<DielectricInput>
     board.physical_stackup = Some(next);
     Ok(())
 }
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Conductor<'a> {
+    pub(crate) layer: &'a str,
+    pub(crate) thickness_um: i32,
+    pub(crate) top_um: f64,
+    pub(crate) bottom_um: f64,
+}
+
+impl Stackup {
+    pub(crate) fn conductors<'a>(&self, board: &'a Board) -> Option<Vec<Conductor<'a>>> {
+        if self.dielectrics.is_empty() {
+            return None;
+        }
+        let mut surface = f64::from(board.thickness_um()) / 2.0;
+        Some(
+            board
+                .copper_layer_names()
+                .enumerate()
+                .map(|(index, layer)| {
+                    let thickness_um = self.copper_um[layer];
+                    let top_um = surface;
+                    let bottom_um = top_um - f64::from(thickness_um);
+                    surface = bottom_um
+                        - self
+                            .dielectrics
+                            .get(index)
+                            .map_or(0.0, |interval| f64::from(interval.thickness_um));
+                    Conductor {
+                        layer,
+                        thickness_um,
+                        top_um,
+                        bottom_um,
+                    }
+                })
+                .collect(),
+        )
+    }
+}

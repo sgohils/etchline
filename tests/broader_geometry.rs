@@ -932,3 +932,31 @@ fn dielectric_permittivity_requires_a_physical_representable_value() {
     assert_eq!(interval["relative_permittivity_milli"], 4247);
     assert!(interval.get("material").is_none());
 }
+
+#[test]
+fn inspect_reports_asymmetric_conductor_surfaces_from_the_board_midplane() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"set_board_thickness","thickness_mm":1.601},
+        {"op":"set_copper_layers","inner":["return"]},
+        {"op":"set_copper_thicknesses","layers":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"return","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.018}
+        ]},
+        {"op":"set_dielectrics","intervals":[
+            {"upper":"top","lower":"return","thickness_mm":0.12},
+            {"upper":"return","lower":"bottom","thickness_mm":1.41}
+        ]}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"stackup"}))
+        .unwrap();
+    assert_eq!(
+        report["physical_stackup"]["conductors"],
+        serde_json::json!([
+            {"layer":"top","thickness_um":35,"top_um":800.5,"bottom_um":765.5},
+            {"layer":"return","thickness_um":18,"top_um":645.5,"bottom_um":627.5},
+            {"layer":"bottom","thickness_um":18,"top_um":-782.5,"bottom_um":-800.5}
+        ])
+    );
+}

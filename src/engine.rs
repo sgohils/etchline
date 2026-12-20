@@ -725,6 +725,13 @@ impl Engine {
                             if !board.via_spans.is_empty() {
                                 stackup["routing_via_spans"] = json!(board.via_spans);
                             }
+                            if let Some(physical) = &board.physical_stackup {
+                                stackup["physical_stackup"] = json!({
+                                    "copper_um":physical.copper_um,
+                                    "dielectrics":physical.dielectrics,
+                                    "conductors":physical.conductors(board),
+                                });
+                            }
                             return Ok(stackup);
                         }
                         Some(InspectView::Mechanical) => {
