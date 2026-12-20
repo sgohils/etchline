@@ -933,6 +933,11 @@ pub struct Board {
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub library: BTreeMap<String, BTreeMap<u32, crate::library::Part>>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::library::ImportedModels::is_empty"
+    )]
+    pub(crate) imported_models: crate::library::ImportedModels,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub locked_components: BTreeSet<String>,

@@ -3970,12 +3970,11 @@ fn imported_native_models_share_a_content_budget_across_repeated_references() {
     let result = report::read(engine.call("import", request).unwrap());
     let problems = result["preview"]["fallbacks"].as_array().unwrap();
     assert_eq!(
-        problems
+        result["preview"]["objects"]
+            .as_array()
+            .unwrap()
             .iter()
-            .filter(|problem| problem["reason"]
-                .as_str()
-                .unwrap()
-                .contains("contains a valid"))
+            .filter(|object| object["kind"] == "component_model")
             .count(),
         17
     );
@@ -3984,5 +3983,36 @@ fn imported_native_models_share_a_content_budget_across_repeated_references() {
             .as_str()
             .unwrap()
             .contains("16 MiB aggregate")
+    );
+}
+
+#[test]
+fn imported_model_blobs_deduplicate_and_reopen_after_source_removal() {
+    let dir = Workspace::new();
+    let mesh = include_str!("../fixtures/library/uart-wire-model.json");
+    let first = dir.asset("mesh.json", mesh);
+    let second = dir.asset("copy.json", mesh);
+    let fixture = board_with_models(&dir, &["mesh.json", "copy.json"]);
+    let path = dir.project();
+    let engine = Engine::new(&path, None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    fs::remove_file(first).unwrap();
+    fs::remove_file(second).unwrap();
+    fs::remove_file(fixture).unwrap();
+    let project: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(project["format"], 26);
+    let models = &project["revisions"][1]["board"]["imported_models"];
+    let assets = models["assets"].as_object().unwrap();
+    assert_eq!(assets.len(), 1);
+    assert_eq!(assets.values().next().unwrap(), mesh);
+    assert_eq!(models["attachments"]["R1"].as_array().unwrap().len(), 2);
+    assert!(!models.to_string().contains(dir.0.to_str().unwrap()));
+    assert_eq!(
+        Engine::new(&path, None)
+            .call("tx", json!({"action":"status"}))
+            .unwrap()["revision"],
+        1
     );
 }

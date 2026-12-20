@@ -38,6 +38,7 @@ const SHEET_TEMPLATE_FORMAT: u32 = 22;
 const TEMPLATE_INSTANCE_FORMAT: u32 = 23;
 const TEMPLATE_REFERENCE_FORMAT: u32 = 24;
 const TEMPLATE_PROJECTION_FORMAT: u32 = 25;
+const IMPORTED_MODELS_FORMAT: u32 = 26;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -71,7 +72,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 24] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 25] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -221,6 +222,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 24] {
             TEMPLATE_PROJECTION_FORMAT,
             "schematic_template_projection",
             board.schematic.has_template_projection(),
+        ),
+        (
+            IMPORTED_MODELS_FORMAT,
+            "imported_models",
+            !board.imported_models.is_empty(),
         ),
     ]
 }
@@ -541,6 +547,7 @@ impl Project {
                 | TEMPLATE_INSTANCE_FORMAT
                 | TEMPLATE_REFERENCE_FORMAT
                 | TEMPLATE_PROJECTION_FORMAT
+                | IMPORTED_MODELS_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -779,6 +786,14 @@ impl Project {
                 .any(|entry| entry.board.schematic.has_template_projection())
         {
             return Err("projected templates require Etchline project format 25".into());
+        }
+        if project.format < IMPORTED_MODELS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.imported_models.is_empty())
+        {
+            return Err("imported models require Etchline project format 26".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

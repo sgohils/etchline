@@ -27,7 +27,7 @@ pub(super) struct ModelRoots {
 #[derive(Default)]
 struct ModelCache {
     paths: BTreeMap<PathBuf, crate::library::Model>,
-    digests: BTreeMap<String, usize>,
+    assets: BTreeMap<String, String>,
     bytes: usize,
 }
 
@@ -65,25 +65,23 @@ impl ModelRoots {
 }
 
 impl ModelRoots {
-    pub(super) fn diagnostic(&self, source: &str) -> Option<String> {
+    pub(super) fn probe(&self, source: &str) -> Option<Result<crate::library::Model>> {
         if self.directories.is_empty() {
             return None;
         }
         if remote(source) {
-            return Some(format!(
-                "remote model reference {source:?} is not supported"
-            ));
+            return Some(Err("remote model reference is not supported".into()));
         }
-        let result = reference(source).and_then(|(alias, file)| {
-            normalized(file).and_then(|file| self.contained(alias, &file))
-        });
-        match result.and_then(|path| self.load(path)) {
-            Ok(model) => Some(format!(
-                "local model reference {source:?} contains a valid {} byte native mesh; model bytes are not embedded",
-                model.bytes
-            )),
-            Err(error) => Some(format!("invalid model reference {source:?}: {error}")),
-        }
+        let result = reference(source)
+            .and_then(|(alias, file)| {
+                normalized(file).and_then(|file| self.contained(alias, &file))
+            })
+            .and_then(|path| self.load(path));
+        Some(result)
+    }
+
+    pub(super) fn text(&self, digest: &str) -> String {
+        self.cache.borrow().assets[digest].clone()
     }
 
     fn load(&self, path: PathBuf) -> Result<crate::library::Model> {
@@ -98,12 +96,12 @@ impl ModelRoots {
         }
         let text = checked_text(&path)?;
         let (model, _) = crate::library::Model::from_text(&text)?;
-        if !cache.digests.contains_key(&model.sha256) {
+        if !cache.assets.contains_key(&model.sha256) {
             let total = cache.bytes + text.len();
             if total > MAX_BYTES {
                 return Err("KiCad model import exceeds the 16 MiB aggregate asset budget".into());
             }
-            cache.digests.insert(model.sha256.clone(), text.len());
+            cache.assets.insert(model.sha256.clone(), text);
             cache.bytes = total;
         }
         cache.paths.insert(path, model.clone());

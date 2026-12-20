@@ -1224,8 +1224,25 @@ fn component(
             .get(1)
             .and_then(|value| value.atom().ok())
             .unwrap_or("<missing path>");
-        if let Some(reason) = models.diagnostic(source) {
-            preview.fallback(reference.clone(), "external_3d_model", "omitted", reason);
+        if let Some(result) = models.probe(source) {
+            match result {
+                Ok(asset) => {
+                    let text = models.text(&asset.sha256);
+                    preview
+                        .objects
+                        .push(json!({"kind":"component_model","reference":reference,
+                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes}));
+                    board.imported_models.attach(&reference, asset, text);
+                }
+                Err(error) => {
+                    let reason = if error.to_string().starts_with("remote model reference") {
+                        format!("remote model reference {source:?} is not supported")
+                    } else {
+                        format!("invalid model reference {source:?}: {error}")
+                    };
+                    preview.fallback(reference.clone(), "external_3d_model", "omitted", reason);
+                }
+            }
             continue;
         }
         preview.fallback(
