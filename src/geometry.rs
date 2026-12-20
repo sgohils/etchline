@@ -1,3 +1,4 @@
+pub use crate::model::KeepoutClass;
 use crate::model::{
     ANNULUS, Board, CLEARANCE, EDGE, Keepout, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
 };
@@ -154,13 +155,6 @@ pub struct Item<'a> {
     pub drill_offset: Option<crate::model::Point>,
     pub slot: Option<crate::pad_geometry::Slot>,
     layer_copper: BTreeMap<CopperLayer, Option<Copper>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KeepoutClass {
-    Pad,
-    Track,
-    Via,
 }
 
 fn item_keepout_class(item: &Item<'_>) -> KeepoutClass {
@@ -535,13 +529,7 @@ pub fn intersects_keepout(copper: &Copper, keepout: &Keepout) -> bool {
 }
 
 pub fn intersects_keepout_class(copper: &Copper, keepout: &Keepout, class: KeepoutClass) -> bool {
-    let restrictions = keepout.restrictions();
-    let enabled = match class {
-        KeepoutClass::Pad => restrictions.pads,
-        KeepoutClass::Track => restrictions.tracks,
-        KeepoutClass::Via => restrictions.vias,
-    };
-    enabled && intersects_keepout(copper, keepout)
+    keepout.restrictions().restricts(class) && intersects_keepout(copper, keepout)
 }
 
 fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {

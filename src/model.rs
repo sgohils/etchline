@@ -112,6 +112,16 @@ pub enum Keepout {
     },
 }
 
+/// Object category used when applying keepout restrictions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeepoutClass {
+    Pad,
+    Track,
+    Via,
+    Pour,
+    Component,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeepoutRestrictions {
@@ -144,6 +154,16 @@ impl Default for KeepoutRestrictions {
 }
 
 impl KeepoutRestrictions {
+    pub fn restricts(&self, class: KeepoutClass) -> bool {
+        match class {
+            KeepoutClass::Pad => self.pads,
+            KeepoutClass::Track => self.tracks,
+            KeepoutClass::Via => self.vias,
+            KeepoutClass::Pour => self.pours,
+            KeepoutClass::Component => self.components,
+        }
+    }
+
     pub fn is_default(&self) -> bool {
         self == &Self::default()
     }

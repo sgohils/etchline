@@ -532,7 +532,10 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                 }
             }
             for (name, keepout) in &board.keepouts {
-                if !keepout.restrictions().components {
+                if !keepout
+                    .restrictions()
+                    .restricts(crate::model::KeepoutClass::Component)
+                {
                     continue;
                 }
                 let keepout_contours = keepout.contours();
