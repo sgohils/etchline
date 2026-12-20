@@ -764,19 +764,24 @@ fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: 
         let mut drawing = Drawing::new([x, y], false);
         let path = escape(&child.path);
         writeln!(drawing.xml,r##"<g class="sheet-instance" data-instance="{path}"><rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#eef6f5" stroke="{NET}"/>"##).unwrap();
+        writeln!(
+            drawing.xml,
+            r#"<a class="instance-link" href="schematic.svg?sheet={path}" aria-label="Open {}">"#,
+            escape(&title)
+        )
+        .unwrap();
         drawing.text([x + 14, y + 24], &title, 16, 1, INK, "reference");
+        drawing.xml.push_str("</a>\n");
         for (row, (name, port)) in child.ports.iter().enumerate() {
             let py = y + 45 + 24 * row as i32;
             writeln!(
                 drawing.xml,
-                r#"<g class="boundary-pin" data-port="{}" data-direction="{}">"#,
-                escape(name),
-                direction_name(port.direction)
-            )
-            .unwrap();
+                r#"<a class="instance-link boundary-pin" href="schematic.svg?sheet={path}#port-{}" data-port="{}" data-direction="{}" aria-label="Open {} port {}">"#,
+                escape(name), escape(name), direction_name(port.direction), escape(&title), escape(name)
+            ).unwrap();
             drawing.line([x, py], [x + 8, py], NET);
             drawing.text([x + 14, py + 4], name, 12, 1, NET, "sheet-port");
-            drawing.xml.push_str("</g>\n");
+            drawing.xml.push_str("</a>\n");
         }
         drawing.xml.push_str("</g>\n");
         drawing.bounds.include([x + width, y + height]);
@@ -811,8 +816,14 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
             let y = port_bounds.min[1] + 24 + index as i32 * 28;
             let label = format!("{name} · {} · {}", direction_name(port.direction), port.net);
             let mut drawing = Drawing::new([x - 40, y], false);
+            if sheet.id.starts_with("root/") {
+                writeln!(drawing.xml, r#"<g id="port-{}">"#, escape(name)).unwrap();
+            }
             drawing.line([x - 40, y], [x - 8, y], NET);
             drawing.text([x, y + 4], &label, 12, 1, NET, "sheet-port");
+            if sheet.id.starts_with("root/") {
+                drawing.xml.push_str("</g>\n");
+            }
             let current = bounds.get_or_insert(drawing.bounds);
             current.include(drawing.bounds.min);
             current.include(drawing.bounds.max);

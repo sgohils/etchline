@@ -266,12 +266,13 @@ fn schematic_sheet(path: &str) -> Option<&str> {
     } else {
         path.strip_prefix("/schematic.svg?sheet=")?
     };
-    (!sheet.is_empty()
-        && sheet.len() <= 64
-        && sheet
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)))
-    .then_some(sheet)
+    let segments = sheet.split('/').collect::<Vec<_>>();
+    let valid = segments.len() <= 17
+        && (segments.len() == 1 || segments[0] == "root")
+        && segments
+            .into_iter()
+            .all(|segment| crate::model::id(segment).is_ok());
+    valid.then_some(sheet)
 }
 
 fn schematic_svg(engine: &Engine, sheet: &str) -> Result<Vec<u8>> {

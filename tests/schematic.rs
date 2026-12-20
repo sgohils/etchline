@@ -2821,3 +2821,45 @@ fn boundary_pins_use_direction_then_name_order_on_repeated_exports() {
         ["B_INPUT", "Z_INPUT", "M_BIDIRECTIONAL", "A_OUTPUT"]
     );
 }
+
+#[test]
+fn instance_port_links_name_the_exact_child_sheet_and_its_port_anchor() {
+    let run = Run::new("instance-port-links", false);
+    let project = run.root.join("port-targets.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"module","name":"Module","ports":[
+                {"name":"VIN","net":"SUPPLY","direction":"input"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"module"},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"module"}
+        ]),
+    );
+    let svg = |path| {
+        let out = engine
+            .call("export", json!({"format":"schematic","sheet":path}))
+            .unwrap();
+        fs::read_to_string(out["svg"].as_str().unwrap()).unwrap()
+    };
+    let parent = svg("root");
+    let tree = roxmltree::Document::parse(&parent).unwrap();
+    for path in ["root/U1", "root/U10"] {
+        let href = format!("schematic.svg?sheet={path}#port-VIN");
+        assert!(
+            tree.descendants()
+                .any(|node| node.has_tag_name("a") && node.attribute("href") == Some(&href))
+        );
+        let text = svg(path);
+        let child = roxmltree::Document::parse(&text).unwrap();
+        assert_eq!(
+            child
+                .descendants()
+                .filter(|node| node.attribute("id") == Some("port-VIN"))
+                .count(),
+            1
+        );
+    }
+}
