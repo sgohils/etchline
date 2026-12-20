@@ -1379,7 +1379,10 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
 fn kicad_board_preview_reports_unsupported_external_models_through_all_interfaces() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let unreadable_mesh = dir.0.join("present-invalid.json");
+    fs::write(&unreadable_mesh, [0xff, 0xfe, 0x00]).unwrap();
     let model_references = [
+        "./present-invalid.json",
         "./missing-model.step",
         "/absolute/model.step",
         "${KICAD9_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0805.step",
@@ -1407,6 +1410,14 @@ fn kicad_board_preview_reports_unsupported_external_models_through_all_interface
     assert_eq!(fallback["feature"], "external_3d_model");
     assert_eq!(fallback["disposition"], "omitted");
     let fallbacks = expected["preview"]["fallbacks"].as_array().unwrap();
+    assert!(expected["preview"]["errors"].as_array().unwrap().is_empty());
+    assert_eq!(fallbacks.len(), model_references.len());
+    assert!(
+        fallbacks
+            .iter()
+            .all(|item| item["disposition"] == "omitted")
+    );
+    assert_eq!(fs::read(&unreadable_mesh).unwrap(), [0xff, 0xfe, 0x00]);
     for path in model_references {
         assert!(
             fallbacks
