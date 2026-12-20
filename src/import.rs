@@ -30,14 +30,13 @@ impl Format {
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadNetlist if options.is_none() => kicad::netlist::parse(&text),
-            Self::KicadPcb if options.is_none() => kicad::board::parse(&text, path),
+            Self::KicadPcb => kicad::board::parse(&text, path, options),
             Self::Kicad
-                if options.is_none()
-                    && path
-                        .extension()
-                        .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) =>
+                if path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) =>
             {
-                kicad::board::parse(&text, path)
+                kicad::board::parse(&text, path, options)
             }
             Self::Kicad => kicad::parse(&text, path, options, &board.inner_copper_layers),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),

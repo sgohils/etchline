@@ -3751,3 +3751,33 @@ fn kicad_export_emits_only_selected_layers_for_scoped_keepout() {
     })
     .unwrap();
 }
+
+#[test]
+fn board_model_options_validate_named_roots_before_import() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let mut request = asset(0, "kicad_pcb", fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"LIB","path":dir.0}]});
+    assert!(engine.call("import", request.clone()).is_ok());
+    request["options"]["model_roots"] =
+        json!([{"alias":"LIB","path":dir.0},{"alias":"LIB","path":dir.0}]);
+    let duplicate = report::read(engine.call("import", request.clone()).unwrap());
+    assert!(!duplicate["ready"].as_bool().unwrap());
+    assert!(
+        duplicate["preview"]["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("duplicate model root")
+    );
+    request["options"]["model_roots"] = json!([{"alias":"LIB","path":""}]);
+    let empty = report::read(engine.call("import", request).unwrap());
+    assert!(!empty["ready"].as_bool().unwrap());
+    assert!(
+        empty["preview"]["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("needs a directory path")
+    );
+    assert!(!dir.project().exists());
+}

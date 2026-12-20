@@ -11,7 +11,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     apply PROJECT REVISION --auto-place-options OPTIONS.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
-    import PROJECT REVISION (kicad-pcb|kicad-netlist) FILE [--preview]\n\
+    import PROJECT REVISION kicad-pcb FILE [--options OPTIONS.json] [--preview]\\n\\\n    import PROJECT REVISION kicad-netlist FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\

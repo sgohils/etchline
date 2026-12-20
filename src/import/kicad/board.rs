@@ -14,7 +14,12 @@ struct ImportedKeepout {
     restrictions: crate::model::KeepoutRestrictions,
 }
 
-pub(in crate::import) fn parse(text: &str, path: &Path) -> Result<Plan> {
+pub(in crate::import) fn parse(
+    text: &str,
+    path: &Path,
+    options: Option<serde_json::Value>,
+) -> Result<Plan> {
+    super::models::validate_options(options)?;
     let root = sexpr::parse(text)?;
     if root.tag() != Some("kicad_pcb") {
         return Err("expected a KiCad board root (kicad_pcb)".into());

@@ -1,4 +1,5 @@
 pub(super) mod board;
+mod models;
 pub(super) mod netlist;
 mod nets;
 use super::{
