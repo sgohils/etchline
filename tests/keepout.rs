@@ -1406,3 +1406,35 @@ fn scoped_keepout_replacements_are_atomic_via_cli_and_mcp() {
     .unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn suppressed_pad_lands_clear_the_keepout_without_erasing_barrel_checks() {
+    let sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["J1.POS"]},
+            {"op":"set_pad_stack","pad":"J1.POS","overrides":[{"layer":"signal","land":{"mode":"suppress"}}]},
+            {"op":"keepout","id":"signal-ban","min":[9,9],"max":[11,11],"layers":["signal"],"restrictions":{"components":false}},
+            {"op":"via","id":"blind","net":"N","at":[10.35,10],"diameter":0.6,"drill":0.3,
+             "span":{"from":"top","to":"signal"}}
+        ]"#,
+    );
+    let issues = geometry::check(&sample);
+    let blocks = |item| {
+        issues
+            .iter()
+            .any(|issue| issue.code == "keepout" && issue.items == [item, "signal-ban"])
+    };
+    assert!(!blocks("J1.POS"), "{issues:?}");
+    assert!(blocks("via/blind"), "{issues:?}");
+    assert!(
+        issues.iter().any(|issue| {
+            issue.code == "drill_clearance"
+                && issue.items.iter().any(|item| item == "via/blind")
+                && issue.items.iter().any(|item| item == "J1.POS")
+        }),
+        "{issues:?}"
+    );
+}
