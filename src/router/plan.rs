@@ -15,6 +15,7 @@ pub(crate) struct Options {
     pub retry: bool,
     pub manual: bool,
     pub trace_bytes: Option<usize>,
+    pub search_stats: bool,
 }
 
 impl Default for Options {
@@ -24,6 +25,7 @@ impl Default for Options {
             retry: true,
             manual: false,
             trace_bytes: None,
+            search_stats: false,
         }
     }
 }
@@ -36,6 +38,7 @@ impl Options {
         while let Some(word) = words.next() {
             match word {
                 "--no-retry" => options.retry = false,
+                "--search-stats" => options.search_stats = true,
                 "--allow-manual" => options.manual = true,
                 "--trace-bytes" => {
                     let limit = words.next().ok_or("expected --trace-bytes N")?.parse()?;
@@ -91,6 +94,8 @@ pub(crate) struct RetryStats {
     chosen_paths: BTreeMap<String, Vec<super::ChosenPath>>,
     #[serde(skip)]
     pub(crate) trace: Option<super::trace::Capture>,
+    #[serde(skip)]
+    pub(crate) show_search_stats: bool,
 }
 
 impl RetryStats {
@@ -248,6 +253,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         frontiers: budget.frontiers.into_inner(),
         chosen_paths: budget.chosen_paths.into_inner(),
         trace: budget.trace,
+        show_search_stats: options.search_stats || options.trace_bytes.is_some(),
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -403,6 +409,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         frontiers: budget.frontiers.into_inner(),
         chosen_paths: budget.chosen_paths.into_inner(),
         trace: budget.trace,
+        show_search_stats: options.search_stats || options.trace_bytes.is_some(),
         ..RetryStats::default()
     };
     stats.frontiers.retain(|net, _| reasons.contains_key(net));

@@ -481,7 +481,7 @@ fn route_expansion_totals_reconcile_across_nets_and_budget_phases() {
         .call(
             "apply",
             json!({
-                "revision":0,"edits":edits,"route":"route --search-nodes 80"
+                "revision":0,"edits":edits,"route":"route --search-nodes 80 --search-stats"
             }),
         )
         .unwrap();

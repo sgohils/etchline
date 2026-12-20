@@ -1433,15 +1433,20 @@ impl Engine {
                     result["trace"] = json!({"path":path,"density_svg":svg_path,"bytes":document.len(),"limit_bytes":trace.limit,
                         "retained_events":trace.retained,"omitted_events":trace.omitted});
                 }
-                let search_stats = retry.search_stats();
-                let inline_stats = serde_json::to_vec(&search_stats)?.len() <= INLINE_REPORT_BYTES;
-                result["search_stats"] = if inline_stats {
-                    search_stats.clone()
-                } else {
-                    json!({"expanded_states":search_stats["expanded_states"]})
-                };
+                let search_stats = retry.show_search_stats.then(|| retry.search_stats());
+                let mut inline_stats = true;
+                if let Some(stats) = &search_stats {
+                    inline_stats = serde_json::to_vec(stats)?.len() <= INLINE_REPORT_BYTES;
+                    result["search_stats"] = if inline_stats {
+                        stats.clone()
+                    } else {
+                        json!({"expanded_states":stats["expanded_states"]})
+                    };
+                }
                 if retry.attempted > 0 || !unresolved.is_empty() {
                     result["retry"] = json!(retry);
+                }
+                if retry.attempted > 0 || !unresolved.is_empty() || retry.show_search_stats {
                     result["search_budget"] = budget;
                 }
                 let summary: Vec<_> = unresolved
@@ -1459,9 +1464,11 @@ impl Engine {
                     result["unresolved_count"] = json!(summary.len());
                 }
                 if !unresolved.is_empty() || retry.attempted > 0 || !inline_stats {
-                    let bytes =
-                        serde_json::to_vec(&json!({"revision":revision,"unresolved":unresolved,
-                        "retry_trials":retry.trials,"search_stats":search_stats}))?;
+                    let mut report = json!({"revision":revision,"unresolved":unresolved,"retry_trials":retry.trials});
+                    if let Some(stats) = search_stats {
+                        report["search_stats"] = stats;
+                    }
+                    let bytes = serde_json::to_vec(&report)?;
                     result["report"] = json!(self.write_report("route", revision, &bytes)?);
                 }
             }

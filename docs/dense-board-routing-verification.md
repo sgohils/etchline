@@ -47,7 +47,7 @@ The benchmark adds a fixed set of keepouts and allows 12,000 expanded states per
 
 These measurements used the development test profile on Linux x86_64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, and commit `0717b59`. Expanded states measure search work. Elapsed time also includes geometry and connectivity checks and varies with machine load.
 
-A route reply includes `search_stats.expanded_states`. Each `by_net` entry shows initial and retry expansions, rejected probes by reason, and chosen terminal accesses and costs when a path was accepted. Larger replies move the per-net data to the linked route report. A frontier with `stop_reason` set to `search_limit` gives the nearest expanded point observed before the budget ran out. A `no_path` frontier comes from a drained search.
+Add `--search-stats` to include `search_stats.expanded_states` in the route reply. Each `by_net` entry shows initial and retry expansions, rejected probes by reason, and chosen terminal accesses and costs when a path was accepted. Larger replies move the per-net data to the linked route report. A frontier with `stop_reason` set to `search_limit` gives the nearest expanded point observed before the budget ran out. A `no_path` frontier comes from a drained search.
 
 Add `--trace-bytes N` to a route command to export the first expanded states up to the JSON byte limit and an SVG density overlay for those retained points. The reply counts retained and omitted events. For example, run the blocked net with an 80-node limit and a 256-byte trace.
 

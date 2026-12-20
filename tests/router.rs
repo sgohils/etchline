@@ -453,7 +453,7 @@ fn route_trace_names_the_chosen_concave_pad_access() {
     let reply = engine
         .call(
             "apply",
-            json!({"revision":0,"edits":edits,"route":"route SIGNAL"}),
+            json!({"revision":0,"edits":edits,"route":"route SIGNAL --search-stats"}),
         )
         .unwrap();
     assert_eq!(reply["unresolved"], json!([]));
