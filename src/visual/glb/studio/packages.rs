@@ -18,6 +18,8 @@ use shapes::{box_bevel, lathe, lead, ring};
 #[derive(Default, Serialize)]
 pub(super) struct Coverage {
     imported: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    imported_digests: BTreeMap<String, Vec<String>>,
     imported_provenance: BTreeMap<String, Value>,
     parametric: BTreeMap<String, String>,
     envelope: Vec<String>,
@@ -117,6 +119,7 @@ pub(super) fn add(
 ) -> Result<Coverage> {
     let mut coverage = Coverage::default();
     let mut cache = BTreeMap::<(&str, u32), (MeshId, &str, String)>::new();
+    let mut model_meshes = BTreeMap::new();
     for (reference, component) in &board.components {
         let side = if component.side == Side::Top {
             "top"
@@ -128,6 +131,42 @@ pub(super) fn add(
             frame,
             stack,
         };
+        let mut digests = Vec::new();
+        for (index, (model, transform, text)) in
+            board.imported_models.for_component(reference).enumerate()
+        {
+            let mesh = if let Some(mesh) = model_meshes.get(&model.sha256) {
+                *mesh
+            } else {
+                let parts = vec![(m.epoxy, super::super::imported::geometry(model, text)?)];
+                let id = scene
+                    .define(&model.sha256, parts)?
+                    .ok_or("imported model has no mesh")?;
+                model_meshes.insert(model.sha256.clone(), id);
+                id
+            };
+            let postfix = if index == 0 {
+                String::new()
+            } else {
+                format!("/{}", index + 1)
+            };
+            scene.instance(
+                &format!("{side}/body/{reference}{postfix}"),
+                mesh,
+                Some(super::super::imported::matrix(
+                    transform,
+                    component,
+                    frame,
+                    board.thickness_um(),
+                )),
+            );
+            digests.push(model.sha256.clone());
+        }
+        if !digests.is_empty() {
+            coverage.imported.push(reference.clone());
+            coverage.imported_digests.insert(reference.clone(), digests);
+            continue;
+        }
         let cache_key = (component.part.as_str(), component.library_revision);
         if let Some((mesh, group, key)) = cache.get(&cache_key) {
             scene.instance(

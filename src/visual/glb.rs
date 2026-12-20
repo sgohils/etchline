@@ -1,4 +1,5 @@
 mod container;
+mod imported;
 pub(crate) mod studio;
 
 use super::{
@@ -45,6 +46,7 @@ pub(crate) fn save(
     let orientation = scene.material("Orientation mark", [0.72, 0.69, 0.60, 1.0], 0.0, 0.82);
     let mut low = [f32::INFINITY; 3];
     let mut high = [f32::NEG_INFINITY; 3];
+    let mut model_meshes = std::collections::BTreeMap::new();
     for mesh in geometry.meshes {
         for point in mesh.triangles.iter().flatten() {
             for axis in 0..3 {
@@ -65,6 +67,41 @@ pub(crate) fn save(
                 .name
                 .split_once('/')
                 .expect("a populated mesh has a side");
+            if let Some(path) = item.strip_prefix("body/") {
+                let (reference, index) =
+                    path.split_once('/')
+                        .map_or((path, 0), |(reference, index)| {
+                            (
+                                reference,
+                                index.parse::<usize>().unwrap_or(1).saturating_sub(1),
+                            )
+                        });
+                if let Some((model, transform, text)) =
+                    board.imported_models.for_component(reference).nth(index)
+                {
+                    let id = if let Some(id) = model_meshes.get(&model.sha256) {
+                        *id
+                    } else {
+                        let parts = vec![(package, imported::geometry(model, text)?)];
+                        let id = scene
+                            .indexed_mesh(&model.sha256, parts)?
+                            .ok_or("imported model has no mesh")?;
+                        model_meshes.insert(model.sha256.clone(), id);
+                        id
+                    };
+                    scene.instance(
+                        &mesh.name,
+                        id,
+                        Some(imported::matrix(
+                            transform,
+                            &board.components[reference],
+                            &frame,
+                            board.thickness_um(),
+                        )),
+                    );
+                    continue;
+                }
+            }
             let material = if face == "inner" {
                 copper
             } else if let Some(reference) = item.strip_prefix("body/") {

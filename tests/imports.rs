@@ -4294,3 +4294,35 @@ fn engineering_scene_resolves_imported_models_by_reference_and_digest() {
     assert!(names.contains(&"top/body/R1"));
     assert!(names.contains(&"top/body/R1/2"));
 }
+
+#[test]
+fn repeated_native_models_share_one_glb_mesh_and_keep_distinct_node_transforms() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_model_transforms(
+        &dir,
+        r#"(model "mesh.json" (offset (xyz 0 0 .1)))
+        (model "mesh.json" (offset (xyz 0 0 .4)))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let exported = engine.call("export", json!({"format":"glb"})).unwrap();
+    let gltf = gltf::Gltf::open(exported["glb"].as_str().unwrap()).unwrap();
+    let a = gltf
+        .nodes()
+        .find(|node| node.name() == Some("top/body/R1"))
+        .unwrap();
+    let b = gltf
+        .nodes()
+        .find(|node| node.name() == Some("top/body/R1/2"))
+        .unwrap();
+    assert_eq!(a.mesh().unwrap().index(), b.mesh().unwrap().index());
+    assert_eq!(a.mesh().unwrap().primitives().count(), 1);
+    let delta = b.transform().matrix()[3][1] - a.transform().matrix()[3][1];
+    assert!((delta - 0.0003).abs() < 1e-7, "{delta}");
+}
