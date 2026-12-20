@@ -81,3 +81,77 @@ pub(super) fn mask_limit_report(board: &Board) -> Option<serde_json::Value> {
         "issue_count":issues.len(),"issues":issues}),
     )
 }
+
+pub(super) fn foreign_mask_copper(
+    board: &Board,
+    items: &[Item<'_>],
+    fills: Option<&crate::pour::FillSnapshot>,
+) -> serde_json::Value {
+    use crate::pour::polygon::{Path, Shape, boolean};
+    use i_overlay::core::overlay_rule::OverlayRule::{Difference, Intersect};
+    use serde_json::json;
+    fn aperture_region(shape: Path, bore: Option<Path>) -> Vec<Shape> {
+        match bore {
+            Some(bore) => boolean([&shape], [&bore], Difference),
+            None => vec![vec![shape]],
+        }
+    }
+    let mut issues = Vec::new();
+    for (side, layer) in faces() {
+        for opening in crate::apertures::mask(board, side) {
+            let target = items.iter().find(|item| {
+                item.id == opening.id || item.id.strip_prefix("pad/") == Some(opening.id.as_str())
+            });
+            let Some(target) = target else {
+                continue;
+            };
+            let net = target.net_identity.as_deref();
+            let window = aperture_region(
+                opening.shape.polygon_path(),
+                opening.bore.map(|bore| bore.polygon_path()),
+            );
+            let intersects = |region: &Shape| {
+                window
+                    .iter()
+                    .any(|window| !boolean(window, region, Intersect).is_empty())
+            };
+            let mut copper = std::collections::BTreeSet::new();
+            for item in items {
+                if item.id == target.id || (net.is_some() && net == item.net_identity.as_deref()) {
+                    continue;
+                }
+                let Some(land) = item.copper_on_layer(layer) else {
+                    continue;
+                };
+                if opening.shape.near(land, 0.0)
+                    && aperture_region(
+                        land.polygon_path(),
+                        item.bore().map(|bore| bore.polygon_path()),
+                    )
+                    .iter()
+                    .any(intersects)
+                {
+                    copper.insert(item.id.clone());
+                }
+            }
+            if let Some(snapshot) = fills {
+                for (id, pour_net, fill) in snapshot.named_layer_fills(layer) {
+                    if net != Some(pour_net)
+                        && fill
+                            .regions
+                            .iter()
+                            .any(|region| intersects(&region.contours_um))
+                    {
+                        copper.insert(id.map_or("pour".into(), |name| format!("pour/{name}")));
+                    }
+                }
+            }
+            issues.extend(
+                copper.into_iter().map(
+                    |foreign| json!({"opening":opening.id,"side":side,"foreign_copper":foreign}),
+                ),
+            );
+        }
+    }
+    json!({"issue_count":issues.len(),"issues":issues})
+}

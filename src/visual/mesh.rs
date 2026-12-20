@@ -1,3 +1,4 @@
+use crate::geometry::capsule_segments;
 use crate::model::Result;
 
 pub(super) type Plane = [f64; 2];
@@ -49,19 +50,6 @@ impl Detail {
     pub(super) fn capsule(self, a: Plane, b: Plane, radius: f64) -> Vec<Plane> {
         capsule_segments(a, b, radius, self.segments(radius))
     }
-}
-
-fn capsule_segments(a: Plane, b: Plane, radius: f64, segments: usize) -> Vec<Plane> {
-    let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
-    let sample = |p: Plane, theta: f64| [p[0] + theta.cos() * radius, p[1] + theta.sin() * radius];
-    let step = std::f64::consts::TAU / segments as f64;
-    if a == b {
-        return (0..segments).map(|i| sample(a, i as f64 * step)).collect();
-    }
-    let half = |p, start| (0..=segments / 2).map(move |i| sample(p, start + i as f64 * step));
-    half(b, angle - std::f64::consts::FRAC_PI_2)
-        .chain(half(a, angle + std::f64::consts::FRAC_PI_2))
-        .collect()
 }
 
 pub(super) fn rectangle([x0, z0]: Plane, [x1, z1]: Plane) -> Vec<Plane> {

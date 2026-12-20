@@ -623,6 +623,17 @@ impl FillSnapshot {
         findings
     }
 
+    pub(crate) fn named_layer_fills(
+        &self,
+        layer: CopperLayer,
+    ) -> impl Iterator<Item = (Option<&str>, &str, &Fill)> {
+        self.layers
+            .iter()
+            .filter(move |(_, copper, _, _, _, _)| *copper == layer)
+            .filter(|(_, _, _, _, _, fill)| fill.failure.is_none())
+            .map(|(id, _, net, _, _, fill)| (id.as_deref(), net.as_str(), fill))
+    }
+
     pub(crate) fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()

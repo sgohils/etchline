@@ -201,6 +201,7 @@ fn full_tools() -> Value {
             "type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}}},
         "maximum_mask_expansion_mm":dimension,
         "maximum_mask_contraction_mm":dimension,
+        "check_foreign_mask_copper":boolean,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties

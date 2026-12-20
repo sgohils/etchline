@@ -893,3 +893,32 @@ fn mask_expansion_limits_use_placement_resolved_margins_on_each_face() {
         ])
     );
 }
+
+#[test]
+fn enlarged_pad_opening_can_expose_adjacent_foreign_copper_without_a_short() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"outline","min":[0,0],"max":[20,15]}),
+        json!({"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"A","pads":["R.1"]}),
+        json!({"op":"connect","net":"B","pads":["R.2"]}),
+        json!({"op":"pad_apertures","pad":"R.1","settings":{"mask_expansion":0.4}}),
+        json!({"op":"track","id":"crosses-window","net":"B","side":"top","from":[3,5.85],"to":[5,5.85],"width":0.2}),
+        json!({"op":"dfm_rules","rules":{"check_foreign_mask_copper":true}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(
+        report["foreign_mask_copper"]["issues"],
+        json!([
+            {"opening":"R.1","side":"top","foreign_copper":"track/crosses-window"}
+        ])
+    );
+}

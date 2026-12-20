@@ -114,6 +114,8 @@ pub struct RuleOverrides {
     pub maximum_mask_expansion_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum_mask_contraction_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check_foreign_mask_copper: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -152,6 +154,7 @@ pub struct RuleOverridesInput {
     via_in_pad_allowances: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     maximum_mask_expansion_mm: Option<f64>,
     maximum_mask_contraction_mm: Option<f64>,
+    check_foreign_mask_copper: Option<bool>,
 }
 
 impl RuleOverridesInput {
@@ -229,6 +232,7 @@ impl RuleOverridesInput {
             via_in_pad_allowances: self.via_in_pad_allowances,
             maximum_mask_expansion_um: self.maximum_mask_expansion_mm.map(size).transpose()?,
             maximum_mask_contraction_um: self.maximum_mask_contraction_mm.map(size).transpose()?,
+            check_foreign_mask_copper: self.check_foreign_mask_copper,
         };
         rules.validate()?;
         Ok(rules)
@@ -251,6 +255,7 @@ impl RuleOverrides {
             || !self.via_in_pad_allowances.is_empty()
             || self.maximum_mask_expansion_um.is_some()
             || self.maximum_mask_contraction_um.is_some()
+            || self.check_foreign_mask_copper.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -287,6 +292,7 @@ impl RuleOverrides {
             && self.via_in_pad_allowances.is_empty()
             && self.maximum_mask_expansion_um.is_none()
             && self.maximum_mask_contraction_um.is_none()
+            && self.check_foreign_mask_copper.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -813,6 +819,7 @@ impl Preset {
         let fills = (rules.minimum_copper_web_um.is_some()
             || rules.minimum_connected_pour_area_um2.is_some()
             || rules.minimum_thermal_spokes.is_some()
+            || board.dfm_rules.check_foreign_mask_copper == Some(true)
             || board
                 .physical_stackup
                 .as_ref()
@@ -921,6 +928,9 @@ impl Preset {
         }
         if let Some(expansions) = surface::mask_limit_report(board) {
             report["mask_expansions"] = expansions;
+        }
+        if board.dfm_rules.check_foreign_mask_copper == Some(true) {
+            report["foreign_mask_copper"] = surface::foreign_mask_copper(board, items, fills);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

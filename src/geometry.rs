@@ -141,6 +141,25 @@ impl Copper {
         )
     }
 
+    pub(crate) fn polygon_path(&self) -> Vec<Point> {
+        self.contour().unwrap_or_else(|| {
+            let segments = ((std::f64::consts::PI
+                / (1.0 - 0.5 / self.radius).clamp(-1.0, 1.0).acos())
+            .ceil() as usize)
+                .clamp(16, 256)
+                .next_multiple_of(4);
+            capsule_segments(
+                self.a.map(f64::from),
+                self.b.map(f64::from),
+                self.radius,
+                segments,
+            )
+            .into_iter()
+            .map(|point| point.map(|value| value.round() as i32))
+            .collect()
+        })
+    }
+
     pub(crate) fn contour(&self) -> Option<Vec<Point>> {
         self.land.as_ref().map(|land| land.contour(self.a))
     }
@@ -419,6 +438,25 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
         slot: None,
     }));
     result
+}
+
+pub(crate) fn capsule_segments(
+    a: [f64; 2],
+    b: [f64; 2],
+    radius: f64,
+    segments: usize,
+) -> Vec<[f64; 2]> {
+    let angle = (b[1] - a[1]).atan2(b[0] - a[0]);
+    let sample =
+        |p: [f64; 2], theta: f64| [p[0] + theta.cos() * radius, p[1] + theta.sin() * radius];
+    let step = std::f64::consts::TAU / segments as f64;
+    if a == b {
+        return (0..segments).map(|i| sample(a, i as f64 * step)).collect();
+    }
+    let half = |p, start| (0..=segments / 2).map(move |i| sample(p, start + i as f64 * step));
+    half(b, angle - std::f64::consts::FRAC_PI_2)
+        .chain(half(a, angle + std::f64::consts::FRAC_PI_2))
+        .collect()
 }
 
 pub fn point_distance(p: Point, a: Point, b: Point) -> f64 {
