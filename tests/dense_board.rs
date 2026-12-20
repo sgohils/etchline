@@ -467,3 +467,40 @@ fn portable_congested_replay_preserves_locked_copper_and_open_links() {
     }
     assert_eq!(replays[0], replays[1]);
 }
+
+#[test]
+fn route_expansion_totals_reconcile_across_nets_and_budget_phases() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-route-stats-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let engine =
+        etchline::engine::Engine::new(directory.join("board.etch"), Some(directory.join("out")));
+    let edits: Value =
+        serde_json::from_str(include_str!("../fixtures/congested-routing.json")).unwrap();
+    let result = engine
+        .call(
+            "apply",
+            json!({
+                "revision":0,"edits":edits,"route":"route --search-nodes 80"
+            }),
+        )
+        .unwrap();
+    let stats = &result["search_stats"];
+    let by_net = stats["by_net"].as_object().unwrap();
+    assert!(by_net.keys().any(|net| net == "LEFT"));
+    assert!(by_net.keys().any(|net| net == "RIGHT"));
+    let mut expanded = 0;
+    let mut retry = 0;
+    for net in by_net.values() {
+        let initial_count = net["initial"].as_u64().unwrap();
+        let retry_count = net["retry"].as_u64().unwrap();
+        assert_eq!(net["expanded_states"], initial_count + retry_count);
+        expanded += initial_count + retry_count;
+        retry += retry_count;
+    }
+    assert!(expanded > 0, "{result}");
+    assert_eq!(stats["expanded_states"], expanded);
+    assert_eq!(result["search_budget"]["nodes_per_search"], 80);
+    assert_eq!(result["retry"]["nodes_visited"], retry);
+    fs::remove_dir_all(directory).unwrap();
+}

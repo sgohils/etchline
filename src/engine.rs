@@ -1414,6 +1414,13 @@ impl Engine {
                 result["initial_placement"] = summary;
             }
             if let Some((unresolved, retry, budget)) = unresolved {
+                let search_stats = retry.search_stats();
+                let inline_stats = serde_json::to_vec(&search_stats)?.len() <= INLINE_REPORT_BYTES;
+                result["search_stats"] = if inline_stats {
+                    search_stats.clone()
+                } else {
+                    json!({"expanded_states":search_stats["expanded_states"]})
+                };
                 if retry.attempted > 0 || !unresolved.is_empty() {
                     result["retry"] = json!(retry);
                     result["search_budget"] = budget;
@@ -1432,10 +1439,10 @@ impl Engine {
                 if !unresolved.is_empty() {
                     result["unresolved_count"] = json!(summary.len());
                 }
-                if !unresolved.is_empty() || retry.attempted > 0 {
+                if !unresolved.is_empty() || retry.attempted > 0 || !inline_stats {
                     let bytes =
                         serde_json::to_vec(&json!({"revision":revision,"unresolved":unresolved,
-                        "retry_trials":retry.trials}))?;
+                        "retry_trials":retry.trials,"search_stats":search_stats}))?;
                     result["report"] = json!(self.write_report("route", revision, &bytes)?);
                 }
             }

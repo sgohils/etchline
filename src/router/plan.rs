@@ -66,6 +66,29 @@ pub(crate) struct RetryStats {
     nodes_visited: usize,
     #[serde(skip)]
     pub trials: Vec<Trial>,
+    #[serde(skip)]
+    initial_expansions: BTreeMap<String, usize>,
+    #[serde(skip)]
+    retry_expansions: BTreeMap<String, usize>,
+}
+
+impl RetryStats {
+    pub(crate) fn search_stats(&self) -> serde_json::Value {
+        let nets: BTreeSet<_> = self
+            .initial_expansions
+            .keys()
+            .chain(self.retry_expansions.keys())
+            .collect();
+        let by_net: BTreeMap<_,_> = nets.into_iter().map(|net| {
+            let initial = self.initial_expansions.get(net).copied().unwrap_or(0);
+            let retry = self.retry_expansions.get(net).copied().unwrap_or(0);
+            (net, serde_json::json!({"initial":initial,"retry":retry,"expanded_states":initial+retry}))
+        }).collect();
+        serde_json::json!({
+            "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
+            "by_net":by_net
+        })
+    }
 }
 
 #[derive(Serialize)]
@@ -181,7 +204,10 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         }
     }
     let mut failures = unresolved(board, &nets, &reasons);
-    let mut stats = RetryStats::default();
+    let mut stats = RetryStats {
+        initial_expansions: budget.per_net.into_inner(),
+        ..RetryStats::default()
+    };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
         let mut stable = quality(board);
         let mut targets: Vec<_> = failures
@@ -211,6 +237,9 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();
             stats.nodes_visited += visited;
+            for (affected, count) in retry_budget.per_net.borrow().iter() {
+                *stats.retry_expansions.entry(affected.clone()).or_default() += count;
+            }
             let mut record = Trial {
                 net: net.clone(),
                 ripped_up: neighbors.clone(),
@@ -298,15 +327,19 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         reasons.insert(pair.nets[0].clone(), "pair_layer_mismatch");
         reasons.insert(pair.nets[1].clone(), "pair_layer_mismatch");
     }
+    let stats = RetryStats {
+        initial_expansions: budget.per_net.into_inner(),
+        ..RetryStats::default()
+    };
     if !reasons.is_empty() {
         return Ok((
             super::diagnostics::unresolved(board, &nets, &reasons),
             Vec::new(),
-            RetryStats::default(),
+            stats,
         ));
     }
     *board = candidate;
-    Ok((Vec::new(), Vec::new(), RetryStats::default()))
+    Ok((Vec::new(), Vec::new(), stats))
 }
 
 fn dense_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String> {
@@ -412,6 +445,7 @@ fn route_selected<'a>(
 ) -> BTreeMap<String, &'static str> {
     let mut unresolved = BTreeMap::new();
     for net in nets {
+        let before = budget.remaining.get();
         let reason = if board.stale_routes.contains(net) {
             Some("stale_route")
         } else if board
@@ -423,6 +457,8 @@ fn route_selected<'a>(
         } else {
             super::route_net(board, outline, net, waypoint, rerouting, budget)
         };
+        let expanded = before - budget.remaining.get();
+        *budget.per_net.borrow_mut().entry(net.clone()).or_default() += expanded;
         if let Some(reason) = reason {
             unresolved.insert(net.clone(), reason);
         }

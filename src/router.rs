@@ -11,7 +11,7 @@ mod plan;
 
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 
@@ -101,6 +101,7 @@ struct Space<'a> {
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
+    per_net: RefCell<BTreeMap<String, usize>>,
     recovery: bool,
     dense: bool,
 }
@@ -110,6 +111,7 @@ impl Budget {
         Self {
             per_search,
             remaining: Cell::new(total),
+            per_net: RefCell::new(BTreeMap::new()),
             recovery: total != usize::MAX,
             dense,
         }
