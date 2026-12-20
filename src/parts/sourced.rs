@@ -1,0 +1,130 @@
+use crate::land::Land;
+use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
+use crate::schematic::{Artwork, Definition, Kind, Pin};
+
+pub(super) const ALL: &[Spec] = &[T491B];
+type Terminal = (&'static str, Kind, Point, Point);
+
+pub(crate) struct Spec {
+    pub(super) id: &'static str,
+    pub(super) package: &'static str,
+    description: &'static str,
+    pub(super) source: &'static str,
+    pub(super) land_reference: &'static str,
+    body: [i32; 3],
+    courtyard: Point,
+    terminals: &'static [Terminal],
+    artwork: Artwork,
+    marks: &'static [(Point, Point)],
+}
+
+const T491B: Spec = Spec {
+    id: "T491B106M025AT",
+    package: "3528-21",
+    description: "KEMET polarized tantalum capacitor, 10 µF 25 V",
+    source: "KEMET T2005 T491 polarity and case B https://content.kemet.com/datasheets/KEM_T2005_T491.pdf",
+    land_reference: "KEMET T2005 T491 Table 2 density B https://content.kemet.com/datasheets/KEM_T2005_T491.pdf#page=15",
+    body: [3500, 2800, 2100],
+    courtyard: [5220, 3500],
+    terminals: &[
+        ("+", Kind::Passive, [-1460, 0], [1800, 2230]),
+        ("−", Kind::Passive, [1460, 0], [1800, 2230]),
+    ],
+    artwork: Artwork::Capacitor,
+    marks: &[
+        ([-1900, -1500], [-1500, -1500]),
+        ([-1700, -1700], [-1700, -1300]),
+    ],
+};
+
+pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
+    ALL.iter().find(|spec| spec.id == id)
+}
+
+fn centered(size: Point) -> Rect {
+    let min = size.map(|width| -width / 2);
+    Rect {
+        min,
+        max: [min[0] + size[0], min[1] + size[1]],
+    }
+}
+
+impl Spec {
+    pub(super) fn body(&self) -> Body {
+        Body {
+            profile: centered([self.body[0], self.body[1]]),
+            height: self.body[2],
+        }
+    }
+
+    pub(super) fn footprint(&self) -> Footprint {
+        let pads = self
+            .terminals
+            .iter()
+            .enumerate()
+            .map(|(index, (_, _, at, size))| {
+                let mut spec = super::pad(*at, size[0].min(size[1]), None);
+                spec.shape = Some(Land {
+                    size: *size,
+                    corner_radius: 0,
+                    rotation_mdeg: 0,
+                    trapezoid_delta: None,
+                    polygon: None,
+                });
+                ((index + 1).to_string(), spec)
+            })
+            .collect();
+        Footprint {
+            id: self.id.into(),
+            revision: 1,
+            description: self.description.into(),
+            source: self.source.into(),
+            pads,
+            assembly: Some(Assembly::Smd),
+            geometry: FootprintGeometry {
+                body: Some(self.body()),
+                courtyard: Some(centered(self.courtyard)),
+                silk: self
+                    .marks
+                    .iter()
+                    .map(|(a, b)| SilkLine {
+                        a: *a,
+                        b: *b,
+                        width: 120,
+                        side: Side::Top,
+                    })
+                    .collect(),
+                ..FootprintGeometry::default()
+            },
+            metadata: Default::default(),
+        }
+    }
+
+    pub(crate) fn symbol(&self) -> Definition {
+        let rows = self.terminals.len().div_ceil(2);
+        let pins = self
+            .terminals
+            .iter()
+            .enumerate()
+            .map(|(index, (label, kind, _, _))| {
+                let number = (index + 1).to_string();
+                Pin {
+                    pad: Some(number.clone()),
+                    number,
+                    label: (*label).into(),
+                    at: [
+                        if index < rows { -48 } else { 48 },
+                        (index % rows) as i32 * 24,
+                    ],
+                    kind: *kind,
+                    required: false,
+                }
+            })
+            .collect();
+        Definition {
+            name: self.id.into(),
+            pins,
+            artwork: self.artwork,
+        }
+    }
+}

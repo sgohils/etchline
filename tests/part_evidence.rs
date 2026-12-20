@@ -149,3 +149,36 @@ fn generic_1206_courtyards_enclose_wider_body_and_land_span_than_0805() {
         }
     }
 }
+
+#[test]
+fn tantalum_anode_mark_follows_pad_one_on_both_faces() {
+    use etchline::model::{Edit, Side, edit};
+    use serde_json::json;
+    let mut board = Board::default();
+    for (reference, side, x) in [("C1", Side::Top, 7.0), ("C2", Side::Bottom, 16.0)] {
+        edit(
+            &mut board,
+            serde_json::from_value::<Edit>(json!({"op":"place","id":reference,
+                "part":"T491B106M025AT","library_revision":1,"at":[x,5],"side":side,"rotation":0
+            }))
+            .unwrap(),
+            parts::get,
+        )
+        .unwrap();
+        let component = &board.components[reference];
+        let anode = &component.pads["1"];
+        let cathode = &component.pads["2"];
+        for mark in board
+            .silk
+            .iter()
+            .filter(|(id, _)| id.starts_with(reference))
+            .map(|(_, mark)| mark)
+        {
+            assert_eq!(mark.side, side);
+            assert!((mark.a[0] - anode.a[0]).abs() < (mark.a[0] - cathode.a[0]).abs());
+        }
+    }
+    assert_eq!(board.silk.len(), 4);
+    let found = parts::find(&board, "T491B106M025AT");
+    assert_eq!(found[0]["pins"], json!(["1:+", "2:−"]));
+}

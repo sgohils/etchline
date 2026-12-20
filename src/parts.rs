@@ -52,13 +52,16 @@ pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static st
         "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
         "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
         "POWER-2" => Some((Assembly::WireTermination, "POWER-2")),
-        _ => None,
+        _ => sourced::spec(id).map(|part| (Assembly::Smd, part.package)),
     }
 }
 
 pub fn get(id: &str, revision: u32) -> Option<Footprint> {
     if revision != 1 {
         return None;
+    }
+    if let Some(spec) = sourced::spec(id) {
+        return Some(spec.footprint());
     }
     let (description, source, pads) = match id {
         "LED-5MM" => (
@@ -208,7 +211,7 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
         "R-1206" | "C-1206" => ([-1600, -800], [1600, 800], 700),
         "C-0805" => ([-1000, -625], [1000, 625], 800),
         "LED-5MM" => ([-1230, -2500], [3770, 2500], 8600),
-        _ => return None,
+        _ => return sourced::spec(id).map(|part| part.body()),
     };
     Some(Body {
         profile: Rect { min, max },
@@ -219,6 +222,7 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
 fn catalog(board: &Board) -> impl Iterator<Item = Cow<'_, Footprint>> {
     BUILTINS
         .into_iter()
+        .chain(sourced::ALL.iter().map(|part| part.id))
         .filter_map(|id| get(id, 1))
         .map(Cow::Owned)
         .chain(
@@ -240,6 +244,16 @@ fn matches(part: &Footprint, terms: &[&str]) -> bool {
 }
 
 fn pins(part: &Footprint) -> Vec<String> {
+    if part.revision == 1
+        && let Some(spec) = sourced::spec(&part.id)
+    {
+        return spec
+            .symbol()
+            .pins
+            .iter()
+            .map(|pin| format!("{}:{}", pin.number, pin.label))
+            .collect();
+    }
     if part.id == "FT232RL" && part.revision == 1 {
         FTDI_PINS
             .iter()
@@ -275,4 +289,5 @@ pub(crate) const DEFAULT_RESULTS: usize = 3;
 
 mod evidence;
 mod search;
+pub(crate) mod sourced;
 pub(crate) use search::Batch;

@@ -84,6 +84,7 @@ impl Entry<'_> {
             || match (self.footprint.id.as_str(), self.footprint.revision) {
                 ("LED-5MM", 1) => Some("WP7113ID"),
                 ("FT232RL", 1) => Some("FT232RL"),
+                (id, 1) => super::sourced::spec(id).map(|spec| spec.id),
                 _ => None,
             },
             |part| part.metadata.manufacturer_part_number.as_deref(),

@@ -140,6 +140,11 @@ fn pin(number: &str, label: &str, x: i32, y: i32, kind: Kind, required: bool) ->
 }
 
 fn builtin(part: &str, revision: u32, pads: &BTreeSet<String>) -> Definition {
+    if revision == 1
+        && let Some(spec) = crate::parts::sourced::spec(part)
+    {
+        return spec.symbol();
+    }
     let (name, artwork, pins) = match (part, revision) {
         ("FT232RL", 1) => ("FT232RL", Artwork::Box, ft232rl()),
         ("C-0805", 1) => ("0805 capacitor", Artwork::Capacitor, passive("1", "2")),
