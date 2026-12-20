@@ -7,7 +7,7 @@ mod templates;
 
 pub(crate) use templates::{
     ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, preview_template_changes,
-    project_templates, template_report,
+    project_templates, template_definition_changes, template_report,
 };
 pub use templates::{
     DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate, ExpandedTemplatePin,

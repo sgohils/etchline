@@ -589,3 +589,39 @@ fn a_removed_instance_leaves_the_remaining_sibling_navigable() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn viewer_groups_repeated_instance_changes_under_their_definition() {
+    let work = Workspace::new();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("template-diff"), None);
+    client.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"instantiate_sheet_template","path":"root/A","template":"cell"},
+            {"op":"instantiate_sheet_template","path":"root/B","template":"cell"}
+        ]}),
+    );
+    client.tool(
+        "apply",
+        json!({"revision":1,"edits":[{"op":"rename_sheet_template","id":"cell","name":"Renamed"}]}),
+    );
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let response = request(
+        url,
+        &format!(
+            "GET /template-diff.json?from=1&to=2 HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    let payload: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(
+        payload["definitions"],
+        json!([
+            {"id":"cell","name":"Renamed","fields":["name"],"instances":["root/A","root/B"]}
+        ])
+    );
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}

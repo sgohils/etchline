@@ -296,6 +296,27 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
                 b"schematic hierarchy unavailable",
             ),
         }
+    } else if let Some(query) = path.strip_prefix("/template-diff.json?from=")
+        && let Some((first, last)) = query.split_once("&to=")
+        && let (Ok(first), Ok(last)) = (first.parse::<u64>(), last.parse::<u64>())
+    {
+        match crate::project::with_project(engine.project_path(), false, |project| {
+            let changes = crate::schematic::template_definition_changes(
+                project.board(first)?,
+                project.board(last)?,
+            )?;
+            Ok(serde_json::to_vec(
+                &json!({"from":first,"to":last,"definitions":changes}),
+            )?)
+        }) {
+            Ok(document) => respond(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &document,
+            ),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"template diff unavailable"),
+        }
     } else if path.starts_with("/diff.svg?") {
         match diff_svg(engine, path) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),

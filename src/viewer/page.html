@@ -35,6 +35,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <ul id="child-sheets" aria-label="Child sheets"></ul>
     <p id="missing-instance" role="status" hidden></p>
   </nav>
+  <section id="template-review" aria-label="Template changes" hidden>
+    <h2>Template changes</h2>
+    <ul id="template-changes"></ul>
+  </section>
   <details id="erc-navigation" hidden>
     <summary>Electrical rule findings</summary>
     <ul id="erc-findings"></ul>
@@ -398,8 +402,31 @@ async function showErc(revision) {
   }
 }
 
+const templateReview = document.getElementById("template-review");
+const templateChanges = document.getElementById("template-changes");
+async function showTemplateDiff(first,last) {
+  const response = await fetch("/template-diff.json?from=" + first + "&to=" + last);
+  if (!response.ok || mode !== "diff" || from.value !== first || to.value !== last) return;
+  const value = await response.json();
+  templateChanges.replaceChildren();
+  templateReview.hidden = !value.definitions.length;
+  for (const definition of value.definitions) {
+    const item = document.createElement("li");
+    const label = document.createElement("strong");
+    label.textContent = definition.name;
+    item.append(label, " · " + definition.fields.join(", ").replaceAll("_"," "));
+    if (definition.instances.length) {
+      const locations = document.createElement("ul");
+      for (const path of definition.instances) locations.append(itemFor(path,{title:path}));
+      item.append(locations);
+    }
+    templateChanges.append(item);
+  }
+}
+
 function render() {
   hierarchy.hidden = true;
+  templateReview.hidden = true;
   ercNavigation.hidden = true;
   referenceFinder.hidden = true;
   if (mode === "probe") {
@@ -445,6 +472,7 @@ function render() {
   if (kind === "copper") query.set("layer", layer.value);
   if (kind === "silkscreen") query.set("side", "top");
   view.src = "/diff.svg?" + query;
+  if (kind === "schematic") showTemplateDiff(from.value,to.value).catch(() => {});
 }
 
 function setHistory(history, changed) {

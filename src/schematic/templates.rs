@@ -1583,3 +1583,46 @@ pub(crate) fn instance_connectivity_diff(
         "removed_instances":index_before.keys().filter(|key|!index_after.contains_key(*key)).collect::<Vec<_>>(),
     }))
 }
+
+pub(crate) fn template_definition_changes(
+    before: &Board,
+    after: &Board,
+) -> Result<Vec<serde_json::Value>> {
+    use serde_json::{Value, json};
+    let before_instances = before.schematic.expand_template_instances()?;
+    let after_instances = after.schematic.expand_template_instances()?;
+    let definitions = before
+        .schematic
+        .templates
+        .keys()
+        .chain(after.schematic.templates.keys())
+        .collect::<BTreeSet<_>>();
+    let mut changes = Vec::new();
+    for id in definitions {
+        let old = before.schematic.templates.get(id);
+        let new = after.schematic.templates.get(id);
+        if old == new {
+            continue;
+        }
+        let previous = serde_json::to_value(old)?;
+        let next = serde_json::to_value(new)?;
+        let fields = previous
+            .as_object()
+            .into_iter()
+            .chain(next.as_object())
+            .flat_map(|object| object.keys())
+            .filter(|&field| previous.get(field) != next.get(field))
+            .collect::<BTreeSet<_>>();
+        let instances = before_instances
+            .iter()
+            .chain(&after_instances)
+            .filter(|(_, template)| *template == id)
+            .map(|(path, _)| String::from(path.clone()))
+            .collect::<BTreeSet<_>>();
+        let name = new
+            .or(old)
+            .map(|definition| Value::String(definition.name.clone()));
+        changes.push(json!({"id":id,"name":name,"fields":fields,"instances":instances}));
+    }
+    Ok(changes)
+}
