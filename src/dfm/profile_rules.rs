@@ -3,12 +3,18 @@ use crate::model::Board;
 use crate::profile::{self, Segment};
 
 pub(super) fn evaluate(board: &Board, issues: &mut Vec<Issue>) {
-    let (Some(profile), Some(minimum)) = (
-        &board.profile,
-        board.dfm_rules.minimum_inside_route_radius_um,
-    ) else {
+    let Some(profile) = &board.profile else {
         return;
     };
+    if let Some(minimum) = board.dfm_rules.minimum_inside_route_radius_um {
+        inside_route_radius(profile, minimum, issues);
+    }
+    if let Some(minimum) = board.dfm_rules.minimum_board_ligament_um {
+        ligaments(profile, minimum, issues);
+    }
+}
+
+fn inside_route_radius(profile: &profile::Profile, minimum: i32, issues: &mut Vec<Issue>) {
     for (index, (points, segments)) in profile
         .contours()
         .zip(profile.segment_contours())
@@ -72,4 +78,42 @@ fn tangent(segment: Segment, at_start: bool) -> [f64; 2] {
     };
     let length = x.hypot(y);
     [x / length, y / length]
+}
+
+fn ligaments(profile: &profile::Profile, minimum: i32, issues: &mut Vec<Issue>) {
+    let contours: Vec<_> = profile.contours().collect();
+    let margin = |index| {
+        if (index == 0 && profile.outer_segments.is_some())
+            || (index > 0 && profile.cutout_segments.contains_key(&(index - 1)))
+        {
+            profile.with_tessellation_margin(0.0)
+        } else {
+            0.0
+        }
+    };
+    for (index, cutout) in contours.iter().enumerate().skip(1) {
+        for (prior, other) in contours[..index].iter().enumerate() {
+            let actual = profile::edges(cutout)
+                .flat_map(|(a, b)| {
+                    profile::edges(other)
+                        .map(move |(c, d)| crate::geometry::segment_distance(a, b, c, d))
+                })
+                .fold(f64::INFINITY, f64::min)
+                - margin(index)
+                - margin(prior);
+            if actual < f64::from(minimum) {
+                let from = if prior == 0 {
+                    "profile/outer".to_owned()
+                } else {
+                    format!("profile/cutout/{prior}")
+                };
+                issues.push(Issue {
+                    code: "board_ligament",
+                    items: vec![from, format!("profile/cutout/{index}")],
+                    actual_um: actual.max(0.0).floor() as i32,
+                    minimum_um: minimum,
+                });
+            }
+        }
+    }
 }

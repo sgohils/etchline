@@ -98,6 +98,8 @@ pub struct RuleOverrides {
     pub mechanical_drill_tools_um: Option<Vec<i32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_inside_route_radius_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_board_ligament_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -129,6 +131,7 @@ pub struct RuleOverridesInput {
     plated_drill_tools_mm: Option<Vec<f64>>,
     mechanical_drill_tools_mm: Option<Vec<f64>>,
     minimum_inside_route_radius_mm: Option<f64>,
+    minimum_board_ligament_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -193,6 +196,7 @@ impl RuleOverridesInput {
                 .minimum_inside_route_radius_mm
                 .map(size)
                 .transpose()?,
+            minimum_board_ligament_um: self.minimum_board_ligament_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -208,6 +212,7 @@ impl RuleOverrides {
             || self.plated_drill_tools_um.is_some()
             || self.mechanical_drill_tools_um.is_some()
             || self.minimum_inside_route_radius_um.is_some()
+            || self.minimum_board_ligament_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -237,6 +242,7 @@ impl RuleOverrides {
             && self.plated_drill_tools_um.is_none()
             && self.mechanical_drill_tools_um.is_none()
             && self.minimum_inside_route_radius_um.is_none()
+            && self.minimum_board_ligament_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -278,6 +284,7 @@ impl RuleOverrides {
             self.minimum_slot_web_um,
             self.minimum_drill_profile_setback_um,
             self.minimum_inside_route_radius_um,
+            self.minimum_board_ligament_um,
         ]
         .into_iter()
         .flatten()

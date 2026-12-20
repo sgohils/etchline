@@ -751,3 +751,31 @@ fn inside_route_radius_identifies_sharp_notches_and_tight_cutout_arcs() {
                 && issue.items[0].starts_with("profile/cutout/1/arc/"))
     );
 }
+
+#[test]
+fn board_ligament_measures_the_material_between_neighboring_cutouts() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_profile","outer":[[0,0],[14,0],[14,11],[0,11],[0,0]],"cutouts":[
+            [[2,2],[5,2],[5,7],[2,7],[2,2]],
+            [[5.35,3],[8,3],[8,6],[5.35,6],[5.35,3]]
+        ]}),
+        json!({"op":"dfm_rules","rules":{"minimum_board_ligament_mm":0.36}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let ligaments: Vec<_> = issues
+        .iter()
+        .filter(|issue| issue.code == "board_ligament")
+        .collect();
+    assert_eq!(ligaments.len(), 1);
+    assert_eq!(ligaments[0].items, ["profile/cutout/1", "profile/cutout/2"]);
+    assert_eq!(ligaments[0].actual_um, 350);
+}
