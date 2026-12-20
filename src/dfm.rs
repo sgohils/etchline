@@ -994,7 +994,7 @@ fn drill_aspect_ratio_report(board: &Board, maximum_ratio_milli: i32) -> Value {
     let depth_um = board.thickness_um();
     let mut issues = Vec::new();
     let mut diagnostics = Vec::new();
-    let mut record = |id: String, drill_um: i32, kind: &'static str| {
+    let mut record = |id: String, depth_um: i32, drill_um: i32, kind: &'static str| {
         let ratio_milli = (1000.0 * f64::from(depth_um) / f64::from(drill_um)).round() as i32;
         if ratio_milli > maximum_ratio_milli {
             issues.push(
@@ -1004,12 +1004,8 @@ fn drill_aspect_ratio_report(board: &Board, maximum_ratio_milli: i32) -> Value {
         }
     };
     for (id, via) in &board.vias {
-        let through = via.span.as_ref().is_none_or(|span| {
-            span.indices(&board.inner_copper_layers)
-                .is_ok_and(|(from, to)| from == 0 && to == board.inner_copper_layers.len() + 1)
-        });
-        if through {
-            record(format!("via/{id}"), via.drill, "plated_via");
+        if let Some(depth) = board.via_barrel_depth_um(via.span.as_ref()) {
+            record(format!("via/{id}"), depth, via.drill, "plated_via");
         } else {
             diagnostics.push(json!({"id":format!("via/{id}"),
                 "reason":"partial via depth cannot be derived from total board thickness"}));
@@ -1020,6 +1016,7 @@ fn drill_aspect_ratio_report(board: &Board, maximum_ratio_milli: i32) -> Value {
             if let Some(drill_um) = pad.drill.or_else(|| pad.slot.map(|slot| slot.width)) {
                 record(
                     format!("pad/{reference}.{pin}"),
+                    depth_um,
                     drill_um,
                     "plated_component_hole",
                 );
@@ -1028,12 +1025,12 @@ fn drill_aspect_ratio_report(board: &Board, maximum_ratio_milli: i32) -> Value {
     }
     for (id, hole) in &board.holes {
         let drill_um = hole.slot.map_or(hole.diameter, |slot| slot.width);
-        record(format!("hole/{id}"), drill_um, "non_plated_hole");
+        record(format!("hole/{id}"), depth_um, drill_um, "non_plated_hole");
     }
     json!({"board_thickness_um":depth_um,"maximum_ratio_milli":maximum_ratio_milli,
         "formula":"drill_depth / drill_diameter",
         "assumptions":["through vias, plated component holes and mechanical holes span the full board thickness"],
-        "limitations":["blind/buried via depths are unavailable because individual dielectric thicknesses are not modeled",
+        "limitations":["blind and buried vias require a complete physical stackup",
             "aspect ratio is informational and does not validate a drilling or plating process"],
         "issue_count":issues.len(),"issues":issues,"diagnostics":diagnostics})
 }
@@ -1043,6 +1040,52 @@ mod tests {
     use super::*;
     use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via, ViaSpan};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn drill_aspect_ratio_uses_only_known_restricted_depths() {
+        let mut board = Board::default();
+        let apply = |board: &mut Board, change: Value| {
+            crate::model::edit(
+                board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap()
+        };
+        apply(
+            &mut board,
+            json!({"op":"set_copper_layers","inner":["mid"]}),
+        );
+        board.vias.insert(
+            "blind".into(),
+            Via {
+                at: [0, 0],
+                diameter: 300,
+                drill: 100,
+                net: "signal".into(),
+                span: Some(ViaSpan {
+                    from: "top".into(),
+                    to: "mid".into(),
+                }),
+                tenting: Default::default(),
+            },
+        );
+        assert_eq!(
+            drill_aspect_ratio_report(&board, 1500)["diagnostics"][0]["id"],
+            "via/blind"
+        );
+        apply(
+            &mut board,
+            json!({"op":"set_physical_stackup","inner":["mid"],
+                "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"mid","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+                "dielectrics":[{"upper":"top","lower":"mid","thickness_mm":0.12},{"upper":"mid","lower":"bottom","thickness_mm":1.392}]
+            }),
+        );
+        let report = drill_aspect_ratio_report(&board, 1500);
+        assert_eq!(report["issues"][0]["depth_um"], 173);
+        assert_eq!(report["issues"][0]["actual_ratio_milli"], 1730);
+        assert_eq!(report["diagnostics"], json!([]));
+    }
 
     #[test]
     fn fabrication_shares_one_fill_evaluation_across_copper_drc_and_dfm() {
