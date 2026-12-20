@@ -8,6 +8,8 @@ pub(crate) struct Stackup {
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) dielectrics: Vec<Dielectric>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reference_planes: Vec<ReferencePlane>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -29,13 +31,12 @@ fn native_copper(layers: Vec<CopperInput>) -> Result<BTreeMap<String, i32>> {
 }
 
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
-    let next = Stackup {
-        copper_um: native_copper(layers)?,
-        dielectrics: board
-            .physical_stackup
-            .as_ref()
-            .map_or_else(Vec::new, |stack| stack.dielectrics.clone()),
-    };
+    let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
+        copper_um: BTreeMap::new(),
+        dielectrics: Vec::new(),
+        reference_planes: Vec::new(),
+    });
+    next.copper_um = native_copper(layers)?;
     next.validate(board)?;
     board.physical_stackup = Some(next);
     Ok(())
@@ -80,6 +81,18 @@ impl Stackup {
             .find(|name| !expected.contains(&name.as_str()))
         {
             return Err(format!("unknown copper thickness layer {name}").into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for reference in &self.reference_planes {
+            if !expected.contains(&reference.signal_layer.as_str())
+                || reference.pour.is_empty()
+                || reference.net.is_empty()
+            {
+                return Err("reference plane requires an active signal layer, a named pour and its return net".into());
+            }
+            if !seen.insert((&reference.signal_layer, &reference.pour)) {
+                return Err("duplicate reference plane for signal layer and pour".into());
+            }
         }
         if !self.dielectrics.is_empty() {
             validate_intervals(&expected, &self.dielectrics)?;
@@ -340,6 +353,101 @@ pub(crate) fn cross_section(board: &Board) -> Result<String> {
     }
     svg.push_str("</g></svg>\n");
     Ok(svg)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReferencePlane {
+    signal_layer: String,
+    pour: String,
+    net: String,
+}
+
+fn pour_conductor(pour: &crate::pour::Pour) -> Option<&str> {
+    use crate::geometry::CopperLayer;
+    match pour.layer {
+        CopperLayer::Top => Some("top"),
+        CopperLayer::Bottom => Some("bottom"),
+        CopperLayer::Inner(_) => pour.inner_layer_name.as_deref(),
+    }
+}
+
+pub(crate) fn set_reference_planes(
+    board: &mut Board,
+    references: Vec<ReferencePlane>,
+) -> Result<()> {
+    let mut next = board
+        .physical_stackup
+        .clone()
+        .ok_or("define a physical stackup before selecting reference planes")?;
+    for reference in &references {
+        let pour = board
+            .pours
+            .get(&reference.pour)
+            .ok_or_else(|| format!("unknown reference plane pour {}", reference.pour))?;
+        if pour.net != reference.net
+            || pour_conductor(pour) == Some(reference.signal_layer.as_str())
+        {
+            return Err(
+                "reference plane pour must be on a different layer and on the specified return net"
+                    .into(),
+            );
+        }
+    }
+    next.reference_planes = references;
+    next.validate(board)?;
+    board.physical_stackup = Some(next);
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct PlaneEvidence<'a> {
+    pub(crate) pour: &'a str,
+    pub(crate) net: &'a str,
+    pub(crate) layer: Option<&'a str>,
+    pub(crate) covered: bool,
+}
+
+pub(crate) fn reference_review<'a>(
+    board: &'a Board,
+    fills: Option<&crate::pour::FillSnapshot>,
+) -> Option<BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>> {
+    let stack = board
+        .physical_stackup
+        .as_ref()
+        .filter(|stack| !stack.reference_planes.is_empty())?;
+    Some(
+        board
+            .tracks
+            .iter()
+            .map(|(id, track)| {
+                let evidence = stack
+                    .reference_planes
+                    .iter()
+                    .filter(|reference| reference.signal_layer == track.layer.conductor_name())
+                    .map(|reference| {
+                        let layer = board
+                            .pours
+                            .get(&reference.pour)
+                            .filter(|pour| pour.net == reference.net)
+                            .and_then(pour_conductor)
+                            .filter(|&layer| layer != track.layer.conductor_name());
+                        let covered = layer.is_some()
+                            && fills.is_some_and(|fill| {
+                                fill.named_plane_covers(&reference.pour, track)
+                            });
+                        PlaneEvidence {
+                            pour: &reference.pour,
+                            net: &reference.net,
+                            layer,
+                            covered,
+                        }
+                    })
+                    .collect();
+                (id.as_str(), evidence)
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]

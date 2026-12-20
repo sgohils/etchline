@@ -732,6 +732,7 @@ impl Engine {
                                     "copper_um":physical.copper_um,
                                     "dielectrics":physical.dielectrics,
                                     "conductors":physical.conductors(board),
+                                    "reference_planes":physical.reference_planes,
                                 });
                             }
                             if !board.vias.is_empty() {

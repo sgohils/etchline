@@ -42,6 +42,7 @@ const IMPORTED_MODELS_FORMAT: u32 = 26;
 const MECHANICAL_REGIONS_FORMAT: u32 = 27;
 const MATING_CLEARANCES_FORMAT: u32 = 28;
 const PHYSICAL_STACKUP_FORMAT: u32 = 29;
+const STACKUP_REFERENCES_FORMAT: u32 = 30;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -75,7 +76,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 28] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 29] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -245,6 +246,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 28] {
             PHYSICAL_STACKUP_FORMAT,
             "physical_stackup",
             board.physical_stackup.is_some(),
+        ),
+        (
+            STACKUP_REFERENCES_FORMAT,
+            "stackup_reference_planes",
+            board
+                .physical_stackup
+                .as_ref()
+                .is_some_and(|stack| !stack.reference_planes.is_empty()),
         ),
     ]
 }
@@ -569,6 +578,7 @@ impl Project {
                 | MECHANICAL_REGIONS_FORMAT
                 | MATING_CLEARANCES_FORMAT
                 | PHYSICAL_STACKUP_FORMAT
+                | STACKUP_REFERENCES_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -839,6 +849,17 @@ impl Project {
                 .any(|entry| entry.board.physical_stackup.is_some())
         {
             return Err("physical stackup requires Etchline project format 29".into());
+        }
+        if project.format < STACKUP_REFERENCES_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .physical_stackup
+                    .as_ref()
+                    .is_some_and(|stack| !stack.reference_planes.is_empty())
+            })
+        {
+            return Err("stackup reference planes require Etchline project format 30".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

@@ -1119,3 +1119,32 @@ fn trace_current_uses_layer_copper_unless_explicitly_overridden() {
     assert_eq!(estimate["tracks"][0]["copper_thickness_um"], 50);
     assert_eq!(estimate["tracks"][1]["copper_thickness_um"], 50);
 }
+
+#[test]
+fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"RETURN","pads":["P.POS"]},
+        {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+        {"op":"copper_pour","id":"return-face","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
+        {"op":"track","id":"S","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25}
+    ]})).unwrap();
+    let set = |net: &str| {
+        serde_json::json!({"revision":1,"edits":[
+            {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-face","net":net}]}
+        ]})
+    };
+    assert!(engine.call("apply", set("GND")).is_err());
+    engine.call("apply", set("RETURN")).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"dfm"}))
+        .unwrap();
+    assert_eq!(report["reference_planes"]["S"][0]["layer"], "bottom");
+    assert_eq!(report["reference_planes"]["S"][0]["covered"], true);
+}

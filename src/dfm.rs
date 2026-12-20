@@ -671,7 +671,11 @@ impl Preset {
         let rules = board.dfm_rules.apply(self.rules());
         let fills = (rules.minimum_copper_web_um.is_some()
             || rules.minimum_connected_pour_area_um2.is_some()
-            || rules.minimum_thermal_spokes.is_some())
+            || rules.minimum_thermal_spokes.is_some()
+            || board
+                .physical_stackup
+                .as_ref()
+                .is_some_and(|stack| !stack.reference_planes.is_empty()))
         .then(|| crate::pour::FillSnapshot::evaluate(board, &items));
         self.report_with_fill(revision, board, &items, fills.as_ref())
     }
@@ -758,6 +762,9 @@ impl Preset {
         ) {
             report["stripline_impedance_estimates"] =
                 stripline_estimates(board, plane_separation_um, relative_permittivity_milli);
+        }
+        if let Some(review) = crate::stackup::reference_review(board, fills) {
+            report["reference_planes"] = json!(review);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

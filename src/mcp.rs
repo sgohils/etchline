@@ -215,6 +215,9 @@ fn full_tools() -> Value {
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
         edit("set_copper_thicknesses",json!({"layers":copper_thicknesses}), &["layers"]),
         edit("set_dielectrics",json!({"intervals":dielectric_intervals}), &["intervals"]),
+        edit("set_reference_planes",json!({"references":{"type":"array","items":object(json!({
+            "signal_layer":name,"pour":name,"net":name
+        }), &["signal_layer","pour","net"])}}), &["references"]),
         edit("set_physical_stackup",json!({
             "inner":{"type":"array","items":name,"uniqueItems":true},"copper":copper_thicknesses,
             "dielectrics":dielectric_intervals,"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}

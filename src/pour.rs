@@ -569,6 +569,40 @@ impl FillSnapshot {
             })
     }
 
+    pub(crate) fn named_plane_covers(&self, id: &str, track: &crate::model::Track) -> bool {
+        if track.arc.is_some() {
+            return false;
+        }
+        let margin = f64::from(
+            track
+                .width
+                .max(track.taper_end_width_um.unwrap_or(track.width)),
+        ) / 2.0;
+        self.layers.iter().any(|(name, _, _, _, _, fill)| {
+            name.as_deref() == Some(id)
+                && fill.failure.is_none()
+                && fill.regions.iter().any(|region| {
+                    let Some((outer, holes)) = region.contours_um.split_first() else {
+                        return false;
+                    };
+                    polygon::contains(outer, track.a)
+                        && polygon::contains(outer, track.b)
+                        && holes.iter().all(|hole| {
+                            !polygon::contains(hole, track.a) && !polygon::contains(hole, track.b)
+                        })
+                        && region.contours_um.iter().all(|contour| {
+                            contour
+                                .iter()
+                                .zip(contour.iter().cycle().skip(1))
+                                .all(|(&a, &b)| {
+                                    crate::geometry::segment_distance(a, b, track.a, track.b)
+                                        >= margin
+                                })
+                        })
+                })
+        })
+    }
+
     pub(crate) fn thermal_spoke_findings(&self, minimum: u8) -> Vec<Value> {
         let mut findings = Vec::new();
         for (id, _, _, _, _, fill) in &self.layers {
