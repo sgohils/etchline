@@ -49,7 +49,7 @@ pub(super) fn area2(path: &[Point]) -> i64 {
         .sum()
 }
 
-pub(super) fn shape_area2(shape: &Shape) -> i64 {
+pub(crate) fn shape_area2(shape: &Shape) -> i64 {
     area2(&shape[0]).abs() - shape[1..].iter().map(|hole| area2(hole).abs()).sum::<i64>()
 }
 

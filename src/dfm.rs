@@ -5,6 +5,7 @@ use i_overlay::mesh::int::{outline::offset::IntOutlineOffset, style::IntOutlineS
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod coverage;
 mod drilled;
 mod profile_rules;
 mod surface;
@@ -122,6 +123,8 @@ pub struct RuleOverrides {
     pub minimum_silk_stroke_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_silk_profile_setback_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_copper_balance: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -164,6 +167,7 @@ pub struct RuleOverridesInput {
     maximum_tented_via_drill_mm: Option<f64>,
     minimum_silk_stroke_mm: Option<f64>,
     minimum_silk_profile_setback_mm: Option<f64>,
+    report_copper_balance: Option<bool>,
 }
 
 impl RuleOverridesInput {
@@ -248,6 +252,7 @@ impl RuleOverridesInput {
                 .minimum_silk_profile_setback_mm
                 .map(size)
                 .transpose()?,
+            report_copper_balance: self.report_copper_balance,
         };
         rules.validate()?;
         Ok(rules)
@@ -274,6 +279,7 @@ impl RuleOverrides {
             || self.maximum_tented_via_drill_um.is_some()
             || self.minimum_silk_stroke_um.is_some()
             || self.minimum_silk_profile_setback_um.is_some()
+            || self.report_copper_balance.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -314,6 +320,7 @@ impl RuleOverrides {
             && self.maximum_tented_via_drill_um.is_none()
             && self.minimum_silk_stroke_um.is_none()
             && self.minimum_silk_profile_setback_um.is_none()
+            && self.report_copper_balance.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -844,6 +851,7 @@ impl Preset {
         let fills = (rules.minimum_copper_web_um.is_some()
             || rules.minimum_connected_pour_area_um2.is_some()
             || rules.minimum_thermal_spokes.is_some()
+            || board.dfm_rules.report_copper_balance == Some(true)
             || board.dfm_rules.check_foreign_mask_copper == Some(true)
             || board
                 .physical_stackup
@@ -959,6 +967,9 @@ impl Preset {
         }
         if let Some(maximum) = board.dfm_rules.maximum_tented_via_drill_um {
             report["via_tenting_eligibility"] = surface::tenting_eligibility(board, maximum);
+        }
+        if board.dfm_rules.report_copper_balance == Some(true) {
+            report["copper_balance"] = coverage::balance(board, items, fills);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

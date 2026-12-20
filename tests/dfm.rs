@@ -1005,3 +1005,37 @@ fn silk_profile_setback_measures_the_stroke_edge_near_a_routed_curve() {
     assert_eq!(issue.items, ["silk/near-arc/stroke/0"]);
     assert!((63..=75).contains(&issue.actual_um));
 }
+
+#[test]
+fn copper_balance_clips_routed_voids_and_unions_overlapping_copper() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_profile","outer":[[0,0],[10,0],[10,10],[0,10],[0,0]],
+            "cutouts":[[[4,4],[6,4],[6,6],[4,6],[4,4]]]}),
+        json!({"op":"footprint","id":"square","revision":1,"description":"Test geometry","source":"test",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[2,2]}}}}),
+        json!({"op":"place","id":"L","part":"square","library_revision":1,"at":[3,5],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"A","pads":["L.1"]}),
+        json!({"op":"track","id":"first","net":"A","side":"top","from":[2.8,5],"to":[3.2,5],"width":0.2}),
+        json!({"op":"track","id":"duplicate","net":"A","side":"top","from":[2.8,5],"to":[3.2,5],"width":0.2}),
+        json!({"op":"dfm_rules","rules":{"report_copper_balance":true}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(report["copper_balance"]["board_area_um2"], 96_000_000.0);
+    assert_eq!(
+        report["copper_balance"]["layers"][0]["copper_area_um2"],
+        4_000_000.0
+    );
+    assert_eq!(
+        report["copper_balance"]["layers"][1]["copper_area_um2"],
+        0.0
+    );
+}
