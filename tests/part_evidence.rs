@@ -288,3 +288,19 @@ fn fixed_regulator_has_active_high_enable_and_passive_noise_bypass() {
             .contains("active-high")
     );
 }
+
+#[test]
+fn regulator_exposed_pad_is_ground_with_reduced_paste_aperture() {
+    let footprint = parts::get("TPS7A4901DGNR", 1).unwrap();
+    let thermal = &footprint.pads["9"];
+    assert_eq!(thermal.a, [0, 0]);
+    assert_eq!(thermal.shape.as_ref().unwrap().size, [1500, 2000]);
+    assert_eq!(
+        serde_json::to_value(thermal.apertures).unwrap()["paste_expansion"],
+        -200
+    );
+    let symbol = sourced_symbol("TPS7A4901DGNR");
+    assert_eq!(symbol["pins"][8]["label"], "EP/GND");
+    assert_eq!(symbol["pins"][8]["pad"], "9");
+    assert_eq!(symbol["pins"][8]["kind"], "power_in");
+}

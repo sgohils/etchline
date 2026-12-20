@@ -2,7 +2,9 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736];
+pub(super) const ALL: &[Spec] = &[
+    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49,
+];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -146,6 +148,29 @@ const TPS736: Spec = Spec {
     marks: &[([-1400, -1490], [-1150, -1490])],
 };
 
+const TPS7A49: Spec = Spec {
+    id: "TPS7A4901DGNR",
+    package: "DGN PowerPAD",
+    description: "TI adjustable low-noise linear regulator, exposed ground paddle",
+    source: "Texas Instruments TPS7A49 data sheet and DGN pin table https://www.ti.com/lit/ds/symlink/tps7a49.pdf",
+    land_reference: "Etchline nominal 0.65 mm-pitch DGN package lands with a reduced exposed-pad aperture",
+    body: [3000, 3000, 1100],
+    courtyard: [5500, 3700],
+    terminals: &[
+        ("OUT", Kind::PowerOut, [-2050, -975], [1200, 380]),
+        ("NC", Kind::NoConnect, [-2050, -325], [1200, 380]),
+        ("FB", Kind::Input, [-2050, 325], [1200, 380]),
+        ("GND", Kind::PowerIn, [-2050, 975], [1200, 380]),
+        ("EN", Kind::Input, [2050, 975], [1200, 380]),
+        ("NR", Kind::Passive, [2050, 325], [1200, 380]),
+        ("IN", Kind::PowerIn, [2050, -325], [1200, 380]),
+        ("NC", Kind::NoConnect, [2050, -975], [1200, 380]),
+        ("EP/GND", Kind::PowerIn, [0, 0], [1500, 2000]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1750, -1500], [-1430, -1500])],
+};
+
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
     ALL.iter().find(|spec| spec.id == id)
 }
@@ -180,6 +205,9 @@ impl Spec {
                     trapezoid_delta: None,
                     polygon: None,
                 });
+                if self.id == TPS7A49.id && index == 8 {
+                    spec.apertures.paste_expansion = Some(-200);
+                }
                 ((index + 1).to_string(), spec)
             })
             .collect();
