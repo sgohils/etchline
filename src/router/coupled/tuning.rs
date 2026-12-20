@@ -229,6 +229,12 @@ pub fn pair_trombone_candidate(
     let offset = window.outward.map(|axis| axis * normal_steps_um);
     let [a, b] = window.endpoints_um;
     let [out_a, out_b] = [a, b].map(|point| std::array::from_fn(|axis| point[axis] + offset[axis]));
+    let track = &board.tracks[&window.track];
+    let min_gap = f64::from(board.net_rules(&track.net).clearance);
+    let arm_gap = crate::geometry::segment_distance(a, out_a, out_b, b) - f64::from(track.width);
+    if arm_gap < min_gap - 1e-7 {
+        return Err("trombone return legs violate minimum self-clearance".into());
+    }
     Ok(TromboneCandidate {
         window: window.clone(),
         path_um: [a, out_a, out_b, b],
@@ -325,5 +331,17 @@ mod tests {
         );
         assert_eq!(candidate.added_length_um, 1200);
         assert!(pair_trombone_candidate(&board, pair, &windows[0], 10000).is_err());
+    }
+
+    #[test]
+    fn a_trombone_requires_clearance_between_its_return_legs() {
+        let mut board = two_parallel_tracks();
+        for track in board.tracks.values_mut() {
+            track.b[0] = 7350;
+        }
+        let pair = &board.differential_pairs["BUS"];
+        let windows = pair_tuning_windows(&board, pair).unwrap();
+        let error = pair_trombone_candidate(&board, pair, &windows[0], 600).unwrap_err();
+        assert!(error.to_string().contains("self-clearance"), "{error}");
     }
 }
