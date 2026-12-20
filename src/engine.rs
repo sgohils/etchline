@@ -192,6 +192,7 @@ struct Export {
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 enum Transaction {
     Status,
+    Format,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -629,10 +630,11 @@ impl Engine {
                 let transaction: Transaction = args(input)?;
                 with_project(
                     &self.project,
-                    !matches!(transaction, Transaction::Status),
+                    !matches!(transaction, Transaction::Status | Transaction::Format),
                     |p| {
                         match transaction {
                             Transaction::Status => {}
+                            Transaction::Format => return Ok(p.format_report()),
                             Transaction::Checkpoint { revision, name } => {
                                 p.checkpoint(revision, name)?
                             }

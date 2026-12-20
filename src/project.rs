@@ -16,6 +16,50 @@ const PASTE_APERTURE_WEB_FORMAT: u32 = 6;
 const HIERARCHICAL_NET_BINDING_FORMAT: u32 = 7;
 const SCOPED_KEEPOUT_FORMAT: u32 = 8;
 
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 7] {
+    let mut pours = board.pour.iter().chain(board.pours.values());
+    [
+        (
+            MULTILAYER_FORMAT,
+            "inner_copper_layers",
+            !board.inner_copper_layers.is_empty(),
+        ),
+        (
+            NATIVE_ARC_TRACK_FORMAT,
+            "native_arc_tracks",
+            board.tracks.values().any(|track| track.arc.is_some()),
+        ),
+        (
+            INNER_COPPER_POUR_FORMAT,
+            "inner_layer_pours",
+            pours.clone().any(|pour| pour.inner_layer_name.is_some()),
+        ),
+        (
+            POLYGONAL_POUR_CUTOUT_FORMAT,
+            "pour_cutouts",
+            pours.any(|pour| !pour.cutouts.is_empty()),
+        ),
+        (
+            PASTE_APERTURE_WEB_FORMAT,
+            "minimum_paste_web",
+            board.dfm_rules.minimum_paste_web_um.is_some(),
+        ),
+        (
+            HIERARCHICAL_NET_BINDING_FORMAT,
+            "hierarchical_net_bindings",
+            board.schematic.has_bindings(),
+        ),
+        (
+            SCOPED_KEEPOUT_FORMAT,
+            "scoped_keepouts",
+            board
+                .keepouts
+                .values()
+                .any(|keepout| !keepout.restrictions().is_default()),
+        ),
+    ]
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
     parent: Option<u64>,
@@ -85,36 +129,10 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
-        let has_scoped_keepouts = board
-            .keepouts
-            .values()
-            .any(|keepout| !keepout.restrictions().is_default());
-        let has_paste_aperture_web = board.dfm_rules.minimum_paste_web_um.is_some();
-        let has_net_bindings = board.schematic.has_bindings();
-        let has_pour_cutouts = board
-            .pour
-            .iter()
-            .chain(board.pours.values())
-            .any(|pour| !pour.cutouts.is_empty());
-        let has_inner_pours = board
-            .pour
-            .iter()
-            .chain(board.pours.values())
-            .any(|pour| pour.inner_layer_name.is_some());
-        if self.format >= SCOPED_KEEPOUT_FORMAT || has_scoped_keepouts {
-            self.format = SCOPED_KEEPOUT_FORMAT;
-        } else if self.format >= HIERARCHICAL_NET_BINDING_FORMAT || has_net_bindings {
-            self.format = HIERARCHICAL_NET_BINDING_FORMAT;
-        } else if self.format >= PASTE_APERTURE_WEB_FORMAT || has_paste_aperture_web {
-            self.format = PASTE_APERTURE_WEB_FORMAT;
-        } else if self.format >= POLYGONAL_POUR_CUTOUT_FORMAT || has_pour_cutouts {
-            self.format = POLYGONAL_POUR_CUTOUT_FORMAT;
-        } else if self.format >= INNER_COPPER_POUR_FORMAT || has_inner_pours {
-            self.format = INNER_COPPER_POUR_FORMAT;
-        } else if board.tracks.values().any(|track| track.arc.is_some()) {
-            self.format = NATIVE_ARC_TRACK_FORMAT;
-        } else if !board.inner_copper_layers.is_empty() && self.format < MULTILAYER_FORMAT {
-            self.format = MULTILAYER_FORMAT;
+        for (format, _, enabled) in format_features(&board) {
+            if enabled {
+                self.format = self.format.max(format);
+            }
         }
         self.head = self.revisions.len() as u64;
         self.revisions.push(Revision { parent, board });
@@ -152,63 +170,43 @@ impl Project {
         selected.head = revision;
         selected.revisions.truncate(revision as usize + 1);
         selected.checkpoints.retain(|_, saved| *saved <= revision);
-        let has_arcs = selected
-            .revisions
-            .iter()
-            .any(|entry| entry.board.tracks.values().any(|track| track.arc.is_some()));
-        let has_inner_pours = selected.revisions.iter().any(|entry| {
-            entry
-                .board
-                .pour
-                .iter()
-                .chain(entry.board.pours.values())
-                .any(|pour| pour.inner_layer_name.is_some())
-        });
-        let has_pour_cutouts = selected.revisions.iter().any(|entry| {
-            entry
-                .board
-                .pour
-                .iter()
-                .chain(entry.board.pours.values())
-                .any(|pour| !pour.cutouts.is_empty())
-        });
-        let has_paste_aperture_web = selected
-            .revisions
-            .iter()
-            .any(|entry| entry.board.dfm_rules.minimum_paste_web_um.is_some());
-        let has_net_bindings = selected
-            .revisions
-            .iter()
-            .any(|entry| entry.board.schematic.has_bindings());
-        let has_scoped_keepouts = selected.revisions.iter().any(|entry| {
-            entry
-                .board
-                .keepouts
-                .values()
-                .any(|keepout| !keepout.restrictions().is_default())
-        });
-        selected.format = if has_scoped_keepouts {
-            SCOPED_KEEPOUT_FORMAT
-        } else if has_net_bindings {
-            HIERARCHICAL_NET_BINDING_FORMAT
-        } else if has_paste_aperture_web {
-            PASTE_APERTURE_WEB_FORMAT
-        } else if has_pour_cutouts {
-            POLYGONAL_POUR_CUTOUT_FORMAT
-        } else if has_inner_pours {
-            INNER_COPPER_POUR_FORMAT
-        } else if has_arcs {
-            NATIVE_ARC_TRACK_FORMAT
-        } else if selected
-            .revisions
-            .iter()
-            .any(|entry| !entry.board.inner_copper_layers.is_empty())
-        {
-            MULTILAYER_FORMAT
-        } else {
-            TWO_LAYER_FORMAT
-        };
+        selected.format = selected
+            .format_requirements()
+            .last_key_value()
+            .map_or(TWO_LAYER_FORMAT, |(format, _)| *format);
         Ok(selected)
+    }
+
+    fn format_requirements(&self) -> BTreeMap<u32, (&'static str, usize)> {
+        let mut required = BTreeMap::new();
+        for (revision, entry) in self.revisions.iter().enumerate() {
+            for (format, feature, enabled) in format_features(&entry.board) {
+                if enabled {
+                    required.entry(format).or_insert((feature, revision));
+                }
+            }
+        }
+        required
+    }
+
+    pub(crate) fn format_report(&self) -> serde_json::Value {
+        use serde_json::json;
+        let required = self.format_requirements();
+        let minimum_format = required
+            .last_key_value()
+            .map_or(TWO_LAYER_FORMAT, |(format, _)| *format);
+        let features: Vec<_> = required
+            .into_iter()
+            .map(|(format, (feature, first_revision))| {
+                json!({"format": format, "feature": feature, "first_revision": first_revision})
+            })
+            .collect();
+        json!({
+            "revision": self.head,
+            "format": self.format,
+            "minimum_format": minimum_format,
+            "features": features,
+        })
     }
 
     fn read(path: &Path) -> Result<Self> {

@@ -539,6 +539,47 @@ mod mcp;
 mod report;
 
 #[test]
+fn tx_format_report_matches_cli_for_persistent_history() {
+    let dir = temporary("format-report");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let cli = |tail: &[&str]| {
+        let output = Command::new(BIN)
+            .arg("tx")
+            .arg(&project)
+            .args(tail)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_copper_layers","inner":["plane-gnd"]}
+        ]}),
+    );
+    session.tool("tx", json!({"action":"undo","revision":1}));
+    let before = std::fs::read(&project).unwrap();
+    let expected = json!({
+        "revision":2,
+        "format":2,
+        "minimum_format":2,
+        "features":[{"format":2,"feature":"inner_copper_layers","first_revision":1}]
+    });
+    assert_eq!(cli(&["format"]), expected);
+    assert_eq!(session.tool("tx", json!({"action":"format"})).0, expected);
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn apply_validation_and_report_failure_preserve_checkpointed_project() {
     let dir = temporary("apply-contract");
     let project = dir.join("board.etch");

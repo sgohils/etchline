@@ -31,7 +31,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | (checkpoint|restore) REVISION NAME | undo REVISION";
+    tx PROJECT status | format | (checkpoint|restore) REVISION NAME | undo REVISION";
 
 fn main() {
     if let Err(error) = run() {
@@ -413,6 +413,7 @@ fn run() -> Result<()> {
             )
         }
         ["tx", path, "status"] => ("tx", *path, None, json!({"action":"status"})),
+        ["tx", path, "format"] => ("tx", *path, None, json!({"action":"format"})),
         ["tx", path, "undo", rev] => (
             "tx",
             *path,
