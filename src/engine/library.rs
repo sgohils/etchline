@@ -20,6 +20,10 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    Consumers {
+        revision: Option<u64>,
+        key: Key,
+    },
     Compare {
         catalog: usize,
         from: Key,
@@ -96,6 +100,12 @@ impl Engine {
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
                 )
+            }
+            Request::Consumers { revision, key } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let consumers = project.board(revision)?.library_consumers(&key)?;
+                Ok(json!({"revision":revision,"key":key,"consumers":consumers}))
             }
             Request::Compare { catalog, from, to } => {
                 let local = Catalog::open(self.catalog_path(catalog)?)?;

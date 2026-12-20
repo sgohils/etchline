@@ -1184,3 +1184,39 @@ fn catalog_comparison_classifies_metadata_separately_from_electrical_and_physica
         );
     }
 }
+
+#[test]
+fn exact_consumer_lookup_includes_unplaced_and_schematic_only_symbols_offline() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    uart_revision(&root, &catalog, 1, fixture(), None);
+    uart_revision(&root, &catalog, 2, fixture(), None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"use_part","part":PART,"library_revision":2},
+        {"op":"place","id":"A1","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+        {"op":"add_component","id":"B1","part":PART,"library_revision":1},
+        {"op":"add_component","id":"B2","part":PART,"library_revision":2},
+        {"op":"define_sheet_template","id":"UART","name":"UART channel"},
+        {"op":"set_sheet_template_symbols","id":"UART","symbols":[{"local_ref":"J1","part":PART,"library_revision":1}]},
+        {"op":"instantiate_sheet_template","path":"root/U","template":"UART"}
+    ]})).unwrap();
+    let offline = engine(&path, &[]);
+    let found = offline
+        .call(
+            "library",
+            json!({"action":"consumers","key":publish()["key"]}),
+        )
+        .unwrap();
+    assert_eq!(
+        found["consumers"],
+        json!([
+            {"reference":"A1","state":"placed"},
+            {"reference":"B1","state":"unplaced"},
+            {"reference":"J1","state":"schematic_only","template_path":"root/U","local_ref":"J1"}
+        ])
+    );
+}

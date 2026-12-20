@@ -450,6 +450,8 @@ fn full_tools() -> Value {
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
                     &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"consumers"},"revision":revision,"key":key}),
+                    &["action","key"]),
                 object(json!({"action":{"const":"compare"},"catalog":catalog,"from":key,"to":key}),
                     &["action","catalog","from","to"]),
                 object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean}),
@@ -463,11 +465,17 @@ fn full_tools() -> Value {
 
 fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     let mut discovery = full_tools();
-    if !has_catalogs {
-        discovery["tools"]
+    if !has_catalogs
+        && let Some(library) = discovery["tools"]
             .as_array_mut()
             .expect("tools array")
-            .retain(|tool| tool["name"] != "library");
+            .iter_mut()
+            .find(|tool| tool["name"] == "library")
+    {
+        library["inputSchema"]["oneOf"]
+            .as_array_mut()
+            .expect("library action array")
+            .retain(|action| action["properties"]["action"]["const"] == "consumers");
     }
     if !full_schema {
         let tools = discovery["tools"].as_array_mut().expect("tools array");
@@ -512,15 +520,26 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                     tool["inputSchema"]["properties"]["action"] = json!({"type":"string"});
                 }
                 Some("library") => {
+                    let actions = if has_catalogs {
+                        json!([
+                            "publish",
+                            "compare",
+                            "consumers",
+                            "import_pack",
+                            "export_pack"
+                        ])
+                    } else {
+                        json!(["consumers"])
+                    };
                     tool["inputSchema"] = object(
-                        json!({"action":{"enum":["publish","compare","import_pack","export_pack"]},
+                        json!({"action":{"enum":actions},
                             "catalog":{"type":"integer"},"revision":{"type":"integer"},
                             "component":{"type":"string"},"key":{"type":"object"},
                             "metadata":{"type":"object"},"model":{"type":"string"},
                             "from":{"type":"object"},"to":{"type":"object"},
                             "path":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},
                             "preview":{"type":"boolean"}}),
-                        &["action", "catalog"],
+                        &["action"],
                     );
                 }
                 _ => {}

@@ -12,7 +12,9 @@ mod model;
 pub use model::{Model, ModelFormat};
 mod pack;
 mod project;
+mod upgrade;
 pub(crate) mod validate;
+pub use upgrade::{Consumer, ConsumerState};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
