@@ -546,6 +546,60 @@ pub(crate) fn insertion_list(
     output
 }
 
+pub(crate) fn polarity_svg(board: &Board, variant: Option<&Variant>) -> Result<String> {
+    use std::fmt::Write as _;
+    let outline = board
+        .outline
+        .ok_or("assembly polarity drawing requires a board outline")?;
+    let frame = Frame::new(Some(outline));
+    let width = mm(i64::from(outline.max[0] - outline.min[0]));
+    let height = mm(i64::from(outline.max[1] - outline.min[1]));
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">
+    <title>Assembly pin one markers in top-view coordinates</title>
+    <rect width="{width}" height="{height}" fill="#f3f3f0" stroke="#808080" stroke-width=".1"/>"##
+    );
+    for (reference, component) in &board.components {
+        if !Variant::populated(variant, reference) {
+            continue;
+        }
+        let footprint = board
+            .local_footprint(&component.part, component.library_revision)
+            .cloned()
+            .or_else(|| parts::get(&component.part, component.library_revision));
+        let original = footprint.as_ref().and_then(|footprint| {
+            footprint
+                .geometry
+                .pad_numbers
+                .iter()
+                .find_map(|(pin, number)| (number == "1").then_some(pin.as_str()))
+        });
+        let pin = original.unwrap_or("1");
+        let Some(land) = component
+            .pads
+            .get(pin)
+            .filter(|_| !component.mechanical_pads.contains(pin))
+        else {
+            continue;
+        };
+        let [x, y] = frame.point(land.a).map(mm);
+        let side = if component.side == Side::Top {
+            "top"
+        } else {
+            "bottom"
+        };
+        let reference = crate::visual::svg::escape(reference);
+        writeln!(
+            svg,
+            r##"<g data-reference="{reference}" data-pin="1" data-side="{side}">
+        <circle cx="{x}" cy="{y}" r=".25" fill="#aa502c"/>
+        <text x="{x}" y="{y}" dx=".35" font-size=".8">{reference} · 1</text></g>"##
+        )?;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
     for (index, field) in fields.iter().enumerate() {
         let field = field.as_ref();

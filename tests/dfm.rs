@@ -1657,3 +1657,26 @@ fn through_hole_insertions_omit_dnp_parts_and_mechanical_holes() {
     assert_eq!(rows.len(), 1);
     assert!(rows[0].starts_with("D1,LED-5MM,1,"));
 }
+
+#[test]
+fn polarity_marks_the_rotated_bottom_pin_one_in_board_coordinates() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,18]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,6],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    let result = cli(&["export", project.to_str().unwrap(), "--polarity"]);
+    let svg = fs::read_to_string(result["svg"].as_str().unwrap()).unwrap();
+    let [x, y] = etchline::project::with_project(&project, false, |saved| {
+        Ok(saved
+            .board(1)?
+            .pad("R.1")?
+            .a
+            .map(|value| f64::from(value) / 1000.0))
+    })
+    .unwrap();
+    assert!(svg.contains("data-reference=\"R\" data-pin=\"1\" data-side=\"bottom\""));
+    assert!(svg.contains(&format!("cx=\"{x:.3}\" cy=\"{:.3}\"", 18.0 - y)));
+}

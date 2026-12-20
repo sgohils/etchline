@@ -175,6 +175,7 @@ enum ExportFormat {
     Preview,
     Fab,
     Insertion,
+    Polarity,
     Svg,
     Mask,
     Paste,
@@ -1027,7 +1028,14 @@ impl Engine {
                 }
                 if variant.is_some()
                     && !(fab
-                        || matches!(format, Some(ExportFormat::Paste | ExportFormat::Insertion)))
+                        || matches!(
+                            format,
+                            Some(
+                                ExportFormat::Paste
+                                    | ExportFormat::Insertion
+                                    | ExportFormat::Polarity
+                            )
+                        ))
                 {
                     return Err("variant requires a fabrication, insertion, or paste output".into());
                 }
@@ -1075,6 +1083,20 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(format, Some(ExportFormat::Polarity)) {
+                        let board = project.board(revision)?;
+                        let selection =
+                            crate::fab::assembly::Variant::select(board, variant.as_deref())?;
+                        let suffix = crate::fab::variant_suffix(variant.as_deref());
+                        let path =
+                            self.output_path(&format!("polarity-r{revision}{suffix}.svg"))?;
+                        let svg = crate::fab::assembly::polarity_svg(board, selection)?;
+                        crate::project::publish_atomic(&path, |out| {
+                            std::io::Write::write_all(out, svg.as_bytes())?;
+                            Ok(())
+                        })?;
+                        return Ok(json!({"revision":revision,"variant":variant,"svg":path}));
+                    }
                     if matches!(format, Some(ExportFormat::Insertion)) {
                         let board = project.board(revision)?;
                         let selection =

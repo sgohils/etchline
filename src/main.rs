@@ -26,7 +26,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--polarity|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
@@ -217,6 +217,7 @@ fn run() -> Result<()> {
                 match option {
                     "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
                     | "--blend" | "--schematic" | "--mask" | "--paste" | "--insertion"
+                    | "--polarity"
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])
