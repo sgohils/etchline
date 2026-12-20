@@ -229,7 +229,29 @@ fn write_net_classes(out: &mut String, board: &Board, nets: &BTreeMap<&str, usiz
     Ok(())
 }
 
+fn reject_stack_loss(board: &Board) -> Result<()> {
+    let mut unsupported = Vec::new();
+    for (reference, component) in &board.components {
+        for (pin, pad) in &component.pads {
+            let mut overrides = pad.layer_overrides.clone();
+            crate::pad_geometry::normalize_pad_layer_overrides(board, pad, &mut overrides);
+            if !overrides.is_empty() {
+                unsupported.push(format!("{reference}.{pin}"));
+            }
+        }
+    }
+    if unsupported.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "KiCad export cannot preserve per-layer pad stacks: {}",
+        unsupported.join(", ")
+    )
+    .into())
+}
+
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    reject_stack_loss(board)?;
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
@@ -581,6 +603,7 @@ fn kicad_copper_layer(index: usize, inner_count: usize) -> String {
 }
 
 pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+    reject_stack_loss(board)?;
     let mut footprints: BTreeMap<(&str, u32), Footprint> = BTreeMap::new();
     for item in board
         .components
@@ -632,4 +655,52 @@ pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value
     let contents = archive.finish()?.into_inner();
     publish_atomic(path, |out| Ok(out.write_all(&contents)?))?;
     Ok(json!({"revision":revision,"zip":path,"footprint_count":footprints.len()}))
+}
+
+#[cfg(test)]
+#[test]
+fn unsupported_pad_stack_preserves_existing_kicad_artifacts() {
+    let mut design = Board {
+        inner_copper_layers: vec!["plane".into()],
+        ..Default::default()
+    };
+    for edit in [
+        json!({"op":"outline","min":[0,0],"max":[25,20]}),
+        json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+               "at":[10,10],"rotation":0,"side":"top"}),
+    ] {
+        crate::model::edit(
+            &mut design,
+            serde_json::from_value(edit).unwrap(),
+            parts::get,
+        )
+        .unwrap();
+    }
+    design
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap()
+        .layer_overrides
+        .insert(
+            "plane".into(),
+            crate::pad_geometry::LayerLandOverride::Suppress,
+        );
+
+    let dir = std::env::temp_dir().join(format!("etchline-kicad-stacks-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let board_file = dir.join("output.kicad_pcb");
+    let library_file = dir.join("footprints.zip");
+    for file in [&board_file, &library_file] {
+        std::fs::write(file, b"existing artifact").unwrap();
+    }
+    let board_error = board(&design, 0, &board_file).unwrap_err();
+    let library_error = library(&design, 0, &library_file).unwrap_err();
+    for (error, file) in [(board_error, board_file), (library_error, library_file)] {
+        assert!(error.to_string().contains("per-layer pad stacks: J1.POS"));
+        assert_eq!(std::fs::read(file).unwrap(), b"existing artifact");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
