@@ -85,7 +85,7 @@ impl Catalog {
         check_directory(&bytes, &mut zip)?;
         let manifest: Manifest =
             serde_json::from_slice(&member(&mut zip, MANIFEST, MANIFEST_LIMIT)?)?;
-        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1 | 2) {
+        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=3) {
             return Err("unsupported library pack format or version".into());
         }
         if !(1..=MAX_ENTRIES).contains(&manifest.parts.len())
@@ -123,7 +123,11 @@ impl Catalog {
         }
         let pack = Self { parts, models };
         if manifest.version < pack.format_version() {
-            return Err("per-layer pad stacks require library pack version 2".into());
+            return Err(format!(
+                "part geometry requires library pack version {}",
+                pack.format_version()
+            )
+            .into());
         }
         pack.validate(true)?;
         Ok(pack)

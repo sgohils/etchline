@@ -13,6 +13,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mask_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mask_expansion_top: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mask_expansion_bottom: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_margin_ratio_ppm: Option<i32>,
@@ -27,9 +31,35 @@ impl Settings {
         *self == Self::default()
     }
 
+    pub(crate) fn has_face_mask(self) -> bool {
+        self.mask_expansion_top.is_some() || self.mask_expansion_bottom.is_some()
+    }
+
+    pub(crate) fn mask_on(self, side: Side) -> Option<i32> {
+        match side {
+            Side::Top => self.mask_expansion_top,
+            Side::Bottom => self.mask_expansion_bottom,
+        }
+        .or(self.mask_expansion)
+    }
+
     pub(crate) fn over(self, defaults: Self) -> Self {
         Self {
             mask_expansion: self.mask_expansion.or(defaults.mask_expansion),
+            mask_expansion_top: self
+                .mask_expansion_top
+                .or(if self.mask_expansion.is_none() {
+                    defaults.mask_expansion_top
+                } else {
+                    None
+                }),
+            mask_expansion_bottom: self.mask_expansion_bottom.or(
+                if self.mask_expansion.is_none() {
+                    defaults.mask_expansion_bottom
+                } else {
+                    None
+                },
+            ),
             paste_expansion: self.paste_expansion.or(defaults.paste_expansion),
             paste_margin_ratio_ppm: self
                 .paste_margin_ratio_ppm
@@ -48,10 +78,15 @@ impl Settings {
 
     pub(crate) fn validate_library(self, width: i32, id: &str) -> Result<()> {
         let bounds = -crate::model::LIMIT..=crate::model::LIMIT;
-        if [self.mask_expansion, self.paste_expansion]
-            .into_iter()
-            .flatten()
-            .any(|value| !bounds.contains(&value))
+        if [
+            self.mask_expansion,
+            self.mask_expansion_top,
+            self.mask_expansion_bottom,
+            self.paste_expansion,
+        ]
+        .into_iter()
+        .flatten()
+        .any(|value| !bounds.contains(&value))
         {
             return Err(format!("aperture expansion is out of bounds for pad {id}").into());
         }
@@ -177,6 +212,8 @@ fn scale_pad(pad: &Pad, ratio_ppm: Option<i32>) -> Option<Pad> {
 #[serde(deny_unknown_fields)]
 pub struct Input {
     pub(crate) mask_expansion: Option<f64>,
+    pub(crate) mask_expansion_top: Option<f64>,
+    pub(crate) mask_expansion_bottom: Option<f64>,
     pub(crate) paste_expansion: Option<f64>,
     pub(crate) paste_margin_ratio: Option<f64>,
     pub(crate) mask_enabled: Option<bool>,
@@ -202,6 +239,8 @@ impl Input {
             .transpose()?;
         Ok(Settings {
             mask_expansion: expansion(self.mask_expansion, "mask")?,
+            mask_expansion_top: expansion(self.mask_expansion_top, "mask top")?,
+            mask_expansion_bottom: expansion(self.mask_expansion_bottom, "mask bottom")?,
             paste_expansion: expansion(self.paste_expansion, "paste")?,
             paste_margin_ratio_ppm,
             mask_enabled: self.mask_enabled,
@@ -257,15 +296,68 @@ pub(crate) fn validate_land_settings(
 }
 
 pub(crate) fn validate_override_apertures(pad: &Pad, settings: Settings, id: &str) -> Result<()> {
+    if settings.has_face_mask() {
+        for side in [Side::Top, Side::Bottom] {
+            if pad.drill.is_none() && pad.slot.is_none() && pad.side != side {
+                continue;
+            }
+            let face = face_pad(pad, side);
+            let key = if side == Side::Top { "top" } else { "bottom" };
+            validate_face_mask(
+                face.diameter,
+                face.shape.as_ref(),
+                settings,
+                side,
+                &format!("{id} on {key}"),
+            )?;
+        }
+    }
     use crate::pad_geometry::LayerLandOverride;
     for (layer, entry) in &pad.layer_overrides {
         if matches!(layer.as_str(), "top" | "bottom")
             && let LayerLandOverride::Replace { geometry } = entry
         {
             let id = format!("{id} on {layer}");
-            validate_land_settings(geometry.shape.as_ref(), settings, &id)?;
-            settings.validate_mask(geometry.diameter, &id)?;
+            let mut layer_settings = settings;
+            layer_settings.mask_expansion = settings.mask_on(if layer == "top" {
+                Side::Top
+            } else {
+                Side::Bottom
+            });
+            validate_land_settings(geometry.shape.as_ref(), layer_settings, &id)?;
+            layer_settings.validate_mask(geometry.diameter, &id)?;
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_face_mask(
+    diameter: i32,
+    shape: Option<&crate::land::Land>,
+    settings: Settings,
+    side: Side,
+    id: &str,
+) -> Result<()> {
+    let expansion = settings.mask_on(side);
+    if expansion.is_some_and(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&value))
+    {
+        return Err(format!("solder-mask expansion out of bounds for pad {id}").into());
+    }
+    let face = Settings {
+        mask_expansion: expansion,
+        ..settings
+    };
+    face.validate_mask(diameter, id)?;
+    if face.mask_enabled != Some(false) {
+        validate_land_settings(
+            shape,
+            Settings {
+                paste_expansion: None,
+                paste_margin_ratio_ppm: None,
+                ..face
+            },
+            id,
+        )?;
     }
     Ok(())
 }
@@ -444,7 +536,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
                         return None;
                     }
                     let face = face_pad(pad, side);
-                    let width = adjusted(face.diameter, settings.mask_expansion)?;
+                    let width = adjusted(face.diameter, settings.mask_on(side))?;
                     Some(opening(
                         format!("{reference}.{pin}"),
                         &face,
@@ -524,7 +616,9 @@ pub(crate) fn has_mask_settings(board: &Board) -> bool {
         .flat_map(|component| component.pads.values())
         .any(|pad| {
             let settings = effective(pad);
-            settings.mask_enabled == Some(false) || settings.mask_expansion.unwrap_or_default() != 0
+            settings.mask_enabled == Some(false)
+                || settings.mask_expansion.unwrap_or_default() != 0
+                || settings.has_face_mask()
         })
 }
 
@@ -613,6 +707,12 @@ pub(crate) fn inspect(board: &Board) -> Value {
                         "paste_enabled": settings.paste_enabled.unwrap_or(candidate),
                         "paste_eligible": candidate && pad.side == component.side,
                 });
+                if settings.has_face_mask() {
+                    details["mask_expansion_by_face_um"] = json!({
+                        "top": settings.mask_on(Side::Top).unwrap_or_default(),
+                        "bottom": settings.mask_on(Side::Bottom).unwrap_or_default()
+                    });
+                }
                 if let Some(ratio) = settings.paste_margin_ratio_ppm {
                     details["paste_margin_ratio"] = json!(f64::from(ratio) / 1_000_000.0);
                 }
@@ -637,6 +737,66 @@ pub(crate) fn inspect(board: &Board) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_mask_margins_keep_uniform_fallback_and_reject_a_collapsed_face() {
+        let mut board = Board::default();
+        let place = serde_json::from_value(serde_json::json!({
+            "op":"place","id":"J1","part":"POWER-2","library_revision":1,
+            "at":[10,10],"rotation":0,"side":"top"
+        }))
+        .unwrap();
+        crate::model::edit(&mut board, place, crate::parts::get).unwrap();
+        let radius = |board: &Board, side| {
+            mask(board, side)
+                .find(|o| o.id == "J1.POS")
+                .unwrap()
+                .shape
+                .radius
+        };
+        assert_eq!(radius(&board, Side::Top), radius(&board, Side::Bottom));
+        let input = |settings| serde_json::from_value(settings).unwrap();
+        set(
+            &mut board,
+            "J1.POS",
+            input(serde_json::json!({
+                "mask_expansion":0.04,"mask_expansion_top":0.1,"mask_expansion_bottom":-0.05
+            })),
+        )
+        .unwrap();
+        assert_eq!(radius(&board, Side::Top), 900.0);
+        assert_eq!(radius(&board, Side::Bottom), 750.0);
+        let before = board.clone();
+        assert!(
+            set(
+                &mut board,
+                "J1.POS",
+                input(serde_json::json!({
+                    "mask_expansion_bottom":-0.9
+                }))
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("bottom")
+        );
+        assert_eq!(before, board);
+        let pad = board
+            .components
+            .get_mut("J1")
+            .unwrap()
+            .pads
+            .get_mut("POS")
+            .unwrap();
+        pad.aperture_defaults.mask_expansion_bottom = Some(75);
+        set(
+            &mut board,
+            "J1.POS",
+            input(serde_json::json!({"mask_expansion":0.04})),
+        )
+        .unwrap();
+        assert_eq!(radius(&board, Side::Top), 840.0);
+        assert_eq!(radius(&board, Side::Bottom), 840.0);
+    }
 
     fn polygon(points: Vec<[f64; 2]>) -> crate::land::Land {
         crate::land::LandInput {

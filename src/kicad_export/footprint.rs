@@ -272,7 +272,16 @@ pub(super) fn pad(
         }
         out.push_str(") (width 0) (fill yes)))");
     }
-    if let Some(value) = spec.apertures.mask_expansion {
+    if kind == "thru_hole"
+        && spec.apertures.mask_on(Side::Top).unwrap_or_default()
+            != spec.apertures.mask_on(Side::Bottom).unwrap_or_default()
+    {
+        return Err(format!(
+            "KiCad export cannot preserve different front and back mask margins on pad {label}"
+        )
+        .into());
+    }
+    if let Some(value) = spec.apertures.mask_on(side) {
         write!(out, " (solder_mask_margin {})", mm(value))?;
     }
     if let Some(value) = spec.apertures.paste_expansion {

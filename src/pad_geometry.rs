@@ -330,7 +330,11 @@ pub(crate) fn validate_saved_overrides(
     id: &str,
 ) -> Result<()> {
     if pad.layer_overrides.is_empty() {
-        return Ok(());
+        return crate::apertures::validate_override_apertures(
+            pad,
+            pad.aperture_overrides.over(pad.aperture_defaults),
+            id,
+        );
     }
     let entries: Vec<_> = pad
         .layer_overrides

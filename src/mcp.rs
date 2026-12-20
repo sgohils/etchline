@@ -61,7 +61,8 @@ fn full_tools() -> Value {
         &["number", "label", "at"],
     );
     let settings = object(
-        json!({"mask_expansion":{"type":"number"},"paste_expansion":{"type":"number"},
+        json!({"mask_expansion":{"type":"number"},"mask_expansion_top":{"type":"number"},
+        "mask_expansion_bottom":{"type":"number"},"paste_expansion":{"type":"number"},
         "paste_margin_ratio":{"type":"number","minimum":-0.5,"maximum":1},
         "mask_enabled":boolean,"paste_enabled":boolean}),
         &[],

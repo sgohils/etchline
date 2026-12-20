@@ -114,6 +114,17 @@ fn geometry(footprint: &Footprint) -> Result<()> {
             );
         }
         pad.apertures.validate_library(pad.diameter, key)?;
+        if pad.apertures.has_face_mask() {
+            for side in [crate::model::Side::Top, crate::model::Side::Bottom] {
+                crate::apertures::validate_face_mask(
+                    pad.diameter,
+                    pad.shape.as_ref(),
+                    pad.apertures,
+                    side,
+                    key,
+                )?;
+            }
+        }
         if let Some(shape) = &pad.shape {
             shape.validate()?;
             crate::apertures::validate_land_settings(

@@ -15,6 +15,8 @@ To define two variants at the current revision, submit these edits in one `apply
 
 Set a footprint pad's defaults in its `apertures` object. Each placed pad inherits those settings. A `pad_apertures` edit replaces the pad’s saved override. Omitted fields inherit the footprint default. To reset the whole override, pass `"settings":{}`.
 
+Use `mask_expansion_top` and `mask_expansion_bottom` for margins in millimeters on the named board faces. An explicit face margin takes precedence over the same edit’s `mask_expansion`. An explicit `mask_expansion` applies to both faces and replaces inherited margins on either face.
+
 ```json
 {"op":"pad_apertures","pad":"U1.1","settings":{"mask_expansion":0.05,"paste_expansion":-0.025,"paste_margin_ratio":-0.1}}
 ```
