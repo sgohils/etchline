@@ -86,7 +86,7 @@ pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
 struct Space<'a> {
     outline: Rect,
     profile: Option<&'a crate::profile::Profile>,
-    keepouts: &'a BTreeMap<String, Keepout>,
+    keepouts: KeepoutIndex<'a>,
     holes: &'a BTreeMap<String, MechanicalHole>,
     locked_copper: &'a BTreeSet<String>,
     items: Vec<(Item<'a>, f64)>,
@@ -202,6 +202,46 @@ fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
     (min[0]..=max[0]).flat_map(move |x| (min[1]..=max[1]).map(move |y| [x, y]))
 }
 
+struct KeepoutIndex<'a> {
+    tiles: HashMap<Point, Vec<&'a Keepout>>,
+    broad: Vec<&'a Keepout>,
+}
+
+impl<'a> KeepoutIndex<'a> {
+    fn new(keepouts: &'a BTreeMap<String, Keepout>) -> Self {
+        let mut index = Self {
+            tiles: HashMap::new(),
+            broad: Vec::new(),
+        };
+        // Very broad regions are cheaper to test once than to post in every tile.
+        for keepout in keepouts.values() {
+            let bounds = keepout.bounds();
+            let min = bounds.min.map(|v| (v - CLEARANCE as i32).div_euclid(TILE));
+            let max = bounds.max.map(|v| (v + CLEARANCE as i32).div_euclid(TILE));
+            if (max[0] - min[0] + 1) * (max[1] - min[1] + 1) > 512 {
+                index.broad.push(keepout);
+            } else {
+                for x in min[0]..=max[0] {
+                    for y in min[1]..=max[1] {
+                        index.tiles.entry([x, y]).or_default().push(keepout);
+                    }
+                }
+            }
+        }
+        index
+    }
+
+    fn blocks(&self, copper: &Copper, class: KeepoutClass, inner: &[String]) -> bool {
+        let blocks =
+            |keepout: &&Keepout| intersects_keepout_on_layers(copper, keepout, class, inner);
+        self.broad.iter().any(blocks)
+            || tiles(copper.clone(), 0.0)
+                .filter_map(|tile| self.tiles.get(&tile))
+                .flatten()
+                .any(blocks)
+    }
+}
+
 fn tile_layers(scope: LayerSet, inner_count: usize) -> impl Iterator<Item = CopperLayer> {
     let index = |layer| match layer {
         CopperLayer::Top => 0,
@@ -296,11 +336,7 @@ impl Space<'_> {
         } else {
             KeepoutClass::Track
         };
-        if self
-            .keepouts
-            .values()
-            .any(|keepout| intersects_keepout_on_layers(&copper, keepout, class, self.inner_layers))
-        {
+        if self.keepouts.blocks(&copper, class, self.inner_layers) {
             return self.budget.reject(Rejection::Keepout);
         }
         if self.holes.values().any(|hole| {
@@ -952,7 +988,7 @@ fn route_net(
         let mut space = Space {
             outline,
             profile: board.profile.as_ref(),
-            keepouts: &board.keepouts,
+            keepouts: KeepoutIndex::new(&board.keepouts),
             holes: &board.holes,
             locked_copper: &board.locked_copper,
             items: copper
@@ -1120,7 +1156,7 @@ mod tests {
         let mut space = Space {
             outline: board.outline.unwrap(),
             profile: None,
-            keepouts: &board.keepouts,
+            keepouts: KeepoutIndex::new(&board.keepouts),
             holes: &board.holes,
             locked_copper: &board.locked_copper,
             items: items(&board)
@@ -1226,7 +1262,7 @@ mod tests {
         let mut space = Space {
             outline: board.outline.unwrap(),
             profile: None,
-            keepouts: &board.keepouts,
+            keepouts: KeepoutIndex::new(&board.keepouts),
             holes: &board.holes,
             locked_copper: &board.locked_copper,
             items: items(&board)
@@ -1286,6 +1322,56 @@ mod tests {
                     assert!(actual.iter().any(|&i| space.items[i].0.id == "J1.POS"));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn keepout_index_preserves_concave_openings_and_clearance_near_tiles() {
+        use serde_json::json;
+
+        let polygon: Keepout = serde_json::from_value(json!({
+            "polygon":[[2000,2000],[6000,2000],[6000,4000],[4000,4000],[4000,6000],[2000,6000]],
+            "layers":["top"]
+        }))
+        .unwrap();
+        let broad: Keepout = serde_json::from_value(json!({
+            "min":[10000,10000],"max":[180000,180000]
+        }))
+        .unwrap();
+        let keepouts = BTreeMap::from([("notch".into(), polygon), ("broad".into(), broad)]);
+        let indexed = KeepoutIndex::new(&keepouts);
+        assert_eq!(indexed.broad.len(), 1);
+        for (at, layer, blocked) in [
+            ([5000, 5000], CopperLayer::Top, false),
+            ([3000, 5000], CopperLayer::Top, true),
+            ([3000, 5000], CopperLayer::Bottom, false),
+            ([1800, 5000], CopperLayer::Top, true),
+            ([1700, 5000], CopperLayer::Top, false),
+            ([11000, 11000], CopperLayer::Bottom, true),
+        ] {
+            let copper = Copper {
+                land: None,
+                a: at,
+                b: at,
+                radius: 100.0,
+                layers: LayerSet::Single(layer),
+            };
+            assert_eq!(
+                indexed.blocks(&copper, KeepoutClass::Track, &[]),
+                blocked,
+                "{at:?}"
+            );
+            assert_eq!(
+                indexed.blocks(&copper, KeepoutClass::Track, &[]),
+                keepouts
+                    .values()
+                    .any(|keepout| intersects_keepout_on_layers(
+                        &copper,
+                        keepout,
+                        KeepoutClass::Track,
+                        &[]
+                    ))
+            );
         }
     }
 
