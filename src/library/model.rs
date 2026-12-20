@@ -124,7 +124,7 @@ impl Model {
         Ok(())
     }
 
-    pub(super) fn decode(&self, text: &str) -> Result<Vec<ModelTriangle>> {
+    pub(crate) fn decode(&self, text: &str) -> Result<Vec<ModelTriangle>> {
         if text.len() != self.bytes || digest(text.as_bytes()) != self.sha256 {
             return Err("model size or SHA-256 does not match revision metadata".into());
         }

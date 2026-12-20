@@ -36,7 +36,11 @@ impl Frame {
     }
 
     fn position(&self, point: Point) -> [f64; 2] {
-        std::array::from_fn(|i| f64::from(point[i]) - f64::from(self.outline.min[i]))
+        self.precise_position(point.map(f64::from))
+    }
+
+    fn precise_position(&self, point: [f64; 2]) -> [f64; 2] {
+        std::array::from_fn(|axis| point[axis] - f64::from(self.outline.min[axis]))
     }
 }
 

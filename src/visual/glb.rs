@@ -68,6 +68,7 @@ pub(crate) fn save(
             let material = if face == "inner" {
                 copper
             } else if let Some(reference) = item.strip_prefix("body/") {
+                let reference = reference.split('/').next().expect("component reference");
                 match board.components[reference].part.as_str() {
                     "C-0805" => ceramic,
                     "LED-5MM" => red,
@@ -124,6 +125,9 @@ pub(crate) fn save(
     if board.vias.values().any(|via| via.span.is_some()) {
         report_json["approximations"].as_array_mut().expect("approximation list")
             .push(json!("blind and buried bores terminate at the outer edges of their nominal endpoint copper foils"));
+    }
+    if !geometry.imported_models.is_empty() {
+        report_json["imported_component_models"] = json!(geometry.imported_models);
     }
     if !geometry.exact.is_empty() {
         report_json["exact_component_models"] = json!(geometry.exact);

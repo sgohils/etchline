@@ -4265,3 +4265,32 @@ fn imported_projects_with_embedded_assets_move_without_original_directories() {
         .unwrap();
     assert_eq!(assets.values().next().unwrap(), mesh);
 }
+
+#[test]
+fn engineering_scene_resolves_imported_models_by_reference_and_digest() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_models(&dir, &["mesh.json", "mesh.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let response = engine.call("export", json!({"format":"glb"})).unwrap();
+    let result = report::read(response.clone());
+    let digests = result["imported_component_models"]["R1"]
+        .as_array()
+        .unwrap();
+    assert_eq!(digests.len(), 2);
+    assert_eq!(digests[0], digests[1]);
+    assert_eq!(result["exact_component_models"], json!(["R1"]));
+    let gltf = gltf::Gltf::open(response["glb"].as_str().unwrap()).unwrap();
+    let names = gltf
+        .nodes()
+        .filter_map(|node| node.name())
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"top/body/R1"));
+    assert!(names.contains(&"top/body/R1/2"));
+}

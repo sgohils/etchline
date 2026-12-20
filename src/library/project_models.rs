@@ -185,6 +185,22 @@ impl ImportedModels {
     }
 }
 
+impl ImportedModels {
+    pub(crate) fn for_component(
+        &self,
+        reference: &str,
+    ) -> impl Iterator<Item = (&Model, ModelTransform, &str)> {
+        self.attachments
+            .get(reference)
+            .into_iter()
+            .flatten()
+            .filter_map(|attachment| {
+                let text = self.assets.get(&attachment.model.sha256)?;
+                Some((&attachment.model, attachment.transform, text.as_str()))
+            })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

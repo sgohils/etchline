@@ -17,6 +17,44 @@ pub(super) fn add(
             Side::Top => "top",
             Side::Bottom => "bottom",
         };
+        let mut digests = Vec::new();
+        for (index, (model, transform, text)) in
+            board.imported_models.for_component(reference).enumerate()
+        {
+            let triangles = model
+                .decode(text)?
+                .into_iter()
+                .map(|[a, b, c]| {
+                    [a, c, b].map(|point| {
+                        let [x, y, height] = transform.board_point(
+                            point,
+                            component.at,
+                            component.pose_rotation_mdeg(),
+                            component.side,
+                            board.thickness_um(),
+                        );
+                        let [x, z] = frame.precise_position([x, y]);
+                        [x, height, z].map(|axis| metres(axis) as f32)
+                    })
+                })
+                .collect();
+            let postfix = if index == 0 {
+                String::new()
+            } else {
+                format!("/{}", index + 1)
+            };
+            scene.mesh(
+                &format!("{side}/body/{reference}{postfix}"),
+                material,
+                triangles,
+            );
+            digests.push(model.sha256.clone());
+        }
+        if !digests.is_empty() {
+            scene.exact.push(reference.clone());
+            scene.imported_models.insert(reference.clone(), digests);
+            continue;
+        }
         let saved = board.library_part(&component.part, component.library_revision);
         if let Some(part) = saved.filter(|part| part.model.is_some()) {
             let mesh = catalogs.iter().find_map(|catalog| {

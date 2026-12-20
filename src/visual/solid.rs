@@ -79,6 +79,9 @@ impl Format {
                 reply[key] = json!(entries);
             }
         }
+        if !scene.imported_models.is_empty() {
+            reply["imported_component_models"] = json!(scene.imported_models);
+        }
         match self {
             Self::Stl => publish(path, &stl::encode(&scene)?)?,
             Self::ThreeMf => publish(path, &three_mf::encode(&scene)?)?,

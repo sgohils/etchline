@@ -48,6 +48,7 @@ pub(super) struct Scene {
     pub meshes: Vec<Mesh>,
     pub approximate: Vec<String>,
     pub exact: Vec<String>,
+    pub imported_models: std::collections::BTreeMap<String, Vec<String>>,
     pub missing: Vec<String>,
     pub accepted_drills: Vec<(Plane, Plane, f64)>,
     pub omitted_drills: Vec<String>,
