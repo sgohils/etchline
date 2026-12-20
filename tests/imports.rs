@@ -4426,3 +4426,30 @@ fn step_emits_a_closed_faceted_model_alongside_the_substrate() {
     }
     assert!(contents.contains("MANIFOLD_SOLID_BREP('Board'"));
 }
+
+#[test]
+fn step_retains_the_board_when_an_imported_model_shell_is_open() {
+    let dir = Workspace::new();
+    dir.asset(
+        "open.json",
+        r#"{"units":"um","triangles":[[[0,0,0],[100,0,0],[0,100,25]]]}"#,
+    );
+    let fixture = board_with_models(&dir, &["open.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let output = engine
+        .call("export", json!({"format":"step","experimental":true}))
+        .unwrap();
+    assert_eq!(output["omitted_step_component_models"], json!(["R1"]));
+    assert!(
+        output["step_model_diagnostics"]["R1"]
+            .as_str()
+            .unwrap()
+            .contains("at least four")
+    );
+    let contents = fs::read_to_string(output["step"].as_str().unwrap()).unwrap();
+    assert!(contents.contains("MANIFOLD_SOLID_BREP('Board'"));
+    assert!(!contents.contains("MANIFOLD_SOLID_BREP('Model R1'"));
+}

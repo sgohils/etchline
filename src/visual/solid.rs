@@ -143,6 +143,7 @@ impl Format {
                     .collect();
                 let height = f64::from(board.thickness_um()) / 1000.0;
                 let mut models = Vec::new();
+                let mut diagnostics = std::collections::BTreeMap::new();
                 let mut omitted = std::collections::BTreeSet::new();
                 for mesh in &scene.meshes {
                     let Some(reference) = mesh.name.split_once("/body/").map(|(_, name)| name)
@@ -159,10 +160,12 @@ impl Format {
                         || format!("Model {component}"),
                         |index| format!("Model {component} {index}"),
                     );
-                    if let Some(model) = step::FacetedBody::closed(name, &mesh.triangles) {
-                        models.push(model);
-                    } else {
-                        omitted.insert(component);
+                    match step::FacetedBody::closed(name, &mesh.triangles) {
+                        Ok(model) => models.push(model),
+                        Err(reason) => {
+                            omitted.insert(component);
+                            diagnostics.insert(reference, reason);
+                        }
                     }
                 }
                 let data = if !contours.is_empty() {
@@ -187,6 +190,7 @@ impl Format {
                         reply["step_component_envelopes"] = json!(approximate);
                     }
                     if !omitted.is_empty() {
+                        reply["step_model_diagnostics"] = json!(diagnostics);
                         reply["omitted_step_component_models"] = json!(omitted);
                     }
                 }

@@ -22,14 +22,17 @@ pub(super) struct FacetedBody {
 }
 
 impl FacetedBody {
-    pub(super) fn closed(name: String, mesh: &[crate::visual::mesh::Triangle]) -> Option<Self> {
+    pub(super) fn closed(
+        name: String,
+        mesh: &[crate::visual::mesh::Triangle],
+    ) -> Result<Self, &'static str> {
         let mut vertices = Vec::new();
         let mut indices = BTreeMap::new();
         let mut triangles = Vec::new();
-        let mut edges = BTreeMap::<(usize, usize), (usize, i32)>::new();
-        for triangle in mesh {
+        let mut edges = BTreeMap::<(usize, usize), Vec<(usize, bool)>>::new();
+        for (index, triangle) in mesh.iter().enumerate() {
             if triangle.iter().flatten().any(|value| !value.is_finite()) {
-                return None;
+                return Err("nonfinite model coordinates");
             }
             let indices = triangle.map(|point| {
                 let key = point.map(|value| (f64::from(value) * 1_000_000.0).round() as i64);
@@ -39,26 +42,50 @@ impl FacetedBody {
                 })
             });
             if indices[0] == indices[1] || indices[1] == indices[2] || indices[2] == indices[0] {
-                return None;
+                return Err("coincident vertices after STEP rounding");
             }
             let [a, b, c] = indices.map(|index| vertices[index]);
             let normal = cross(subtract(b, a), subtract(c, a));
             if dot(normal, normal) <= 1e-24 {
-                return None;
+                return Err("degenerate model triangle");
             }
             for (a, b) in triangle_edges(indices) {
-                let (count, orientation) = edges.entry(edge_key(a, b)).or_default();
-                *count += 1;
-                *orientation += if a < b { 1 } else { -1 };
+                edges
+                    .entry(edge_key(a, b))
+                    .or_default()
+                    .push((index, a < b));
             }
             triangles.push(indices);
         }
-        if triangles.len() < 4
-            || edges
-                .values()
-                .any(|&(count, direction)| count != 2 || direction != 0)
-        {
-            return None;
+        if triangles.len() < 4 {
+            return Err("a closed model shell requires at least four triangles");
+        }
+        let mut adjacent = vec![Vec::new(); triangles.len()];
+        for uses in edges.values() {
+            let [(a, first), (b, second)] = uses.as_slice() else {
+                return Err("each shell edge must belong to exactly two faces");
+            };
+            if first == second {
+                return Err("adjacent shell faces have inconsistent winding");
+            }
+            adjacent[*a].push(*b);
+            adjacent[*b].push(*a);
+        }
+        let mut seen = vec![false; triangles.len()];
+        let mut pending = vec![0];
+        while let Some(index) = pending.pop() {
+            if std::mem::replace(&mut seen[index], true) {
+                continue;
+            }
+            pending.extend(
+                adjacent[index]
+                    .iter()
+                    .copied()
+                    .filter(|&neighbor| !seen[neighbor]),
+            );
+        }
+        if seen.contains(&false) {
+            return Err("model contains disconnected shells");
         }
         let origin = vertices[0];
         let volume: f64 = triangles
@@ -69,12 +96,12 @@ impl FacetedBody {
             })
             .sum();
         if !volume.is_finite() || volume.abs() < 1e-12 {
-            return None;
+            return Err("model shell has zero volume");
         }
         if volume < 0.0 {
             triangles.iter_mut().for_each(|face| face.swap(1, 2));
         }
-        Some(Self {
+        Ok(Self {
             name,
             vertices,
             triangles,
