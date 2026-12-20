@@ -35,7 +35,14 @@ impl ModelRoots {
             if root.path.as_os_str().is_empty() {
                 return Err(format!("model root {} needs a directory path", root.alias).into());
             }
-            if roots.insert(root.alias.clone(), root.path).is_some() {
+            let path = root
+                .path
+                .canonicalize()
+                .map_err(|error| format!("model root {}: {error}", root.alias))?;
+            if !path.is_dir() {
+                return Err(format!("model root {} is not a directory", root.alias).into());
+            }
+            if roots.insert(root.alias.clone(), path).is_some() {
                 return Err(format!("duplicate model root alias {:?}", root.alias).into());
             }
         }
@@ -53,9 +60,25 @@ impl ModelRoots {
             .and_then(|value| value.split_once('}'))
             .and_then(|(_, rest)| rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\')))
             .unwrap_or(source);
-        normalized(tail)
+        let result = normalized(tail).and_then(|file| self.contained("PROJECT", &file));
+        result
             .err()
             .map(|error| format!("invalid model reference {source:?}: {error}"))
+    }
+
+    fn contained(&self, alias: &str, relative: &std::path::Path) -> Result<PathBuf> {
+        let root = self
+            .0
+            .get(alias)
+            .ok_or_else(|| format!("no configured model root {alias}"))?;
+        let candidate = root.join(relative).canonicalize()?;
+        if !candidate.starts_with(root) {
+            return Err("model file is outside its configured directory".into());
+        }
+        if !candidate.is_file() {
+            return Err("model path does not name a regular file".into());
+        }
+        Ok(candidate)
     }
 }
 

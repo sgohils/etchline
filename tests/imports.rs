@@ -3818,3 +3818,24 @@ fn opt_in_model_paths_reject_traversal_and_empty_components() {
         2
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn opted_in_model_symlinks_must_stay_under_their_named_root() {
+    let dir = Workspace::new();
+    let local = dir.0.join("models");
+    fs::create_dir(&local).unwrap();
+    let outside = dir.asset("outside.json", "{}");
+    std::os::unix::fs::symlink(outside, local.join("escape.json")).unwrap();
+    let fixture = board_with_models(&dir, &["escape.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":local}]});
+    let reply = report::read(engine.call("import", request).unwrap());
+    assert!(
+        reply["preview"]["fallbacks"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("outside its configured directory")
+    );
+}
