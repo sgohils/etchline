@@ -200,6 +200,43 @@ fn swept_window_clear(
     )
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TromboneCandidate {
+    pub window: TuningWindow,
+    pub path_um: [Point; 4],
+    pub added_length_um: i64,
+    pub normal_steps_um: i32,
+}
+
+fn normal_length(normal: Point) -> f64 {
+    f64::from(normal[0]).hypot(f64::from(normal[1]))
+}
+
+pub fn pair_trombone_candidate(
+    board: &Board,
+    pair: &DifferentialPair,
+    window: &TuningWindow,
+    normal_steps_um: i32,
+) -> Result<TromboneCandidate> {
+    if !(1..=crate::model::LIMIT).contains(&normal_steps_um) {
+        return Err("trombone offset must be a positive native dimension".into());
+    }
+    let length = f64::from(normal_steps_um) * normal_length(window.outward);
+    let maximum = pair_tuning_amplitude(board, pair, window, length.ceil() as i32)?;
+    if maximum.normal_steps_um < normal_steps_um {
+        return Err("trombone exceeds available tuning amplitude".into());
+    }
+    let offset = window.outward.map(|axis| axis * normal_steps_um);
+    let [a, b] = window.endpoints_um;
+    let [out_a, out_b] = [a, b].map(|point| std::array::from_fn(|axis| point[axis] + offset[axis]));
+    Ok(TromboneCandidate {
+        window: window.clone(),
+        path_um: [a, out_a, out_b, b],
+        added_length_um: (2.0 * length).round() as i64,
+        normal_steps_um,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,5 +311,19 @@ mod tests {
             json!({"op":"keepout","id":"neighbor","min":[8,7],"max":[16,7.4]}),
         );
         assert_eq!(first(&board).offset_um, [0, -1325]);
+    }
+
+    #[test]
+    fn a_trombone_adds_exactly_two_normal_offsets_to_the_centerline() {
+        let board = two_parallel_tracks();
+        let pair = &board.differential_pairs["BUS"];
+        let windows = pair_tuning_windows(&board, pair).unwrap();
+        let candidate = pair_trombone_candidate(&board, pair, &windows[0], 600).unwrap();
+        assert_eq!(
+            candidate.path_um,
+            [[7000, 9000], [7000, 8400], [17000, 8400], [17000, 9000]]
+        );
+        assert_eq!(candidate.added_length_um, 1200);
+        assert!(pair_trombone_candidate(&board, pair, &windows[0], 10000).is_err());
     }
 }
