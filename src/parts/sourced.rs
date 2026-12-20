@@ -4,7 +4,7 @@ use crate::schematic::{Artwork, Definition, Kind, Pin};
 
 pub(super) const ALL: &[Spec] = &[
     T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306, SN65, JST_PH2,
-    ARM_SWD,
+    ARM_SWD, USB4125,
 ];
 type Terminal = (&'static str, Kind, Point, Point);
 
@@ -272,6 +272,31 @@ const ARM_SWD: Spec = Spec {
     marks: &[([-1100, -3020], [-500, -3020])],
 };
 
+const USB4125: Spec = Spec {
+    id: "USB4125-GF-A",
+    drill: None,
+    package: "USB4125 hybrid SMT/through-hole",
+    description: "GCT USB-C charge-only receptacle with four soldered shield stakes",
+    source: "GCT USB4125 product drawing A4 https://www.mouser.com/catalog/specsheets/GCT_USB4125_Product_Drawing.pdf",
+    land_reference: "GCT USB4125 recommended PCB layout, corroborated by the KiCad USB4125 footprint",
+    body: [8940, 6800, 3160],
+    courtyard: [10100, 8200],
+    terminals: &[
+        ("GND", Kind::PowerIn, [-2750, -3080], [800, 1200]),
+        ("VBUS", Kind::PowerIn, [-1520, -3080], [760, 1200]),
+        ("CC1", Kind::Bidirectional, [-500, -3080], [700, 1200]),
+        ("CC2", Kind::Bidirectional, [500, -3080], [700, 1200]),
+        ("VBUS", Kind::PowerIn, [1520, -3080], [760, 1200]),
+        ("GND", Kind::PowerIn, [2750, -3080], [800, 1200]),
+        ("Shield", Kind::Passive, [-4320, -3000], [1100, 1700]),
+        ("Shield", Kind::Passive, [4320, -3000], [1100, 1700]),
+        ("Shield", Kind::Passive, [-4320, 800], [1100, 1700]),
+        ("Shield", Kind::Passive, [4320, 800], [1100, 1700]),
+    ],
+    artwork: Artwork::Connector,
+    marks: &[],
+};
+
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
     ALL.iter().find(|spec| spec.id == id)
 }
@@ -285,6 +310,17 @@ fn centered(size: Point) -> Rect {
 }
 
 impl Spec {
+    fn pin_number(&self, index: usize) -> String {
+        if self.id == USB4125.id {
+            [
+                "B12", "B9", "A5", "B5", "A9", "A12", "SH1", "SH2", "SH3", "SH4",
+            ][index]
+                .into()
+        } else {
+            (index + 1).to_string()
+        }
+    }
+
     pub(super) fn mounting(&self) -> Assembly {
         if self.drill.is_some() {
             Assembly::ThroughHole
@@ -318,7 +354,16 @@ impl Spec {
                 if self.id == TPS7A49.id && index == 8 {
                     spec.apertures.paste_expansion = Some(-200);
                 }
-                ((index + 1).to_string(), spec)
+                if self.id == USB4125.id && index >= 6 {
+                    spec.drill = Some(600);
+                    spec.slot = Some(crate::pad_geometry::Slot {
+                        center: *at,
+                        width: 600,
+                        length: 1200,
+                        rotation_mdeg: 90_000,
+                    });
+                }
+                (self.pin_number(index), spec)
             })
             .collect();
         Footprint {
@@ -354,7 +399,7 @@ impl Spec {
             .iter()
             .enumerate()
             .map(|(index, (label, kind, _, size))| {
-                let number = (index + 1).to_string();
+                let number = self.pin_number(index);
                 Pin {
                     pad: (*size != [0, 0]).then(|| number.clone()),
                     number,

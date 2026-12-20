@@ -363,3 +363,33 @@ fn cortex_debug_header_keeps_odd_even_mating_view_numbering_and_key() {
     assert_eq!(symbol["pins"][6]["kind"], "no_connect");
     assert!(symbol["pins"][6]["pad"].is_null());
 }
+
+#[test]
+fn usb_charge_receptacle_keeps_duplicate_supply_contacts_and_four_plated_stakes() {
+    let fp = parts::get("USB4125-GF-A", 1).unwrap();
+    assert_eq!(fp.pads.len(), 10);
+    assert_eq!(fp.pads["A9"].a, [1520, -3080]);
+    assert_eq!(fp.pads["B9"].a, [-1520, -3080]);
+    for stake in ["SH1", "SH2", "SH3", "SH4"] {
+        let p = &fp.pads[stake];
+        let slot = p.slot.unwrap();
+        assert_eq!((slot.width, slot.length), (600, 1200));
+        assert_eq!(p.drill, Some(600));
+    }
+    let pins = sourced_symbol("USB4125-GF-A")["pins"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for pin in ["A9", "B9"] {
+        assert!(
+            pins.iter()
+                .any(|p| p["number"] == pin && p["label"] == "VBUS")
+        );
+    }
+    for pin in ["A12", "B12"] {
+        assert!(
+            pins.iter()
+                .any(|p| p["number"] == pin && p["label"] == "GND")
+        );
+    }
+}
