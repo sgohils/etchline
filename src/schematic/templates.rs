@@ -191,3 +191,74 @@ impl super::Schematic {
         Ok(())
     }
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub(super) struct QualifiedSheetPath(Vec<String>);
+
+impl TryFrom<String> for QualifiedSheetPath {
+    type Error = Box<dyn std::error::Error>;
+
+    fn try_from(path: String) -> Result<Self> {
+        let relative = path
+            .strip_prefix("root/")
+            .ok_or("sheet instance path must begin with root/")?;
+        let segments = relative
+            .split('/')
+            .map(|segment| {
+                id(segment)?;
+                Ok(segment.to_owned())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Self(segments))
+    }
+}
+
+impl From<QualifiedSheetPath> for String {
+    fn from(path: QualifiedSheetPath) -> Self {
+        format!("root/{}", path.0.join("/"))
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstantiateSheetTemplate {
+    path: QualifiedSheetPath,
+    template: String,
+}
+
+impl InstantiateSheetTemplate {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let schematic = &mut board.schematic;
+        schematic.validate_template_instance(&self.path, &self.template)?;
+        match schematic.template_instances.entry(self.path) {
+            std::collections::btree_map::Entry::Vacant(vacant) => {
+                vacant.insert(self.template);
+                Ok(())
+            }
+            std::collections::btree_map::Entry::Occupied(occupied) => {
+                let path = String::from(occupied.key().clone());
+                Err(format!("sheet instance path {path} already exists").into())
+            }
+        }
+    }
+}
+
+impl super::Schematic {
+    pub(super) fn validate_template_instance(
+        &self,
+        path: &QualifiedSheetPath,
+        template: &str,
+    ) -> Result<()> {
+        let [name] = path.0.as_slice() else {
+            return Err("an instance declaration requires one segment below root".into());
+        };
+        if !self.templates.contains_key(template) {
+            return Err(format!("unknown schematic template {template}").into());
+        }
+        if name == "root" || self.sheets.contains_key(name) {
+            return Err(format!("sheet instance name {name} is already used or reserved").into());
+        }
+        Ok(())
+    }
+}

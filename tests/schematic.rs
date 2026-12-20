@@ -1836,3 +1836,52 @@ fn template_dependency_validation_rejects_unknown_and_duplicate_children_atomica
         assert_eq!(fs::read(&project).unwrap(), before);
     }
 }
+
+#[test]
+fn instance_paths_round_trip_without_conflating_sibling_prefixes() {
+    let run = Run::new("qualified-instance-paths", false);
+    let path = run.root.join("templates.etch");
+    let engine = Engine::new(&path, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"U1","template":"cell"}]},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"wrapper"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"cell"}
+        ]),
+    );
+    let before = fs::read(&path).unwrap();
+    etchline::project::with_project(&path, false, |project| {
+        let schematic = serde_json::to_value(&project.board(1)?.schematic).unwrap();
+        assert_eq!(
+            schematic["template_instances"],
+            json!({"root/U1":"wrapper","root/U10":"cell"})
+        );
+        assert!(schematic.get("sheets").is_none());
+        Ok(())
+    })
+    .unwrap();
+    for (path_value, template) in [
+        ("root/U1", "cell"),
+        ("root//X", "cell"),
+        ("root/../X", "cell"),
+        ("root/U1/X", "cell"),
+        ("leaf/X", "cell"),
+        ("root/U2", "missing"),
+    ] {
+        assert!(
+            engine
+                .call(
+                    "apply",
+                    json!({"revision":1,"edits":[
+                        {"op":"instantiate_sheet_template","path":path_value,"template":template}
+                    ]})
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}

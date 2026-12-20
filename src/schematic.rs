@@ -4,7 +4,7 @@ mod symbols;
 mod templates;
 
 pub(crate) use templates::TemplateCycle;
-pub use templates::{DefineSheetTemplate, SetSheetTemplateChildren};
+pub use templates::{DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren};
 
 use crate::model::{Board, Point, Result, id};
 use serde::{Deserialize, Serialize};
@@ -35,6 +35,8 @@ pub struct Schematic {
     power_flags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     templates: BTreeMap<String, templates::SheetTemplate>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -258,11 +260,18 @@ impl Schematic {
         !self.templates.is_empty()
     }
 
+    pub(crate) fn has_template_instances(&self) -> bool {
+        !self.template_instances.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (id, template) in &self.templates {
             template.validate(id)?;
         }
         self.validate_template_dependencies()?;
+        for (path, template) in &self.template_instances {
+            self.validate_template_instance(path, template)?;
+        }
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
             check_sheet(sheet, name)?;

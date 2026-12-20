@@ -35,6 +35,7 @@ const VIA_POUR_RELIEF_FORMAT: u32 = 19;
 const TRACK_TAPER_FORMAT: u32 = 20;
 const PAIR_TERMINALS_FORMAT: u32 = 21;
 const SHEET_TEMPLATE_FORMAT: u32 = 22;
+const TEMPLATE_INSTANCE_FORMAT: u32 = 23;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -68,7 +69,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 21] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 22] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -203,6 +204,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 21] {
             SHEET_TEMPLATE_FORMAT,
             "schematic_templates",
             board.schematic.has_templates(),
+        ),
+        (
+            TEMPLATE_INSTANCE_FORMAT,
+            "schematic_template_instances",
+            board.schematic.has_template_instances(),
         ),
     ]
 }
@@ -520,6 +526,7 @@ impl Project {
                 | VIA_POUR_RELIEF_FORMAT
                 | TRACK_TAPER_FORMAT
                 | SHEET_TEMPLATE_FORMAT
+                | TEMPLATE_INSTANCE_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -734,6 +741,14 @@ impl Project {
                 .any(|entry| entry.board.schematic.has_templates())
         {
             return Err("sheet templates require Etchline project format 22".into());
+        }
+        if project.format < TEMPLATE_INSTANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_template_instances())
+        {
+            return Err("template instances require Etchline project format 23".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

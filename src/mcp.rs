@@ -288,6 +288,9 @@ fn full_tools() -> Value {
             "id":name,
             "children":{"type":"array","items":object(json!({"name":name,"template":name}), &["name","template"])}
         }), &["id","children"]),
+        edit("instantiate_sheet_template",json!({
+            "path":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"},"template":name
+        }), &["path","template"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),
