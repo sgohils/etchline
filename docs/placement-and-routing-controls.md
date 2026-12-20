@@ -32,9 +32,37 @@ Use `apply` with a `keepout` edit to reserve routing and copper space. The origi
 {"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
 ```
 
-Optional `restrictions` fields default to `true`. Set `tracks`, `vias`, or `pads` to `false` to let that copper class cross or occupy the keepout; DRC, routing, and via stitching honor these settings. Set `pours:false` to let copper pours fill through the shape. Set `components:false` to exclude the keepout from full-courtyard placement checks. Existing `.etch` keepouts retain their prior behavior.
+Optional `restrictions` fields default to `true`. Set `tracks`, `vias`, or `pads` to `false` to let that copper class cross or occupy the keepout; DRC, routing, and via stitching honor these settings. Set `pours:false` to let copper pours fill through the shape. Set `components:false` to exclude the keepout from full-courtyard placement checks. Omit `layers` to apply a rule on the entire stack. To limit the rule, list `top`, `bottom`, or configured inner copper layer names. Component restrictions require at least one outer face. Replace the geometry, restrictions, and layers of an existing keepout with `replace:true`.
 
-Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{"topic":"keepout"}` for the edit schema and examples. PNG previews hatch keepouts. SVG previews hatch polygonal keepouts; legacy rectangle-only SVG exports stay byte-identical.
+Run `etchline inspect PROJECT --help-topic keepout` or use MCP `inspect` with `{"topic":"keepout"}` for the edit schema and examples. PNG previews hatch keepouts. SVG previews hatch polygonal and layer-scoped keepouts. A preview of a single layer shows its applicable keepouts.
+
+### Reserve an inner layer from via drilling
+
+Save this batch as `via-keepout.json`. The rectangle blocks vias whose span reaches `signal`. The trace can still cross that layer, and a blind via spanning `plane` to `bottom` stays outside the restriction.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[24,16]},
+  {"op":"set_copper_layers","inner":["signal","plane"]},
+  {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+  {"op":"connect","net":"GND","pads":["J1.POS"]},
+  {"op":"keepout","id":"no-signal-via","min":[8,5],"max":[16,11],
+   "layers":["signal"],"restrictions":{"tracks":false,"vias":true,"pads":false,"pours":false,"components":false}},
+  {"op":"inner_track","id":"crossing","net":"GND","layer":"signal","from":[6,8],"to":[18,8],"width":0.25},
+  {"op":"via","id":"reaches-signal","net":"GND","at":[10,8],"diameter":0.6,"drill":0.3,
+   "span":{"from":"top","to":"signal"}},
+  {"op":"via","id":"below-signal","net":"GND","at":[14,8],"diameter":0.6,"drill":0.3,
+   "span":{"from":"plane","to":"bottom"}}
+]
+```
+
+```sh
+etchline apply via-keepout.etch 0 via-keepout.json
+etchline inspect via-keepout.etch 1 artifacts
+etchline export via-keepout.etch 1 artifacts --svg --inner-layer signal
+```
+
+The inspection report lists one `keepout` finding, for `via/reaches-signal` and `no-signal-via`. Applying a batch can save copper with DRC findings for review. The router and via stitching use the layer restriction when choosing candidate paths and positions.
 
 ## Review or move a component
 
