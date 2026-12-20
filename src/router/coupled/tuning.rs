@@ -143,12 +143,41 @@ pub fn pair_tuning_amplitude(
         partial: Default::default(),
     };
     let space = super::CoupledSpace::new(board, pair, &budgets, &transitions)?;
-    let normal_length =
-        f64::from(window.outward[0] * window.outward[0] + window.outward[1] * window.outward[1])
-            .sqrt();
+    let amplitude = measure_amplitude(
+        board,
+        &space,
+        window,
+        max_radius_um,
+        &mut ProbeBudget {
+            limit: super::SEARCH_LIMIT,
+            used: 0,
+            exhausted: false,
+        },
+    );
+    Ok(amplitude)
+}
+
+struct ProbeBudget {
+    limit: usize,
+    used: usize,
+    exhausted: bool,
+}
+
+fn measure_amplitude(
+    board: &Board,
+    space: &super::CoupledSpace<'_>,
+    window: &TuningWindow,
+    max_radius_um: i32,
+    budget: &mut ProbeBudget,
+) -> TuningAmplitude {
     let mut low = 0;
-    let mut high = (f64::from(max_radius_um) / normal_length).floor() as i32;
+    let mut high = (f64::from(max_radius_um) / normal_length(window.outward)).floor() as i32;
     while low < high {
+        if budget.used == budget.limit {
+            budget.exhausted = true;
+            break;
+        }
+        budget.used += 1;
         let steps = low + (high - low + 1) / 2;
         if swept_window_clear(board, &space.legs[window.leg], window, steps) {
             low = steps;
@@ -156,10 +185,10 @@ pub fn pair_tuning_amplitude(
             high = steps - 1;
         }
     }
-    Ok(TuningAmplitude {
+    TuningAmplitude {
         normal_steps_um: low,
         offset_um: window.outward.map(|axis| axis * low),
-    })
+    }
 }
 
 fn swept_window_clear(
@@ -308,30 +337,71 @@ pub fn rank_pair_tunings(
     Ok(results)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuningSearch {
+    pub alternatives: Vec<RankedTuning>,
+    pub probes: usize,
+    pub exhausted: bool,
+}
+
 pub fn pair_tuning_alternatives(
     board: &Board,
     pair: &DifferentialPair,
     max_added_length_um: i32,
 ) -> Result<Vec<RankedTuning>> {
+    Ok(search_pair_tunings(board, pair, max_added_length_um, super::SEARCH_LIMIT)?.alternatives)
+}
+
+pub fn search_pair_tunings(
+    board: &Board,
+    pair: &DifferentialPair,
+    max_added_length_um: i32,
+    max_probes: usize,
+) -> Result<TuningSearch> {
+    if !(1..=super::SEARCH_LIMIT).contains(&max_probes) {
+        return Err(format!(
+            "tuning probe limit must be between 1 and {}",
+            super::SEARCH_LIMIT
+        )
+        .into());
+    }
     if !(0..=crate::model::LIMIT * 2).contains(&max_added_length_um) {
         return Err("added tuning length must be in the native dimension range".into());
     }
     let [positive, negative] = pair_lengths(board, pair);
     let target_leg = usize::from(negative < positive);
     let cap = ((positive - negative).abs().floor() as i32).min(max_added_length_um);
+    let mut budget = ProbeBudget {
+        limit: max_probes,
+        used: 0,
+        exhausted: false,
+    };
+    let budgets = std::array::from_fn(|_| super::Budget::new(0, 0, false));
+    let transitions = super::ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    let space = super::CoupledSpace::new(board, pair, &budgets, &transitions)?;
     let mut candidates = Vec::new();
     for window in pair_tuning_windows(board, pair)?
         .into_iter()
         .filter(|window| window.leg == target_leg)
     {
-        let amplitude = pair_tuning_amplitude(board, pair, &window, cap / 2)?;
+        let amplitude = measure_amplitude(board, &space, &window, cap / 2, &mut budget);
         if amplitude.normal_steps_um > 0
             && let Ok(candidate) = trombone_geometry(board, &window, amplitude.normal_steps_um)
         {
             candidates.push(candidate);
         }
+        if budget.exhausted {
+            break;
+        }
     }
-    rank_pair_tunings(board, pair, candidates)
+    Ok(TuningSearch {
+        alternatives: rank_pair_tunings(board, pair, candidates)?,
+        probes: budget.used,
+        exhausted: budget.exhausted,
+    })
 }
 
 #[cfg(test)]
@@ -466,5 +536,36 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn one_probe_limit_is_shared_by_all_tuning_windows() {
+        let mut board = two_parallel_tracks();
+        board.tracks.get_mut("n").unwrap().b[0] += 3000;
+        for i in 0..6 {
+            add(
+                &mut board,
+                json!({"op":"keepout","id":format!("obstacle-{i}"),
+                "min":[7+i,6.5],"max":[8+i,6.9]}),
+            );
+        }
+        for i in 0..2 {
+            for (prefix, net, offset) in [("p", "DP", 0.0), ("n", "DM", 0.5)] {
+                let y = 12.0 + 3.0 * f64::from(i) + offset;
+                add(
+                    &mut board,
+                    json!({"op":"track","id":format!("{prefix}-{i}"),
+                    "net":net,"side":"top","from":[7,y],"to":[17,y],"width":0.25}),
+                );
+            }
+        }
+        let pair = &board.differential_pairs["BUS"];
+        let result = search_pair_tunings(&board, pair, 2000, 1).unwrap();
+        assert_eq!(result.probes, 1);
+        assert!(result.exhausted);
+        assert_eq!(search_pair_tunings(&board, pair, 2000, 1).unwrap(), result);
+        let complete = search_pair_tunings(&board, pair, 2000, 60).unwrap();
+        assert!(!complete.exhausted);
+        assert!(complete.alternatives.len() > 1);
     }
 }
