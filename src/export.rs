@@ -271,7 +271,11 @@ fn render_face(
         }
         None
     };
+    let selected_layer = view.layer_name(&board.inner_copper_layers);
     for keepout in board.keepouts.values() {
+        if selected_layer.is_some_and(|layer| !keepout.includes_layer(layer)) {
+            continue;
+        }
         let [left, top, right, bottom] = bounds(&canvas, keepout.bounds());
         for y in top.max(y0)..=bottom.min(y1) {
             for x in left.max(x0)..=right.min(x1) {

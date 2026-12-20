@@ -35,6 +35,16 @@ impl View {
         self.inner.is_none() && self.side.is_none_or(|selected| selected == side)
     }
 
+    pub(crate) fn layer_name(self, inner_names: &[String]) -> Option<&str> {
+        if let Some(index) = self.inner {
+            return inner_names.get(index).map(String::as_str);
+        }
+        self.side.map(|side| match side {
+            Side::Top => "top",
+            Side::Bottom => "bottom",
+        })
+    }
+
     pub(crate) fn includes_layers(self, layers: LayerSet) -> bool {
         if let Some(index) = self.inner {
             return layers.includes(CopperLayer::Inner(index));

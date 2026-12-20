@@ -79,12 +79,20 @@ fn profile(
     Ok(true)
 }
 
-fn keepouts(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> Result<()> {
-    // Keep legacy rectangle-only SVG exports byte-identical.
-    if !board
+fn keepouts(
+    svg: &mut String,
+    board: &Board,
+    selected_layer: Option<&str>,
+    at: impl Fn(Point) -> [f64; 2],
+) -> Result<()> {
+    let visible = board
         .keepouts
-        .values()
-        .any(|keepout| !keepout.is_rectangle())
+        .iter()
+        .filter(|(_, keepout)| selected_layer.is_none_or(|layer| keepout.includes_layer(layer)));
+    // Legacy rectangle-only views did not draw a keepout overlay.
+    if !visible
+        .clone()
+        .any(|(_, keepout)| !keepout.is_rectangle() || keepout.layer_names().is_some())
     {
         return Ok(());
     }
@@ -96,7 +104,7 @@ fn keepouts(svg: &mut String, board: &Board, at: impl Fn(Point) -> [f64; 2]) -> 
         svg,
         r##"<g id="keepouts" fill="url(#keepout-hatch)" stroke="#956465" stroke-width="0.05">"##
     )?;
-    for (id, keepout) in &board.keepouts {
+    for (id, keepout) in visible {
         let mut d = String::new();
         for contour in keepout.contours() {
             contour_path(&mut d, &contour, &at)?;
@@ -192,15 +200,8 @@ pub(crate) fn save(
         side,
         inner,
     };
-    let face = if let Some(index) = inner {
-        board.inner_copper_layers[index].as_str()
-    } else {
-        match side {
-            Some(Side::Top) => "top",
-            Some(Side::Bottom) => "bottom",
-            None => "combined",
-        }
-    };
+    let selected_layer = view.layer_name(&board.inner_copper_layers);
+    let face = selected_layer.unwrap_or("combined");
     let [width, height] = frame.size().map(|v| mm(f64::from(v)));
     let background = preview::hex(preview::BOARD);
     let edge = preview::hex(preview::EDGE);
@@ -223,7 +224,7 @@ pub(crate) fn save(
             r#"<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#
         )?;
     }
-    keepouts(&mut svg, board, at)?;
+    keepouts(&mut svg, board, selected_layer, at)?;
     let items = geometry::items(board);
     let fills = crate::pour::FillSnapshot::evaluate(board, &items);
     let faces = [(Side::Bottom, "bottom"), (Side::Top, "top")]

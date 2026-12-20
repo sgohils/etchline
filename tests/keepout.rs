@@ -1255,3 +1255,38 @@ fn component_can_be_placed_on_the_face_outside_the_keepout() {
     .unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn previews_hide_keepouts_outside_the_selected_copper_layer() {
+    let dir = temporary("scoped-preview");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"set_copper_layers","inner":["signal","plane"]},
+        {"op":"keepout","id":"signal-ban","min":[5,5],"max":[15,15],"layers":["signal"],"restrictions":{"components":false}}
+    ]})).unwrap();
+    for (layer, expected) in [("signal", true), ("plane", false)] {
+        let svg = engine
+            .call("export", json!({"format":"svg","inner_layer":layer}))
+            .unwrap();
+        let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+        assert_eq!(svg.contains(r#"data-item="keepout/signal-ban""#), expected);
+
+        let png = engine
+            .call("export", json!({"format":"png","inner_layer":layer}))
+            .unwrap();
+        let bytes = fs::read(png["png"].as_str().unwrap()).unwrap();
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; decoder.output_buffer_size().unwrap()];
+        let frame = decoder.next_frame(&mut pixels).unwrap();
+        assert_eq!(
+            pixels[..frame.buffer_size()]
+                .chunks_exact(3)
+                .any(|pixel| pixel == [149, 100, 101]),
+            expected
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
