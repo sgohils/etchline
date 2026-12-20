@@ -360,6 +360,11 @@ impl Keepout {
         }
     }
 
+    pub fn includes_layer(&self, name: &str) -> bool {
+        self.layer_names()
+            .is_none_or(|names| names.iter().any(|layer| layer == name))
+    }
+
     fn validate_layers(
         layers: &[String],
         inner: &[String],

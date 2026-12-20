@@ -1030,3 +1030,29 @@ fn stack_changes_preserve_named_keepouts_and_reject_layer_removal() {
     );
     assert_eq!(sample, before);
 }
+
+#[test]
+fn track_keepouts_apply_only_on_selected_copper_layers() {
+    let sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1","R2.1"]},
+            {"op":"track","id":"top","net":"N","side":"top","from":[3,10],"to":[17,10],"width":0.2},
+            {"op":"inner_track","id":"signal","net":"N","layer":"signal","from":[3,10],"to":[17,10],"width":0.2},
+            {"op":"inner_track","id":"plane","net":"N","layer":"plane","from":[3,10],"to":[17,10],"width":0.2},
+            {"op":"keepout","id":"strip","min":[8,6],"max":[12,14],"layers":["top","signal"]}
+        ]"#,
+    );
+    let blocked: BTreeSet<_> = geometry::check(&sample)
+        .into_iter()
+        .filter(|issue| issue.code == "keepout" && issue.items[1] == "strip")
+        .map(|issue| issue.items[0].clone())
+        .collect();
+    assert_eq!(
+        blocked,
+        BTreeSet::from(["track/signal".to_owned(), "track/top".to_owned()])
+    );
+}

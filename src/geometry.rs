@@ -532,6 +532,31 @@ pub fn intersects_keepout_class(copper: &Copper, keepout: &Keepout, class: Keepo
     keepout.restrictions().restricts(class) && intersects_keepout(copper, keepout)
 }
 
+fn selected_keepout_layers<'a>(
+    layers: &'a [String],
+    inner: &'a [String],
+) -> impl Iterator<Item = CopperLayer> + 'a {
+    layers.iter().filter_map(|layer| match layer.as_str() {
+        "top" => Some(CopperLayer::Top),
+        "bottom" => Some(CopperLayer::Bottom),
+        _ => inner
+            .iter()
+            .position(|name| name == layer)
+            .map(CopperLayer::Inner),
+    })
+}
+
+pub(crate) fn intersects_keepout_on_layers(
+    copper: &Copper,
+    keepout: &Keepout,
+    class: KeepoutClass,
+    inner: &[String],
+) -> bool {
+    keepout.layer_names().is_none_or(|layers| {
+        selected_keepout_layers(layers, inner).any(|layer| copper.layers.includes(layer))
+    }) && intersects_keepout_class(copper, keepout, class)
+}
+
 fn intersects_rectangle_keepout(copper: &Copper, rect: Rect) -> bool {
     let [x1, y1] = rect.min;
     let [x2, y2] = rect.max;
@@ -819,8 +844,19 @@ pub(crate) fn check_snapshot(
         {
             add("board_edge", first.net, vec![first.id.clone()]);
         }
+        let keepout_class = item_keepout_class(first);
         for (name, keepout) in &board.keepouts {
-            if intersects_keepout_class(copper, keepout, item_keepout_class(first)) {
+            let blocked = if keepout_class == KeepoutClass::Track {
+                intersects_keepout_on_layers(
+                    copper,
+                    keepout,
+                    keepout_class,
+                    &board.inner_copper_layers,
+                )
+            } else {
+                intersects_keepout_class(copper, keepout, keepout_class)
+            };
+            if blocked {
                 add("keepout", first.net, vec![first.id.clone(), name.clone()]);
             }
         }
