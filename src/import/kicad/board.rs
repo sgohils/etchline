@@ -910,6 +910,7 @@ fn zone(
                 clearance_um,
                 minimum_width_um: None,
                 connection,
+                pad_overrides: BTreeMap::new(),
                 thermal_gap,
                 spoke_width,
                 thermal_spokes: None,

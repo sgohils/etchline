@@ -2049,3 +2049,28 @@ fn pad_relative_spokes_follow_rotation_and_preserve_legacy_diagonals() {
     assert!(follows(relative, 30.0));
     assert!(follows(diagonal, 45.0));
 }
+
+#[test]
+fn thermal_pour_can_exempt_a_single_pad_from_thermal_relief() {
+    let run = Run::new("pour-pad-policy");
+    let project = run.dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"footprint","id":"TAB","revision":1,"description":"Thermal relief tab","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":1.2}}},
+        {"op":"place","id":"A","part":"TAB","library_revision":1,"at":[8,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"TAB","library_revision":1,"at":[16,8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[22,14],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25,"pad_overrides":{"A.1":"solid"}}
+    ]})).unwrap();
+    let fill =
+        report(&engine.call("inspect", json!({"view":"pour"})).unwrap())["fills"]["ground"].clone();
+    assert_eq!(fill["connected_pads"], json!(["A.1", "B.1"]));
+    let spokes = fill["thermal_spoke_geometry"].as_array().unwrap();
+    assert_eq!(spokes.len(), 4, "{fill}");
+    assert!(spokes.iter().all(|spoke| spoke["pad"] == "B.1"));
+    let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
+    assert_eq!(saved["format"], 18);
+}

@@ -30,6 +30,7 @@ const CONNECTED_POUR_AREA_FORMAT: u32 = 14;
 const POUR_OPENING_FORMAT: u32 = 15;
 const MINIMUM_THERMAL_SPOKES_FORMAT: u32 = 16;
 const PAD_RELATIVE_THERMAL_FORMAT: u32 = 17;
+const PAD_POUR_OVERRIDE_FORMAT: u32 = 18;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -63,7 +64,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 16] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 17] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -159,6 +160,15 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 16] {
                 .iter()
                 .chain(board.pours.values())
                 .any(|pour| pour.thermal_spokes == Some(crate::pour::ThermalSpokes::PadRelative)),
+        ),
+        (
+            PAD_POUR_OVERRIDE_FORMAT,
+            "pour_pad_connection_overrides",
+            board
+                .pour
+                .iter()
+                .chain(board.pours.values())
+                .any(|pour| !pour.pad_overrides.is_empty()),
         ),
     ]
 }
@@ -472,6 +482,7 @@ impl Project {
                 | POUR_OPENING_FORMAT
                 | MINIMUM_THERMAL_SPOKES_FORMAT
                 | PAD_RELATIVE_THERMAL_FORMAT
+                | PAD_POUR_OVERRIDE_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -629,6 +640,20 @@ impl Project {
             })
         {
             return Err("pad-relative thermal spokes require Etchline project format 17".into());
+        }
+        if project.format < PAD_POUR_OVERRIDE_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .pour
+                    .iter()
+                    .chain(entry.board.pours.values())
+                    .any(|pour| !pour.pad_overrides.is_empty())
+            })
+        {
+            return Err(
+                "per-pad copper pour connections requires Etchline project format 18".into(),
+            );
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

@@ -65,6 +65,8 @@ pub struct Pour {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_width_um: Option<i32>,
     pub connection: Connection,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pad_overrides: BTreeMap<String, Connection>,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
     #[serde(default = "default_spokes", skip_serializing_if = "Option::is_none")]
@@ -87,6 +89,8 @@ pub struct PourEdit {
     clearance: Option<f64>,
     minimum_width: Option<f64>,
     connection: Connection,
+    #[serde(default)]
+    pad_overrides: BTreeMap<String, Connection>,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
     thermal_spokes: Option<ThermalSpokes>,
@@ -141,6 +145,18 @@ impl PourEdit {
         if let Some(id) = &self.id {
             crate::model::id(id)?;
         }
+        for endpoint in self.pad_overrides.keys() {
+            if !endpoint.split_once('.').is_some_and(|(reference, pad)| {
+                board
+                    .components
+                    .get(reference)
+                    .is_some_and(|component| component.pads.contains_key(pad))
+            }) {
+                return Err(
+                    format!("unknown placed pad {endpoint} in copper pour overrides").into(),
+                );
+            }
+        }
         let config = Pour {
             id: self.id,
             net: self.net,
@@ -153,6 +169,7 @@ impl PourEdit {
             clearance_um: self.clearance.map(size).transpose()?,
             minimum_width_um: self.minimum_width.map(size).transpose()?,
             connection: self.connection,
+            pad_overrides: self.pad_overrides,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
             thermal_spokes: self.thermal_spokes,
@@ -252,15 +269,23 @@ impl Pour {
             "source":if requested.is_some_and(|value| value > net_class) {"pour"} else {"rules"}})
     }
 
+    fn uses_thermal_relief(&self) -> bool {
+        self.connection == Connection::Thermal
+            || self
+                .pad_overrides
+                .values()
+                .any(|&connection| connection == Connection::Thermal)
+    }
+
     fn dimensions(&self, board: &Board) -> std::result::Result<Option<[i32; 2]>, &'static str> {
         match (
-            self.connection,
+            self.uses_thermal_relief(),
             self.thermal_gap,
             self.spoke_width,
             self.thermal_spokes,
         ) {
-            (Connection::Solid, None, None, None) => Ok(None),
-            (Connection::Thermal, Some(gap), Some(width), _) => {
+            (false, None, None, None) => Ok(None),
+            (true, Some(gap), Some(width), _) => {
                 let rules = board.net_rules(&self.net);
                 if gap < rules.clearance || width < rules.trace_width {
                     return Err(
@@ -1102,7 +1127,15 @@ fn compute(
         items
             .iter()
             .enumerate()
-            .filter(|(_, item)| pad_on_net(item, config_identity))
+            .filter(|(_, item)| {
+                pad_on_net(item, config_identity)
+                    && config
+                        .pad_overrides
+                        .get(&item.id)
+                        .copied()
+                        .unwrap_or(config.connection)
+                        == Connection::Thermal
+            })
             .filter_map(|(i, item)| {
                 let copper = item.copper_on_layer(config.layer)?.clone();
                 let obstacle = Obstacle::new(obstacle(copper.clone(), f64::from(gap)));
