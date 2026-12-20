@@ -1273,7 +1273,7 @@ fn previews_hide_keepouts_outside_the_selected_copper_layer() {
         assert_eq!(svg.contains(r#"data-item="keepout/signal-ban""#), expected);
 
         let png = engine
-            .call("export", json!({"format":"png","inner_layer":layer}))
+            .call("export", json!({"format":"preview","inner_layer":layer}))
             .unwrap();
         let bytes = fs::read(png["png"].as_str().unwrap()).unwrap();
         let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes))
@@ -1283,8 +1283,9 @@ fn previews_hide_keepouts_outside_the_selected_copper_layer() {
         let frame = decoder.next_frame(&mut pixels).unwrap();
         assert_eq!(
             pixels[..frame.buffer_size()]
-                .chunks_exact(3)
-                .any(|pixel| pixel == [149, 100, 101]),
+                .as_chunks::<3>()
+                .0
+                .contains(&[149, 100, 101]),
             expected
         );
     }
