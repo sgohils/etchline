@@ -490,8 +490,9 @@ impl super::Schematic {
             id(local_ref)?;
             id(reference)?;
             if !references.insert(reference)
-                || board.components.contains_key(reference)
-                || board.unplaced.contains_key(reference)
+                || ((board.components.contains_key(reference)
+                    || board.unplaced.contains_key(reference))
+                    && !self.projected_reference(reference))
             {
                 return Err(format!("conflicting template board reference {reference}").into());
             }
@@ -1012,4 +1013,133 @@ impl super::Schematic {
             .map(|(net, (_, class, _))| (net, class))
             .collect())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TemplateProjection {
+    references: BTreeSet<String>,
+    nets: BTreeMap<String, ProjectedTemplateNet>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectedTemplateNet {
+    name: String,
+    pads: BTreeSet<String>,
+}
+
+impl super::Schematic {
+    pub(super) fn projected_reference(&self, reference: &str) -> bool {
+        self.template_projection
+            .as_ref()
+            .is_some_and(|state| state.references.contains(reference))
+    }
+}
+
+pub(crate) fn project_templates(board: &mut Board) -> Result<()> {
+    use crate::model::PartRef;
+
+    if !board.schematic.has_template_instances() {
+        return Err("projecting templates requires a sheet instance".into());
+    }
+    let identities = board.schematic.expanded_template_symbols()?;
+    let pins = board.schematic.expanded_template_pins(board)?;
+    let classes = board.schematic.expanded_template_net_classes(board)?;
+    let mut candidate = board.clone();
+    let mut state = board
+        .schematic
+        .template_projection
+        .clone()
+        .unwrap_or_default();
+    for symbol in identities {
+        let reference = board
+            .schematic
+            .template_reference(&symbol.path, &symbol.local_ref)
+            .ok_or_else(|| {
+                format!(
+                    "missing board reference for {}/{}",
+                    symbol.path, symbol.local_ref
+                )
+            })?;
+        if let Some(component) = candidate.components.get(reference) {
+            if !state.references.contains(reference)
+                || component.part != symbol.part
+                || component.library_revision != symbol.library_revision
+            {
+                return Err(
+                    format!("materialized component {reference} has an incompatible part").into(),
+                );
+            }
+        } else {
+            candidate.unplaced.insert(
+                reference.to_owned(),
+                PartRef {
+                    part: symbol.part,
+                    library_revision: symbol.library_revision,
+                },
+            );
+        }
+        state.references.insert(reference.to_owned());
+    }
+    let mut desired = BTreeMap::<_, BTreeSet<_>>::new();
+    for pin in pins {
+        desired
+            .entry(pin.net)
+            .or_default()
+            .insert(format!("{}.{}", pin.reference, pin.pad));
+    }
+    let mut next = 1;
+    let mut names = candidate
+        .nets
+        .keys()
+        .cloned()
+        .chain(state.nets.values().map(|net| net.name.clone()))
+        .collect::<BTreeSet<_>>();
+    for (net, pads) in desired {
+        let projected = state.nets.entry(net.clone()).or_insert_with(|| {
+            let name = loop {
+                let name = format!("sheet-net-{next}");
+                next += 1;
+                if names.insert(name.clone()) {
+                    break name;
+                }
+            };
+            ProjectedTemplateNet {
+                name,
+                pads: BTreeSet::new(),
+            }
+        });
+        for pad in &pads {
+            candidate.require_endpoint(pad, crate::parts::get)?;
+            if candidate
+                .nets
+                .iter()
+                .any(|(name, endpoints)| *name != projected.name && endpoints.contains(pad))
+            {
+                return Err(
+                    format!("template pad {pad} already belongs to another board net").into(),
+                );
+            }
+        }
+        if projected.pads != pads {
+            candidate.mark_route_stale(&projected.name);
+        }
+        let saved = candidate.nets.entry(projected.name.clone()).or_default();
+        saved.retain(|pad| !projected.pads.contains(pad));
+        saved.extend(pads.iter().cloned());
+        projected.pads = pads;
+        if let Some(class) = classes.get(&net) {
+            if class == crate::rules::DEFAULT {
+                candidate.net_assignments.remove(&projected.name);
+            } else {
+                candidate
+                    .net_assignments
+                    .insert(projected.name.clone(), class.clone());
+            }
+        }
+    }
+    candidate.schematic.template_projection = Some(state);
+    *board = candidate;
+    Ok(())
 }

@@ -1347,6 +1347,7 @@ pub enum Edit {
     SetSheetTemplateBindings(crate::schematic::SetSheetTemplateBindings),
     SetSheetTemplatePins(crate::schematic::SetSheetTemplatePins),
     SetSheetTemplateNetClasses(crate::schematic::SetSheetTemplateNetClasses),
+    ProjectSheetTemplates,
     AddSchematicSheet {
         id: String,
         name: String,
@@ -1828,6 +1829,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSheetTemplateBindings(bindings) => bindings.put(board)?,
         Edit::SetSheetTemplatePins(pins) => pins.put(board)?,
         Edit::SetSheetTemplateNetClasses(rules) => rules.put(board)?,
+        Edit::ProjectSheetTemplates => crate::schematic::project_templates(board)?,
         Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
         Edit::RenameSchematicSheet { id, name } => {
             crate::schematic::rename_sheet(board, &id, name)?

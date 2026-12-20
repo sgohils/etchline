@@ -310,6 +310,7 @@ fn full_tools() -> Value {
         edit("set_sheet_template_net_classes",json!({
             "id":name,"rules":{"type":"array","items":object(json!({"net":name,"class":name}), &["net","class"])}
         }), &["id","rules"]),
+        edit("project_sheet_templates",json!({}), &[]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

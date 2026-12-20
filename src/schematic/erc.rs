@@ -26,6 +26,9 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     let mut power_inputs = BTreeMap::<String, Vec<String>>::new();
     let mut pins = BTreeMap::new();
     for symbol in &sheet.symbols {
+        if sheet.data.projected_reference(symbol.reference) {
+            continue;
+        }
         let mut mappings = BTreeMap::<_, usize>::new();
         for pad in symbol
             .definition

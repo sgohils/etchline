@@ -37,6 +37,7 @@ const PAIR_TERMINALS_FORMAT: u32 = 21;
 const SHEET_TEMPLATE_FORMAT: u32 = 22;
 const TEMPLATE_INSTANCE_FORMAT: u32 = 23;
 const TEMPLATE_REFERENCE_FORMAT: u32 = 24;
+const TEMPLATE_PROJECTION_FORMAT: u32 = 25;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -70,7 +71,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 23] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 24] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -215,6 +216,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 23] {
             TEMPLATE_REFERENCE_FORMAT,
             "schematic_template_references",
             board.schematic.has_template_references(),
+        ),
+        (
+            TEMPLATE_PROJECTION_FORMAT,
+            "schematic_template_projection",
+            board.schematic.has_template_projection(),
         ),
     ]
 }
@@ -534,6 +540,7 @@ impl Project {
                 | SHEET_TEMPLATE_FORMAT
                 | TEMPLATE_INSTANCE_FORMAT
                 | TEMPLATE_REFERENCE_FORMAT
+                | TEMPLATE_PROJECTION_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -764,6 +771,14 @@ impl Project {
                 .any(|entry| entry.board.schematic.has_template_references())
         {
             return Err("template references require Etchline project format 24".into());
+        }
+        if project.format < TEMPLATE_PROJECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_template_projection())
+        {
+            return Err("projected templates require Etchline project format 25".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

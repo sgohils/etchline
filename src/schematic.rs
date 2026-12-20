@@ -3,7 +3,9 @@ mod svg;
 mod symbols;
 mod templates;
 
-pub(crate) use templates::{ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle};
+pub(crate) use templates::{
+    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, project_templates,
+};
 pub use templates::{
     DefineSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, SetSheetTemplateBindings,
     SetSheetTemplateChildren, SetSheetTemplateNetClasses, SetSheetTemplateNets,
@@ -43,6 +45,8 @@ pub struct Schematic {
     template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    template_projection: Option<templates::TemplateProjection>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -264,6 +268,10 @@ impl Schematic {
 
     pub(crate) fn has_templates(&self) -> bool {
         !self.templates.is_empty()
+    }
+
+    pub(crate) fn has_template_projection(&self) -> bool {
+        self.template_projection.is_some()
     }
 
     pub(crate) fn has_template_references(&self) -> bool {

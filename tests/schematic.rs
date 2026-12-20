@@ -2300,3 +2300,63 @@ fn expanded_erc_attributes_the_open_input_to_the_unwired_sibling() {
             .all(|issue| issue["endpoint"] != "root/U/wired/U1.26")
     );
 }
+
+fn two_template_terminals() -> Value {
+    json!([
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"define_sheet_template","id":"source","name":"Source"},
+        {"op":"set_sheet_template_nets","id":"source","nets":["POWER"]},
+        {"op":"set_sheet_template_symbols","id":"source","symbols":[
+            {"local_ref":"J1","part":"POWER-2","library_revision":1},
+            {"local_ref":"J2","part":"POWER-2","library_revision":1}
+        ]},
+        {"op":"set_sheet_template_pins","id":"source","connections":[
+            {"pin":"J1.POS","net":"POWER"},{"pin":"J2.POS","net":"POWER"}
+        ]},
+        {"op":"instantiate_sheet_template","path":"root/U","template":"source"},
+        {"op":"project_sheet_templates"}
+    ])
+}
+
+#[test]
+fn projected_template_pads_participate_in_board_ratsnest_and_pour_connectivity() {
+    let run = Run::new("template-copper", false);
+    let project = run.root.join("projected.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"}
+        ]),
+    );
+    let open = engine
+        .call("inspect", json!({"view":"ratsnest","net":"sheet-net-1"}))
+        .unwrap();
+    assert_eq!(open["connections"], 1);
+    apply(
+        &engine,
+        2,
+        json!([
+            {"op":"copper_pour","net":"sheet-net-1","layer":"top","min":[0,0],"max":[24,16],"connection":"solid"}
+        ]),
+    );
+    let connected = engine
+        .call("inspect", json!({"view":"ratsnest","net":"sheet-net-1"}))
+        .unwrap();
+    assert_eq!(connected["connections"], 0);
+    etchline::project::with_project(&project, false, |history| {
+        let board = history.board(3)?;
+        assert_eq!(
+            board.nets["sheet-net-1"],
+            std::collections::BTreeSet::from(["J1.POS".to_owned(), "J2.POS".to_owned()])
+        );
+        let fill = etchline::pour::fill(board).unwrap();
+        assert!(fill.connected_pads.contains("J1.POS"));
+        assert!(fill.connected_pads.contains("J2.POS"));
+        Ok(())
+    })
+    .unwrap();
+}
