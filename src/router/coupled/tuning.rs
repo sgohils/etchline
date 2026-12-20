@@ -243,6 +243,62 @@ pub fn pair_trombone_candidate(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RankedTuning {
+    pub candidate: TromboneCandidate,
+    pub residual_skew_um: i64,
+}
+
+fn pair_lengths(board: &Board, pair: &DifferentialPair) -> [f64; 2] {
+    let lengths = crate::route_edit::centerline_lengths(board);
+    pair.nets.each_ref().map(|net| {
+        board
+            .resolved_net_group(net)
+            .iter()
+            .filter_map(|alias| lengths.get(alias.as_str()))
+            .sum()
+    })
+}
+
+pub fn rank_pair_tunings(
+    board: &Board,
+    pair: &DifferentialPair,
+    candidates: Vec<TromboneCandidate>,
+) -> Result<Vec<RankedTuning>> {
+    let original = pair_lengths(board, pair);
+    let mut results = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        let mut tuned = original;
+        let length = tuned
+            .get_mut(candidate.window.leg)
+            .ok_or("invalid tuning candidate polarity")?;
+        *length += candidate.added_length_um as f64;
+        results.push(RankedTuning {
+            residual_skew_um: (tuned[0] - tuned[1]).abs().round() as i64,
+            candidate,
+        });
+    }
+    results.sort_by(|a, b| {
+        let x = &a.candidate;
+        let y = &b.candidate;
+        (
+            a.residual_skew_um,
+            x.added_length_um,
+            &x.window.track,
+            &x.window.mate,
+            x.path_um,
+        )
+            .cmp(&(
+                b.residual_skew_um,
+                y.added_length_um,
+                &y.window.track,
+                &y.window.mate,
+                y.path_um,
+            ))
+    });
+    Ok(results)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,5 +399,22 @@ mod tests {
         let windows = pair_tuning_windows(&board, pair).unwrap();
         let error = pair_trombone_candidate(&board, pair, &windows[0], 600).unwrap_err();
         assert!(error.to_string().contains("self-clearance"), "{error}");
+    }
+
+    #[test]
+    fn equal_skew_improvement_uses_stable_copper_identity_order() {
+        let mut board = two_parallel_tracks();
+        board.tracks.get_mut("n").unwrap().b[0] += 1000;
+        let pair = &board.differential_pairs["BUS"];
+        let window = pair_tuning_windows(&board, pair).unwrap().remove(0);
+        let best = pair_trombone_candidate(&board, pair, &window, 500).unwrap();
+        let mut another = best.clone();
+        another.window.mate = "other".into();
+        let poor = pair_trombone_candidate(&board, pair, &window, 200).unwrap();
+        let ranked = rank_pair_tunings(&board, pair, vec![poor, another, best.clone()]).unwrap();
+        assert_eq!(ranked[0].candidate, best);
+        assert_eq!(ranked[0].residual_skew_um, 0);
+        assert_eq!(ranked[1].residual_skew_um, 0);
+        assert_eq!(ranked[2].residual_skew_um, 600);
     }
 }
