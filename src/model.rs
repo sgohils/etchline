@@ -360,7 +360,11 @@ impl Keepout {
         }
     }
 
-    fn validate_layers(layers: &[String], inner: &[String]) -> Result<()> {
+    fn validate_layers(
+        layers: &[String],
+        inner: &[String],
+        restrictions: &KeepoutRestrictions,
+    ) -> Result<()> {
         if layers.is_empty() {
             return Err("keepout layers must be nonempty".into());
         }
@@ -368,6 +372,13 @@ impl Keepout {
             if !matches!(layer.as_str(), "top" | "bottom") && !inner.contains(layer) {
                 return Err(format!("unknown keepout copper layer {layer}").into());
             }
+        }
+        if restrictions.restricts(KeepoutClass::Component)
+            && !layers
+                .iter()
+                .any(|layer| matches!(layer.as_str(), "top" | "bottom"))
+        {
+            return Err("component keepout layers must include top or bottom".into());
         }
         Ok(())
     }
@@ -945,7 +956,7 @@ impl Board {
     pub(crate) fn check_keepout_layers(&self, inner: &[String]) -> Result<()> {
         for (id, keepout) in &self.keepouts {
             if let Some(layers) = keepout.layer_names() {
-                Keepout::validate_layers(layers, inner)
+                Keepout::validate_layers(layers, inner, keepout.restrictions())
                     .map_err(|error| format!("keepout/{id}: {error}"))?;
             }
         }
@@ -1908,7 +1919,7 @@ pub(crate) fn edit_with_report(
             layers,
         } => {
             if let Some(layers) = &layers {
-                Keepout::validate_layers(layers, &board.inner_copper_layers)?;
+                Keepout::validate_layers(layers, &board.inner_copper_layers, &restrictions)?;
             }
             let is_global_default = restrictions.is_default() && layers.is_none();
             let keepout = match (min, max, polygon) {

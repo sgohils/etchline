@@ -956,3 +956,48 @@ fn keepout_layer_selections_serialize_in_canonical_order() {
     let reopened: Board = serde_json::from_value(unordered).unwrap();
     assert_eq!(serde_json::to_value(reopened).unwrap(), first_saved);
 }
+
+#[test]
+fn component_keepouts_require_at_least_one_outer_layer() {
+    let dir = temporary("component-layers");
+    let path = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(path.clone(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"set_copper_layers","inner":["signal"]}
+            ]}),
+        )
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    for restrictions in [json!({}), json!({"components":true})] {
+        let error = engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"keepout","id":"faces","min":[1,1],"max":[3,3],"layers":["bottom"]},
+                    {"op":"keepout","id":"signal","min":[5,5],"max":[7,7],"layers":["signal"],"restrictions":restrictions}
+                ]}),
+            )
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("component keepout layers must include top or bottom"),
+            "{error}"
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"keepout","id":"faces","min":[1,1],"max":[3,3],"layers":["bottom"]},
+                {"op":"keepout","id":"signal","min":[5,5],"max":[7,7],"layers":["signal"],"restrictions":{"components":false}}
+            ]}),
+        )
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
