@@ -1,4 +1,4 @@
-use super::{Budget, DIRECTIONS, Space, ViaTransitions, items, pad_access};
+use super::{Budget, DIRECTIONS, STEP, Space, ViaTransitions, items, pad_access};
 use crate::geometry::CopperLayer;
 use crate::model::{Board, LIMIT, Point, Result};
 use crate::pairs::{DifferentialPair, PairEnd};
@@ -267,6 +267,121 @@ pub fn check_pair_turn(
         .map(|()| path))
 }
 
+const CONTACT_PAIRS_PER_LAYER: usize = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PairStation {
+    pub layer: CopperLayer,
+    pub points_um: [Point; 2],
+    pub heading: Point,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairBreakout {
+    pub station: PairStation,
+    pub contacts_um: [Point; 2],
+    pub lengths_um: [i32; 2],
+}
+
+fn station_offset(heading: Point, order: i32, clearance: f64) -> Point {
+    let [x, y] = heading;
+    let normal = [-y, x];
+    let units = (clearance / f64::from(x * x + y * y).sqrt()).ceil() as i32;
+    normal.map(|axis| axis * units * order)
+}
+
+fn native_points(points: [Point; 2]) -> bool {
+    points
+        .into_iter()
+        .flatten()
+        .all(|coordinate| (-LIMIT..=LIMIT).contains(&coordinate))
+}
+
+impl CoupledSpace<'_> {
+    fn breakouts(
+        &self,
+        accesses: &[PairPadAccess],
+        direction: i32,
+        max_length_um: i32,
+    ) -> Vec<PairBreakout> {
+        let mut candidates = Vec::new();
+        for access in accesses {
+            for contact in rank_pair_accesses(std::slice::from_ref(access), CONTACT_PAIRS_PER_LAYER)
+            {
+                let [p, n] = contact.contacts_um;
+                for heading in DIRECTIONS {
+                    let order = lane_order(heading, contact.contacts_um);
+                    if order == 0 {
+                        continue;
+                    }
+                    let offset = station_offset(heading, order, self.min_clearance_um);
+                    let origin: Point = std::array::from_fn(|axis| {
+                        (p[axis] + n[axis] - offset[axis]).div_euclid(2)
+                    });
+                    let grid = origin.map(|axis| (axis + STEP / 2).div_euclid(STEP) * STEP);
+                    for base in [origin, grid] {
+                        for step in [0, STEP, 2 * STEP] {
+                            let positive = std::array::from_fn(|axis| {
+                                base[axis] + step * direction * heading[axis]
+                            });
+                            let negative =
+                                std::array::from_fn(|axis| positive[axis] + offset[axis]);
+                            let points_um = [positive, negative];
+                            let lengths_um = std::array::from_fn(|leg| {
+                                let [x, y] = std::array::from_fn(|axis| {
+                                    f64::from(points_um[leg][axis] - contact.contacts_um[leg][axis])
+                                });
+                                x.hypot(y).ceil() as i32
+                            });
+                            if lengths_um.iter().any(|&length| length > max_length_um)
+                                || !native_points(points_um)
+                                || self
+                                    .legal_paths(access.layer, [&[p, positive], &[n, negative]])
+                                    .is_err()
+                            {
+                                continue;
+                            }
+                            candidates.push(PairBreakout {
+                                station: PairStation {
+                                    layer: access.layer,
+                                    points_um,
+                                    heading,
+                                },
+                                contacts_um: contact.contacts_um,
+                                lengths_um,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        candidates.sort_unstable_by_key(|entry| {
+            (
+                entry.lengths_um[0].max(entry.lengths_um[1]),
+                i64::from(entry.lengths_um[0]) + i64::from(entry.lengths_um[1]),
+                entry.station,
+                entry.contacts_um,
+            )
+        });
+        candidates.dedup();
+        candidates
+    }
+}
+
+pub fn pair_breakouts(board: &Board, pair: &DifferentialPair) -> Result<[Vec<PairBreakout>; 2]> {
+    let [start, goal] = pair_pad_accesses(board, pair)?;
+    let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    let space = CoupledSpace::new(board, pair, &budgets, &transitions)?;
+    Ok([
+        space.breakouts(&start, 1, pair.max_breakout_um()),
+        space.breakouts(&goal, -1, pair.max_breakout_um()),
+    ])
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -530,6 +645,35 @@ mod tests {
                 [&[[7000, 7000], [9000, 9000]], &[[7000, 9000], [9000, 7000]]]
             ),
             Err(PairMoveBlock::PolarityInversion)
+        );
+    }
+
+    #[test]
+    fn breakout_limit_covers_the_two_jogs_and_not_the_pad_separation() {
+        let board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let [starts, goals] = pair_breakouts(&board, pair).unwrap();
+        for end in [starts, goals] {
+            let east = end
+                .iter()
+                .find(|candidate| candidate.station.heading == [1, 0])
+                .unwrap();
+            assert_eq!(east.lengths_um, [250, 250]);
+            assert!(
+                end.iter()
+                    .flat_map(|candidate| candidate.lengths_um)
+                    .all(|length| length <= 500)
+            );
+        }
+        let restricted = DifferentialPair {
+            max_breakout_um: Some(249),
+            ..pair.clone()
+        };
+        assert!(
+            pair_breakouts(&board, &restricted)
+                .unwrap()
+                .into_iter()
+                .all(|end| end.is_empty())
         );
     }
 }
