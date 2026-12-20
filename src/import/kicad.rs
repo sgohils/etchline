@@ -121,6 +121,14 @@ fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     }
 }
 
+fn roundrect_radius(node: &Expr, diameter: i32) -> Result<i32> {
+    let ratio = number(field(node, "roundrect_rratio")?, 1)?;
+    if !(0.0..=0.5).contains(&ratio) {
+        return Err("KiCad rounded rectangle corner ratio must be between 0 and 0.5".into());
+    }
+    Ok(((f64::from(diameter) * ratio).round() as i32).min(diameter / 2))
+}
+
 fn pad_stack(
     stack: &Expr,
     center: crate::model::Point,
@@ -170,21 +178,27 @@ fn pad_stack(
             }
             _ => return Err(format!("unsupported grouped padstack layer {name}").into()),
         };
-        if values[2..]
-            .iter()
-            .any(|field| !matches!(field.tag(), Some("shape" | "size")))
-        {
+        let shape_name = atom(field(entry, "shape")?, 1)?;
+        if values[2..].iter().any(|field| match field.tag() {
+            Some("shape" | "size") => false,
+            Some("roundrect_rratio") if shape_name == "roundrect" => false,
+            _ => true,
+        }) {
             return Err(format!("unsupported padstack layer geometry on {name}").into());
         }
         let [w, h] = xy(field(entry, "size")?)?;
         let [w, h] = [size(w)?, size(h)?];
         let diameter = w.min(h);
-        let shape = match atom(field(entry, "shape")?, 1)? {
+        let shape = match shape_name {
             "circle" if w == h => None,
             "oval" => None,
-            "rect" => Some(crate::land::Land {
+            "rect" | "roundrect" => Some(crate::land::Land {
                 size: [w, h],
-                corner_radius: 0,
+                corner_radius: if shape_name == "roundrect" {
+                    roundrect_radius(entry, diameter)?
+                } else {
+                    0
+                },
                 rotation_mdeg: rotation,
                 trapezoid_delta: None,
                 polygon: None,
@@ -332,13 +346,7 @@ fn pad(
         "oval" => None,
         "rect" | "roundrect" | "trapezoid" => {
             let corner_radius = if shape == "roundrect" {
-                let ratio = number(field(node, "roundrect_rratio")?, 1)?;
-                if !(0.0..=0.5).contains(&ratio) {
-                    return Err(
-                        "KiCad rounded rectangle corner ratio must be between 0 and 0.5".into(),
-                    );
-                }
-                ((f64::from(diameter) * ratio).round() as i32).min(diameter / 2)
+                roundrect_radius(node, diameter)?
             } else {
                 0
             };
