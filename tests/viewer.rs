@@ -550,3 +550,42 @@ fn instance_erc_navigation_marks_the_exact_repeated_symbol_pin() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn a_removed_instance_leaves_the_remaining_sibling_navigable() {
+    let work = Workspace::new();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("missing"), None);
+    client.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"cell"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"cell"}
+        ]}),
+    );
+    client.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"delete_sheet_template_instance","path":"root/U1"}
+        ]}),
+    );
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let get = |path: &str| {
+        request(
+            url,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+                url.trim_start_matches("http://")
+            ),
+        )
+    };
+    let page = get("/?sheet=root/U1");
+    assert!(page.contains("id=\"missing-instance\" role=\"status\""));
+    assert!(page.contains("address = address.slice(0,address.lastIndexOf"));
+    assert!(get("/schematic.svg?sheet=root/U1&revision=2").starts_with("HTTP/1.1 404"));
+    assert!(get("/schematic.svg?sheet=root/U10&revision=2").starts_with("HTTP/1.1 200"));
+    assert!(get("/hierarchy.json?revision=2").contains("\"children\":[\"root/U10\"]"));
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}

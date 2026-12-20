@@ -33,6 +33,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
   <nav id="hierarchy" aria-label="Schematic hierarchy" hidden>
     <ol id="breadcrumbs"></ol>
     <ul id="child-sheets" aria-label="Child sheets"></ul>
+    <p id="missing-instance" role="status" hidden></p>
   </nav>
   <details id="erc-navigation" hidden>
     <summary>Electrical rule findings</summary>
@@ -69,6 +70,7 @@ const viewport = document.getElementById("viewport");
 const viewportTools = document.getElementById("viewport-tools");
 const crumbs = document.getElementById("breadcrumbs");
 const children = document.getElementById("child-sheets");
+const missingInstance = document.getElementById("missing-instance");
 const sheetAddress = /^(?:[A-Za-z0-9_-]{1,64}|root(?:\/[A-Za-z0-9_-]{1,64}){1,16})$/;
 let mode = "copper";
 let head = null;
@@ -349,14 +351,21 @@ async function showHierarchy(path, revision) {
     }
     if (path !== sheet.value || revision !== head || mode !== "schematic") return;
     const targets = cachedHierarchy.targets;
-    const current = targets[path];
-    hierarchy.hidden = !current || (!current.parent && !current.children.length);
+    let address = path;
+    const missing = path.startsWith("root/") && !targets[path];
+    while (missing && !targets[address] && address.includes("/")) {
+      address = address.slice(0,address.lastIndexOf("/"));
+    }
+    const current = targets[address];
+    hierarchy.hidden = !current || (!missing && !current.parent && !current.children.length);
+    missingInstance.hidden = !missing;
+    missingInstance.textContent = missing ? "Sheet " + path + " is unavailable at revision " + revision + "." : "";
     crumbs.replaceChildren();
     children.replaceChildren();
     if (!current) return;
     const ancestry = [];
-    for (let address = path; address; address = targets[address].parent) ancestry.unshift(address);
-    for (const address of ancestry) crumbs.append(itemFor(address, targets[address], address === path));
+    for (let cursor = address; cursor; cursor = targets[cursor].parent) ancestry.unshift(cursor);
+    for (const ancestor of ancestry) crumbs.append(itemFor(ancestor, targets[ancestor], ancestor === path));
     for (const child of current.children) children.append(itemFor(child, targets[child]));
   } catch {
     hierarchy.hidden = true;
