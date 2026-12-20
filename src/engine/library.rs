@@ -1,5 +1,5 @@
 use super::{Engine, file_and_lock, overlaps, resolve_destination, resolve_suffix};
-use crate::library::{Catalog, Key, Metadata, Part, UpgradePreview};
+use crate::library::{Catalog, Key, Metadata, Part, PinMapping, UpgradePreview};
 use crate::model::{Board, Result};
 use crate::project::read_snapshot;
 use serde::Deserialize;
@@ -29,6 +29,7 @@ pub(super) enum Request {
         reference: String,
         target: Key,
         catalog: Option<usize>,
+        pin_map: Option<Vec<PinMapping>>,
     },
     Compare {
         catalog: usize,
@@ -118,12 +119,13 @@ impl Engine {
                 reference,
                 target,
                 catalog,
+                pin_map,
             } => {
                 let project = read_snapshot(&self.project)?;
                 let revision = revision.unwrap_or(project.head());
                 let board = project.board(revision)?;
                 let after = self.upgrade_target(board, &target, catalog)?;
-                let preview = UpgradePreview::new(board, &reference, &after)?;
+                let preview = UpgradePreview::new(board, &reference, &after, pin_map.as_deref())?;
                 Ok(json!({"revision":revision,"upgrade":preview}))
             }
             Request::Compare { catalog, from, to } => {

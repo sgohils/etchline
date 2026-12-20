@@ -1257,3 +1257,53 @@ fn part_upgrade_preview_reports_displaced_pads_and_locked_tracks_without_writing
     );
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+#[test]
+fn pin_migration_preview_requires_a_complete_one_to_one_explicit_map() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    edits.push(uart_symbol());
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    let symbol = edits.last_mut().unwrap();
+    symbol["pins"][0]["pad"] = json!("RX");
+    symbol["pins"][1]["pad"] = json!("TX");
+    uart_revision(&root, &catalog, 2, edits, None);
+    let design = engine(&root.path("design.etch"), &[&catalog]);
+    design
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"use_part","part":PART,"library_revision":1},
+                {"op":"add_component","id":"J2","part":PART,"library_revision":1}
+            ]}),
+        )
+        .unwrap();
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let mut request = json!({"action":"preview_upgrade","reference":"J2","target":target});
+    assert_eq!(
+        design.call("library", request.clone()).unwrap()["upgrade"]["pin_map_required"],
+        true
+    );
+    request["pin_map"] =
+        json!([{"from":"TX","to":"TX"},{"from":"RX","to":"TX"},{"from":"GND","to":"GND"}]);
+    assert!(
+        design
+            .call("library", request.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("multiple source")
+    );
+    request["pin_map"][1]["to"] = json!("RX");
+    let upgrade = design.call("library", request.clone()).unwrap()["upgrade"].clone();
+    assert_eq!(upgrade["pad_map"], json!({"TX":"RX","RX":"TX","GND":"GND"}));
+    request["pin_map"].as_array_mut().unwrap().pop();
+    assert!(
+        design
+            .call("library", request)
+            .unwrap_err()
+            .to_string()
+            .contains("missing explicit migration")
+    );
+}

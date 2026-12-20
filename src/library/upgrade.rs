@@ -1,7 +1,7 @@
 use super::Key;
 use crate::model::{Board, Result};
-use serde::Serialize;
-use std::collections::BTreeMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Consumer {
@@ -79,6 +79,8 @@ pub struct UpgradePreview {
     pub state: ConsumerState,
     pub component_locked: bool,
     pub comparison: super::RevisionComparison,
+    pub pin_map_required: bool,
+    pub pad_map: Option<BTreeMap<String, String>>,
     pub pad_movements: Vec<PadMovement>,
 }
 
@@ -136,7 +138,12 @@ fn source_part<'a>(board: &'a Board, reference: &str) -> Result<(&'a super::Part
 }
 
 impl UpgradePreview {
-    pub(crate) fn new(board: &Board, reference: &str, target: &super::Part) -> Result<Self> {
+    pub(crate) fn new(
+        board: &Board,
+        reference: &str,
+        target: &super::Part,
+        pin_map: Option<&[PinMapping]>,
+    ) -> Result<Self> {
         let (source, state) = source_part(board, reference)?;
         if source.key.namespace != target.key.namespace || source.key.part != target.key.part {
             return Err(format!(
@@ -146,12 +153,24 @@ impl UpgradePreview {
             .into());
         }
         let comparison = super::RevisionComparison::between(source, target);
+        let pin_map_required =
+            comparison.compatibility == super::Compatibility::PinMigrationRequired;
+        let pad_map = pin_map
+            .map(|mapping| validated_pad_map(board, reference, source, target, mapping))
+            .transpose()?;
         let mut pad_movements = Vec::new();
         if let Some(component) = board.components.get(reference) {
             let transform = crate::model::ComponentTransform::from_component(component);
             let items = crate::geometry::items(board);
             let mut affected = std::collections::BTreeSet::new();
             affected.extend(comparison.pads.iter().map(|pad| pad.name.as_str()));
+            affected.extend(
+                pad_map
+                    .iter()
+                    .flat_map(|items| items.iter())
+                    .filter(|(old, new)| old != new)
+                    .map(|(old, _)| old.as_str()),
+            );
             affected.extend(
                 comparison
                     .pins
@@ -198,7 +217,84 @@ impl UpgradePreview {
             state,
             component_locked: board.locked_components.contains(reference),
             comparison,
+            pin_map_required,
+            pad_map,
             pad_movements,
         })
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PinMapping {
+    pub from: String,
+    pub to: Option<String>,
+}
+
+fn validated_pad_map(
+    board: &Board,
+    reference: &str,
+    source: &super::Part,
+    target: &super::Part,
+    entries: &[PinMapping],
+) -> Result<BTreeMap<String, String>> {
+    let mut mapped_sources = BTreeSet::new();
+    let mut mapped_targets = BTreeSet::new();
+    let mut pads = BTreeMap::new();
+    for entry in entries {
+        let old = source
+            .symbol
+            .pins
+            .iter()
+            .find(|pin| pin.number == entry.from)
+            .ok_or_else(|| format!("unknown source pin {}", entry.from))?;
+        if !mapped_sources.insert(entry.from.as_str()) {
+            return Err(format!("source pin {} is mapped twice", entry.from).into());
+        }
+        let new = entry
+            .to
+            .as_ref()
+            .map(|number| {
+                if !mapped_targets.insert(number) {
+                    return Err(format!("multiple source pins map to target pin {number}").into());
+                }
+                let pin = target
+                    .symbol
+                    .pins
+                    .iter()
+                    .find(|pin| pin.number == *number)
+                    .ok_or_else(|| format!("unknown target pin {number}"))?;
+                if old.kind != pin.kind || old.required != pin.required {
+                    return Err(format!(
+                        "pin {} and target pin {number} have different electrical roles",
+                        old.number
+                    )
+                    .into());
+                }
+                Ok::<_, Box<dyn std::error::Error>>(pin)
+            })
+            .transpose()?;
+        if let Some(old_pad) = &old.pad {
+            if let Some(new_pad) = new.and_then(|pin| pin.pad.as_ref()) {
+                if pads.insert(old_pad.clone(), new_pad.clone()).is_some() {
+                    return Err(format!("ambiguous migration for source pad {old_pad}").into());
+                }
+            } else {
+                let endpoint = format!("{reference}.{old_pad}");
+                if board
+                    .nets
+                    .values()
+                    .any(|members| members.contains(&endpoint))
+                {
+                    return Err(format!("cannot drop connected pad {endpoint}").into());
+                }
+            }
+        }
+    }
+    for pin in &source.symbol.pins {
+        if !mapped_sources.contains(pin.number.as_str()) {
+            return Err(format!("missing explicit migration for source pin {}", pin.number).into());
+        }
+    }
+    Ok(pads)
 }
