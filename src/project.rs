@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod ancestry;
 pub(crate) mod backup;
+pub(crate) mod recovery;
 
 pub(crate) use ancestry::audit_reader;
 

@@ -201,6 +201,7 @@ enum Transaction {
     PrunePreview,
     Compact,
     Backup,
+    Pending,
     VerifyBackup { path: PathBuf },
     RestoreBackup { path: PathBuf },
     Checkpoint { revision: u64, name: String },
@@ -674,6 +675,9 @@ impl Engine {
                     )?;
                     return Ok(json!({"revision": revision, "native": self.project}));
                 }
+                if matches!(transaction, Transaction::Pending) {
+                    return crate::project::recovery::pending_report(&self.project);
+                }
                 with_project(
                     &self.project,
                     !matches!(
@@ -749,7 +753,7 @@ impl Engine {
                             | Transaction::RestoreBackup { .. } => {
                                 unreachable!("backup verification reads the bundle directly")
                             }
-                            Transaction::Audit => {
+                            Transaction::Audit | Transaction::Pending => {
                                 unreachable!("audit reads the saved file directly")
                             }
                             Transaction::Checkpoint { revision, name } => {
