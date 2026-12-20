@@ -131,6 +131,18 @@ impl Frontier {
     }
 }
 
+#[derive(Clone, serde::Serialize)]
+struct TerminalAccess {
+    object: String,
+    at_um: Point,
+    layer: String,
+}
+
+#[derive(Clone, serde::Serialize)]
+struct ChosenPath {
+    terminals: [TerminalAccess; 2],
+}
+
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
@@ -138,6 +150,7 @@ struct Budget {
     rejections: Cell<RejectionCounts>,
     per_net_rejections: RefCell<BTreeMap<String, RejectionCounts>>,
     frontiers: RefCell<BTreeMap<String, Frontier>>,
+    chosen_paths: RefCell<BTreeMap<String, Vec<ChosenPath>>>,
     recovery: bool,
     dense: bool,
 }
@@ -151,6 +164,7 @@ impl Budget {
             rejections: Cell::new([0; REJECTION_NAMES.len()]),
             per_net_rejections: RefCell::new(BTreeMap::new()),
             frontiers: RefCell::new(BTreeMap::new()),
+            chosen_paths: RefCell::new(BTreeMap::new()),
             recovery: total != usize::MAX,
             dense,
         }
@@ -750,6 +764,7 @@ fn route_net(
                 if pads.contains(&item.id) {
                     Some((
                         connectivity.root(i),
+                        item.id.clone(),
                         pad_access(
                             board.pad(&item.id).expect("assigned pad exists"),
                             item,
@@ -764,7 +779,7 @@ fn route_net(
             .collect();
         if rerouting {
             let pad_roots: std::collections::BTreeSet<_> =
-                endpoints.iter().map(|(root, _)| *root).collect();
+                endpoints.iter().map(|(root, _, _)| *root).collect();
             for (i, item) in copper.iter().enumerate() {
                 let root = connectivity.root(i);
                 if item.net_identity == identity
@@ -774,6 +789,7 @@ fn route_net(
                 {
                     endpoints.push((
                         root,
+                        item.id.clone(),
                         access(
                             &Pad {
                                 a: item.copper.a,
@@ -796,20 +812,20 @@ fn route_net(
                 }
             }
         }
-        let roots: BTreeSet<_> = endpoints.iter().map(|(root, _)| *root).collect();
-        endpoints.retain(|(_, pads)| !pads.is_empty());
+        let roots: BTreeSet<_> = endpoints.iter().map(|(root, _, _)| *root).collect();
+        endpoints.retain(|(_, _, pads)| !pads.is_empty());
         if roots.len()
             != endpoints
                 .iter()
-                .map(|(root, _)| *root)
+                .map(|(root, _, _)| *root)
                 .collect::<BTreeSet<_>>()
                 .len()
         {
             return Some("pad_access_blocked");
         }
         let mut pairs = Vec::new();
-        for (i, (root, a)) in endpoints.iter().enumerate() {
-            for (j, (other, b)) in endpoints[..i].iter().enumerate() {
+        for (i, (root, _, a)) in endpoints.iter().enumerate() {
+            for (j, (other, _, b)) in endpoints[..i].iter().enumerate() {
                 if root != other {
                     pairs.push((distance(a[0].0, b[0].0), i, j));
                 }
@@ -907,7 +923,7 @@ fn route_net(
             };
             for (index, &pair) in pairs.iter().take(count).enumerate() {
                 let (_, i, j) = if search { searched[index] } else { pair };
-                let (starts, ends) = (&endpoints[i].1, &endpoints[j].1);
+                let (starts, ends) = (&endpoints[i].2, &endpoints[j].2);
                 let attempt = if let Some(p) = waypoint {
                     follow_waypoint(&space, starts, ends, p, search)
                 } else if search {
@@ -919,7 +935,10 @@ fn route_net(
                     Ok(candidate)
                         if valid_drill_spacing(&candidate, space.via[1], &transitions) =>
                     {
-                        path = Some(candidate);
+                        path = Some((
+                            candidate,
+                            [endpoints[i].1.as_str(), endpoints[j].1.as_str()],
+                        ));
                         break 'attempt;
                     }
                     Ok(_) | Err("no_path") => {}
@@ -928,9 +947,24 @@ fn route_net(
                 }
             }
         }
-        let Some(path) = path else {
+        let Some((path, objects)) = path else {
             return Some(reason);
         };
+        let terminal_nodes = [path[0], path[path.len() - 1]];
+        let terminals = std::array::from_fn(|index| {
+            let (at_um, layer) = terminal_nodes[index];
+            TerminalAccess {
+                object: objects[index].to_owned(),
+                at_um,
+                layer: layer_name(layer, &board.inner_copper_layers).to_owned(),
+            }
+        });
+        budget
+            .chosen_paths
+            .borrow_mut()
+            .entry(net.to_owned())
+            .or_default()
+            .push(ChosenPath { terminals });
         add_path(board, net, path, &transitions);
         waypoint = None;
     }

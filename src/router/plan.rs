@@ -74,6 +74,8 @@ pub(crate) struct RetryStats {
     rejections: BTreeMap<String, super::RejectionCounts>,
     #[serde(skip)]
     frontiers: BTreeMap<String, super::Frontier>,
+    #[serde(skip)]
+    chosen_paths: BTreeMap<String, Vec<super::ChosenPath>>,
 }
 
 impl RetryStats {
@@ -91,6 +93,9 @@ impl RetryStats {
                                 let mut entry = serde_json::json!({
                     "initial":initial,"retry":retry,"expanded_states":initial+retry,"rejected_probes":rejected_probes
                 });
+                if let Some(paths) = self.chosen_paths.get(net).filter(|paths| !paths.is_empty()) {
+                    entry["paths"] = serde_json::json!(paths);
+                }
                 if let Some(frontier) = self.frontiers.get(net) {
                     entry["frontier"] = serde_json::json!(frontier);
                 }
@@ -180,6 +185,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
                 let mut trial = board.clone();
                 let report =
                     crate::copper_lock::clear_for_route(&mut trial, net.clone(), options.manual)?;
+                let previous_paths = budget.chosen_paths.borrow().get(net).map_or(0, Vec::len);
                 let tried = route_selected(&mut trial, outline, [net], None, true, &budget);
                 let (links, complete) = quality(board);
                 let (trial_links, trial_complete) = quality(&trial);
@@ -193,6 +199,9 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
                     reasons.remove(net);
                     cleared.push(report);
                     continue;
+                }
+                if let Some(paths) = budget.chosen_paths.borrow_mut().get_mut(net) {
+                    paths.truncate(previous_paths);
                 }
                 reasons.extend(tried);
             }
@@ -220,6 +229,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         initial_expansions: budget.per_net.into_inner(),
         rejections: budget.per_net_rejections.into_inner(),
         frontiers: budget.frontiers.into_inner(),
+        chosen_paths: budget.chosen_paths.into_inner(),
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -297,6 +307,13 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             let accepted = record.outcome == "accepted";
             stats.trials.push(record);
             if accepted {
+                for (affected, mut paths) in retry_budget.chosen_paths.into_inner() {
+                    stats
+                        .chosen_paths
+                        .entry(affected)
+                        .or_default()
+                        .append(&mut paths);
+                }
                 *board = trial;
                 stable = score;
                 stable_issues = trial_issues;
@@ -363,10 +380,12 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         initial_expansions: budget.per_net.into_inner(),
         rejections: budget.per_net_rejections.into_inner(),
         frontiers: budget.frontiers.into_inner(),
+        chosen_paths: budget.chosen_paths.into_inner(),
         ..RetryStats::default()
     };
     stats.frontiers.retain(|net, _| reasons.contains_key(net));
     if !reasons.is_empty() {
+        stats.chosen_paths.clear();
         return Ok((
             super::diagnostics::unresolved(board, &nets, &reasons),
             Vec::new(),

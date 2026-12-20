@@ -37,10 +37,7 @@ fn both_fixtures_route_cleanly_and_repeat_exactly() {
     }
 }
 
-#[test]
-fn polygon_pad_routes_and_clearance_uses_its_concave_contour() {
-    let mut board = board(
-        r#"[
+const CONCAVE_ROUTE: &str = r#"[
       {"op":"outline","min":[0,0],"max":[20,12]},
       {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",
         "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,-1],[-1,-1],[-1,2],[-2,2]]}}}},
@@ -52,8 +49,11 @@ fn polygon_pad_routes_and_clearance_uses_its_concave_contour() {
       {"op":"connect","net":"SIGNAL","pads":["P1.1","P2.1"]},
       {"op":"connect","net":"OTHER","pads":["P3.1"]},
       {"op":"track","id":"notch","net":"OTHER","side":"top","from":[5.8,6.8],"to":[6.2,6.8],"width":0.2}
-    ]"#,
-    );
+    ]"#;
+
+#[test]
+fn polygon_pad_routes_and_clearance_uses_its_concave_contour() {
+    let mut board = board(CONCAVE_ROUTE);
 
     let issues = geometry::check(&board);
     assert!(
@@ -438,4 +438,44 @@ fn route_tie_breaking_is_stable_when_net_and_obstacle_inputs_are_permuted() {
         }
         extra.rotate_left(1);
     }
+}
+
+#[test]
+fn route_trace_names_the_chosen_concave_pad_access() {
+    use serde_json::{Value, json};
+
+    let directory =
+        std::env::temp_dir().join(format!("etchline-terminal-trace-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let engine =
+        etchline::engine::Engine::new(directory.join("board.etch"), Some(directory.join("out")));
+    let edits: Value = serde_json::from_str(CONCAVE_ROUTE).unwrap();
+    let reply = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":edits,"route":"route SIGNAL"}),
+        )
+        .unwrap();
+    assert_eq!(reply["unresolved"], json!([]));
+    let terminals = reply["search_stats"]["by_net"]["SIGNAL"]["paths"][0]["terminals"]
+        .as_array()
+        .unwrap();
+    let access = terminals
+        .iter()
+        .find(|entry| entry["object"] == "P1.1")
+        .unwrap();
+    assert_eq!(access["layer"], "top");
+    let at: [i32; 2] = serde_json::from_value(access["at_um"].clone()).unwrap();
+    let polygon_accesses = [
+        [4000, 5000],
+        [4000, 3000],
+        [6000, 3500],
+        [5000, 4000],
+        [4000, 5500],
+        [3000, 7000],
+        [2000, 5000],
+    ];
+    assert!(polygon_accesses.contains(&at), "{access}");
+    assert!(terminals.iter().any(|entry| entry["object"] == "P2.1"));
+    std::fs::remove_dir_all(directory).unwrap();
 }
