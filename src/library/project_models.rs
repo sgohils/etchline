@@ -49,6 +49,31 @@ impl ModelTransform {
         std::array::from_fn(|axis| local[axis] + f64::from(self.offset_um[axis]))
     }
 
+    pub(crate) fn board_point(
+        self,
+        point: [i32; 3],
+        at: crate::model::Point,
+        rotation_mdeg: i32,
+        side: crate::model::Side,
+        thickness_um: i32,
+    ) -> [f64; 3] {
+        let [x, y, z] = self.footprint_point(point);
+        // KiCad model projection applies a half-turn about footprint-local X
+        // before its planar board rotation for flipped footprints.
+        // https://docs.kicad.org/doxygen/board__adapter_8cpp_source.html#l01182
+        let face = if side == crate::model::Side::Bottom {
+            -1.0
+        } else {
+            1.0
+        };
+        let [x, y] = crate::pad_geometry::rotated([x, face * y], rotation_mdeg);
+        [
+            f64::from(at[0]) + x,
+            f64::from(at[1]) + y,
+            face * (f64::from(thickness_um) * 0.5 + z),
+        ]
+    }
+
     fn is_identity(&self) -> bool {
         *self == Self::default()
     }
@@ -180,5 +205,28 @@ mod tests {
                 .map(|value| value.round() as i32),
             [425, 50, 1200]
         );
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+    use crate::model::Side;
+
+    #[test]
+    fn kicad_bottom_side_composes_footprint_rotation_and_flips_model_height() {
+        let transform = ModelTransform {
+            offset_um: [100, 200, 300],
+            ..ModelTransform::default()
+        };
+        let center = [5000, 7000];
+        let native = [11, 27, 45];
+        let coordinates = |side| {
+            transform
+                .board_point(native, center, 90_000, side, 1600)
+                .map(|value| value.round() as i32)
+        };
+        assert_eq!(coordinates(Side::Top), [4773, 7111, 1145]);
+        assert_eq!(coordinates(Side::Bottom), [5227, 7111, -1145]);
     }
 }

@@ -1218,6 +1218,11 @@ fn component(
             "component reference {source_reference:?} mapped to {reference}"
         ));
     }
+    let at = field(node, "at")?;
+    let placement_angle = if at.len() > 3 { number(at, 3)? } else { 0.0 };
+    let angle = pad_geometry::angle(-placement_angle)?;
+    let side = side(atom(field(node, "layer")?, 1)?)?;
+    let model_origin = point(xy(at)?)?;
     for model in nodes.iter().filter(|child| child.tag() == Some("model")) {
         let source = model
             .list()?
@@ -1232,7 +1237,7 @@ fn component(
                     preview
                         .objects
                         .push(json!({"kind":"component_model","reference":reference,
-                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform,"origin_um":transform.footprint_point([0;3])}));
+                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform,"origin_um":transform.board_point([0;3],model_origin,angle,side,board.thickness_um())}));
                     board
                         .imported_models
                         .attach(&reference, asset, text, transform);
@@ -1255,10 +1260,6 @@ fn component(
             format!("KiCad model reference {source:?} and its transform are not resolved or copied by board import"),
         );
     }
-    let at = field(node, "at")?;
-    let placement_angle = if at.len() > 3 { number(at, 3)? } else { 0.0 };
-    let angle = pad_geometry::angle(-placement_angle)?;
-    let side = side(atom(field(node, "layer")?, 1)?)?;
     let pads: Vec<_> = nodes
         .iter()
         .filter(|child| child.tag() == Some("pad"))
