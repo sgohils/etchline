@@ -85,6 +85,8 @@ pub struct RuleOverrides {
     pub maximum_drill_aspect_ratio_milli: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_hole_web_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_slot_to_hole_web_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -110,6 +112,7 @@ pub struct RuleOverridesInput {
     stripline_relative_permittivity: Option<f64>,
     maximum_drill_aspect_ratio: Option<f64>,
     minimum_hole_web_mm: Option<f64>,
+    minimum_slot_to_hole_web_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -162,6 +165,7 @@ impl RuleOverridesInput {
                 .map(aspect_ratio_milli)
                 .transpose()?,
             minimum_hole_web_um: self.minimum_hole_web_mm.map(size).transpose()?,
+            minimum_slot_to_hole_web_um: self.minimum_slot_to_hole_web_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -170,7 +174,7 @@ impl RuleOverridesInput {
 
 impl RuleOverrides {
     pub(crate) fn has_fabrication_rules(&self) -> bool {
-        self.minimum_hole_web_um.is_some()
+        self.minimum_hole_web_um.is_some() || self.minimum_slot_to_hole_web_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -194,6 +198,7 @@ impl RuleOverrides {
             && self.stripline_relative_permittivity_milli.is_none()
             && self.maximum_drill_aspect_ratio_milli.is_none()
             && self.minimum_hole_web_um.is_none()
+            && self.minimum_slot_to_hole_web_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -225,6 +230,7 @@ impl RuleOverrides {
             self.stripline_relative_permittivity_milli,
             self.maximum_drill_aspect_ratio_milli,
             self.minimum_hole_web_um,
+            self.minimum_slot_to_hole_web_um,
         ]
         .into_iter()
         .flatten()

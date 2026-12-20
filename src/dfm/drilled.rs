@@ -26,15 +26,22 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
 }
 
 pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue>) {
-    let Some(minimum) = board.dfm_rules.minimum_hole_web_um else {
+    let rules = &board.dfm_rules;
+    if rules.minimum_hole_web_um.is_none() && rules.minimum_slot_to_hole_web_um.is_none() {
         return;
-    };
+    }
     let drilled = drills(board, items);
     for (index, first) in drilled.iter().enumerate() {
         for second in &drilled[..index] {
-            if first.slot
-                || second.slot
-                || !first.shape.layers_overlap(&second.shape)
+            let (rule, code) = match (first.slot, second.slot) {
+                (false, false) => (rules.minimum_hole_web_um, "hole_web"),
+                (true, true) => continue,
+                _ => (rules.minimum_slot_to_hole_web_um, "slot_to_hole_web"),
+            };
+            let Some(minimum) = rule else {
+                continue;
+            };
+            if !first.shape.layers_overlap(&second.shape)
                 || !first.shape.near(&second.shape, f64::from(minimum))
             {
                 continue;
@@ -42,7 +49,7 @@ pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue
             let actual = first.shape.gap(&second.shape);
             if actual < f64::from(minimum) {
                 issues.push(Issue {
-                    code: "hole_web",
+                    code,
                     items: super::ordered_openings(&first.id, &second.id),
                     actual_um: actual.round() as i32,
                     minimum_um: minimum,

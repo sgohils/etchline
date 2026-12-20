@@ -583,3 +583,28 @@ fn finished_hole_web_measures_separation_of_unequal_tool_radii() {
     assert_eq!(found.actual_um, 400);
     assert_eq!(found.items, ["hole/narrow", "hole/wide"]);
 }
+
+#[test]
+fn slot_web_uses_the_near_endcap_instead_of_the_slot_center() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_slot","id":"channel","slot":{"center":[5,5],"width":0.6,"length":4,"rotation":0}}),
+        json!({"op":"hole","id":"round","at":[7.5,5],"diameter":0.4}),
+        json!({"op":"dfm_rules","rules":{"minimum_slot_to_hole_web_mm":0.31}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let web = issues
+        .iter()
+        .find(|issue| issue.code == "slot_to_hole_web")
+        .unwrap();
+    assert_eq!(web.actual_um, 300);
+    assert_eq!(web.items, ["hole/channel", "hole/round"]);
+}
