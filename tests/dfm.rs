@@ -1531,3 +1531,24 @@ fn an_approved_variant_alternate_keeps_the_installed_footprint_compatibility() {
         .unwrap();
     assert!(bom.lines().any(|line| line.starts_with("approved,1,")));
 }
+
+#[test]
+fn assembly_population_matrix_groups_references_with_the_same_inclusion_pattern() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[9,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"R-0805","library_revision":1,"at":[14,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"full","populate":{}},
+        {"op":"assembly_variant","name":"lite","populate":{"B":false,"C":false}}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"assembly"})).unwrap();
+    assert_eq!(
+        report["population_matrix"]["groups"],
+        json!([
+            {"included_in":["full"],"references":["B","C"]},
+            {"included_in":["full","lite"],"references":["A"]}
+        ])
+    );
+}

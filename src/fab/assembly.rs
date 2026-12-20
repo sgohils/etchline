@@ -187,6 +187,34 @@ pub(crate) fn validate_variant_alternates(board: &Board) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn population_matrix(board: &Board) -> serde_json::Value {
+    use serde_json::json;
+    let variants: Vec<_> = board.assembly_variants.keys().map(String::as_str).collect();
+    let components: std::collections::BTreeSet<_> = board
+        .components
+        .keys()
+        .chain(board.unplaced.keys())
+        .collect();
+    let mut grouped = BTreeMap::<Vec<&str>, Vec<&str>>::new();
+    for reference in components {
+        let included = board
+            .assembly_variants
+            .iter()
+            .filter(|(_, variant)| Variant::populated(Some(variant), reference))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        grouped.entry(included).or_default().push(reference);
+    }
+    let groups: Vec<_> = grouped
+        .into_iter()
+        .map(|(included, references)| {
+            json!({
+        "included_in":included,"references":references})
+        })
+        .collect();
+    json!({"variants":variants,"groups":groups})
+}
+
 pub(crate) fn classification<'a>(
     board: &'a Board,
     component: &'a Component,
