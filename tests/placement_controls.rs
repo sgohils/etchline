@@ -2322,3 +2322,30 @@ fn a_tuned_coupled_route_preserves_planar_lengths_through_fabrication_and_kicad(
     reader.close();
     session.close();
 }
+
+#[test]
+fn pair_length_reports_unequal_physical_transition_depths() {
+    let demo = Demo::new("pair-physical-via-length", None);
+    let mut session = demo.connect();
+    let mut edits = coupled_terminal_board();
+    edits.as_array_mut().unwrap().extend([
+        json!({"op":"set_physical_stackup","inner":["L2","L3"],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"L2","thickness_mm":0.018},
+                {"layer":"L3","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.07}],
+            "dielectrics":[{"upper":"top","lower":"L2","thickness_mm":0.10},
+                {"upper":"L2","lower":"L3","thickness_mm":1.242},
+                {"upper":"L3","lower":"bottom","thickness_mm":0.10}]}),
+        json!({"op":"via","id":"positive","net":"DP","at":[7,7],"diameter":0.6,"drill":0.3,
+            "span":{"from":"top","to":"L2"}}),
+        json!({"op":"via","id":"negative","net":"DM","at":[11,7],"diameter":0.6,"drill":0.3,
+            "span":{"from":"L3","to":"bottom"}}),
+    ]);
+    apply(&mut session, 0, edits);
+    let report = report::read(session.tool("inspect", json!({"view":"rules"})).0);
+    let pair = &report["differential_pair_lengths"]["BUS"];
+    assert_eq!(pair["DP"]["via_barrel_depths_um"]["via/positive"], 153);
+    assert_eq!(pair["DM"]["via_barrel_depths_um"]["via/negative"], 205);
+    assert_eq!(pair["DP"]["estimated_via_barrel_depth_um"], 153);
+    assert_eq!(pair["DM"]["estimated_via_barrel_depth_um"], 205);
+    session.close();
+}

@@ -205,14 +205,21 @@ pub(crate) fn length_breakdown(board: &Board) -> serde_json::Value {
                         .iter()
                         .filter(|(_, via)| resolved.get(&via.net) == resolved.get(net))
                         .map(|(via_id, via)| {
-                            let depth = via
-                                .span
-                                .as_ref()
-                                .and_then(|span| span.indices(&board.inner_copper_layers).ok())
-                                .map_or(thickness, |(lo, hi)| {
-                                    thickness * (hi - lo) as f64 / (count - 1) as f64
-                                });
-                            (format!("via/{via_id}"), depth.round() as i64)
+                            let depth = board.via_barrel_depth_um(via.span.as_ref()).map_or_else(
+                                || {
+                                    via.span
+                                        .as_ref()
+                                        .and_then(|span| {
+                                            span.indices(&board.inner_copper_layers).ok()
+                                        })
+                                        .map_or(thickness, |(lo, hi)| {
+                                            thickness * (hi - lo) as f64 / (count - 1) as f64
+                                        })
+                                        .round() as i64
+                                },
+                                i64::from,
+                            );
+                            (format!("via/{via_id}"), depth)
                         })
                         .collect();
                     (
