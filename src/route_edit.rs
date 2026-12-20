@@ -256,3 +256,102 @@ fn split_arc(
         crate::model::TrackArc { mid: second_mid },
     ))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JoinTracks {
+    tracks: [String; 2],
+}
+
+fn physical_layer(board: &Board, layer: &TrackLayer) -> crate::geometry::CopperLayer {
+    use crate::geometry::CopperLayer;
+    match layer {
+        TrackLayer::Outer { side: Side::Top } => CopperLayer::Top,
+        TrackLayer::Outer { side: Side::Bottom } => CopperLayer::Bottom,
+        TrackLayer::Inner { layer } => CopperLayer::Inner(
+            board
+                .inner_copper_layers
+                .iter()
+                .position(|name| name == layer)
+                .expect("validated track layer"),
+        ),
+    }
+}
+
+fn join_context<'a>(
+    board: &'a Board,
+    ids: &[String; 2],
+) -> Result<(&'a Track, &'a Track, Point, Point, Point)> {
+    let track = |id: &str| -> Result<&'a Track> {
+        let object = format!("track/{id}");
+        if board.locked_copper.contains(&object) {
+            return Err(format!("unlock {object} before joining it").into());
+        }
+        board
+            .tracks
+            .get(id)
+            .ok_or_else(|| format!("unknown track {id}").into())
+    };
+    if ids[0] == ids[1] {
+        return Err("join_tracks requires two different tracks".into());
+    }
+    let first = track(&ids[0])?;
+    let second = track(&ids[1])?;
+    if first.net != second.net || first.width != second.width || first.layer != second.layer {
+        return Err("tracks must have matching net, width and layer".into());
+    }
+    let shared: Vec<_> = [first.a, first.b]
+        .into_iter()
+        .filter(|point| *point == second.a || *point == second.b)
+        .collect();
+    let [joint] = shared.as_slice() else {
+        return Err("tracks must share exactly one endpoint".into());
+    };
+    let joint = *joint;
+    let layer = physical_layer(board, &first.layer);
+    let branch = board.tracks.iter().any(|(id, track)| {
+        !ids.contains(id)
+            && track.layer == first.layer
+            && board.same_electrical_net(&track.net, &first.net)
+            && track_on_point(track, joint)
+    });
+    let anchored = crate::geometry::items(board).iter().any(|item| {
+        !item.id.starts_with("track/")
+            && item
+                .net
+                .is_some_and(|net| board.same_electrical_net(net, &first.net))
+            && item
+                .copper_on_layer(layer)
+                .is_some_and(|copper| copper.signed_distance(joint) <= 1e-7)
+    });
+    if branch || anchored {
+        return Err("cannot join tracks through a branch, pad or via".into());
+    }
+    let other = |track: &Track| if track.a == joint { track.b } else { track.a };
+    Ok((first, second, other(first), joint, other(second)))
+}
+
+impl JoinTracks {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let (source, other, a, joint, b) = join_context(board, &self.tracks)?;
+        if source.arc.is_some() || other.arc.is_some() {
+            return Err("join_tracks currently requires two straight tracks".into());
+        }
+        let u = std::array::from_fn::<_, 2, _>(|i| i64::from(joint[i] - a[i]));
+        let v = std::array::from_fn::<_, 2, _>(|i| i64::from(b[i] - joint[i]));
+        if u[0] * v[1] != u[1] * v[0] || u[0] * v[0] + u[1] * v[1] <= 0 {
+            return Err("tracks must be collinear without backtracking".into());
+        }
+        let track = Track {
+            a,
+            b,
+            ..source.clone()
+        };
+        let [first, second] = self.tracks;
+        board.automatic_copper.remove(&format!("track/{first}"));
+        board.automatic_copper.remove(&format!("track/{second}"));
+        board.tracks.remove(&second);
+        board.tracks.insert(first, track);
+        Ok(())
+    }
+}

@@ -732,3 +732,60 @@ fn split_circular_track_preserves_the_ordered_sweep_and_length() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn join_collinear_tracks_refuses_width_changes_and_branches() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-track-join-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,12],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"first","net":"N","side":"top","from":[2,7],"to":[6,7],"width":0.25},
+        {"op":"track","id":"second","net":"N","side":"top","from":[10,7],"to":[6,7],"width":0.25},
+        {"op":"track","id":"branch","net":"N","side":"top","from":[6,7],"to":[6,9],"width":0.25},
+        {"op":"track","id":"wide","net":"N","side":"top","from":[10,7],"to":[14,7],"width":0.35}
+    ]})).unwrap();
+    let join = |revision, tracks| {
+        engine.call(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"join_tracks","tracks":tracks}
+            ]}),
+        )
+    };
+    let before = std::fs::read(&project).unwrap();
+    assert!(
+        join(1, ["first", "second"])
+            .unwrap_err()
+            .to_string()
+            .contains("branch")
+    );
+    assert!(
+        join(1, ["second", "wide"])
+            .unwrap_err()
+            .to_string()
+            .contains("width")
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"delete_copper","id":"track/branch"}]}),
+        )
+        .unwrap();
+    join(2, ["first", "second"]).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(3)?;
+        assert_eq!(board.tracks["first"].a, [2000, 7000]);
+        assert_eq!(board.tracks["first"].b, [10000, 7000]);
+        assert!(!board.tracks.contains_key("second"));
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
