@@ -328,6 +328,40 @@ impl PadLayerOverride {
     }
 }
 
+fn pad_inherits_land(pad: &crate::model::Pad, layer: &str) -> bool {
+    pad.drill.is_some()
+        || pad.slot.is_some()
+        || matches!(
+            (pad.side, layer),
+            (Side::Top, "top") | (Side::Bottom, "bottom")
+        )
+}
+
+impl From<&crate::model::Pad> for LayerLand {
+    fn from(pad: &crate::model::Pad) -> Self {
+        Self {
+            a: pad.a,
+            b: pad.b,
+            diameter: pad.diameter,
+            shape: pad.shape.clone(),
+        }
+    }
+}
+
+/// Remove explicit replacements that match inherited land geometry on a configured layer.
+pub fn normalize_pad_layer_overrides(
+    board: &crate::model::Board,
+    pad: &crate::model::Pad,
+    overrides: &mut BTreeMap<String, LayerLandOverride>,
+) {
+    let inherited = LayerLand::from(pad);
+    overrides.retain(|layer, entry| {
+        !matches!(entry, LayerLandOverride::Replace { geometry } if geometry == &inherited
+            && board.copper_layer_names().any(|name| name == layer)
+            && pad_inherits_land(pad, layer))
+    });
+}
+
 /// Resolve one named layer without changing the pad's physical plating span.
 pub fn resolve_pad_layer(
     board: &crate::model::Board,
@@ -339,12 +373,9 @@ pub fn resolve_pad_layer(
         return Err(format!("unknown copper layer {layer}").into());
     }
     let plated = pad.drill.is_some() || pad.slot.is_some();
-    let on_pad_face = matches!(
-        (pad.side, layer),
-        (Side::Top, "top") | (Side::Bottom, "bottom")
-    );
+    let inherits_land = pad_inherits_land(pad, layer);
     let land = match overrides.get(layer) {
-        Some(_) if !plated && !on_pad_face => {
+        Some(_) if !inherits_land => {
             return Err(format!("surface mount pad has no land on {layer}").into());
         }
         Some(LayerLandOverride::Suppress) if plated && !matches!(layer, "top" | "bottom") => None,
@@ -352,12 +383,7 @@ pub fn resolve_pad_layer(
             return Err("only a plated inner land can be suppressed".into());
         }
         Some(LayerLandOverride::Replace { geometry }) => Some(geometry.clone()),
-        None if plated || on_pad_face => Some(LayerLand {
-            a: pad.a,
-            b: pad.b,
-            diameter: pad.diameter,
-            shape: pad.shape.clone(),
-        }),
+        None if inherits_land => Some(LayerLand::from(pad)),
         None => None,
     };
     let bore = pad.slot.map(Slot::bore).or_else(|| {
@@ -464,5 +490,67 @@ mod layer_override_tests {
         );
         assert!(PadLayerOverride::validate_all(&[entry("TOP")], &board).is_err());
         assert!(PadLayerOverride::validate_all(&[entry("inner_c")], &board).is_err());
+    }
+}
+
+#[cfg(test)]
+mod normalize_layer_override_tests {
+    use super::*;
+
+    #[test]
+    fn removes_redundant_outer_replacement_but_keeps_suppressed_inner_and_changed_outer() {
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into()],
+            ..Default::default()
+        };
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[1000,2000], "b":[1000,2000], "diameter":1600,
+            "drill":800, "side":"top"
+        }))
+        .unwrap();
+        let inherited = LayerLand {
+            a: pad.a,
+            b: pad.b,
+            diameter: pad.diameter,
+            shape: pad.shape.clone(),
+        };
+        let changed = LayerLand {
+            diameter: 1800,
+            ..inherited.clone()
+        };
+        let mut overrides = BTreeMap::from([
+            (
+                "top".into(),
+                LayerLandOverride::Replace {
+                    geometry: inherited,
+                },
+            ),
+            ("in1".into(), LayerLandOverride::Suppress),
+            (
+                "bottom".into(),
+                LayerLandOverride::Replace {
+                    geometry: changed.clone(),
+                },
+            ),
+        ]);
+        normalize_pad_layer_overrides(&board, &pad, &mut overrides);
+        assert!(!overrides.contains_key("top"));
+        assert_eq!(overrides.get("in1"), Some(&LayerLandOverride::Suppress));
+        assert_eq!(
+            overrides.get("bottom"),
+            Some(&LayerLandOverride::Replace { geometry: changed })
+        );
+        assert!(
+            resolve_pad_layer(&board, &pad, "in1", &overrides)
+                .unwrap()
+                .land
+                .is_none()
+        );
+        assert!(
+            resolve_pad_layer(&board, &pad, "bottom", &overrides)
+                .unwrap()
+                .land
+                .is_some()
+        );
     }
 }
