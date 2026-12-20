@@ -70,6 +70,8 @@ pub(crate) struct RetryStats {
     initial_expansions: BTreeMap<String, usize>,
     #[serde(skip)]
     retry_expansions: BTreeMap<String, usize>,
+    #[serde(skip)]
+    rejections: BTreeMap<String, super::RejectionCounts>,
 }
 
 impl RetryStats {
@@ -82,7 +84,11 @@ impl RetryStats {
         let by_net: BTreeMap<_,_> = nets.into_iter().map(|net| {
             let initial = self.initial_expansions.get(net).copied().unwrap_or(0);
             let retry = self.retry_expansions.get(net).copied().unwrap_or(0);
-            (net, serde_json::json!({"initial":initial,"retry":retry,"expanded_states":initial+retry}))
+                            let counts = self.rejections.get(net).copied().unwrap_or_default();
+                let rejected_probes: BTreeMap<_,_> = super::REJECTION_NAMES.into_iter().zip(counts).collect();
+                (net, serde_json::json!({
+                    "initial":initial,"retry":retry,"expanded_states":initial+retry,"rejected_probes":rejected_probes
+                }))
         }).collect();
         serde_json::json!({
             "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
@@ -206,6 +212,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let mut failures = unresolved(board, &nets, &reasons);
     let mut stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
+        rejections: budget.per_net_rejections.into_inner(),
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -237,6 +244,12 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();
             stats.nodes_visited += visited;
+            for (affected, counts) in retry_budget.per_net_rejections.borrow().iter() {
+                let total = stats.rejections.entry(affected.clone()).or_default();
+                for (slot, value) in total.iter_mut().zip(counts) {
+                    *slot += value;
+                }
+            }
             for (affected, count) in retry_budget.per_net.borrow().iter() {
                 *stats.retry_expansions.entry(affected.clone()).or_default() += count;
             }
@@ -329,6 +342,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
     }
     let stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
+        rejections: budget.per_net_rejections.into_inner(),
         ..RetryStats::default()
     };
     if !reasons.is_empty() {
@@ -446,6 +460,7 @@ fn route_selected<'a>(
     let mut unresolved = BTreeMap::new();
     for net in nets {
         let before = budget.remaining.get();
+        let previous_rejections = budget.rejections.get();
         let reason = if board.stale_routes.contains(net) {
             Some("stale_route")
         } else if board
@@ -458,6 +473,15 @@ fn route_selected<'a>(
             super::route_net(board, outline, net, waypoint, rerouting, budget)
         };
         let expanded = before - budget.remaining.get();
+        let mut rejections = budget.per_net_rejections.borrow_mut();
+        let total = rejections.entry(net.clone()).or_default();
+        for ((total, now), before) in total
+            .iter_mut()
+            .zip(budget.rejections.get())
+            .zip(previous_rejections)
+        {
+            *total += now - before;
+        }
         *budget.per_net.borrow_mut().entry(net.clone()).or_default() += expanded;
         if let Some(reason) = reason {
             unresolved.insert(net.clone(), reason);

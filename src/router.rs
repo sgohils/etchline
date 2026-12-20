@@ -86,6 +86,7 @@ struct Space<'a> {
     profile: Option<&'a crate::profile::Profile>,
     keepouts: &'a BTreeMap<String, Keepout>,
     holes: &'a BTreeMap<String, MechanicalHole>,
+    locked_copper: &'a BTreeSet<String>,
     items: Vec<(Item<'a>, f64)>,
     tiles: HashMap<Point, Vec<usize>>,
     net_identity: String,
@@ -98,10 +99,23 @@ struct Space<'a> {
     dense: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Rejection {
+    Outline,
+    Keepout,
+    Clearance,
+    LockedCopper,
+}
+
+const REJECTION_NAMES: [&str; 4] = ["outline", "keepout", "clearance", "locked_copper"];
+type RejectionCounts = [usize; REJECTION_NAMES.len()];
+
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
     per_net: RefCell<BTreeMap<String, usize>>,
+    rejections: Cell<RejectionCounts>,
+    per_net_rejections: RefCell<BTreeMap<String, RejectionCounts>>,
     recovery: bool,
     dense: bool,
 }
@@ -112,9 +126,18 @@ impl Budget {
             per_search,
             remaining: Cell::new(total),
             per_net: RefCell::new(BTreeMap::new()),
+            rejections: Cell::new([0; REJECTION_NAMES.len()]),
+            per_net_rejections: RefCell::new(BTreeMap::new()),
             recovery: total != usize::MAX,
             dense,
         }
+    }
+
+    fn reject(&self, rejection: Rejection) -> bool {
+        let mut counts = self.rejections.get();
+        counts[rejection as usize] += 1;
+        self.rejections.set(counts);
+        false
     }
 
     fn visit(&self) -> bool {
@@ -161,55 +184,68 @@ impl Space<'_> {
     }
 
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
-        within_profile(&copper, self.outline, self.profile)
-            && !self.keepouts.values().any(|keepout| {
-                intersects_keepout_on_layers(
-                    &copper,
-                    keepout,
-                    if drill.is_some() {
-                        KeepoutClass::Via
-                    } else {
-                        KeepoutClass::Track
-                    },
-                    self.inner_layers,
-                )
-            })
-            && !self.holes.values().any(|hole| {
-                let extent = hole_extent(hole);
-                copper.near(&extent, CLEARANCE) && copper.gap(&extent) < CLEARANCE - 1e-7
-                    || drill.is_some_and(|diameter| {
-                        crate::geometry::point_distance(copper.a, extent.a, extent.b)
-                            - f64::from(diameter + hole.diameter) / 2.0
-                            < CLEARANCE - 1e-7
-                    })
-            })
-            && !tiles(
-                copper.clone(),
-                drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0)),
-            )
-            .filter_map(|tile| self.tiles.get(&tile))
-            .flatten()
-            .any(|&index| {
-                let (item, clearance) = &self.items[index];
-                if let Some(slot) = item.slot {
-                    let bore = slot.bore();
-                    if copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7 {
-                        return true;
-                    }
+        if !within_profile(&copper, self.outline, self.profile) {
+            return self.budget.reject(Rejection::Outline);
+        }
+        let class = if drill.is_some() {
+            KeepoutClass::Via
+        } else {
+            KeepoutClass::Track
+        };
+        if self
+            .keepouts
+            .values()
+            .any(|keepout| intersects_keepout_on_layers(&copper, keepout, class, self.inner_layers))
+        {
+            return self.budget.reject(Rejection::Keepout);
+        }
+        if self.holes.values().any(|hole| {
+            let extent = hole_extent(hole);
+            copper.near(&extent, CLEARANCE) && copper.gap(&extent) < CLEARANCE - 1e-7
+                || drill.is_some_and(|diameter| {
+                    crate::geometry::point_distance(copper.a, extent.a, extent.b)
+                        - f64::from(diameter + hole.diameter) / 2.0
+                        < CLEARANCE - 1e-7
+                })
+        }) {
+            return self.budget.reject(Rejection::Clearance);
+        }
+        let blocked = tiles(
+            copper.clone(),
+            drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0)),
+        )
+        .filter_map(|tile| self.tiles.get(&tile))
+        .flatten()
+        .find_map(|&index| {
+            let (item, clearance) = &self.items[index];
+            let slot_collision = item.slot.is_some_and(|slot| {
+                let bore = slot.bore();
+                copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7
+            });
+            let drill_collision = !slot_collision
+                && if let (Some(a), Some(b)) = (drill, item.bore()) {
+                    b.layers_overlap(&copper)
+                        && b.gap(&Copper {
+                            land: None,
+                            radius: f64::from(a) / 2.0,
+                            ..copper
+                        }) < CLEARANCE - 1e-7
+                } else {
+                    false
+                };
+            let overlaps_foreign_copper = !slot_collision
+                && !drill_collision
+                && item.net_identity.as_deref() != Some(&self.net_identity)
+                && item.blocks_copper(&copper, *clearance);
+            (slot_collision || drill_collision || overlaps_foreign_copper).then(|| {
+                if self.locked_copper.contains(&item.id) {
+                    Rejection::LockedCopper
+                } else {
+                    Rejection::Clearance
                 }
-                if let (Some(a), Some(b)) = (drill, item.bore())
-                    && b.layers_overlap(&copper)
-                    && b.gap(&Copper {
-                        land: None,
-                        radius: f64::from(a) / 2.0,
-                        ..copper
-                    }) < CLEARANCE - 1e-7
-                {
-                    return true;
-                }
-                item.net_identity.as_deref() != Some(&self.net_identity)
-                    && item.blocks_copper(&copper, *clearance)
             })
+        });
+        blocked.is_none_or(|rejection| self.budget.reject(rejection))
     }
 
     fn trace(&self, a: Point, b: Point, layer: CopperLayer) -> bool {
@@ -730,6 +766,7 @@ fn route_net(
             profile: board.profile.as_ref(),
             keepouts: &board.keepouts,
             holes: &board.holes,
+            locked_copper: &board.locked_copper,
             items: copper
                 .into_iter()
                 .map(|item| {
@@ -848,6 +885,57 @@ pub fn route(board: &mut Board, command: &str) -> Result<Vec<Unresolved>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routing_probes_distinguish_outline_keepout_clearance_and_lock_rejections() {
+        use serde_json::json;
+
+        let mut board = Board::default();
+        let edits: Vec<crate::model::Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,12],"rotation":0,"side":"top"},
+            {"op":"connect","net":"FIXED","pads":["P.POS"]},
+            {"op":"track","id":"locked","net":"FIXED","side":"top","from":[10,4],"to":[11,4],"width":0.25},
+            {"op":"track","id":"ordinary","net":"FIXED","side":"top","from":[10,9],"to":[11,9],"width":0.25},
+            {"op":"lock_copper","objects":["track/locked"]},
+            {"op":"keepout","id":"zone","min":[8,14],"max":[12,17]}
+        ])).unwrap();
+        for change in edits {
+            crate::model::edit(&mut board, change, crate::parts::get).unwrap();
+        }
+        let transitions = ViaTransitions {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        let budget = Budget::new(100, usize::MAX, false);
+        let mut space = Space {
+            outline: board.outline.unwrap(),
+            profile: None,
+            keepouts: &board.keepouts,
+            holes: &board.holes,
+            locked_copper: &board.locked_copper,
+            items: items(&board)
+                .into_iter()
+                .map(|item| (item, CLEARANCE))
+                .collect(),
+            tiles: HashMap::new(),
+            net_identity: "PROBE".to_owned(),
+            trace_width: 200,
+            inner_count: 0,
+            inner_layers: &[],
+            via: [600, 300],
+            transitions: &transitions,
+            budget: &budget,
+            dense: false,
+        };
+        space.index_items();
+        for at in [[0, 4000], [10000, 15000], [10000, 9000], [10000, 4000]] {
+            assert!(!space.trace(at, at, CopperLayer::Top), "{at:?}");
+        }
+        assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
+        assert!(space.trace([15000, 8000], [16000, 8000], CopperLayer::Top));
+        assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
+    }
 
     #[test]
     fn drill_spacing_respects_the_intersection_of_spans() {
