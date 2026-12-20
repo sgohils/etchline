@@ -1245,5 +1245,36 @@ fn route_chain_follows_a_blind_via_and_stops_at_the_inner_fork() {
     );
     assert_eq!(engine.call("inspect", query).unwrap(), actual);
     assert_eq!(std::fs::read(&project).unwrap(), before);
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"lock_copper","objects":["track/top"]}]}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{"op":"lock_track_chain","track":"top","at":[6,8]}]}),
+        )
+        .unwrap();
+    engine
+        .call("tx", json!({"action":"undo","revision":3}))
+        .unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let locked = |revision| {
+            project.board(revision).map(|board| {
+                board
+                    .locked_copper
+                    .iter()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+            })
+        };
+        assert_eq!(locked(3)?, ["track/signal", "track/top", "via/blind"]);
+        assert_eq!(locked(4)?, ["track/top"]);
+        Ok(())
+    })
+    .unwrap();
+
     std::fs::remove_dir_all(dir).unwrap();
 }

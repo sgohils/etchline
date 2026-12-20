@@ -197,7 +197,8 @@ fn full_tools() -> Value {
         ]}}),
         &["layer", "land"],
     );
-    let edits = json!({"type":"array","items":{"oneOf":[
+    #[rustfmt::skip]
+    let edit_shapes = vec![
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
@@ -205,7 +206,7 @@ fn full_tools() -> Value {
         edit("dfm_rules",json!({"rules":object(dfm_rule_properties, &[])}), &["rules"]),
         board_profile,
         keepout,
-        footprint,
+        footprint.clone(),
         edit("net_via_tenting",json!({"net":name,
             "tenting":object(json!({"top":boolean,"bottom":boolean}), &["top","bottom"])}),
             &["net","tenting"]),
@@ -300,6 +301,7 @@ fn full_tools() -> Value {
         }), &["tracks","new_id","radius_mm"]),
         edit("slide_track",json!({"track":name,"offset_mm":{"type":"number"}}), &["track","offset_mm"]),
         edit("taper_track",json!({"track":name,"end_width_mm":dimension}), &["track","end_width_mm"]),
+        edit("lock_track_chain",json!({"track":name,"at":point}), &["track","at"]),
         edit("trim_track_tail",json!({"track":name,"from":point}), &["track","from"]),
         edit("split_track",json!({"track":name,"new_id":name,"at":point}), &["track","new_id","at"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
@@ -324,7 +326,8 @@ fn full_tools() -> Value {
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension,
             "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
             &["id","net","at","diameter","drill"])
-    ]}});
+    ];
+    let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
     let selected = object(
         json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "sheet":name,

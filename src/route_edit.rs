@@ -2,9 +2,9 @@ use crate::model::{Board, Point, Result, Side, Track, TrackLayer, point};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct TrackPoint {
+pub struct TrackPoint {
     track: String,
     at: [f64; 2],
 }
@@ -1140,4 +1140,9 @@ fn chain_objects(board: &Board, query: &TrackPoint) -> Result<Vec<String>> {
 
 pub(crate) fn chain(board: &Board, revision: u64, query: TrackPoint) -> Result<Value> {
     Ok(json!({"revision":revision,"track":query.track,"objects":chain_objects(board,&query)?}))
+}
+
+pub(crate) fn lock_chain(board: &mut Board, query: TrackPoint) -> Result<()> {
+    let objects = chain_objects(board, &query)?;
+    crate::copper_lock::set(board, objects, true)
 }
