@@ -1916,3 +1916,29 @@ fn fabrication_digest_check_detects_a_modified_drill_and_accepts_legacy_bundles(
     let report = cli(&["fab-inspect", changed.to_str().unwrap()]);
     assert_eq!(report["digests"]["mismatches"], json!(["non-plated.drl"]));
 }
+
+#[test]
+fn fabrication_gerber_metadata_detects_swapped_copper_faces() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let path = dir.path("swapped.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    for (name, body) in [
+        (
+            "manifest.json",
+            r#"{"status":"ready","files":["manifest.json","copper-top.gbr","copper-bottom.gbr"]}"#,
+        ),
+        ("copper-top.gbr", "%TF.FileFunction,Copper,L2,Bot*%\n"),
+        ("copper-bottom.gbr", "%TF.FileFunction,Copper,L1,Top*%\n"),
+    ] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(body.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    let report = cli(&["fab-inspect", path.to_str().unwrap()]);
+    let checks = &report["gerber_functions"];
+    assert_eq!(checks["matches"], false);
+    assert_eq!(checks["issues"].as_array().unwrap().len(), 2);
+}

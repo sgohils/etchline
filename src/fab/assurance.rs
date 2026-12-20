@@ -129,16 +129,54 @@ impl BundleContents {
         )
     }
 
+    fn gerber_functions(&self) -> Result<Value> {
+        let mut expected = BTreeMap::from([
+            ("copper-top.gbr", "Copper,L1,Top".to_owned()),
+            ("copper-bottom.gbr", "Copper,L2,Bot".to_owned()),
+            ("mask-top.gbr", "Soldermask,Top".to_owned()),
+            ("mask-bottom.gbr", "Soldermask,Bot".to_owned()),
+            ("paste-top.gbr", "Paste,Top".to_owned()),
+            ("paste-bottom.gbr", "Paste,Bot".to_owned()),
+            ("silk-top.gbr", "Legend,Top".to_owned()),
+            ("silk-bottom.gbr", "Legend,Bot".to_owned()),
+            ("outline.gbr", "Profile,NP".to_owned()),
+        ]);
+        if let Some(layers) = self.manifest["copper_layers"].as_array() {
+            for layer in layers {
+                let file = layer["file"]
+                    .as_str()
+                    .ok_or("layer entry has no Gerber filename")?;
+                let index = layer["index"]
+                    .as_u64()
+                    .ok_or("layer entry has no ordinal")?;
+                let face = match file {
+                    "copper-top.gbr" => "Top",
+                    "copper-bottom.gbr" => "Bot",
+                    _ => "Inr",
+                };
+                expected.insert(file, format!("Copper,L{index},{face}"));
+            }
+        }
+        let mut issues = Vec::new();
+        for (name, function) in expected {
+            if let Some(bytes) = self.entries.get(name) {
+                let text = std::str::from_utf8(bytes)?;
+                let actual = file_function(text);
+                if actual != Some(function.as_str()) {
+                    issues.push(json!({"file":name,"expected":function,"actual":actual,"code":"gerber_file_function"}));
+                }
+            }
+        }
+        Ok(json!({"matches":issues.is_empty(),"issues":issues}))
+    }
+
     fn report(&self) -> Result<Value> {
         let mut layers = Vec::new();
         let mut drills = Vec::new();
         for (name, bytes) in &self.entries {
             if name.ends_with(".gbr") {
                 let text = std::str::from_utf8(bytes)?;
-                let function = text.lines().find_map(|line| {
-                    line.strip_prefix("%TF.FileFunction,")
-                        .and_then(|attribute| attribute.strip_suffix("*%"))
-                });
+                let function = file_function(text);
                 layers.push(json!({"file":name,"function":function}));
             } else if name.ends_with(".drl") {
                 let text = std::str::from_utf8(bytes)?;
@@ -151,7 +189,7 @@ impl BundleContents {
         }
         Ok(
             json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],
-            "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
+            "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"gerber_functions":self.gerber_functions()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
 }
@@ -176,6 +214,13 @@ fn validate_directory(bytes: &[u8], entries: usize) -> Result<()> {
         return Err("invalid fabrication ZIP directory or duplicate members".into());
     }
     Ok(())
+}
+
+fn file_function(text: &str) -> Option<&str> {
+    text.lines().find_map(|line| {
+        line.strip_prefix("%TF.FileFunction,")
+            .and_then(|attribute| attribute.strip_suffix("*%"))
+    })
 }
 
 pub(super) fn member_digest(bytes: &[u8]) -> String {
