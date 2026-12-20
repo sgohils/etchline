@@ -415,6 +415,58 @@ fn mating_bounds(board: &Board) -> BTreeMap<&str, Bounds> {
         .collect()
 }
 
+fn blocked_mating_volumes(
+    board: &Board,
+    assembly: &Assembly,
+    envelopes: &BTreeMap<&str, Bounds>,
+) -> Vec<Value> {
+    let mut issues = Vec::new();
+    let half = f64::from(board.thickness_um()) * 0.5;
+    for (name, volume) in &board.mechanical.mating_clearances {
+        let Some(owner) = board.components.get(&volume.component) else {
+            continue;
+        };
+        let Some(&world) = envelopes.get(name.as_str()) else {
+            continue;
+        };
+        let face = if owner.side == Side::Top { 1.0 } else { -1.0 };
+        let world_center =
+            std::array::from_fn(|axis| (world.min_um[axis] + world.max_um[axis]) * 0.5);
+        let local = |[x, y, z]: [f64; 3]| {
+            let [x, y] = crate::pad_geometry::rotated(
+                [x - f64::from(owner.at[0]), y - f64::from(owner.at[1])],
+                -owner.pose_rotation_mdeg(),
+            );
+            [face * x, y, face * z - half]
+        };
+        for (reference, body) in &assembly.triangles {
+            if reference == &volume.component
+                || !assembly.components[reference]
+                    .bounds
+                    .is_some_and(|bounds| overlaps(world, bounds))
+            {
+                continue;
+            }
+            let intersects = body.iter().any(|triangle| {
+                let mut contour = Vec::from(triangle.points.map(local));
+                for axis in 0..3 {
+                    contour = clip_polygon(&contour, axis, f64::from(volume.min_um[axis]), true);
+                    contour = clip_polygon(&contour, axis, f64::from(volume.max_um[axis]), false);
+                    if contour.is_empty() {
+                        return false;
+                    }
+                }
+                true
+            }) || inside_shell(world_center, body);
+            if intersects {
+                issues.push(json!({"id":format!("mating_clearance/{name}/{reference}"),
+                    "code":"mating_clearance_blocked","clearance":name,"components":[volume.component,reference]}));
+            }
+        }
+    }
+    issues
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
     let assembly = assembly(board, catalogs)?;
@@ -423,6 +475,8 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let mut issues = height_issues(board, components);
     issues.extend(body_issues(&assembly, &candidates)?);
     issues.extend(substrate_issues(board, &assembly));
+    let clearances = mating_bounds(board);
+    issues.extend(blocked_mating_volumes(board, &assembly, &clearances));
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
@@ -430,6 +484,6 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
         "issues":issues,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
-        "mating_clearances":mating_bounds(board),
+        "mating_clearances":clearances,
     }))
 }

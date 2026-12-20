@@ -4765,3 +4765,30 @@ fn connector_mating_volume_mirrors_and_rotates_with_a_bottom_component() {
         json!({"min_um":[7000.0,5000.0,-2800.0],"max_um":[10000.0,7000.0,-1300.0]})
     );
 }
+
+#[test]
+fn mechanical_review_names_the_neighbor_blocking_connector_mating() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"bottom"},
+        {"op":"set_mating_clearance","id":"PLUG","component":"J1","min":[2,-1,0.1],"max":[5,1,2]}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    let blocks: Vec<&Value> = detail["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["code"] == "mating_clearance_blocked")
+        .collect();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["id"], "mating_clearance/PLUG/R1");
+    assert_eq!(blocks[0]["components"], json!(["J1", "R1"]));
+}
