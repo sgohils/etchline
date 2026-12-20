@@ -57,6 +57,8 @@ The footprint export writes `footprints-r2-kicad.zip` containing an `Etchline.pr
 
 MCP uses `format:"kicad_pcb"`, `format:"kicad_netlist"`, or `format:"kicad_footprints"` as applicable. The `kicad` inspect topic has request examples.
 
+Uniform polygon lands export as one filled, zero-width custom primitive with a 1 µm circular anchor. Export requires the anchor to lie inside the contour so its copper does not change the polygon. Import accepts this form and checks containment before recovering the primitive geometry.
+
 ## Verification and executable size
 
 Both unstripped Linux x86-64 executables were built with Rust 1.100.1 and `cargo build --locked --release`. The executable grew from **6,465,184 to 6,726,112 bytes**, an increase of **260,928 bytes (4.0%)**. The baseline was `5af9b28903aae5197fcf0ef7d2062b50fbcb313b`. The dependency list and lockfile are unchanged.

@@ -3165,3 +3165,45 @@ fn kicad_polygon_stack_keeps_the_notch_on_only_one_layer() {
     assert_eq!(polygon.len(), 8);
     assert!(polygon.contains(&json!([900, -400])) && polygon.contains(&json!([900, 400])));
 }
+
+#[test]
+fn kicad_uniform_polygon_round_trips_with_a_contained_circular_anchor() {
+    let dir = Workspace::new();
+    let outline = json!([
+        [-2, -1.5],
+        [2, -1.5],
+        [2, -0.4],
+        [0.9, -0.4],
+        [0.9, 0.4],
+        [2, 0.4],
+        [2, 1.5],
+        [-2, 1.5]
+    ]);
+    let engine = Engine::new(dir.project(), Some(dir.0.join("artifacts")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,20]},
+        {"op":"footprint","id":"POLY","revision":1,"description":"Notched pad","source":"test",
+         "pads":{"1":{"at":[0,0],"shape":{"polygon":outline}}}},
+        {"op":"place","id":"P1","part":"POLY","library_revision":1,"at":[10,10],"rotation":90,"side":"top"}
+    ]})).unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let source = std::path::Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(source).unwrap();
+    assert!(text.contains("(options (anchor circle))"));
+    assert!(text.contains("(size 0.001000 0.001000)"));
+    let replay = dir.0.join("replayed.etch");
+    Engine::new(&replay, None)
+        .call("import", asset(0, "kicad_pcb", source, false))
+        .unwrap();
+    let pad = |path: &std::path::Path| -> Value {
+        let saved: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        saved["revisions"][1]["board"]["components"]["P1"]["pads"]["1"].clone()
+    };
+    let before = pad(&dir.project());
+    let after = pad(&replay);
+    for field in ["a", "b", "diameter", "shape"] {
+        assert_eq!(before[field], after[field], "{field}");
+    }
+}

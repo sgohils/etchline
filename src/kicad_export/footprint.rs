@@ -144,18 +144,24 @@ pub(super) fn pad(
     paste_default: bool,
     net: Option<(usize, &str)>,
 ) -> Result<()> {
-    if spec
+    let polygon = spec
         .shape
         .as_ref()
-        .is_some_and(|land| land.polygon.is_some())
+        .and_then(|land| land.polygon.as_ref().map(|polygon| (land, polygon)));
+    if let Some((land, _)) = polygon
+        && -land.signed_distance([0, 0], [0, 0]) < 0.5
     {
-        return Err("KiCad export does not support custom polygon pad lands".into());
+        return Err(
+            "KiCad export of custom polygon pad lands requires a contained circular anchor".into(),
+        );
     }
     let [dx, dy] = std::array::from_fn(|i| f64::from(spec.b[i] - spec.a[i]));
     let center: [f64; 2] =
         std::array::from_fn(|i| (f64::from(spec.a[i]) + f64::from(spec.b[i])) / 2.0);
     let diameter = mm(spec.diameter);
-    let (shape, width, height, mut angle) = if let Some(land) = &spec.shape {
+    let (shape, width, height, mut angle) = if let Some((land, _)) = polygon {
+        ("custom", 0.001, 0.001, land.rotation_mdeg)
+    } else if let Some(land) = &spec.shape {
         (
             if land.trapezoid_delta.is_some() {
                 "trapezoid"
@@ -252,6 +258,13 @@ pub(super) fn pad(
     }
     if let Some([dx, dy]) = spec.shape.as_ref().and_then(|land| land.trapezoid_delta) {
         write!(out, " (rect_delta {} {})", mm(dx), mm(dy))?;
+    }
+    if let Some((_, vertices)) = polygon {
+        out.push_str(" (options (anchor circle)) (primitives (gr_poly (pts");
+        for &[x, y] in vertices {
+            write!(out, " (xy {} {})", mm(x), mm(y))?;
+        }
+        out.push_str(") (width 0) (fill yes)))");
     }
     if let Some(value) = spec.apertures.mask_expansion {
         write!(out, " (solder_mask_margin {})", mm(value))?;

@@ -55,13 +55,15 @@ fn xy(values: &[Expr]) -> Result<[f64; 2]> {
     Ok([number(values, 1)?, number(values, 2)?])
 }
 
-fn custom_polygon(node: &Expr) -> Result<Vec<[f64; 2]>> {
+fn custom_polygon(node: &Expr) -> Result<(Vec<[f64; 2]>, bool)> {
     let options = field(node, "options")?;
-    if options.len() != 2
-        || options[1].tag() != Some("anchor")
-        || atom(options[1].list()?, 1)? != "none"
-    {
-        return Err("custom polygon pads require the sole option (anchor none); pad anchors and other custom options are unsupported".into());
+    let anchor = if options.len() == 2 && options[1].tag() == Some("anchor") {
+        atom(options[1].list()?, 1)?
+    } else {
+        ""
+    };
+    if !matches!(anchor, "none" | "circle") {
+        return Err("pad anchors and other custom options are unsupported unless the sole option is (anchor none) or a contained (anchor circle)".into());
     }
     let primitives = field(node, "primitives")?;
     if primitives.len() != 2 || primitives[1].tag() != Some("gr_poly") {
@@ -86,7 +88,7 @@ fn custom_polygon(node: &Expr) -> Result<Vec<[f64; 2]>> {
     if points.len() < 4 {
         return Err("custom polygon primitive needs at least three vertices".into());
     }
-    points[1..]
+    let vertices = points[1..]
         .iter()
         .map(|point| {
             if point.tag() != Some("xy") {
@@ -94,7 +96,8 @@ fn custom_polygon(node: &Expr) -> Result<Vec<[f64; 2]>> {
             }
             xy(point.list()?)
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    Ok((vertices, anchor == "circle"))
 }
 
 fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
@@ -146,7 +149,7 @@ fn read_trapezoid_delta(node: &Expr, shape: &str) -> Result<Option<crate::model:
 }
 
 fn polygon_pad_land(node: &Expr, w: i32, h: i32, rotation: i32) -> Result<crate::land::Land> {
-    let polygon = custom_polygon(node)?;
+    let (polygon, circular_anchor) = custom_polygon(node)?;
     let land = crate::land::LandInput {
         size: None,
         corner_radius: 0.0,
@@ -155,7 +158,13 @@ fn polygon_pad_land(node: &Expr, w: i32, h: i32, rotation: i32) -> Result<crate:
         polygon: Some(polygon),
     }
     .resolve()?;
-    if land.size != [w, h] {
+    if circular_anchor {
+        if w != h || -land.signed_distance([0, 0], [0, 0]) < f64::from(w) / 2.0 {
+            return Err(
+                "custom polygon pad anchor must be a circle contained by its contour".into(),
+            );
+        }
+    } else if land.size != [w, h] {
         return Err("custom polygon pad size does not match its contour bounds".into());
     }
     Ok(land)
@@ -253,7 +262,7 @@ fn pad_stack(
         let geometry = LayerLand {
             a: std::array::from_fn(|i| center[i] - delta[i]),
             b: std::array::from_fn(|i| center[i] + delta[i]),
-            diameter,
+            diameter: shape.as_ref().map_or(diameter, crate::land::Land::width),
             shape,
         };
         for layer in targets {
@@ -498,7 +507,7 @@ fn pad(
     let spec = PadSpec {
         a: std::array::from_fn(|i| center[i] - delta[i]),
         b: std::array::from_fn(|i| center[i] + delta[i]),
-        diameter,
+        diameter: land.as_ref().map_or(diameter, crate::land::Land::width),
         drill,
         drill_offset,
         slot,
