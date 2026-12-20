@@ -950,6 +950,8 @@ pub struct Board {
         skip_serializing_if = "crate::library::ImportedModels::is_empty"
     )]
     pub(crate) imported_models: crate::library::ImportedModels,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) stencil_grids: BTreeMap<String, crate::apertures::stencil_grid::Grid>,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub locked_components: BTreeSet<String>,
@@ -1316,6 +1318,10 @@ pub enum Edit {
         tenting: crate::apertures::ViaTentingOverride,
     },
     SetPadStack(crate::pad_geometry::SetPadStackInput),
+    SetPasteWindowGrid {
+        pad: String,
+        grid: Option<crate::apertures::stencil_grid::GridInput>,
+    },
     PadApertures {
         pad: String,
         settings: crate::apertures::Input,
@@ -2287,6 +2293,9 @@ pub(crate) fn edit_with_report(
             via.tenting = tenting;
         }
         Edit::SetPadStack(input) => crate::pad_geometry::set_pad_stack(board, input)?,
+        Edit::SetPasteWindowGrid { pad, grid } => {
+            crate::apertures::stencil_grid::set(board, pad, grid)?
+        }
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
         Edit::AssemblyVariant { name, populate } => {
             crate::fab::assembly::Variant::put(board, name, populate)?;

@@ -284,6 +284,9 @@ fn full_tools() -> Value {
             "pad":{"type":"string","description":"COMPONENT.PAD"},
             "overrides":{"type":"array","items":layer_override}
         }), &["pad","overrides"]),
+        edit("set_paste_window_grid",json!({"pad":text,"grid":{"anyOf":[object(json!({
+            "rows":{"type":"integer","minimum":1,"maximum":16},"columns":{"type":"integer","minimum":1,"maximum":16},
+            "web_mm":dimension}), &["rows","columns","web_mm"]),{"type":"null"}]}}), &["pad","grid"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata,

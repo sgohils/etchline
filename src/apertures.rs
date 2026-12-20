@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(crate) mod stencil_grid;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -833,7 +835,12 @@ impl Stencil {
                 })
             })
             .collect();
-        json!({"lands":lands,"disabled_pads":self.omitted})
+        let grids: BTreeMap<_, _> = board
+            .stencil_grids
+            .iter()
+            .filter(|(pad, _)| lands.contains_key(pad))
+            .collect();
+        json!({"lands":lands,"disabled_pads":self.omitted,"window_grids":grids})
     }
 }
 

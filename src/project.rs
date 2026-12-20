@@ -44,6 +44,7 @@ const MATING_CLEARANCES_FORMAT: u32 = 28;
 const PHYSICAL_STACKUP_FORMAT: u32 = 29;
 const STACKUP_REFERENCES_FORMAT: u32 = 30;
 const FABRICATION_RULES_FORMAT: u32 = 31;
+const STENCIL_GRID_FORMAT: u32 = 32;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -77,7 +78,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 30] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 31] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -260,6 +261,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 30] {
             FABRICATION_RULES_FORMAT,
             "fabrication_geometry_rules",
             board.dfm_rules.has_fabrication_rules(),
+        ),
+        (
+            STENCIL_GRID_FORMAT,
+            "stencil_grids",
+            !board.stencil_grids.is_empty(),
         ),
     ]
 }
@@ -586,6 +592,7 @@ impl Project {
                 | PHYSICAL_STACKUP_FORMAT
                 | STACKUP_REFERENCES_FORMAT
                 | FABRICATION_RULES_FORMAT
+                | STENCIL_GRID_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -876,6 +883,14 @@ impl Project {
         {
             return Err("fabrication geometry rules require Etchline project format 31".into());
         }
+        if project.format < STENCIL_GRID_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.stencil_grids.is_empty())
+        {
+            return Err("stencil grids require Etchline project format 32".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -926,6 +941,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
             );
         }
     }
+    crate::apertures::stencil_grid::validate_board(board)?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;

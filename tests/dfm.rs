@@ -1299,3 +1299,31 @@ fn paste_hole_clearance_measures_slot_endcaps_near_an_aperture_corner() {
         300
     );
 }
+
+#[test]
+fn stencil_grid_rejects_invalid_dimensions_and_persists_valid_configuration() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let grid = |rows, columns, web| {
+        json!({"revision":1,"edits":[
+            {"op":"set_paste_window_grid","pad":"R.1","grid":{"rows":rows,"columns":columns,"web_mm":web}}
+        ]})
+    };
+    for invalid in [
+        grid(0, 4, 0.2),
+        grid(9, 9, 0.2),
+        grid(2, 2, 0.0),
+        grid(1, 1, 0.2),
+    ] {
+        assert!(engine.call("apply", invalid).is_err());
+    }
+    engine.call("apply", grid(2, 2, 0.2)).unwrap();
+    let result = engine.call("inspect", json!({"view":"stencil"})).unwrap();
+    assert_eq!(
+        result["stencil"]["window_grids"]["R.1"],
+        json!({"rows":2,"columns":2,"web_um":200})
+    );
+}
