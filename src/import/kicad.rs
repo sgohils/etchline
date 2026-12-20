@@ -281,16 +281,29 @@ fn pad(
             }
         }
     }
-    let unsupported_geometry: Vec<_> = [
-        "offset",
-        "remove_unused_layers",
-        "zone_layer_connections",
-        "chamfer",
-        "chamfer_ratio",
-    ]
-    .into_iter()
-    .filter(|name| node.field(name).is_some())
-    .collect();
+    let legacy_flag = |name: &str| -> Result<bool> {
+        let Some(field) = node.field(name) else {
+            return Ok(false);
+        };
+        match field {
+            [_] => Ok(true),
+            [_, value] => match value.atom()? {
+                "yes" => Ok(true),
+                "no" => Ok(false),
+                _ => Err(format!("expected yes or no for KiCad pad {name}").into()),
+            },
+            _ => Err(format!("invalid KiCad pad {name} setting").into()),
+        }
+    };
+    let remove_unused = legacy_flag("remove_unused_layers")?;
+    let _keep_ends = legacy_flag("keep_end_layers")?;
+    if remove_unused || node.field("zone_layer_connections").is_some() {
+        return Err("KiCad pad remove_unused_layers and zone_layer_connections depend on connectivity and cannot be mapped to fixed lands".into());
+    }
+    let unsupported_geometry: Vec<_> = ["offset", "chamfer", "chamfer_ratio"]
+        .into_iter()
+        .filter(|name| node.field(name).is_some())
+        .collect();
     if !unsupported_geometry.is_empty() {
         return Err(format!(
             "unsupported KiCad pad geometry fields: {}",

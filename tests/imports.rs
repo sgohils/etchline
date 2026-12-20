@@ -3013,3 +3013,51 @@ fn kicad_custom_pad_stack_maps_explicit_inner_layers_and_rejects_unknown_layer()
     );
     assert_eq!(fs::read(dir.project()).unwrap(), before);
 }
+
+#[test]
+fn kicad_pad_unused_layer_flags_only_accept_static_all_land_behavior() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    for (index, (flags, ready, diagnostic)) in [
+        ("(remove_unused_layers no) (keep_end_layers yes)", true, ""),
+        ("(remove_unused_layers)", false, "depend on connectivity"),
+        (
+            "(remove_unused_layers yes) (keep_end_layers no)",
+            false,
+            "depend on connectivity",
+        ),
+        ("(zone_layer_connections)", false, "depend on connectivity"),
+        ("(remove_unused_layers maybe)", false, "expected yes or no"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = dir.asset(
+            &format!("remove-{index}.kicad_mod"),
+            &format!(
+                r#"(footprint "PTH" (pad "1" thru_hole circle (at 0 0) (size 1.8 1.8)
+                 (drill 0.8) (layers "*.Cu" "*.Mask") {flags}))"#
+            ),
+        );
+        let report = report::read(
+            engine
+                .call("import", asset(0, "kicad", &input, true))
+                .unwrap(),
+        );
+        assert_eq!(report["ready"], ready, "{report}");
+        if !ready {
+            assert!(
+                report["preview"]["unsupported_geometry"]
+                    .to_string()
+                    .contains(diagnostic),
+                "{report}"
+            );
+            assert!(
+                engine
+                    .call("import", asset(0, "kicad", &input, false))
+                    .is_err()
+            );
+        }
+        assert!(!dir.project().exists());
+    }
+}
