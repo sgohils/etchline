@@ -3686,3 +3686,56 @@ fn kicad_9_0_2_plots_each_exported_pad_stack_land() {
         assert_eq!(flashes, expected, "copper layer {layer}");
     }
 }
+
+#[test]
+fn kicad_export_emits_only_selected_layers_for_scoped_keepout() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), Some(dir.0.join("artifacts")));
+    let restrictions =
+        json!({"tracks":false,"vias":true,"pads":false,"pours":true,"components":false});
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"set_copper_layers","inner":["signal","plane"]},
+                {"op":"keepout","id":"signal-ban","min":[2,2],"max":[8,8],"layers":["signal","top"],
+                 "restrictions":restrictions}
+            ]}),
+        )
+        .unwrap();
+    let export = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let path = Path::new(export["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(path).unwrap();
+    let zones: Vec<_> = text
+        .lines()
+        .filter(|line| line.contains("(keepout "))
+        .collect();
+    assert_eq!(zones.len(), 2, "{zones:#?}");
+    assert!(zones[0].contains(r#"(layer "F.Cu")"#), "{}", zones[0]);
+    assert!(zones[1].contains(r#"(layer "In1.Cu")"#), "{}", zones[1]);
+    assert!(zones.iter().all(|zone| zone.contains(
+        "(keepout (tracks allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))"
+    )));
+    let destination = dir.0.join("round-trip.etch");
+    Engine::new(&destination, None)
+        .call("import", asset(0, "kicad_pcb", path, false))
+        .unwrap();
+    with_project(&destination, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.keepouts.len(), 1);
+        let keepout = board.keepouts.values().next().unwrap();
+        assert_eq!(
+            keepout.layer_names(),
+            Some(["signal".to_owned(), "top".to_owned()].as_slice())
+        );
+        assert_eq!(
+            serde_json::to_value(keepout.restrictions()).unwrap(),
+            restrictions
+        );
+        Ok(())
+    })
+    .unwrap();
+}

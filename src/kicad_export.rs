@@ -148,7 +148,10 @@ fn write_keepout_zone(
         ("copperpour", restrictions.pours),
         ("footprints", restrictions.components),
     ];
-    for layer_index in 0..board.inner_copper_layers.len() + 2 {
+    for (layer_index, name) in board.copper_layer_names().enumerate() {
+        if !keepout.includes_layer(name) {
+            continue;
+        }
         let layer = kicad_copper_layer(layer_index, board.inner_copper_layers.len());
         let identity = match layer_index {
             0 => "Top".to_owned(),
