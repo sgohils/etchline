@@ -2041,3 +2041,51 @@ fn pair_length_report_keeps_arc_and_straight_lengths_separate_from_barrel_depth(
     );
     session.close();
 }
+
+#[test]
+fn paired_transition_budget_exhaustion_preserves_project_bytes_on_both_clients() {
+    let demo = Demo::new("paired-transition-budget", None);
+    let mut session = demo.connect();
+    let mut edits = coupled_terminal_board();
+    edits.as_array_mut().unwrap().push(json!({
+        "op":"keepout","id":"top-wall","min":[8,0],"max":[10,16],"layers":["top"]
+    }));
+    apply(&mut session, 0, edits);
+    let before = demo.bytes();
+    let result = session
+        .request(
+            "tools/call",
+            json!({"name":"apply","arguments":{
+                "revision":1,"route":"route pair BUS --coupled --search-nodes 1"
+            }}),
+        )
+        .0;
+    assert_eq!(result["isError"], true);
+    let mcp: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    let output = Command::new(BIN)
+        .arg("route")
+        .arg(demo.project())
+        .args([
+            "1",
+            "pair",
+            "BUS",
+            "--coupled",
+            "--search-nodes",
+            "1",
+            "--dry-run",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let cli: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(cli, mcp);
+    assert_eq!(cli["details"]["coupled"]["stop"], "search_limit");
+    assert_eq!(cli["details"]["coupled"]["expanded_states"], 1);
+    assert_eq!(cli["details"]["coupled"]["via_candidates_considered"], 1);
+    assert_eq!(demo.bytes(), before);
+    let saved = demo.read();
+    let unchanged = saved.board(1).unwrap();
+    assert!(unchanged.tracks.is_empty());
+    assert!(unchanged.vias.is_empty());
+    session.close();
+}
