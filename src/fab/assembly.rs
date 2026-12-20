@@ -326,6 +326,9 @@ pub(super) fn variant_tables<'a>(
         placement: "reference,part,library_revision,package,x_mm,y_mm,side,rotation_ccw_deg".into(),
         omitted: BTreeMap::new(),
     };
+    if board.bottom_placement.is_some() {
+        output.placement = output.placement.replace("rotation_ccw_deg", "rotation_deg");
+    }
     let mut groups =
         BTreeMap::<(&str, u32, &str, &str, AssemblyMetadata, Option<&str>), Vec<&str>>::new();
     let mut component_data = Vec::new();
@@ -397,15 +400,10 @@ pub(super) fn variant_tables<'a>(
     for (reference, component, part, revision, package, mounting, metadata, value) in component_data
     {
         if mounting == "smd" {
-            let [x, y] = placement_coordinates(board, frame, component.at).map(mm);
+            let ([x, y], rotation) = placement_pose(board, frame, component);
             let side = match component.side {
                 Side::Top => "top",
                 Side::Bottom => "bottom",
-            };
-            let rotation = if let Some(rotation) = component.rotation_mdeg {
-                format!("{:.3}", f64::from(-rotation).rem_euclid(360_000.0) / 1000.0)
-            } else {
-                (-i32::from(component.rotation)).rem_euclid(360).to_string()
             };
             let mut fields = vec![
                 reference.to_owned(),
@@ -446,6 +444,32 @@ pub(super) fn variant_tables<'a>(
     output
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BottomMirror {
+    X,
+    Y,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BottomPlacement {
+    mirror: BottomMirror,
+    clockwise: bool,
+}
+
+impl BottomPlacement {
+    fn transform(self, [x, y]: [i64; 2], ccw: i32) -> ([i64; 2], i32) {
+        let (position, angle) = match self.mirror {
+            BottomMirror::X => ([-x, y], 180_000 - ccw),
+            BottomMirror::Y => ([x, -y], -ccw),
+            BottomMirror::None => ([x, y], ccw),
+        };
+        (position, if self.clockwise { -angle } else { angle })
+    }
+}
+
 pub(crate) fn placement_coordinates(
     board: &Board,
     frame: Frame,
@@ -459,6 +483,25 @@ pub(crate) fn placement_coordinates(
             || frame.point(at),
             |origin| Frame { origin: *origin }.point(at),
         )
+}
+
+fn placement_pose(board: &Board, frame: Frame, component: &Component) -> ([String; 2], String) {
+    let xy = placement_coordinates(board, frame, component.at);
+    let ccw = -component.pose_rotation_mdeg();
+    let (xy, angle) = if component.side == Side::Bottom {
+        board
+            .bottom_placement
+            .map_or((xy, ccw), |convention| convention.transform(xy, ccw))
+    } else {
+        (xy, ccw)
+    };
+    let angle = angle.rem_euclid(360_000);
+    let text = if component.rotation_mdeg.is_some() {
+        format!("{:.3}", f64::from(angle) / 1000.0)
+    } else {
+        (angle / 1000).to_string()
+    };
+    (xy.map(mm), text)
 }
 
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {

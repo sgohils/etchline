@@ -49,6 +49,7 @@ const PASTE_EXCLUSIONS_FORMAT: u32 = 33;
 const ASSEMBLY_VARIANT_VALUE_FORMAT: u32 = 34;
 const ASSEMBLY_VARIANT_ALTERNATE_FORMAT: u32 = 35;
 const ASSEMBLY_DATUM_FORMAT: u32 = 36;
+const BOTTOM_PLACEMENT_FORMAT: u32 = 37;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -82,7 +83,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 35] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 36] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -290,6 +291,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 35] {
             ASSEMBLY_DATUM_FORMAT,
             "assembly_datums",
             !board.assembly_datums.is_empty() || board.assembly_datum.is_some(),
+        ),
+        (
+            BOTTOM_PLACEMENT_FORMAT,
+            "bottom_placement",
+            board.bottom_placement.is_some(),
         ),
     ]
 }
@@ -621,6 +627,7 @@ impl Project {
                 | ASSEMBLY_VARIANT_VALUE_FORMAT
                 | ASSEMBLY_VARIANT_ALTERNATE_FORMAT
                 | ASSEMBLY_DATUM_FORMAT
+                | BOTTOM_PLACEMENT_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -949,6 +956,14 @@ impl Project {
             })
         {
             return Err("an assembly datum requires Etchline project format 36".into());
+        }
+        if project.format < BOTTOM_PLACEMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.bottom_placement.is_some())
+        {
+            return Err("a bottom placement convention requires Etchline project format 37".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

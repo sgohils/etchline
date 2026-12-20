@@ -800,6 +800,9 @@ impl Engine {
                                 report["assembly_datums"] = json!(board.assembly_datums);
                                 report["selected_datum"] = json!(board.assembly_datum);
                             }
+                            if let Some(convention) = board.bottom_placement {
+                                report["bottom_convention"] = json!(convention);
+                            }
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);

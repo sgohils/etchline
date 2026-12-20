@@ -255,6 +255,10 @@ impl Bundle {
                     .dfm_preset
                     .report_with_fill(revision, board, &items, Some(&fills));
         }
+        if let Some(convention) = board.bottom_placement {
+            manifest["assembly"]["bottom_convention"] = json!(convention);
+            manifest["assembly"]["rotation"] = json!("side_specific");
+        }
         if let Some(name) = &board.assembly_datum {
             manifest["assembly"]["placement_datum"] =
                 json!({"name":name,"native_um":board.assembly_datums[name]});

@@ -965,6 +965,8 @@ pub struct Board {
     pub(crate) assembly_datums: BTreeMap<String, Point>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assembly_datum: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) bottom_placement: Option<crate::fab::assembly::BottomPlacement>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
@@ -1344,6 +1346,9 @@ pub enum Edit {
         variant: String,
         component: String,
         alternate: Option<PartRef>,
+    },
+    SetBottomPlacement {
+        convention: Option<crate::fab::assembly::BottomPlacement>,
     },
     SetAssemblyDatum {
         name: String,
@@ -2336,6 +2341,7 @@ pub(crate) fn edit_with_report(
             component,
             alternate,
         } => crate::fab::assembly::set_variant_alternate(board, variant, component, alternate)?,
+        Edit::SetBottomPlacement { convention } => board.bottom_placement = convention,
         Edit::SetAssemblyDatum { name, at } => {
             id(&name)?;
             board.assembly_datums.insert(name.clone(), point(at)?);
