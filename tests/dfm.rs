@@ -1225,3 +1225,47 @@ fn stencil_inspection_resolves_enabled_lands_and_keeps_disabled_pads_out_of_cove
     assert!(stencil["lands"].get("R.2").is_none());
     assert_eq!(stencil["disabled_pads"], json!(["R.2"]));
 }
+
+#[test]
+fn stencil_minimum_width_catches_a_narrow_connection_between_wide_sections() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let land = json!([
+        [-4, -2],
+        [-1, -2],
+        [-1, -0.15],
+        [1, -0.15],
+        [1, -2],
+        [4, -2],
+        [4, 2],
+        [1, 2],
+        [1, 0.15],
+        [-1, 0.15],
+        [-1, 2],
+        [-4, 2]
+    ]);
+    for change in [
+        json!({"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"polygon":land}}}}),
+        json!({"op":"place","id":"P","part":"plate","library_revision":1,"at":[8,6],"rotation":0,"side":"top"}),
+        json!({"op":"dfm_rules","rules":{"minimum_paste_aperture_width_mm":0.35,
+            "stencil_thickness_mm":0.12,"minimum_paste_area_ratio":0.66}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(report["stencil_area_ratio"]["issue_count"], 0);
+    assert_eq!(report["paste_aperture_width"]["issues"][0]["pad"], "P.1");
+    assert!(
+        (295..=305).contains(
+            &report["paste_aperture_width"]["issues"][0]["actual_um"]
+                .as_i64()
+                .unwrap()
+        )
+    );
+}

@@ -129,6 +129,8 @@ pub struct RuleOverrides {
     pub(crate) copper_density_windows: Option<coverage::WindowSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum_copper_density_gradient_ppm: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_paste_aperture_width_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -174,6 +176,7 @@ pub struct RuleOverridesInput {
     report_copper_balance: Option<bool>,
     copper_density_windows: Option<coverage::WindowInput>,
     maximum_copper_density_gradient: Option<f64>,
+    minimum_paste_aperture_width_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -267,6 +270,10 @@ impl RuleOverridesInput {
                 .maximum_copper_density_gradient
                 .map(coverage::gradient_threshold)
                 .transpose()?,
+            minimum_paste_aperture_width_um: self
+                .minimum_paste_aperture_width_mm
+                .map(size)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -296,6 +303,7 @@ impl RuleOverrides {
             || self.report_copper_balance.is_some()
             || self.copper_density_windows.is_some()
             || self.maximum_copper_density_gradient_ppm.is_some()
+            || self.minimum_paste_aperture_width_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -339,6 +347,7 @@ impl RuleOverrides {
             && self.report_copper_balance.is_none()
             && self.copper_density_windows.is_none()
             && self.maximum_copper_density_gradient_ppm.is_none()
+            && self.minimum_paste_aperture_width_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -416,6 +425,7 @@ impl RuleOverrides {
             self.maximum_tented_via_drill_um,
             self.minimum_silk_stroke_um,
             self.minimum_silk_profile_setback_um,
+            self.minimum_paste_aperture_width_um,
         ]
         .into_iter()
         .flatten()
@@ -1066,6 +1076,9 @@ impl Preset {
                 }
             }
         }
+        if let Some(minimum) = board.dfm_rules.minimum_paste_aperture_width_um {
+            report["paste_aperture_width"] = paste_aperture_width_report(board, minimum);
+        }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);
         }
@@ -1098,6 +1111,31 @@ fn paste_aperture_web_report(
         Err(error) => json!({"minimum_um":minimum_web_um,"diagnostic":error.to_string(),
             "issue_count":0,"issues":[]}),
     }
+}
+
+fn paste_aperture_width_report(board: &Board, minimum: i32) -> Value {
+    let stencil = match crate::apertures::Stencil::build(board, None) {
+        Ok(stencil) => stencil,
+        Err(error) => {
+            return json!({"minimum_um":minimum,"issue_count":0,"issues":[],"diagnostic":error.to_string()});
+        }
+    };
+    let issues: Vec<_> =
+        stencil
+            .layers
+            .iter()
+            .flat_map(|(side, openings)| {
+                openings.iter().flat_map(move |opening| {
+                    opening.paste_regions().into_iter().enumerate().filter_map(
+                        move |(index, shape)| {
+                            minimum_region_web_um(&shape,minimum).map(|actual|
+                json!({"pad":opening.id,"side":side,"aperture":index+1,"actual_um":actual}))
+                        },
+                    )
+                })
+            })
+            .collect();
+    json!({"minimum_um":minimum,"issue_count":issues.len(),"issues":issues})
 }
 
 fn paste_area_ratio_milli(shape: &crate::geometry::Copper, thickness_um: i32) -> i32 {
