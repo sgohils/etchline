@@ -487,6 +487,25 @@ pub fn validate_pad_layer_rings(
     Ok(())
 }
 
+/// Check that a stackup edit preserves every layer named by a pad override.
+pub fn validate_inner_layer_replacement<'a>(
+    new_inner: &[String],
+    overrides: impl IntoIterator<Item = &'a BTreeMap<String, LayerLandOverride>>,
+) -> Result<()> {
+    crate::model::Board::validate_copper_layers(new_inner)?;
+    for overrides in overrides {
+        for name in overrides.keys() {
+            if !matches!(name.as_str(), "top" | "bottom") && !new_inner.contains(name) {
+                return Err(format!(
+                    "cannot remove copper layer {name} referenced by pad geometry"
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod layer_override_tests {
     use super::*;
@@ -503,6 +522,64 @@ mod layer_override_tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn named_pad_overrides_follow_reordered_layers_and_block_removal() {
+        let mut board = crate::model::Board {
+            inner_copper_layers: vec!["power".into(), "ground".into()],
+            ..Default::default()
+        };
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[0,0],"b":[0,0],"diameter":1600,"drill":600,"side":"top"
+        }))
+        .unwrap();
+        let overrides = PadLayerOverride::validate_all(
+            &[
+                PadLayerOverride {
+                    layer: "ground".into(),
+                    land: LayerLandOverride::Replace {
+                        geometry: LayerLand {
+                            diameter: 2200,
+                            ..LayerLand::from(&pad)
+                        },
+                    },
+                },
+                PadLayerOverride {
+                    layer: "power".into(),
+                    land: LayerLandOverride::Suppress,
+                },
+            ],
+            &board,
+        )
+        .unwrap();
+        let reordered = vec!["ground".into(), "power".into()];
+        validate_inner_layer_replacement(&reordered, [&overrides]).unwrap();
+        board.inner_copper_layers = reordered;
+        assert_eq!(
+            resolve_pad_layer(&board, &pad, "ground", &overrides)
+                .unwrap()
+                .land
+                .unwrap()
+                .diameter,
+            2200
+        );
+        assert!(
+            resolve_pad_layer(&board, &pad, "power", &overrides)
+                .unwrap()
+                .land
+                .is_none()
+        );
+        assert!(
+            validate_inner_layer_replacement(&["power".into()], [&overrides])
+                .unwrap_err()
+                .to_string()
+                .contains("ground")
+        );
+        assert!(
+            validate_inner_layer_replacement(&["power".into(), "POWER".into()], [&overrides])
+                .is_err()
+        );
     }
 
     #[test]
