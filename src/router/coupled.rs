@@ -872,6 +872,68 @@ pub fn pair_via_pitch_um(board: &Board, pair: &DifferentialPair) -> Result<f64> 
     Ok(copper_pitch.max(drill_pitch))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PairViaFanout {
+    pub entry: PairStation,
+    pub exit: PairStation,
+    pub via_centers_um: [Point; 2],
+    pub transition: CompatiblePairVia,
+}
+
+pub fn pair_via_fanout(
+    board: &Board,
+    pair: &DifferentialPair,
+    entry: PairStation,
+    transition: CompatiblePairVia,
+) -> Result<PairViaFanout> {
+    if !native_points(entry.points_um) || !DIRECTIONS.contains(&entry.heading) {
+        return Err("invalid pair station at via transition".into());
+    }
+    let order = lane_order(entry.heading, entry.points_um);
+    if order == 0 || !compatible_pair_vias(board, pair).contains(&transition) {
+        return Err("via transition does not preserve pair polarity or compatible scope".into());
+    }
+    let target = if entry.layer == transition.from {
+        transition.to
+    } else if entry.layer == transition.to {
+        transition.from
+    } else {
+        return Err("pair station layer is outside via transition".into());
+    };
+    let pitch = pair_via_pitch_um(board, pair)?;
+    let old_offset: Point =
+        std::array::from_fn(|axis| entry.points_um[1][axis] - entry.points_um[0][axis]);
+    let offset = station_offset(
+        entry.heading,
+        order,
+        pitch.max(pair_center_clearance_um(board, pair)),
+    );
+    // Keep the widened station centered within half a micrometer per axis.
+    let widen: Point = std::array::from_fn(|axis| (old_offset[axis] - offset[axis]).div_euclid(2));
+    let run = STEP * (widen[0].abs().max(widen[1].abs()).div_euclid(STEP) + 1);
+    let first: Point = std::array::from_fn(|axis| {
+        entry.points_um[0][axis] + widen[axis] + run * entry.heading[axis]
+    });
+    let second = std::array::from_fn(|axis| first[axis] + offset[axis]);
+    let via_centers_um = [first, second];
+    let exit = PairStation {
+        layer: target,
+        points_um: entry
+            .points_um
+            .map(|point| std::array::from_fn(|axis| point[axis] + 2 * run * entry.heading[axis])),
+        heading: entry.heading,
+    };
+    if !native_points(via_centers_um) || !native_points(exit.points_um) {
+        return Err("via fanout exceeds native board coordinates".into());
+    }
+    Ok(PairViaFanout {
+        entry,
+        exit,
+        via_centers_um,
+        transition,
+    })
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1312,5 +1374,28 @@ mod tests {
                 .to_string()
                 .contains("annulus on DM")
         );
+    }
+
+    #[test]
+    fn via_fanout_widens_both_legs_then_restores_the_entry_lane_order() {
+        let board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let entry = PairStation {
+            layer: CopperLayer::Top,
+            points_um: [[8500, 7000], [8500, 7500]],
+            heading: [1, 0],
+        };
+        let transition = compatible_pair_vias(&board, pair)[0];
+        let forward = pair_via_fanout(&board, pair, entry, transition).unwrap();
+        assert_eq!(forward.via_centers_um, [[8750, 6825], [8750, 7675]]);
+        assert_eq!(forward.exit.points_um, [[9000, 7000], [9000, 7500]]);
+        let backwards = PairStation {
+            heading: [-1, 0],
+            ..forward.exit
+        };
+        let reverse = pair_via_fanout(&board, pair, backwards, transition).unwrap();
+        assert_eq!(reverse.via_centers_um, forward.via_centers_um);
+        assert_eq!(reverse.exit.points_um, entry.points_um);
+        assert_eq!(reverse.exit.layer, entry.layer);
     }
 }
