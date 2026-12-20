@@ -193,3 +193,24 @@ fn sod123_cathode_pad_agrees_with_package_band() {
     let result = parts::find(&Board::default(), "MBR0520LT1G");
     assert_eq!(result[0]["pins"], json!(["1:K", "2:A"]));
 }
+
+#[test]
+fn bidirectional_tvs_accepts_either_pin_on_the_protected_net() {
+    use serde_json::json;
+    let path = std::env::temp_dir().join(format!("etchline-tvs-{}.etch", std::process::id()));
+    let engine = etchline::engine::Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"add_component","id":"D1","part":"PESD5V0S1BA","library_revision":1},
+                {"op":"add_component","id":"D2","part":"PESD5V0S1BA","library_revision":1},
+                {"op":"connect_pins","net":"SIGNAL","pins":["D1.1","D2.2"]},
+                {"op":"connect_pins","net":"GND","pins":["D1.2","D2.1"]}
+            ]}),
+        )
+        .unwrap();
+    let erc = engine.call("inspect", json!({"view":"erc"})).unwrap();
+    assert_eq!(erc["issue_count"], 0);
+    std::fs::remove_file(path).unwrap();
+}

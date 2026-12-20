@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -51,6 +51,22 @@ const MBR0520: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[([-1220, -700], [-1220, 700])],
+};
+
+const PESD5V: Spec = Spec {
+    id: "PESD5V0S1BA",
+    package: "SOD323",
+    description: "Nexperia bidirectional single-line ESD protection diode",
+    source: "Nexperia PESD5V0S1BA product data sheet rev 6 https://assets.nexperia.com/documents/data-sheet/PESD5V0S1BA.pdf",
+    land_reference: "Etchline nominal reflow lands using the Nexperia SOD323 package outline",
+    body: [1700, 1250, 950],
+    courtyard: [3050, 1650],
+    terminals: &[
+        ("IO1", Kind::Passive, [-1100, 0], [600, 500]),
+        ("IO2", Kind::Passive, [1100, 0], [600, 500]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
