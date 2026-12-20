@@ -2988,3 +2988,56 @@ fn archived_hierarchy_links_open_every_sheet_without_a_viewer() {
         }
     }
 }
+
+#[test]
+fn hierarchy_filenames_are_case_safe_and_stable_when_a_sibling_is_added() {
+    use std::io::Read;
+    let run = Run::new("hierarchy-filenames", false);
+    let project = run.root.join("names.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"cell"},
+            {"op":"instantiate_sheet_template","path":"root/u","template":"cell"}
+        ]),
+    );
+    let names = || {
+        let archive = engine
+            .call("export", json!({"format":"schematic_hierarchy"}))
+            .unwrap();
+        let mut zip =
+            zip::ZipArchive::new(fs::File::open(archive["zip"].as_str().unwrap()).unwrap())
+                .unwrap();
+        let mut index = String::new();
+        zip.by_name("index.html")
+            .unwrap()
+            .read_to_string(&mut index)
+            .unwrap();
+        index
+            .lines()
+            .filter_map(|line| {
+                let (name, body) = line.strip_prefix("<li><a href=\"")?.split_once("\">")?;
+                Some((body.split_once(" · ")?.0.to_owned(), name.to_owned()))
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let before = names();
+    assert_ne!(
+        before["root/U"].to_ascii_lowercase(),
+        before["root/u"].to_ascii_lowercase()
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"instantiate_sheet_template","path":"root/A","template":"cell"}]),
+    );
+    let after = names();
+    assert!(
+        before
+            .iter()
+            .all(|(path, name)| after.get(path) == Some(name))
+    );
+}

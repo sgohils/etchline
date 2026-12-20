@@ -924,15 +924,33 @@ fn render_selected(
     Ok(svg::render(&sheet))
 }
 
+fn hierarchy_filenames<'a>(paths: impl IntoIterator<Item = &'a str>) -> BTreeMap<String, String> {
+    use sha2::{Digest, Sha256};
+    let mut used = BTreeSet::new();
+    let mut files = BTreeMap::new();
+    for address in paths {
+        let hash = Sha256::digest(address.as_bytes());
+        let stem = format!("sheet-{hash:x}");
+        let name = (0..)
+            .map(|index| {
+                if index == 0 {
+                    format!("{stem}.svg")
+                } else {
+                    format!("{stem}-{index}.svg")
+                }
+            })
+            .find(|name| used.insert(name.clone()))
+            .expect("finite hierarchy filenames");
+        files.insert(address.to_owned(), name);
+    }
+    files
+}
+
 pub(crate) fn save_hierarchy(board: &Board, path: &Path) -> Result<usize> {
     use std::fmt::Write as _;
     use std::io::Write as _;
     let targets = navigation::instance_targets(&board.schematic)?;
-    let files = targets
-        .keys()
-        .enumerate()
-        .map(|(index, key)| (key.clone(), format!("sheet-{index:04}.svg")))
-        .collect::<BTreeMap<_, _>>();
+    let files = hierarchy_filenames(targets.keys().map(String::as_str));
     let mut index = String::from(
         "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Etchline schematic hierarchy</title>\n<h1>Schematic hierarchy</h1>\n<ul>\n",
     );
