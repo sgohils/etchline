@@ -1926,3 +1926,28 @@ fn saved_minimum_width_rechecks_pad_connectivity_after_opening() {
     let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
     assert_eq!(saved["format"], 15);
 }
+
+#[test]
+fn thermal_report_exposes_the_surviving_spoke_polygons_by_pad_and_layer() {
+    let run = Run::new("thermal-spoke-geometry");
+    let engine =
+        etchline::engine::Engine::new(run.dir.join("board.etch"), Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"set_copper_layers","inner":["plane"]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[9,8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["J1.POS"]},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"plane","min":[2,2],"max":[22,14],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25}
+    ]})).unwrap();
+    let details = report(&engine.call("inspect", json!({"view":"pour"})).unwrap());
+    let geometry = details["fills"]["ground"]["thermal_spoke_geometry"]
+        .as_array()
+        .unwrap();
+    assert_eq!(geometry.len(), 4, "{details}");
+    for spoke in geometry {
+        assert_eq!(spoke["pad"], "J1.POS");
+        assert_eq!(spoke["layer"], "plane");
+        assert!(spoke["contours_um"][0][0].as_array().unwrap().len() >= 4);
+    }
+}

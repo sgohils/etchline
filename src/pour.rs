@@ -298,6 +298,13 @@ pub struct DiscardedArea {
     pub disconnected_islands: f64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ThermalSpoke {
+    pub pad: String,
+    pub layer: String,
+    pub contours_um: Vec<Shape>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Fill {
     pub discarded_area_um2: DiscardedArea,
@@ -305,6 +312,8 @@ pub struct Fill {
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
     pub thermal_spokes: BTreeMap<String, usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub thermal_spoke_geometry: Vec<ThermalSpoke>,
     pub failure: Option<&'static str>,
     #[serde(skip)]
     pub(crate) failing_pour: Option<String>,
@@ -496,6 +505,8 @@ impl Fill {
     fn append(&mut self, other: Self) {
         self.regions.extend(other.regions);
         self.removed_islands.extend(other.removed_islands);
+        self.thermal_spoke_geometry
+            .extend(other.thermal_spoke_geometry);
         self.discarded_area_um2.pour_cutouts += other.discarded_area_um2.pour_cutouts;
         self.discarded_area_um2.other_clipping += other.discarded_area_um2.other_clipping;
         self.discarded_area_um2.disconnected_islands +=
@@ -755,7 +766,7 @@ fn thermals(
     width: i32,
     orientation: ThermalSpokes,
     report: &mut Fill,
-) -> Vec<Contour> {
+) -> Vec<(usize, Contour)> {
     let mut spokes = Vec::new();
     for (index, copper, relief) in reliefs {
         let item = &items[*index];
@@ -795,7 +806,7 @@ fn thermals(
                 .filter(|obstacle| overlaps(obstacle.bounds, candidate_bounds))
                 .map(|obstacle| &obstacle.path);
             if boolean([&candidate], clips, OverlayRule::Intersect).is_empty() {
-                spokes.push(candidate);
+                spokes.push((*index, candidate));
                 count += 1;
             }
         }
@@ -1009,8 +1020,8 @@ fn compute(
         hard_paths().chain(reliefs.iter().map(|(_, _, relief)| &relief.path)),
         OverlayRule::Difference,
     );
-    let mut shapes = if let Some([_, width]) = thermal {
-        let spokes = thermals(
+    let spokes = if let Some([_, width]) = thermal {
+        thermals(
             items,
             area,
             &hard,
@@ -1018,9 +1029,15 @@ fn compute(
             width,
             config.thermal_spokes.unwrap_or_default(),
             report,
-        );
+        )
+    } else {
+        Vec::new()
+    };
+    let mut shapes = if thermal.is_some() {
         boolean(
-            base.iter().flatten().chain(&spokes),
+            base.iter()
+                .flatten()
+                .chain(spokes.iter().map(|(_, contour)| contour)),
             hard_paths(),
             OverlayRule::Difference,
         )
@@ -1102,6 +1119,34 @@ fn compute(
     }
     if report.regions.is_empty() {
         return Err("no filled copper connects to a pad on the selected net");
+    }
+    if let Some(layer_name) = layer_name {
+        for (owner, candidate) in spokes {
+            let Some((_, _, relief)) = reliefs.iter().find(|(index, _, _)| *index == owner) else {
+                continue;
+            };
+            let item = &items[owner];
+            let pieces: Vec<_> = report
+                .regions
+                .iter()
+                .filter(|region| region.contacts.contains(&owner))
+                .flat_map(|region| {
+                    boolean([&candidate], &region.contours_um, OverlayRule::Intersect)
+                })
+                .filter(|shape| {
+                    let extent = bounds(&shape[0]);
+                    touches_region(shape, extent, item, config.layer)
+                        && !boolean(shape, [&relief.path], OverlayRule::Difference).is_empty()
+                })
+                .collect();
+            if !pieces.is_empty() {
+                report.thermal_spoke_geometry.push(ThermalSpoke {
+                    pad: item.id.clone(),
+                    layer: layer_name.to_owned(),
+                    contours_um: pieces,
+                });
+            }
+        }
     }
     index_regions(&mut report.regions, config.id.as_deref());
     report.connected_pads = items
