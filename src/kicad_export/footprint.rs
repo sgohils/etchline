@@ -233,7 +233,14 @@ pub(super) fn pad(
         ("smd", String::new())
     };
     let at = frame.position(spec.slot.map_or(center, |slot| slot.center.map(f64::from)));
-    let mask = spec.apertures.mask_enabled.unwrap_or(true);
+    if kind == "thru_hole"
+        && spec.apertures.mask_enabled_on(Side::Top) != spec.apertures.mask_enabled_on(Side::Bottom)
+    {
+        return Err(
+            format!("KiCad export cannot yet preserve a single-face mask on pad {label}").into(),
+        );
+    }
+    let mask = spec.apertures.mask_enabled_on(side);
     let paste = spec.apertures.paste_enabled.unwrap_or(paste_default);
     let (metal, mask_layer, paste_layer) = if kind == "thru_hole" {
         ("*.Cu", "*.Mask", None)

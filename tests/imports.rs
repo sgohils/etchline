@@ -3319,3 +3319,38 @@ fn kicad_custom_stack_exports_and_reimports_distinct_named_lands() {
     assert!(uniform_text.contains("(version 20240108)"));
     assert!(!uniform_text.contains("(padstack"));
 }
+
+#[test]
+fn kicad_single_face_mask_aperture_uses_pad_margin_over_footprint_default() {
+    let dir = Workspace::new();
+    let board = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .replace(r#"(layer "F.Cu") (at 27 5 -90) (attr through_hole)"#,
+            r#"(layer "F.Cu") (at 27 5 -90) (attr through_hole) (solder_mask_margin 0.04)"#)
+        .replace(
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "F.Mask")
+            (solder_mask_margin 0.13))"#,
+        );
+    let input = dir.asset("single-mask.kicad_pcb", &board);
+    let engine = Engine::new(dir.project(), Some(dir.0.join("artifacts")));
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.project()).unwrap()).unwrap();
+    let pad = &saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"];
+    assert_eq!(pad["aperture_defaults"]["mask_expansion"], 130);
+    assert_eq!(pad["aperture_defaults"]["mask_enabled_top"], true);
+    assert_eq!(pad["aperture_defaults"]["mask_enabled_bottom"], false);
+    assert_eq!(saved["format"], 12);
+    for (side, expected) in [("top", Some("0.98")), ("bottom", None)] {
+        let mask = engine
+            .call("export", json!({"revision":1,"format":"mask","side":side}))
+            .unwrap();
+        let text = fs::read_to_string(mask["svg"].as_str().unwrap()).unwrap();
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        let circle = doc
+            .descendants()
+            .find(|node| node.attribute("data-item") == Some("J1.2"));
+        assert_eq!(circle.and_then(|node| node.attribute("r")), expected);
+    }
+}

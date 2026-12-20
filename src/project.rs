@@ -24,6 +24,7 @@ const SCOPED_KEEPOUT_FORMAT: u32 = 8;
 const PER_LAYER_PAD_FORMAT: u32 = 9;
 const FACE_MASK_FORMAT: u32 = 10;
 const FACE_PASTE_FORMAT: u32 = 11;
+const FACE_MASK_PRESENCE_FORMAT: u32 = 12;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -57,7 +58,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 10] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 11] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -112,6 +113,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 10] {
             FACE_PASTE_FORMAT,
             "face_paste_margins",
             has_face_apertures(board, crate::apertures::Settings::has_face_paste),
+        ),
+        (
+            FACE_MASK_PRESENCE_FORMAT,
+            "face_mask_presence",
+            has_face_apertures(board, crate::apertures::Settings::has_face_mask_presence),
         ),
     ]
 }
@@ -419,6 +425,7 @@ impl Project {
                 | PER_LAYER_PAD_FORMAT
                 | FACE_MASK_FORMAT
                 | FACE_PASTE_FORMAT
+                | FACE_MASK_PRESENCE_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -507,6 +514,18 @@ impl Project {
         {
             return Err(
                 "face-specific solder-paste margins require Etchline project format 11".into(),
+            );
+        }
+        if project.format < FACE_MASK_PRESENCE_FORMAT
+            && project.revisions.iter().any(|entry| {
+                has_face_apertures(
+                    &entry.board,
+                    crate::apertures::Settings::has_face_mask_presence,
+                )
+            })
+        {
+            return Err(
+                "face-specific mask layer presence requires Etchline project format 12".into(),
             );
         }
         for entry in &project.revisions {

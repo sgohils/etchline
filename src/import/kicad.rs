@@ -715,7 +715,13 @@ fn parse_footprint(
             preview.objects.push(json!({"kind":"mechanical_pad","selector":selector,"number":number,"at_um":at,"drill_um":diameter,"slot_um":slot}));
             continue;
         }
-        match placed_apertures(node, root, board_apertures.unwrap_or_default(), &selector) {
+        match placed_apertures(
+            node,
+            root,
+            board_apertures.unwrap_or_default(),
+            spec.diameter,
+            &selector,
+        ) {
             Ok(settings) => {
                 if let Err(error) = crate::apertures::validate_land_settings(
                     spec.shape.as_ref(),
@@ -965,6 +971,7 @@ fn placed_apertures(
     node: &Expr,
     footprint: &Expr,
     defaults: crate::apertures::Settings,
+    land_diameter: i32,
     id: &str,
 ) -> Result<crate::apertures::Settings> {
     let layers = field(node, "layers")?[1..]
@@ -977,12 +984,14 @@ fn placed_apertures(
         .filter(|layer| layer.ends_with(".Mask"))
         .count();
     let through = kind == "thru_hole";
+    let mask_top = layers.contains(&"F.Mask") || layers.contains(&"*.Mask");
+    let mask_bottom = layers.contains(&"B.Mask") || layers.contains(&"*.Mask");
     if through
-        && mask_layers > 0
-        && !layers.contains(&"*.Mask")
-        && !(layers.contains(&"F.Mask") && layers.contains(&"B.Mask"))
+        && layers.iter().any(|layer| {
+            layer.ends_with(".Mask") && !matches!(*layer, "F.Mask" | "B.Mask" | "*.Mask")
+        })
     {
-        return Err("side-specific through-hole mask openings are unsupported".into());
+        return Err("unsupported through-hole mask layer".into());
     }
     if through && layers.iter().any(|layer| layer.ends_with(".Paste")) {
         return Err("through-hole paste apertures are unsupported".into());
@@ -1008,10 +1017,11 @@ fn placed_apertures(
     let settings = aperture_margins(node)?.over(aperture_margins(footprint)?.over(defaults));
     let settings = crate::apertures::Settings {
         mask_enabled: (mask_layers == 0).then_some(false),
+        mask_enabled_top: (through && mask_top != mask_bottom).then_some(mask_top),
+        mask_enabled_bottom: (through && mask_top != mask_bottom).then_some(mask_bottom),
         paste_enabled: (!through).then_some(layers.iter().any(|layer| layer.ends_with(".Paste"))),
         ..settings
     };
-    let [x, y] = xy(field(node, "size")?)?;
-    settings.validate_library(size(x.min(y))?, id)?;
+    settings.validate_library(land_diameter, id)?;
     Ok(settings)
 }

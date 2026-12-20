@@ -27,6 +27,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mask_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mask_enabled_top: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mask_enabled_bottom: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_enabled: Option<bool>,
 }
 
@@ -37,6 +41,19 @@ impl Settings {
 
     pub(crate) fn has_face_mask(self) -> bool {
         self.mask_expansion_top.is_some() || self.mask_expansion_bottom.is_some()
+    }
+
+    pub(crate) fn has_face_mask_presence(self) -> bool {
+        self.mask_enabled_top.is_some() || self.mask_enabled_bottom.is_some()
+    }
+
+    pub(crate) fn mask_enabled_on(self, side: Side) -> bool {
+        match side {
+            Side::Top => self.mask_enabled_top,
+            Side::Bottom => self.mask_enabled_bottom,
+        }
+        .or(self.mask_enabled)
+        .unwrap_or(true)
     }
 
     pub(crate) fn mask_on(self, side: Side) -> Option<i32> {
@@ -95,6 +112,16 @@ impl Settings {
                 .paste_margin_ratio_ppm
                 .or(defaults.paste_margin_ratio_ppm),
             mask_enabled: self.mask_enabled.or(defaults.mask_enabled),
+            mask_enabled_top: self.mask_enabled_top.or(if self.mask_enabled.is_none() {
+                defaults.mask_enabled_top
+            } else {
+                None
+            }),
+            mask_enabled_bottom: self.mask_enabled_bottom.or(if self.mask_enabled.is_none() {
+                defaults.mask_enabled_bottom
+            } else {
+                None
+            }),
             paste_enabled: self.paste_enabled.or(defaults.paste_enabled),
         }
     }
@@ -280,6 +307,8 @@ impl Input {
             paste_expansion_bottom: expansion(self.paste_expansion_bottom, "paste bottom")?,
             paste_margin_ratio_ppm,
             mask_enabled: self.mask_enabled,
+            mask_enabled_top: None,
+            mask_enabled_bottom: None,
             paste_enabled: self.paste_enabled,
         })
     }
@@ -332,7 +361,7 @@ pub(crate) fn validate_land_settings(
 }
 
 pub(crate) fn validate_override_apertures(pad: &Pad, settings: Settings, id: &str) -> Result<()> {
-    if settings.has_face_mask() {
+    if settings.has_face_mask() || settings.has_face_mask_presence() {
         for side in [Side::Top, Side::Bottom] {
             if pad.drill.is_none() && pad.slot.is_none() && pad.side != side {
                 continue;
@@ -396,6 +425,7 @@ pub(crate) fn validate_face_mask(
     }
     let face = Settings {
         mask_expansion: expansion,
+        mask_enabled: Some(settings.mask_enabled_on(side)),
         ..settings
     };
     face.validate_mask(diameter, id)?;
@@ -609,7 +639,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
                 })
                 .filter_map(move |(pin, pad)| {
                     let settings = effective(pad);
-                    if settings.mask_enabled == Some(false) {
+                    if !settings.mask_enabled_on(side) {
                         return None;
                     }
                     let face = face_pad(pad, side);
@@ -696,6 +726,7 @@ pub(crate) fn has_mask_settings(board: &Board) -> bool {
             settings.mask_enabled == Some(false)
                 || settings.mask_expansion.unwrap_or_default() != 0
                 || settings.has_face_mask()
+                || settings.has_face_mask_presence()
         })
 }
 
@@ -788,6 +819,12 @@ pub(crate) fn inspect(board: &Board) -> Value {
                     details["mask_expansion_by_face_um"] = json!({
                         "top": settings.mask_on(Side::Top).unwrap_or_default(),
                         "bottom": settings.mask_on(Side::Bottom).unwrap_or_default()
+                    });
+                }
+                if settings.has_face_mask_presence() {
+                    details["mask_enabled_by_face"] = json!({
+                        "top": settings.mask_enabled_on(Side::Top),
+                        "bottom": settings.mask_enabled_on(Side::Bottom)
                     });
                 }
                 if settings.has_face_paste() {
