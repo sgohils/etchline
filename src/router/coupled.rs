@@ -68,6 +68,7 @@ pub enum PairMoveBlock {
     InsufficientGap,
     PolarityInversion,
     ObstructedLeg(usize),
+    ObstructedVia(usize),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -934,6 +935,76 @@ pub fn pair_via_fanout(
     })
 }
 
+impl CoupledSpace<'_> {
+    fn legal_via_fanout(
+        &self,
+        pair: &DifferentialPair,
+        fanout: PairViaFanout,
+    ) -> std::result::Result<(), PairMoveBlock> {
+        let [positive, negative] = fanout.via_centers_um;
+        let gap = self
+            .board
+            .copper_clearance(Some(&pair.nets[0]), Some(&pair.nets[1]))
+            .max(f64::from(pair.spacing_um));
+        let vias: [Copper; 2] = std::array::from_fn(|leg| Copper {
+            land: None,
+            a: fanout.via_centers_um[leg],
+            b: fanout.via_centers_um[leg],
+            radius: f64::from(self.legs[leg].via[0]) / 2.0,
+            layers: fanout.transition.scope,
+        });
+        if vias[0].gap(&vias[1]) < gap - 1e-7
+            || crate::geometry::drill_gap(
+                positive,
+                self.legs[0].via[1],
+                negative,
+                self.legs[1].via[1],
+            ) < super::CLEARANCE - 1e-7
+        {
+            return Err(PairMoveBlock::InsufficientGap);
+        }
+        for (leg, space) in self.legs.iter().enumerate() {
+            if !space.via(fanout.via_centers_um[leg], fanout.transition.scope) {
+                return Err(PairMoveBlock::ObstructedVia(leg));
+            }
+        }
+        for station in [fanout.entry, fanout.exit] {
+            let paths: [[Point; 2]; 2] =
+                std::array::from_fn(|leg| [station.points_um[leg], fanout.via_centers_um[leg]]);
+            self.legal_paths(station.layer, [&paths[0], &paths[1]])?;
+            for (leg, [a, b]) in paths.into_iter().enumerate() {
+                let trace = Copper {
+                    land: None,
+                    a,
+                    b,
+                    layers: LayerSet::Single(station.layer),
+                    radius: f64::from(self.legs[leg].trace_width) / 2.0,
+                };
+                if trace.gap(&vias[1 - leg]) < gap - 1e-7 {
+                    return Err(PairMoveBlock::InsufficientGap);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn check_pair_via_fanout(
+    board: &Board,
+    pair: &DifferentialPair,
+    fanout: PairViaFanout,
+) -> Result<std::result::Result<(), PairMoveBlock>> {
+    if fanout != pair_via_fanout(board, pair, fanout.entry, fanout.transition)? {
+        return Ok(Err(PairMoveBlock::InvalidGeometry));
+    }
+    let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    Ok(CoupledSpace::new(board, pair, &budgets, &transitions)?.legal_via_fanout(pair, fanout))
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1397,5 +1468,30 @@ mod tests {
         assert_eq!(reverse.via_centers_um, forward.via_centers_um);
         assert_eq!(reverse.exit.points_um, entry.points_um);
         assert_eq!(reverse.exit.layer, entry.layer);
+    }
+
+    #[test]
+    fn paired_via_checks_both_barrels_against_a_via_only_keepout() {
+        let mut board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let entry = PairStation {
+            layer: CopperLayer::Top,
+            points_um: [[8500, 7000], [8500, 7500]],
+            heading: [1, 0],
+        };
+        let fanout =
+            pair_via_fanout(&board, pair, entry, compatible_pair_vias(&board, pair)[0]).unwrap();
+        assert_eq!(check_pair_via_fanout(&board, pair, fanout).unwrap(), Ok(()));
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"barrel","min":[8.7,7.62],"max":[8.8,7.72],
+            "restrictions":{"tracks":false,"vias":true}
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        assert_eq!(
+            check_pair_via_fanout(&board, &board.differential_pairs["BUS"], fanout).unwrap(),
+            Err(PairMoveBlock::ObstructedVia(1))
+        );
+        assert!(board.vias.is_empty());
     }
 }
