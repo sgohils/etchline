@@ -28,6 +28,34 @@ The placement replay adds courtyards to 36 passives. It uses the nominal KiCad 2
 
 The walkthrough's `track/manual-3v3` is recreated on the placement copy and locked before any moves. The replay checks its exact geometry and lock in the final board. Moves of R20–R23 by +0.5 mm in Y remove the four verified resistor-to-capacitor courtyard overlaps. Additional candidates near the ADC, mux and probe header use the same before-and-after budget. The replay checks CLI and MCP results, compares repeated project bytes, and compares fabrication ZIP bytes between the two entry points.
 
+## Portable congested routing replay
+
+The checked-in [congested board fixture](../fixtures/congested-routing.json) needs only Cargo and a fresh checkout. The replay checks that LEFT and RIGHT connect, CROSS retains its one open link, the manual track and lock remain intact, and the board gains no physical DRC findings.
+
+```sh
+cargo test --locked --test dense_board portable_congested_replay
+cargo test --locked --lib router::tests::benchmark_route_density -- --ignored --nocapture
+```
+
+The benchmark adds a fixed set of keepouts and allows 12,000 expanded states per search with retries disabled. CI checks connectivity, protected copper, repeatability, and a 6,000-state envelope for this fixture. There is no elapsed-time threshold.
+
+| Extra keepouts | Expanded states | Open links | Route elapsed (ms) |
+| ---: | ---: | ---: | ---: |
+| 0 | 5,125 | 1 | 752.0 |
+| 2 | 5,125 | 1 | 734.2 |
+| 4 | 4,785 | 1 | 690.5 |
+
+These measurements used the development test profile on Linux x86_64, `rustc 1.100.1 (20ddd0171 2026-11-25)`, and commit `0717b59`. Expanded states measure search work. Elapsed time also includes geometry and connectivity checks and varies with machine load.
+
+A route reply includes `search_stats.expanded_states`. Each `by_net` entry shows initial and retry expansions, rejected probes by reason, and chosen terminal accesses and costs when a path was accepted. Larger replies move the per-net data to the linked route report. A frontier with `stop_reason` set to `search_limit` gives the nearest expanded point observed before the budget ran out. A `no_path` frontier comes from a drained search.
+
+Add `--trace-bytes N` to a route command to export the first expanded states up to the JSON byte limit and an SVG density overlay for those retained points. The reply counts retained and omitted events. For example, run the blocked net with an 80-node limit and a 256-byte trace.
+
+```sh
+etchline apply portable.etch 0 fixtures/congested-routing.json
+etchline route portable.etch 1 CROSS --search-nodes 80 --no-retry --trace-bytes 256
+```
+
 ## Identical placement
 
 | Release run from revision 32 | Connected groups | Remaining links | Unresolved nets | Vias | New physical DRC | Runtime |
