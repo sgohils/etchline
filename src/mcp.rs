@@ -450,6 +450,8 @@ fn full_tools() -> Value {
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
                     &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"compare"},"catalog":catalog,"from":key,"to":key}),
+                    &["action","catalog","from","to"]),
                 object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean}),
                     &["action","catalog","path"]),
                 object(json!({"action":{"const":"export_pack"},"catalog":catalog,"path":text,
@@ -511,10 +513,11 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("library") => {
                     tool["inputSchema"] = object(
-                        json!({"action":{"enum":["publish","import_pack","export_pack"]},
+                        json!({"action":{"enum":["publish","compare","import_pack","export_pack"]},
                             "catalog":{"type":"integer"},"revision":{"type":"integer"},
                             "component":{"type":"string"},"key":{"type":"object"},
                             "metadata":{"type":"object"},"model":{"type":"string"},
+                            "from":{"type":"object"},"to":{"type":"object"},
                             "path":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},
                             "preview":{"type":"boolean"}}),
                         &["action", "catalog"],
@@ -616,6 +619,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "schema":schema("library"),
             "find":{"queries":["UART-TEST-3"],"exact":true,"limit":1,"package":"UART-TEST-3",
                 "electrical":{"signals":"uart"},"verification":"source_checked","pins":true,"source":true,"assets":true},
+            "compare":{"action":"compare","catalog":0,
+                "from":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1},
+                "to":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":2}},
             "publish":{"action":"publish","catalog":0,"revision":1,"component":"J2",
                 "key":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1},
                 "metadata":{"package":"UART-TEST-3","electrical":{"signals":"uart"},"verification":"source_checked",

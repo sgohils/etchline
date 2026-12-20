@@ -1012,3 +1012,73 @@ fn mixed_pad_stack_round_trips_through_an_offline_pack_and_routes() {
     );
     assert!(!board_at(&replay).tracks.is_empty());
 }
+
+fn uart_revision(
+    root: &Workspace,
+    catalog: &Path,
+    revision: u32,
+    edits: Vec<Value>,
+    model: Option<&Path>,
+) {
+    let project = root.path(&format!("uart-{revision}.etch"));
+    let design = engine(&project, &[catalog]);
+    design
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let mut request = publish();
+    request["key"]["revision"] = json!(revision);
+    if let Some(model) = model {
+        request["model"] = json!(model);
+    }
+    design.call("library", request).unwrap();
+}
+
+fn compare_uart(design: &Engine, from: u32, to: u32) -> etchline::model::Result<Value> {
+    let mut before = publish()["key"].clone();
+    before["revision"] = json!(from);
+    let mut after = before.clone();
+    after["revision"] = json!(to);
+    design.call(
+        "library",
+        json!({"action":"compare","catalog":0,"from":before,"to":after}),
+    )
+}
+
+fn uart_symbol() -> Value {
+    json!({"op":"define_symbol","id":"J2","name":"UART test",
+    "pins":[
+        {"number":"TX","label":"TX","pad":"TX","at":[-48,0],"kind":"passive"},
+        {"number":"RX","label":"RX","pad":"RX","at":[-48,24],"kind":"passive"},
+        {"number":"GND","label":"GND","pad":"GND","at":[-48,48],"kind":"passive"}
+    ]})
+}
+
+#[test]
+fn catalog_comparison_distinguishes_pin_moves_from_electrical_changes() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    edits.push(uart_symbol());
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    let symbol = edits.last_mut().unwrap();
+    symbol["pins"][0]["at"] = json!([-48, -8]);
+    symbol["pins"][1]["kind"] = json!("input");
+    uart_revision(&root, &catalog, 2, edits, None);
+
+    let design = engine(&root.path("unused.etch"), &[&catalog]);
+    let diff = compare_uart(&design, 1, 2).unwrap();
+    let pins = diff["pins"].as_array().unwrap();
+    assert_eq!(pins.len(), 2);
+    assert_eq!(pins[0]["number"], "RX");
+    assert_eq!(pins[0]["electrical_changed"], true);
+    assert_eq!(pins[0]["position_changed"], false);
+    assert_eq!(pins[1]["number"], "TX");
+    assert_eq!(pins[1]["electrical_changed"], false);
+    assert_eq!(pins[1]["position_changed"], true);
+    assert!(
+        compare_uart(&design, 1, 3)
+            .unwrap_err()
+            .to_string()
+            .contains("@3")
+    );
+}

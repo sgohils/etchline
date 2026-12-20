@@ -6,6 +6,8 @@ use std::fmt;
 
 mod catalog;
 pub use catalog::Catalog;
+mod compare;
+pub use compare::{PinChange, RevisionComparison};
 mod model;
 pub use model::{Model, ModelFormat};
 mod pack;

@@ -20,6 +20,11 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    Compare {
+        catalog: usize,
+        from: Key,
+        to: Key,
+    },
     ImportPack {
         catalog: usize,
         path: PathBuf,
@@ -91,6 +96,10 @@ impl Engine {
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
                 )
+            }
+            Request::Compare { catalog, from, to } => {
+                let local = Catalog::open(self.catalog_path(catalog)?)?;
+                Ok(serde_json::to_value(local.compare(&from, &to)?)?)
             }
             Request::ImportPack {
                 catalog,

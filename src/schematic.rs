@@ -84,19 +84,19 @@ struct Pose {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
-    number: String,
-    label: String,
-    pad: Option<String>,
-    at: Point,
+    pub(crate) number: String,
+    pub(crate) label: String,
+    pub(crate) pad: Option<String>,
+    pub(crate) at: Point,
     #[serde(default)]
-    kind: Kind,
+    pub(crate) kind: Kind,
     #[serde(default)]
-    required: bool,
+    pub(crate) required: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(crate) enum Kind {
     #[default]
     Unknown,
     Passive,
@@ -111,15 +111,15 @@ enum Kind {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Definition {
-    name: String,
-    pins: Vec<Pin>,
+    pub(crate) name: String,
+    pub(crate) pins: Vec<Pin>,
     #[serde(default)]
-    artwork: Artwork,
+    pub(crate) artwork: Artwork,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Artwork {
+pub(crate) enum Artwork {
     #[default]
     Box,
     Generic,
