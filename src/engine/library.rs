@@ -83,6 +83,29 @@ enum UpgradeOp {
     UpgradePart,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UpgradeParts {
+    op: UpgradePartsOp,
+    upgrades: Vec<UpgradeChoice>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UpgradePartsOp {
+    UpgradeParts,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpgradeChoice {
+    reference: String,
+    from: Key,
+    target: Key,
+    catalog: Option<usize>,
+    pin_map: Option<Vec<PinMapping>>,
+}
+
 impl Engine {
     pub(super) fn model_catalogs(&self, board: &Board) -> Vec<Catalog> {
         if !board.components.values().any(|component| {
@@ -193,6 +216,37 @@ impl Engine {
         } = request;
         let target = self.upgrade_target(board, &target, catalog)?;
         UpgradePreview::apply_upgrade(board, &reference, &from, target, pin_map.as_deref())
+    }
+
+    pub(super) fn upgrade_parts(&self, board: &mut Board, request: UpgradeParts) -> Result<()> {
+        let UpgradeParts {
+            op: UpgradePartsOp::UpgradeParts,
+            upgrades,
+        } = request;
+        if upgrades.is_empty() || upgrades.len() > 512 {
+            return Err("upgrade 1 to 512 selected references".into());
+        }
+        let mut unique = std::collections::BTreeSet::new();
+        let mut candidate = board.clone();
+        for upgrade in upgrades {
+            if !unique.insert(upgrade.reference.clone()) {
+                return Err(format!(
+                    "component {} appears twice in the upgrade batch",
+                    upgrade.reference
+                )
+                .into());
+            }
+            let target = self.upgrade_target(&candidate, &upgrade.target, upgrade.catalog)?;
+            UpgradePreview::apply_upgrade(
+                &mut candidate,
+                &upgrade.reference,
+                &upgrade.from,
+                target,
+                upgrade.pin_map.as_deref(),
+            )?;
+        }
+        *board = candidate;
+        Ok(())
     }
 
     fn upgrade_target(&self, board: &Board, key: &Key, catalog: Option<usize>) -> Result<Part> {

@@ -1396,3 +1396,47 @@ fn footprint_upgrade_refuses_locked_copper_then_redraws_the_placed_part_atomical
     assert_eq!(board.components["J2"].pads["TX"].a, [5000, 8250]);
     assert_eq!(board.nets["TXD"].iter().next().unwrap(), "J2.TX");
 }
+
+#[test]
+fn batch_upgrade_rolls_back_earlier_parts_if_the_last_reference_is_locked() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["description"] = json!("Revised description");
+    uart_revision(&root, &catalog, 2, edits, None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+        {"op":"place","id":"J3","part":PART,"library_revision":1,"at":[10,8],"side":"top","rotation":0},
+        {"op":"set_component_lock","id":"J3","locked":true}
+    ]})).unwrap();
+    let from = publish()["key"].clone();
+    let mut target = from.clone();
+    target["revision"] = json!(2);
+    let batch = json!({"op":"upgrade_parts","upgrades":[
+        {"reference":"J2","from":from,"target":target},
+        {"reference":"J3","from":from,"target":target}
+    ]});
+    let before = fs::read(&path).unwrap();
+    let err = design
+        .call("apply", json!({"revision":1,"edits":[batch]}))
+        .unwrap_err();
+    assert!(err.to_string().contains("unlock component J3"), "{err}");
+    assert_eq!(before, fs::read(&path).unwrap());
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_component_lock","id":"J3","locked":false},batch
+            ]}),
+        )
+        .unwrap();
+    let board = board_at(&path);
+    for reference in ["J2", "J3"] {
+        assert_eq!(board.components[reference].library_revision, 2);
+    }
+}
