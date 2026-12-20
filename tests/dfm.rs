@@ -1942,3 +1942,70 @@ fn fabrication_gerber_metadata_detects_swapped_copper_faces() {
     assert_eq!(checks["matches"], false);
     assert_eq!(checks["issues"].as_array().unwrap().len(), 2);
 }
+
+fn mutate_fabrication_zip(
+    source: &str,
+    target: &std::path::Path,
+    member_name: &str,
+    mut replace: impl FnMut(&str) -> String,
+) {
+    use std::io::Write;
+    let bytes = fs::read(source).unwrap();
+    let mut input = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut output = zip::ZipWriter::new(fs::File::create(target).unwrap());
+    for index in 0..input.len() {
+        let mut member = input.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut text = String::new();
+        member.read_to_string(&mut text).unwrap();
+        if name == member_name {
+            text = replace(&text);
+        }
+        output
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        output.write_all(text.as_bytes()).unwrap();
+    }
+    output.finish().unwrap();
+}
+
+#[test]
+fn fabrication_comparison_locates_a_shifted_mask_frame() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let source = engine.call("export", json!({"format":"fab"})).unwrap();
+    let changed = dir.path("shifted.zip");
+    mutate_fabrication_zip(
+        source["zip"].as_str().unwrap(),
+        &changed,
+        "mask-top.gbr",
+        |text| {
+            text.lines()
+                .map(|line| {
+                    if let Some((x, tail)) =
+                        line.strip_prefix('X').and_then(|line| line.split_once('Y'))
+                    {
+                        format!("X{}Y{tail}", x.parse::<i64>().unwrap() + 100_000)
+                    } else {
+                        line.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":changed,"revision":1}),
+        )
+        .unwrap();
+    let issue = &report["coordinate_frames"]["issues"][0];
+    assert_eq!(issue["file"], "mask-top.gbr");
+    assert_eq!(issue["code"], "shifted_origin");
+    assert_eq!(issue["offset_plot_units"], json!([100000, 0]));
+}

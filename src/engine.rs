@@ -509,6 +509,14 @@ impl Engine {
                     let path = bundle
                         .as_deref()
                         .ok_or("fabrication bundle inspection requires a ZIP path")?;
+                    if let Some(revision) = revision {
+                        return with_project(&self.project, false, |project| {
+                            crate::fab::assurance::inspect_against(
+                                path,
+                                crate::fab::Snapshot::select(project, Some(revision))?,
+                            )
+                        });
+                    }
                     return crate::fab::assurance::inspect(path);
                 }
                 if bundle.is_some() {

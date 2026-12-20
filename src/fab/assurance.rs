@@ -231,3 +231,65 @@ pub(super) fn member_digest(bytes: &[u8]) -> String {
 pub(crate) fn inspect(path: &Path) -> Result<Value> {
     BundleContents::read(path)?.report()
 }
+
+pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Result<Value> {
+    let archive = BundleContents::read(path)?;
+    let revision = snapshot.revision;
+    let options = super::Options {
+        variant: archive.manifest["assembly"]["variant"].as_str(),
+        stencil: archive.manifest["stencil"]["requested"] == true,
+        ..Default::default()
+    };
+    let expected = super::Bundle::build_with_options(snapshot, options)?;
+    let mut report = archive.report()?;
+    report["project_revision"] = json!(revision);
+    report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
+    Ok(report)
+}
+
+fn plot_coordinates(text: &str) -> Vec<[i64; 2]> {
+    text.lines()
+        .filter_map(|line| {
+            let (x, tail) = line.strip_prefix('X')?.split_once('Y')?;
+            let y_end = tail
+                .find(|char: char| !char.is_ascii_digit() && char != '-')
+                .unwrap_or(tail.len());
+            Some([
+                i64::from(x.parse::<i32>().ok()?),
+                i64::from(tail[..y_end].parse::<i32>().ok()?),
+            ])
+        })
+        .collect()
+}
+
+fn compare_coordinate_frames(
+    archive: &BundleContents,
+    expected: &BTreeMap<String, String>,
+) -> Result<Value> {
+    let mut issues = Vec::new();
+    for (file, source) in expected.iter().filter(|(file, _)| file.ends_with(".gbr")) {
+        let Some(actual) = archive.entries.get(file) else {
+            continue;
+        };
+        let a = plot_coordinates(source);
+        let b = plot_coordinates(std::str::from_utf8(actual)?);
+        if a == b {
+            continue;
+        }
+        let translation = if a.len() == b.len() {
+            a.first()
+                .zip(b.first())
+                .map(|(a, b)| [b[0] - a[0], b[1] - a[1]])
+                .filter(|&delta| {
+                    a.iter()
+                        .zip(&b)
+                        .all(|(a, b)| [b[0] - a[0], b[1] - a[1]] == delta)
+                })
+        } else {
+            None
+        };
+        issues.push(json!({"file":file,"code":if translation.is_some() {"shifted_origin"} else {"plotted_coordinates_differ"},
+            "offset_plot_units":translation,"expected_points":a.len(),"actual_points":b.len()}));
+    }
+    Ok(json!({"matches":issues.is_empty(),"units":"gerber_4_6_mm","issues":issues}))
+}
