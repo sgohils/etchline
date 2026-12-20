@@ -201,10 +201,25 @@ fn full_tools() -> Value {
         json!({"positive":text,"negative":text}),
         &["positive", "negative"],
     );
+    let copper_thicknesses = json!({"type":"array","items":object(json!({
+        "layer":name,"thickness_mm":dimension
+    }), &["layer","thickness_mm"])});
+    let dielectric_intervals = json!({"type":"array","items":object(json!({
+        "upper":name,"lower":name,"thickness_mm":dimension,
+        "material":{"type":"string","minLength":1,"maxLength":128},
+        "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}
+    }), &["upper","lower","thickness_mm"])});
     #[rustfmt::skip]
     let edit_shapes = vec![
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
+        edit("set_copper_thicknesses",json!({"layers":copper_thicknesses}), &["layers"]),
+        edit("set_dielectrics",json!({"intervals":dielectric_intervals}), &["intervals"]),
+        edit("set_physical_stackup",json!({
+            "inner":{"type":"array","items":name,"uniqueItems":true},"copper":copper_thicknesses,
+            "dielectrics":dielectric_intervals,"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}
+        }), &["inner","copper","dielectrics"]),
+        edit("clear_physical_stackup",json!({}), &[]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),
         edit("dfm_preset",json!({"preset":{"enum":["etchline","jlcpcb_standard","pcbway_standard","oshpark_two_layer"]}}), &["preset"]),
         edit("dfm_rules",json!({"rules":object(dfm_rule_properties, &[])}), &["rules"]),

@@ -1024,3 +1024,37 @@ fn format_twenty_nine_gates_physical_stackup_and_retains_legacy_history() {
         "{error:?}"
     );
 }
+
+#[test]
+fn cli_and_mcp_share_the_physical_stackup_layer_table() {
+    let dir = Workspace::new();
+    let project = dir.path.join("board.etch");
+    let edit = serde_json::json!({"revision":0,"edits":[{
+        "op":"set_physical_stackup","inner":["return"],
+        "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"return","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+        "dielectrics":[{"upper":"top","lower":"return","thickness_mm":0.12},{"upper":"return","lower":"bottom","thickness_mm":1.392}]
+    }]});
+    let batch = dir.path.join("stackup.json");
+    fs::write(&batch, serde_json::to_vec(&edit["edits"]).unwrap()).unwrap();
+    assert_eq!(
+        cli("apply", &project, &["0", batch.to_str().unwrap()])["revision"],
+        1
+    );
+    let engine = Engine::new(&project, None);
+    let direct = engine
+        .call("inspect", serde_json::json!({"view":"stackup"}))
+        .unwrap();
+    assert_eq!(direct, cli("inspect", &project, &["--stackup"]));
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":1,"edits":[{"op":"clear_physical_stackup"}]}),
+        )
+        .unwrap();
+    let latest = cli("inspect", &project, &["--stackup"]);
+    assert_eq!(
+        latest["copper_layers"],
+        serde_json::json!(["top", "return", "bottom"])
+    );
+    assert!(latest.get("physical_stackup").is_none());
+}
