@@ -2091,3 +2091,52 @@ fn equal_local_net_names_remain_distinct_in_sibling_instances() {
     })
     .unwrap();
 }
+
+#[test]
+fn explicit_template_ports_connect_two_children_to_one_parent_supply() {
+    let run = Run::new("template-bindings", false);
+    let project = run.root.join("supply.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"input","name":"Input","ports":[
+                {"name":"POWER","net":"VCC","direction":"input"}
+            ]},
+            {"op":"define_sheet_template","id":"supply","name":"Supply"},
+            {"op":"set_sheet_template_nets","id":"supply","nets":["VBUS"]},
+            {"op":"set_sheet_template_children","id":"supply","children":[
+                {"name":"J1","template":"input"},{"name":"J2","template":"input"},{"name":"J3","template":"input"}
+            ]},
+            {"op":"set_sheet_template_bindings","id":"supply","bindings":[
+                {"child":"J1","port":"POWER","parent_net":"VBUS"},
+                {"child":"J2","port":"POWER","parent_net":"VBUS"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"supply"}
+        ]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let nets = project.board(1)?.schematic.resolved_template_nets()?;
+        assert_eq!(nets["root/U/J1/VCC"], nets["root/U/VBUS"]);
+        assert_eq!(nets["root/U/J2/VCC"], nets["root/U/VBUS"]);
+        assert_ne!(nets["root/U/J3/VCC"], nets["root/U/VBUS"]);
+        Ok(())
+    })
+    .unwrap();
+    let before = fs::read(&project).unwrap();
+    for binding in [
+        json!({"child":"missing","port":"POWER","parent_net":"VBUS"}),
+        json!({"child":"J1","port":"missing","parent_net":"VBUS"}),
+        json!({"child":"J1","port":"POWER","parent_net":"missing"}),
+    ] {
+        let result = engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_sheet_template_bindings","id":"supply","bindings":[binding]}
+            ]}),
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(&project).unwrap(), before);
+    }
+}

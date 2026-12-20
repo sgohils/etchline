@@ -299,6 +299,11 @@ fn full_tools() -> Value {
         edit("set_sheet_template_nets",json!({
             "id":name,"nets":{"type":"array","uniqueItems":true,"items":name}
         }), &["id","nets"]),
+        edit("set_sheet_template_bindings",json!({
+            "id":name,"bindings":{"type":"array","items":object(json!({
+                "child":name,"port":name,"parent_net":name
+            }), &["child","port","parent_net"])}
+        }), &["id","bindings"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

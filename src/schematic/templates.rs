@@ -15,6 +15,8 @@ pub(super) struct SheetTemplate {
     symbols: BTreeMap<String, TemplateSymbol>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     local_nets: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    child_port_bindings: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -110,6 +112,7 @@ impl DefineSheetTemplate {
             children: BTreeMap::new(),
             symbols: BTreeMap::new(),
             local_nets: BTreeSet::new(),
+            child_port_bindings: BTreeMap::new(),
         };
         template.validate(&self.id)?;
         templates.insert(self.id, template);
@@ -155,6 +158,7 @@ impl SetSheetTemplateChildren {
         if let Err(error) = board
             .schematic
             .validate_template_dependencies()
+            .and_then(|()| board.schematic.validate_template_bindings())
             .and_then(|()| board.schematic.validate_template_symbol_count())
         {
             board
@@ -540,7 +544,16 @@ impl SetSheetTemplateNets {
             .templates
             .get_mut(&self.id)
             .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
-        template.local_nets = nets;
+        let prior = std::mem::replace(&mut template.local_nets, nets);
+        if let Err(error) = board.schematic.validate_template_bindings() {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .local_nets = prior;
+            return Err(error);
+        }
         Ok(())
     }
 }
@@ -561,5 +574,125 @@ impl super::Schematic {
             );
         }
         Ok(found)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateBindings {
+    id: String,
+    bindings: Vec<BindingDeclaration>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BindingDeclaration {
+    child: String,
+    port: String,
+    parent_net: String,
+}
+
+impl SetSheetTemplateBindings {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let mut bindings = BTreeMap::<String, BTreeMap<String, String>>::new();
+        for entry in self.bindings {
+            if bindings
+                .entry(entry.child.clone())
+                .or_default()
+                .insert(entry.port.clone(), entry.parent_net)
+                .is_some()
+            {
+                return Err(format!(
+                    "duplicate template port binding {}/{}",
+                    entry.child, entry.port
+                )
+                .into());
+            }
+        }
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        let prior = std::mem::replace(&mut template.child_port_bindings, bindings);
+        if let Err(error) = board.schematic.validate_template_bindings() {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .child_port_bindings = prior;
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+impl super::Schematic {
+    pub(super) fn validate_template_bindings(&self) -> Result<()> {
+        for (template_id, template) in &self.templates {
+            let names = template.local_net_names();
+            for (child_name, ports) in &template.child_port_bindings {
+                let child = template
+                    .children
+                    .get(child_name)
+                    .and_then(|id| self.templates.get(id))
+                    .ok_or_else(|| {
+                        format!("unknown template child {template_id}/{child_name} in port binding")
+                    })?;
+                let mut child_nets = BTreeMap::new();
+                for (port, net) in ports {
+                    let Some(child_port) = child.ports.get(port) else {
+                        return Err(
+                            format!("unknown port {template_id}/{child_name}/{port}").into()
+                        );
+                    };
+                    if child_nets
+                        .insert(&child_port.net, net)
+                        .is_some_and(|existing| existing != net)
+                    {
+                        return Err(format!("template {template_id}/{child_name} local net {} binds to different parent nets",child_port.net).into());
+                    }
+                    if !names.contains(net.as_str()) {
+                        return Err(format!("template {template_id}/{child_name}/{port} binds to unknown local net {net}").into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn resolved_template_nets(&self) -> Result<BTreeMap<String, String>> {
+        let nets = self
+            .expanded_template_nets()?
+            .into_iter()
+            .map(|entry| format!("{}/{}", entry.path, entry.local_net))
+            .collect::<Vec<_>>();
+        let mut groups = nets
+            .iter()
+            .map(|key| (key.clone(), key.clone()))
+            .collect::<BTreeMap<_, _>>();
+        for (path, id) in self.expand_template_instances()? {
+            let parent = String::from(path);
+            let template = &self.templates[id];
+            for (name, ports) in &template.child_port_bindings {
+                let child = &self.templates[&template.children[name]];
+                for (port, parent_local) in ports {
+                    let child_net = &child.ports[port].net;
+                    super::union_net_names(
+                        &mut groups,
+                        &format!("{parent}/{parent_local}"),
+                        &format!("{parent}/{name}/{child_net}"),
+                    );
+                }
+            }
+        }
+        Ok(nets
+            .into_iter()
+            .map(|key| {
+                let root = super::net_root(&mut groups, &key);
+                (key, root)
+            })
+            .collect())
     }
 }

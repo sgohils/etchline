@@ -5,8 +5,9 @@ mod templates;
 
 pub(crate) use templates::TemplateCycle;
 pub use templates::{
-    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren, SetSheetTemplateNets,
-    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateBindings,
+    SetSheetTemplateChildren, SetSheetTemplateNets, SetSheetTemplateSymbols, TemplateNetIdentity,
+    TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};
@@ -279,6 +280,7 @@ impl Schematic {
             template.validate_symbols(board)?;
         }
         self.validate_template_dependencies()?;
+        self.validate_template_bindings()?;
         for (path, template) in &self.template_instances {
             self.validate_template_instance(path, template)?;
         }
