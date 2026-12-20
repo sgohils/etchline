@@ -1701,3 +1701,58 @@ fn assembly_quantity_reconciles_manual_insertion_and_machine_placement() {
     assert_eq!(numbers["omitted"]["P"], "wire_termination");
     assert_eq!(numbers["reconciled"], true);
 }
+
+#[test]
+fn two_variant_fabrication_archives_share_copper_and_keep_distinct_assembly_outputs() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[12,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[18,9],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"full","populate":{}},
+        {"op":"assembly_variant","name":"sensor","populate":{"R2":false,"D1":false}},
+        {"op":"set_assembly_variant_value","variant":"full","component":"R1","value":"1 kΩ"},
+        {"op":"set_assembly_variant_value","variant":"sensor","component":"R1","value":"2 kΩ"}
+    ]})).unwrap();
+    let read = |variant: &str| {
+        let result = engine
+            .call(
+                "export",
+                json!({"format":"fab","variant":variant,"stencil":true}),
+            )
+            .unwrap();
+        let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        [
+            "copper-top.gbr",
+            "copper-bottom.gbr",
+            "bom.csv",
+            "placement.csv",
+            "paste-top.gbr",
+        ]
+        .into_iter()
+        .map(|name| {
+            let mut data = String::new();
+            archive
+                .by_name(name)
+                .unwrap()
+                .read_to_string(&mut data)
+                .unwrap();
+            (name, data)
+        })
+        .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let full = read("full");
+    let sensor = read("sensor");
+    for layer in ["copper-top.gbr", "copper-bottom.gbr"] {
+        assert_eq!(full[layer], sensor[layer]);
+    }
+    for artefact in ["bom.csv", "placement.csv", "paste-top.gbr"] {
+        assert_ne!(full[artefact], sensor[artefact]);
+    }
+    assert!(full["bom.csv"].contains("1 kΩ"));
+    assert!(sensor["bom.csv"].contains("2 kΩ"));
+}
