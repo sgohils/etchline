@@ -13,8 +13,7 @@ mod trace;
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroU32;
 pub(crate) use trace::density_svg;
 
@@ -566,7 +565,7 @@ impl Space<'_> {
                 estimate
             }
         };
-        let mut queue = BinaryHeap::new();
+        let mut queue = BTreeSet::new();
         let mut best = SearchLabels::default();
         for (&node, path) in &starts {
             let cost = path_cost(path);
@@ -576,16 +575,14 @@ impl Space<'_> {
                 parent: None,
                 last_via: None,
             });
-            queue.push(Reverse((cost + heuristic(node.0), cost, node)));
+            queue.insert((cost + heuristic(node.0), cost, node));
         }
         let mut visited = 0;
         let mut nearest = None;
-        while let Some(Reverse((priority, cost, node))) = queue.pop() {
+        while let Some((priority, cost, node)) = queue.pop_first() {
             let index = best.by_node[&node];
             let state = best.state(index);
-            if state.cost != cost {
-                continue;
-            }
+            debug_assert_eq!(state.cost, cost);
             if let Some(tail) = goals.get(&node) {
                 let mut path = vec![node];
                 let mut root = state;
@@ -632,22 +629,26 @@ impl Space<'_> {
             let last_via = state.last_via.map(|via| best.transition(via));
             let mut add = |next: Node, step_cost, via: Option<(Point, LayerSet)>| {
                 let new_cost = cost + step_cost;
-                if best
-                    .by_node
-                    .get(&next)
-                    .is_none_or(|&prior| new_cost < best.state(prior).cost)
-                {
-                    let last_via = via
-                        .map(|transition| best.via(transition))
-                        .or(state.last_via);
-                    best.assign(SearchState {
-                        node: next,
-                        cost: new_cost,
-                        parent: Some(index),
-                        last_via,
-                    });
-                    queue.push(Reverse((new_cost + heuristic(next.0), new_cost, next)));
+                let previous = best.by_node.get(&next).map(|&id| best.state(id).cost);
+                if previous.is_some_and(|cost| cost <= new_cost) {
+                    return;
                 }
+                let estimate = heuristic(next.0);
+                if let Some(previous) = previous {
+                    // A previously expanded state can reopen with a better label.
+                    // Removing its old key is harmless when it is already off the frontier.
+                    queue.remove(&(previous + estimate, previous, next));
+                }
+                let last_via = via
+                    .map(|transition| best.via(transition))
+                    .or(state.last_via);
+                best.assign(SearchState {
+                    node: next,
+                    cost: new_cost,
+                    parent: Some(index),
+                    last_via,
+                });
+                queue.insert((new_cost + estimate, new_cost, next));
             };
             for [dx, dy] in DIRECTIONS {
                 let q = [p[0] + dx * step, p[1] + dy * step];
