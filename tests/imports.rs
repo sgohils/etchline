@@ -3477,3 +3477,73 @@ fn kicad_clearance_preview_names_pad_and_inherited_values() {
     );
     assert!(!dir.project().exists());
 }
+
+#[test]
+fn standalone_and_board_kicad_padstacks_match_with_selected_stackup() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,20]},
+                {"op":"set_copper_layers","inner":["near","mid_a","mid_b","far"]}
+            ]}),
+        )
+        .unwrap();
+
+    let footprint = dir.asset(
+        "stack.kicad_mod",
+        r#"
+      (footprint "STACK" (version 20241229) (generator pcbnew) (layer "F.Cu")
+        (pad "1" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+          (padstack (mode front_inner_back)
+            (layer "Inner" (shape circle) (size 2.3 2.3))
+            (layer "B.Cu" (shape rect) (size 2.6 2.8)))))
+    "#,
+    );
+    engine
+        .call("import", asset(1, "kicad", &footprint, false))
+        .unwrap();
+    engine.call("apply", json!({"revision":2,"edits":[
+        {"op":"place","id":"F1","part":"STACK","library_revision":1,"at":[27,5],"rotation":90,"side":"top"}
+    ]})).unwrap();
+
+    let original = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let board_source = original
+        .replace(r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+                 r#"(0 "F.Cu" signal) (1 "In1.Cu" signal "near") (2 "In2.Cu" signal "mid_a") (3 "In3.Cu" signal "mid_b") (4 "In4.Cu" signal "far") (31 "B.Cu" signal)"#)
+        .replace(r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+                 r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+                   (padstack (mode front_inner_back)
+                     (layer "Inner" (shape circle) (size 2.3 2.3))
+                     (layer "B.Cu" (shape rect) (size 2.6 2.8))))"#);
+    let board_path = dir.asset("board-stack.kicad_pcb", &board_source);
+    let board_project = dir.0.join("board-source.etch");
+    Engine::new(&board_project, None)
+        .call("import", asset(0, "kicad_pcb", &board_path, false))
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    let board_saved: Value = serde_json::from_slice(&fs::read(&board_project).unwrap()).unwrap();
+    let placed = &saved["revisions"][3]["board"]["components"]["F1"]["pads"]["1"];
+    let imported = &board_saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"];
+    for key in ["a", "b", "diameter", "drill", "layer_overrides"] {
+        assert_eq!(
+            placed[key], imported[key],
+            "{key}\nplaced={}\nimported={}",
+            placed[key], imported[key]
+        );
+    }
+    assert_eq!(placed["layer_overrides"].as_object().unwrap().len(), 5);
+    for name in ["near", "mid_a", "mid_b", "far"] {
+        assert_eq!(
+            placed["layer_overrides"][name],
+            imported["layer_overrides"][name]
+        );
+    }
+    assert_eq!(
+        placed["layer_overrides"]["bottom"],
+        imported["layer_overrides"]["bottom"]
+    );
+}

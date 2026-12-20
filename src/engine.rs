@@ -424,7 +424,7 @@ impl Engine {
                     revision,
                     footprint,
                     preview,
-                }) => self.import(revision, preview, "footprint", || {
+                }) => self.import(revision, preview, "footprint", |_| {
                     args(footprint).and_then(crate::import::Plan::native)
                 }),
                 Import::Asset(AssetImport {
@@ -433,7 +433,9 @@ impl Engine {
                     path,
                     options,
                     preview,
-                }) => self.import(revision, preview, "path", || format.prepare(&path, options)),
+                }) => self.import(revision, preview, "path", |board| {
+                    format.prepare(&path, options, board)
+                }),
             },
             "inspect" => {
                 let Selected {
@@ -1206,7 +1208,7 @@ impl Engine {
         revision: u64,
         preview: bool,
         field: &'static str,
-        prepare: impl FnOnce() -> Result<crate::import::Plan>,
+        prepare: impl FnOnce(&Board) -> Result<crate::import::Plan>,
     ) -> Result<Value> {
         if !preview {
             return with_project(&self.project, true, |project| {
@@ -1216,7 +1218,7 @@ impl Engine {
                         .at_revision(revision)
                 };
                 let omissions = project.apply(revision, |board| {
-                    let mut plan = prepare().map_err(invalid)?;
+                    let mut plan = prepare(board).map_err(invalid)?;
                     plan.check_mappings(board);
                     if !plan.preview.ready() {
                         let mut error = CallError::new(
@@ -1255,7 +1257,7 @@ impl Engine {
             });
         }
         let mut board = read_snapshot(&self.project)?.board(revision)?.clone();
-        let plan = prepare();
+        let plan = prepare(&board);
         let (mut report, validation) = match plan {
             Ok(mut plan) => {
                 plan.check_mappings(&board);

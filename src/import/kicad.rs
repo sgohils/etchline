@@ -609,6 +609,7 @@ pub(super) fn parse(
     text: &str,
     path: &std::path::Path,
     options: Option<serde_json::Value>,
+    inner_copper: &[String],
 ) -> Result<Plan> {
     let root = sexpr::parse(text)?;
     if let Some(layer) = root.field("layer")
@@ -620,7 +621,14 @@ pub(super) fn parse(
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
-    parse_footprint(&root, path, options, 0.0, None, None)
+    parse_footprint(
+        &root,
+        path,
+        options,
+        0.0,
+        None,
+        (!inner_copper.is_empty()).then_some(inner_copper),
+    )
 }
 
 fn unsupported_pad_clearance(node: &Expr, footprint: &Expr) -> Result<Option<String>> {

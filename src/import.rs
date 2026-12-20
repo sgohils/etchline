@@ -20,7 +20,12 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    pub fn prepare(self, path: &std::path::Path, options: Option<Value>) -> Result<Plan> {
+    pub fn prepare(
+        self,
+        path: &std::path::Path,
+        options: Option<Value>,
+        board: &Board,
+    ) -> Result<Plan> {
         let text = std::fs::read_to_string(path)?;
         match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
@@ -34,7 +39,7 @@ impl Format {
             {
                 kicad::board::parse(&text, path)
             }
-            Self::Kicad => kicad::parse(&text, path, options),
+            Self::Kicad => kicad::parse(&text, path, options, &board.inner_copper_layers),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
@@ -154,6 +159,7 @@ impl Plan {
             *board = *imported;
         }
         if let Some(footprint) = self.footprint {
+            crate::pad_geometry::validate_footprint_stack(&footprint, Some(board))?;
             board.add_footprint(footprint, parts::get)?;
         }
         for change in self.edits {
