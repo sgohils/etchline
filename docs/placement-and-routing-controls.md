@@ -129,3 +129,51 @@ Use `reroute` to repair selected nets or the full board. On crowded boards the r
 An unresolved route returns a short summary and a report with each remaining connection's endpoint groups, reason, and nearby IDs. The report records which nets each retry tried and why it was accepted or rolled back. Nearby objects help locate congestion even when the search stopped at its node limit.
 
 [Verification and eight-port sensor walkthrough](placement-controls-verification.md)
+
+## Repair a blocked track corner
+
+Run this example from an empty directory. Save the following edits as `corner.json`. Edit and selection coordinates are in millimeters.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[20,16]},
+  {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"},
+  {"op":"connect","net":"N","pads":["A.POS"]},
+  {"op":"track","id":"first","net":"N","side":"top","from":[3,4],"to":[7,4],"width":0.25},
+  {"op":"track","id":"second","net":"N","side":"top","from":[7,10],"to":[7,4],"width":0.25},
+  {"op":"keepout","id":"block","min":[5,5.5],"max":[6,6.5]}
+]
+```
+
+```sh
+etchline apply corner.etch 0 corner.json
+printf '%s\n' '{"view":"route_pick","track_point":{"track":"first","at":[7,4]}}' > pick.json
+etchline inspect corner.etch --request pick.json
+cp corner.etch before.etch
+```
+
+The pick returns `split_at_um: [7000, 4000]` at revision 1. Try dragging the selected joint to `[7,8]` and preview the edit.
+
+```sh
+printf '%s\n' '[{"op":"drag_track_corner","tracks":["first","second"],"at":[7,8]}]' > blocked.json
+etchline apply corner.etch 1 blocked.json --dry-run
+cmp corner.etch before.etch
+```
+
+The preview exits with `invalid_edit`. The new first segment passes through the `block` keepout. The response names `track/first` and `block` under `details.drc.added`, and `cmp` confirms that the project still matches revision 1.
+
+```sh
+printf '%s\n' '[{"op":"drag_track_corner","tracks":["first","second"],"at":[3,6]}]' > repair.json
+etchline apply corner.etch 1 repair.json --dry-run
+cmp corner.etch before.etch
+etchline apply corner.etch 1 repair.json
+printf '%s\n' '{"view":"route_pick","track_point":{"track":"first","at":[3,6]}}' > pick.json
+etchline inspect corner.etch --request pick.json
+```
+
+The second preview reports an empty `drc.added` array and a centerline length change from 10,000 µm to 7,657 µm on net `N`. Applying the edit saves revision 2. The last pick confirms the new joint at `[3000,6000]` µm.
+
+| Track | Revision 1 endpoints (µm) | Revision 2 endpoints (µm) |
+| --- | --- | --- |
+| `first` | `[3000,4000]` → `[7000,4000]` | `[3000,4000]` → `[3000,6000]` |
+| `second` | `[7000,10000]` → `[7000,4000]` | `[7000,10000]` → `[3000,6000]` |
