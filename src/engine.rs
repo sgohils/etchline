@@ -197,6 +197,7 @@ enum Transaction {
     Audit,
     Storage,
     Snapshot { revision: u64 },
+    Lineage { name: String },
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -646,6 +647,7 @@ impl Engine {
                             | Transaction::History
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
+                            | Transaction::Lineage { .. }
                     ),
                     |p| {
                         match transaction {
@@ -666,6 +668,21 @@ impl Engine {
                                 return Ok(
                                     json!({"source_revision":revision,"revision":0,"native":path}),
                                 );
+                            }
+                            Transaction::Lineage { name } => {
+                                let (lineage, revision_map) =
+                                    p.checkpoint_lineage_snapshot(&name)?;
+                                let source_revision = p.checkpoints()[&name];
+                                let path =
+                                    self.output_path(&format!("lineage-r{source_revision}.etch"))?;
+                                publish_atomic(&path, |out| {
+                                    serde_json::to_writer(out, &lineage)?;
+                                    Ok(())
+                                })?;
+                                return Ok(json!({
+                                    "source_revision":source_revision,"revision":lineage.head(),
+                                    "revision_map":revision_map,"native":path
+                                }));
                             }
                             Transaction::Audit => {
                                 unreachable!("audit reads the saved file directly")

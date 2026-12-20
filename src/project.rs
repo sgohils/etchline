@@ -209,6 +209,69 @@ impl Project {
         })
     }
 
+    fn include_ancestry(
+        &self,
+        mut revision: u64,
+        retained: &mut std::collections::BTreeSet<u64>,
+    ) -> Result<()> {
+        while retained.insert(revision) {
+            let Some(parent) = self.entry(revision)?.parent else {
+                break;
+            };
+            revision = parent;
+        }
+        Ok(())
+    }
+
+    fn retained_copy(
+        &self,
+        head: u64,
+        retained: &std::collections::BTreeSet<u64>,
+    ) -> Result<(Self, BTreeMap<u64, u64>)> {
+        let revision_map: BTreeMap<_, _> = retained
+            .iter()
+            .enumerate()
+            .map(|(new, old)| (*old, new as u64))
+            .collect();
+        let revisions = retained
+            .iter()
+            .map(|&old| {
+                let entry = self.entry(old)?;
+                let parent = entry.parent.map(|parent| revision_map[&parent]);
+                Ok(Revision {
+                    parent,
+                    board: entry.board.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let checkpoints = self
+            .checkpoints
+            .iter()
+            .filter_map(|(name, old)| revision_map.get(old).map(|new| (name.clone(), *new)))
+            .collect();
+        let mut copy = Self {
+            format: TWO_LAYER_FORMAT,
+            head: revision_map[&head],
+            revisions,
+            checkpoints,
+        };
+        copy.format = copy
+            .format_requirements()
+            .last_key_value()
+            .map_or(TWO_LAYER_FORMAT, |(format, _)| *format);
+        Ok((copy, revision_map))
+    }
+
+    pub(crate) fn checkpoint_lineage_snapshot(
+        &self,
+        name: &str,
+    ) -> Result<(Self, BTreeMap<u64, u64>)> {
+        let checkpoint = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
+        let mut retained = std::collections::BTreeSet::new();
+        self.include_ancestry(checkpoint, &mut retained)?;
+        self.retained_copy(checkpoint, &retained)
+    }
+
     pub fn selected(&self, revision: u64) -> Result<Self> {
         self.entry(revision)?;
         let mut selected = self.clone();
@@ -548,6 +611,33 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkpoint_lineage_renumbers_and_excludes_other_branches() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.inner_copper_layers.push("plane".into());
+                Ok(())
+            })
+            .unwrap();
+        project.checkpoint(1, "first".into()).unwrap();
+        project.undo(1).unwrap();
+        project.apply(2, |_| Ok(())).unwrap();
+        project.checkpoint(3, "current".into()).unwrap();
+        let (lineage, mapping) = project.checkpoint_lineage_snapshot("current").unwrap();
+        assert_eq!(mapping, BTreeMap::from([(2, 0), (3, 1)]));
+        assert_eq!(lineage.format, TWO_LAYER_FORMAT);
+        assert_eq!(lineage.head(), 1);
+        assert_eq!(lineage.revisions[0].parent, None);
+        assert_eq!(lineage.revisions[1].parent, Some(0));
+        assert_eq!(lineage.board(1).unwrap(), project.board(3).unwrap());
+        assert_eq!(
+            lineage.checkpoints(),
+            &BTreeMap::from([("current".into(), 1)])
+        );
+        assert_eq!(project.checkpoints().len(), 2);
+    }
 
     #[test]
     fn snapshots_reopen_with_only_the_selected_board() {
