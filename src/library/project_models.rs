@@ -21,12 +21,29 @@ struct Attachment {
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ModelTransform {
     pub(crate) offset_um: [i32; 3],
+    pub(crate) rotation_mdeg: [i32; 3],
 }
 
 impl ModelTransform {
+    pub(crate) fn footprint_point(self, point: [i32; 3]) -> [f64; 3] {
+        let [mut x, mut y, mut z] = point.map(f64::from);
+        y = -y;
+        let radians = |index: usize| (-f64::from(self.rotation_mdeg[index]) / 1000.0).to_radians();
+        [y, z] = rotate([y, z], radians(0));
+        [z, x] = rotate([z, x], radians(1));
+        [x, y] = rotate([x, y], radians(2));
+        let local = [x, -y, z];
+        std::array::from_fn(|axis| local[axis] + f64::from(self.offset_um[axis]))
+    }
+
     fn is_identity(&self) -> bool {
         *self == Self::default()
     }
+}
+
+fn rotate([a, b]: [f64; 2], radians: f64) -> [f64; 2] {
+    let (sin, cos) = radians.sin_cos();
+    [a * cos - b * sin, a * sin + b * cos]
 }
 
 impl ImportedModels {
@@ -109,5 +126,27 @@ impl ImportedModels {
                 .ok_or_else(||format!("missing imported model bytes for {reference}"))?)),
             Some(_) => Err(format!("component {reference} has several model attachments; specify a model when publishing").into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kicad_rotates_in_negative_xyz_order_in_its_y_up_frame() {
+        // KiCad projects a model point through Rx, Ry, then Rz, before
+        // applying model translation. Etchline uses a y-down board frame.
+        // https://docs.kicad.org/doxygen/3d__math_8cpp_source.html#l00034
+        let transform = ModelTransform {
+            offset_um: [125, -50, 1000],
+            rotation_mdeg: [90000, 0, 90000],
+        };
+        assert_eq!(
+            transform
+                .footprint_point([100, 200, 300])
+                .map(|value| value.round() as i32),
+            [425, 50, 1200]
+        );
     }
 }

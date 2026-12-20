@@ -190,10 +190,26 @@ fn checked_text(path: &std::path::Path) -> Result<String> {
 
 pub(super) fn attachment_transform(node: &super::Expr) -> Result<crate::library::ModelTransform> {
     let mut offset = None;
+    let mut rotation = None;
     for child in node.list()? {
         let scale = match child.tag() {
             Some("offset") => 1000.0,
             Some("at") => 25_400.0,
+            Some("rotate") => {
+                if rotation.is_some() {
+                    return Err("model has duplicate rotation entries".into());
+                }
+                let values = triple(child)?;
+                if values
+                    .into_iter()
+                    .any(|value| !(-360.0..=360.0).contains(&value))
+                {
+                    return Err("model rotation must be between -360 and 360 degrees".into());
+                }
+                rotation = Some(values.map(|value| (value * 1000.0).round() as i32));
+                continue;
+            }
+
             _ => continue,
         };
         if offset.is_some() {
@@ -211,6 +227,7 @@ pub(super) fn attachment_transform(node: &super::Expr) -> Result<crate::library:
     }
     Ok(crate::library::ModelTransform {
         offset_um: offset.unwrap_or_default(),
+        rotation_mdeg: rotation.unwrap_or_default(),
     })
 }
 

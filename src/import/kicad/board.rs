@@ -1232,7 +1232,7 @@ fn component(
                     preview
                         .objects
                         .push(json!({"kind":"component_model","reference":reference,
-                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform}));
+                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform,"origin_um":transform.footprint_point([0;3])}));
                     board
                         .imported_models
                         .attach(&reference, asset, text, transform);
