@@ -233,21 +233,33 @@ pub(super) fn pad(
         ("smd", String::new())
     };
     let at = frame.position(spec.slot.map_or(center, |slot| slot.center.map(f64::from)));
-    if kind == "thru_hole"
-        && spec.apertures.mask_enabled_on(Side::Top) != spec.apertures.mask_enabled_on(Side::Bottom)
-    {
-        return Err(
-            format!("KiCad export cannot yet preserve a single-face mask on pad {label}").into(),
-        );
-    }
-    let mask = spec.apertures.mask_enabled_on(side);
+    let front_mask = spec.apertures.mask_enabled_on(Side::Top);
+    let back_mask = spec.apertures.mask_enabled_on(Side::Bottom);
     let paste = spec.apertures.paste_enabled.unwrap_or(paste_default);
-    let (metal, mask_layer, paste_layer) = if kind == "thru_hole" {
-        ("*.Cu", "*.Mask", None)
+    let (metal, mask_layer, paste_layer, mask_face) = if kind == "thru_hole" {
+        let (layer, mask_face) = match (front_mask, back_mask) {
+            (true, true) => {
+                if spec.apertures.mask_on(Side::Top).unwrap_or_default()
+                    != spec.apertures.mask_on(Side::Bottom).unwrap_or_default()
+                {
+                    return Err(format!("KiCad export cannot preserve different front and back mask margins on pad {label}").into());
+                }
+                (Some("*.Mask"), side)
+            }
+            (true, false) => (Some("F.Mask"), Side::Top),
+            (false, true) => (Some("B.Mask"), Side::Bottom),
+            (false, false) => (None, side),
+        };
+        ("*.Cu", layer, None, mask_face)
     } else if side == Side::Top {
-        ("F.Cu", "F.Mask", Some("F.Paste"))
+        (
+            "F.Cu",
+            front_mask.then_some("F.Mask"),
+            Some("F.Paste"),
+            side,
+        )
     } else {
-        ("B.Cu", "B.Mask", Some("B.Paste"))
+        ("B.Cu", back_mask.then_some("B.Mask"), Some("B.Paste"), side)
     };
     write!(
         out,
@@ -255,7 +267,7 @@ pub(super) fn pad(
         quoted(label),
         -mm(angle)
     )?;
-    if mask {
+    if let Some(mask_layer) = mask_layer {
         write!(out, " \"{mask_layer}\"")?;
     }
     if let Some(layer) = paste_layer.filter(|_| paste) {
@@ -279,20 +291,21 @@ pub(super) fn pad(
         }
         out.push_str(") (width 0) (fill yes)))");
     }
-    if kind == "thru_hole"
-        && spec.apertures.mask_on(Side::Top).unwrap_or_default()
-            != spec.apertures.mask_on(Side::Bottom).unwrap_or_default()
-    {
-        return Err(format!(
-            "KiCad export cannot preserve different front and back mask margins on pad {label}"
-        )
-        .into());
-    }
-    if let Some(value) = spec.apertures.mask_on(side) {
+    if let Some(value) = spec.apertures.mask_on(mask_face) {
         write!(out, " (solder_mask_margin {})", mm(value))?;
     }
     if let Some(value) = spec.apertures.paste_on(side) {
         write!(out, " (solder_paste_margin {})", mm(value))?;
+    }
+    if paste
+        && paste_layer.is_some()
+        && let Some(ratio) = spec.apertures.paste_margin_ratio_ppm
+    {
+        write!(
+            out,
+            " (solder_paste_margin_ratio {:.6})",
+            f64::from(ratio) / 1_000_000.0
+        )?;
     }
     if let Some((number, name)) = extra.net {
         write!(out, " (net {number} {})", quoted(name))?;

@@ -3353,4 +3353,38 @@ fn kicad_single_face_mask_aperture_uses_pad_margin_over_footprint_default() {
             .find(|node| node.attribute("data-item") == Some("J1.2"));
         assert_eq!(circle.and_then(|node| node.attribute("r")), expected);
     }
+    let export = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let path = Path::new(export["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(path).unwrap();
+    assert!(text.contains(r#"(layers "*.Cu" "F.Mask") (solder_mask_margin 0.13)"#));
+    let replay = dir.0.join("single-mask-replay.etch");
+    Engine::new(&replay, None)
+        .call("import", asset(0, "kicad_pcb", path, false))
+        .unwrap();
+    let reopened: Value = serde_json::from_slice(&fs::read(replay).unwrap()).unwrap();
+    assert_eq!(
+        reopened["revisions"][1]["board"]["components"]["J1"]["pads"]["2"]["aperture_defaults"],
+        pad["aperture_defaults"]
+    );
+
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"pad_apertures","pad":"J1.2","settings":{
+                "mask_enabled":true,"mask_expansion_top":0.1,"mask_expansion_bottom":0.2
+            }}]}),
+        )
+        .unwrap();
+    let error = engine
+        .call("export", json!({"revision":2,"format":"kicad_pcb"}))
+        .unwrap_err();
+    assert!(error.to_string().contains("J1.2"));
+    assert!(
+        error
+            .to_string()
+            .contains("different front and back mask margins")
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), text);
 }
