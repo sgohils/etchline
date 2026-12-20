@@ -1635,3 +1635,58 @@ fn changed_assignments_require_route_resolution() {
         );
     }
 }
+
+#[test]
+fn nested_bindings_preserve_each_local_net_and_ignore_unbound_sibling_ports() {
+    let run = Run::new("nested-ports-with-sibling", false);
+    let project = run.root.join("local-names.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C3","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C4","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"ROOT_SUPPLY","pins":["C1.1"]},
+            {"op":"connect_pins","net":"CHILD_SUPPLY","pins":["C2.1"]},
+            {"op":"connect_pins","net":"LEAF_SUPPLY","pins":["C3.1"]},
+            {"op":"connect_pins","net":"ISOLATED_SUPPLY","pins":["C4.1"]},
+            {"op":"add_schematic_sheet","id":"power","name":"Power"},
+            {"op":"add_schematic_sheet","id":"leaf","name":"Leaf"},
+            {"op":"add_schematic_sheet","id":"leaf2","name":"Leaf 2"},
+            {"op":"set_schematic_sheet_parent","id":"leaf","parent":"power"},
+            {"op":"set_schematic_sheet_parent","id":"leaf2","parent":"power"},
+            {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"ROOT_SUPPLY","direction":"bidirectional"},
+            {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"CHILD_SUPPLY","direction":"bidirectional"},
+            {"op":"schematic_port","sheet":"leaf","name":"SUPPLY","net":"LEAF_SUPPLY","direction":"bidirectional"},
+            {"op":"schematic_port","sheet":"leaf2","name":"SUPPLY","net":"ISOLATED_SUPPLY","direction":"bidirectional"},
+            {"op":"bind_schematic_port","child_sheet":"power","port_name":"SUPPLY"},
+            {"op":"bind_schematic_port","child_sheet":"leaf","port_name":"SUPPLY"}
+        ]),
+    );
+    let saved: etchline::project::Project =
+        serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    let board = saved.board(1).unwrap();
+    let ports = serde_json::to_value(&board.schematic).unwrap();
+    for (sheet, net) in [
+        ("root", "ROOT_SUPPLY"),
+        ("power", "CHILD_SUPPLY"),
+        ("leaf", "LEAF_SUPPLY"),
+        ("leaf2", "ISOLATED_SUPPLY"),
+    ] {
+        assert_eq!(ports["ports"][sheet]["SUPPLY"]["net"], net);
+    }
+    assert_eq!(board.nets.len(), 4);
+    let data = report(
+        &engine
+            .call("inspect", json!({"view":"erc","revision":1}))
+            .unwrap(),
+    );
+    assert_eq!(
+        data["net_groups"]["CHILD_SUPPLY"],
+        json!(["C1.1", "C2.1", "C3.1"])
+    );
+    assert_eq!(data["net_groups"]["ISOLATED_SUPPLY"], json!(["C4.1"]));
+}
