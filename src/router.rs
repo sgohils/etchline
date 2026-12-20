@@ -141,6 +141,7 @@ struct TerminalAccess {
 #[derive(Clone, serde::Serialize)]
 struct ChosenPath {
     terminals: [TerminalAccess; 2],
+    cost: CostComponents,
 }
 
 struct Budget {
@@ -485,7 +486,7 @@ impl Space<'_> {
                     self.via(p, scope)
                 };
                 if clear {
-                    add((p, layer), 2500, Some((p, scope)));
+                    add((p, layer), VIA_COST, Some((p, scope)));
                 }
             }
         }
@@ -507,13 +508,59 @@ fn distance(a: Point, b: Point) -> i32 {
     x.max(y) + x.min(y) * 414 / 1000
 }
 
+const VIA_COST: i32 = 2500;
+
+#[derive(Clone, serde::Serialize)]
+struct CostComponents {
+    octile_length_um: i32,
+    bends: usize,
+    vias: usize,
+    bend_cost: i32,
+    via_cost: i32,
+    total: i32,
+}
+
+impl CostComponents {
+    fn for_path(path: &[Node]) -> Self {
+        let mut octile_length_um = 0;
+        let mut bends = 0;
+        let mut vias = 0;
+        let mut previous = None;
+        for pair in path.windows(2) {
+            let [(from, a), (to, b)] = [pair[0], pair[1]];
+            if a != b {
+                vias += 1;
+                previous = None;
+            } else if from != to {
+                octile_length_um += distance(from, to);
+                let direction = [to[0] - from[0], to[1] - from[1]].map(i64::from);
+                if previous.is_some_and(|[x, y]: [i64; 2]| {
+                    x * direction[1] != y * direction[0] || x * direction[0] + y * direction[1] < 0
+                }) {
+                    bends += 1;
+                }
+                previous = Some(direction);
+            }
+        }
+        let via_cost = vias as i32 * VIA_COST;
+        Self {
+            octile_length_um,
+            bends,
+            vias,
+            bend_cost: 0,
+            via_cost,
+            total: octile_length_um + via_cost,
+        }
+    }
+}
+
 fn path_cost(path: &[Node]) -> i32 {
     path.windows(2)
         .map(|w| {
             if w[0].1 == w[1].1 {
                 distance(w[0].0, w[1].0)
             } else {
-                2500
+                VIA_COST
             }
         })
         .sum()
@@ -964,7 +1011,10 @@ fn route_net(
             .borrow_mut()
             .entry(net.to_owned())
             .or_default()
-            .push(ChosenPath { terminals });
+            .push(ChosenPath {
+                terminals,
+                cost: CostComponents::for_path(&path),
+            });
         add_path(board, net, path, &transitions);
         waypoint = None;
     }
@@ -1047,6 +1097,25 @@ mod tests {
         assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
         assert!(space.trace([15000, 8000], [16000, 8000], CopperLayer::Top));
         assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn route_cost_breakdown_recomputes_search_cost_for_bends_and_vias() {
+        let path = [
+            ([0, 0], CopperLayer::Top),
+            ([2000, 0], CopperLayer::Top),
+            ([3000, 1000], CopperLayer::Top),
+            ([3000, 1000], CopperLayer::Bottom),
+            ([3000, 4000], CopperLayer::Bottom),
+        ];
+        let cost = CostComponents::for_path(&path);
+        assert_eq!(cost.bends, 1);
+        assert_eq!(cost.bend_cost, 0);
+        assert_eq!(cost.vias, 1);
+        assert_eq!(cost.via_cost, 2500);
+        assert_eq!(cost.octile_length_um, 6414);
+        assert_eq!(cost.total, path_cost(&path));
+        assert_eq!(cost.total, 8914);
     }
 
     #[test]
