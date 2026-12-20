@@ -93,6 +93,7 @@ struct Space<'a> {
     tiles: HashMap<(Point, CopperLayer), Vec<usize>>,
     net_identity: String,
     trace_width: i32,
+    rule_clearance: i32,
     inner_count: usize,
     inner_layers: &'a [String],
     via: [i32; 2],
@@ -146,6 +147,15 @@ struct ChosenPath {
     cost: CostComponents,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct StaticProbe {
+    endpoints: [Point; 2],
+    layers: LayerSet,
+    radius_bits: u64,
+    drill: Option<i32>,
+    rule_clearance: i32,
+}
+
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
@@ -155,6 +165,7 @@ struct Budget {
     frontiers: RefCell<BTreeMap<String, Frontier>>,
     chosen_paths: RefCell<BTreeMap<String, Vec<ChosenPath>>>,
     trace: Option<trace::Capture>,
+    static_clearance: RefCell<HashMap<StaticProbe, Option<Rejection>>>,
     recovery: bool,
     dense: bool,
 }
@@ -170,6 +181,7 @@ impl Budget {
             frontiers: RefCell::new(BTreeMap::new()),
             chosen_paths: RefCell::new(BTreeMap::new()),
             trace: None,
+            static_clearance: RefCell::new(HashMap::new()),
             recovery: total != usize::MAX,
             dense,
         }
@@ -327,17 +339,17 @@ impl Space<'_> {
         })
     }
 
-    fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
-        if !within_profile(&copper, self.outline, self.profile) {
-            return self.budget.reject(Rejection::Outline);
+    fn static_rejection(&self, copper: &Copper, drill: Option<i32>) -> Option<Rejection> {
+        if !within_profile(copper, self.outline, self.profile) {
+            return Some(Rejection::Outline);
         }
         let class = if drill.is_some() {
             KeepoutClass::Via
         } else {
             KeepoutClass::Track
         };
-        if self.keepouts.blocks(&copper, class, self.inner_layers) {
-            return self.budget.reject(Rejection::Keepout);
+        if self.keepouts.blocks(copper, class, self.inner_layers) {
+            return Some(Rejection::Keepout);
         }
         if self.holes.values().any(|hole| {
             let extent = hole_extent(hole);
@@ -348,7 +360,33 @@ impl Space<'_> {
                         < CLEARANCE - 1e-7
                 })
         }) {
-            return self.budget.reject(Rejection::Clearance);
+            return Some(Rejection::Clearance);
+        }
+        None
+    }
+
+    fn static_clearance(&self, copper: &Copper, drill: Option<i32>) -> Option<Rejection> {
+        let key = StaticProbe {
+            endpoints: [copper.a, copper.b],
+            layers: copper.layers,
+            radius_bits: copper.radius.to_bits(),
+            drill,
+            rule_clearance: self.rule_clearance,
+        };
+        let mut cache = self.budget.static_clearance.borrow_mut();
+        if let Some(&result) = cache.get(&key) {
+            return result;
+        }
+        let result = self.static_rejection(copper, drill);
+        if cache.len() < 32_768 {
+            cache.insert(key, result);
+        }
+        result
+    }
+
+    fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
+        if let Some(rejection) = self.static_clearance(&copper, drill) {
+            return self.budget.reject(rejection);
         }
         let blocked = self
             .indexed_indices(&copper, drill)
@@ -1009,6 +1047,7 @@ fn route_net(
             tiles: HashMap::new(),
             net_identity: identity.clone().unwrap_or_else(|| net.to_owned()),
             trace_width,
+            rule_clearance: board.net_rules(net).clearance,
             inner_count,
             inner_layers: &board.inner_copper_layers,
             via: board.routing_via(net),
@@ -1174,6 +1213,7 @@ mod tests {
             tiles: HashMap::new(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
+            rule_clearance: CLEARANCE as i32,
             inner_count: 0,
             inner_layers: &[],
             via: [600, 300],
@@ -1186,6 +1226,25 @@ mod tests {
             assert!(!space.trace(at, at, CopperLayer::Top), "{at:?}");
         }
         assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
+        let cached = budget.static_clearance.borrow().len();
+        let mut probe = Copper {
+            land: None,
+            a: [10000, 15000],
+            b: [10000, 15000],
+            radius: 100.0,
+            layers: LayerSet::Single(CopperLayer::Top),
+        };
+        assert!(matches!(
+            space.static_clearance(&probe, None),
+            Some(Rejection::Keepout)
+        ));
+        assert_eq!(budget.static_clearance.borrow().len(), cached);
+        probe.radius = 125.0;
+        space.static_clearance(&probe, None);
+        assert_eq!(budget.static_clearance.borrow().len(), cached + 1);
+        space.rule_clearance += 25;
+        space.static_clearance(&probe, None);
+        assert_eq!(budget.static_clearance.borrow().len(), cached + 2);
         assert!(space.trace([15000, 8000], [16000, 8000], CopperLayer::Top));
         assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
     }
@@ -1280,6 +1339,7 @@ mod tests {
             tiles: HashMap::new(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
+            rule_clearance: CLEARANCE as i32,
             inner_count: 2,
             inner_layers: &board.inner_copper_layers,
             via: [600, 300],
