@@ -3867,3 +3867,34 @@ fn opted_in_model_references_never_resolve_urls_or_network_shares() {
         3
     );
 }
+
+#[test]
+fn kicad_variables_only_resolve_explicitly_configured_aliases() {
+    let dir = Workspace::new();
+    let model = dir.asset("mesh.json", "{}");
+    assert!(model.is_file());
+    let configured = "${KICAD9_3DMODEL_DIR}/mesh.json";
+    let unconfigured = "${PATH}/mesh.json";
+    let fixture = board_with_models(&dir, &[configured, unconfigured]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"KICAD9_3DMODEL_DIR","path":dir.0}]});
+    let imported = report::read(engine.call("import", request).unwrap());
+    let reasons = imported["preview"]["fallbacks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["reason"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert!(reasons.iter().any(|reason| reason.contains(configured)));
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| reason.contains("no configured model root PATH"))
+    );
+    assert!(
+        !reasons
+            .iter()
+            .any(|reason| reason.contains("no configured model root KICAD9"))
+    );
+}

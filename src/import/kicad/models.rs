@@ -60,12 +60,9 @@ impl ModelRoots {
                 "remote model reference {source:?} is not supported"
             ));
         }
-        let tail = source
-            .strip_prefix("${")
-            .and_then(|value| value.split_once('}'))
-            .and_then(|(_, rest)| rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\')))
-            .unwrap_or(source);
-        let result = normalized(tail).and_then(|file| self.contained("PROJECT", &file));
+        let result = reference(source).and_then(|(alias, file)| {
+            normalized(file).and_then(|file| self.contained(alias, &file))
+        });
         result
             .err()
             .map(|error| format!("invalid model reference {source:?}: {error}"))
@@ -122,4 +119,19 @@ fn remote(source: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
     })
+}
+
+fn reference(source: &str) -> Result<(&str, &str)> {
+    let Some(rest) = source.strip_prefix("${") else {
+        return Ok(("PROJECT", source));
+    };
+    let (alias, rest) = rest
+        .split_once('}')
+        .ok_or("unterminated KiCad model variable")?;
+    id(alias)?;
+    let file = rest
+        .strip_prefix('/')
+        .or_else(|| rest.strip_prefix('\\'))
+        .ok_or("model variable must be followed by a directory separator")?;
+    Ok((alias, file))
 }
