@@ -4176,3 +4176,26 @@ fn kicad_model_scale_accepts_positive_factors_and_rejects_reflections() {
         2
     );
 }
+
+#[test]
+fn opted_in_model_preview_distinguishes_usable_missing_and_unsupported_assets() {
+    let dir = Workspace::new();
+    dir.asset(
+        "usable.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    dir.asset("unsupported.wrl", "not native model JSON");
+    let fixture = board_with_models(&dir, &["usable.json", "missing.json", "unsupported.wrl"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let reply = report::read(engine.call("import", request).unwrap());
+    let states = reply["preview"]["component_models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["status"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(states, ["usable", "missing", "unsupported"]);
+    assert!(!dir.project().exists());
+}

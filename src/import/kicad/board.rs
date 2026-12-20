@@ -1238,11 +1238,29 @@ fn component(
                         .objects
                         .push(json!({"kind":"component_model","reference":reference,
                         "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform,"origin_um":transform.board_point([0;3],model_origin,angle,side,board.thickness_um())}));
+                    preview.component_models.push(json!({"reference":reference,"source":source,
+                        "status":"usable","sha256":asset.sha256,"bytes":asset.bytes,"transform":transform}));
                     board
                         .imported_models
                         .attach(&reference, asset, text, transform);
                 }
                 Err(error) => {
+                    let status = if error
+                        .downcast_ref::<std::io::Error>()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                    {
+                        "missing"
+                    } else if error.to_string().starts_with("unsupported model file type")
+                        || error.to_string().starts_with("remote model reference")
+                    {
+                        "unsupported"
+                    } else {
+                        "invalid"
+                    };
+                    preview
+                        .component_models
+                        .push(json!({"reference":reference,"source":source,
+                        "status":status,"reason":error.to_string()}));
                     let reason = if error.to_string().starts_with("remote model reference") {
                         format!("remote model reference {source:?} is not supported")
                     } else {

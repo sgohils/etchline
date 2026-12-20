@@ -57,6 +57,8 @@ pub(crate) struct Preview {
     pub omissions: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub component_models: Vec<Value>,
 }
 
 #[derive(Serialize)]
