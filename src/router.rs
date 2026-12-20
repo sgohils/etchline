@@ -1,6 +1,6 @@
 use crate::geometry::{
     Connectivity, Copper, CopperLayer, Item, KeepoutClass, LayerSet, drill_gap, hole_extent,
-    intersects_keepout_class, items, within_profile,
+    intersects_keepout_on_layers, items, within_profile,
 };
 use crate::model::{
     Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, ViaSpan,
@@ -91,6 +91,7 @@ struct Space<'a> {
     net_identity: String,
     trace_width: i32,
     inner_count: usize,
+    inner_layers: &'a [String],
     via: [i32; 2],
     transitions: &'a ViaTransitions,
     budget: &'a Budget,
@@ -160,7 +161,7 @@ impl Space<'_> {
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
         within_profile(&copper, self.outline, self.profile)
             && !self.keepouts.values().any(|keepout| {
-                intersects_keepout_class(
+                intersects_keepout_on_layers(
                     &copper,
                     keepout,
                     if drill.is_some() {
@@ -168,6 +169,7 @@ impl Space<'_> {
                     } else {
                         KeepoutClass::Track
                     },
+                    self.inner_layers,
                 )
             })
             && !self.holes.values().any(|hole| {
@@ -737,6 +739,7 @@ fn route_net(
             net_identity: identity.clone().unwrap_or_else(|| net.to_owned()),
             trace_width,
             inner_count,
+            inner_layers: &board.inner_copper_layers,
             via: board.routing_via(net),
             transitions: &transitions,
             budget,

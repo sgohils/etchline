@@ -1132,3 +1132,29 @@ fn pad_keepout_layer_scope_distinguishes_top_bottom_and_plated_pads() {
         BTreeSet::from(["B.through".to_owned()])
     );
 }
+
+#[test]
+fn router_uses_an_inner_layer_to_cross_an_outer_keepout() {
+    let mut sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[24,16]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,7],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[20,7],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.2","R2.1"]},
+            {"op":"keepout","id":"wall","min":[10,0],"max":[14,16],"layers":["top","bottom"]}
+        ]"#,
+    );
+    let unresolved = etchline::router::route(&mut sample, "route N").unwrap();
+    assert!(unresolved.is_empty(), "{unresolved:?}");
+    assert!(sample.tracks.values().any(|track| {
+        matches!(track.layer, etchline::model::TrackLayer::Inner { .. })
+            && track.a[0].min(track.b[0]) < 14000
+            && track.a[0].max(track.b[0]) > 10000
+    }));
+    assert!(
+        geometry::check(&sample).is_empty(),
+        "{:?}",
+        geometry::check(&sample)
+    );
+}
