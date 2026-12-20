@@ -4,7 +4,10 @@ mod symbols;
 mod templates;
 
 pub(crate) use templates::TemplateCycle;
-pub use templates::{DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren};
+pub use templates::{
+    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren,
+    SetSheetTemplateSymbols, TemplateSymbolIdentity,
+};
 
 use crate::model::{Board, Point, Result, id};
 use serde::{Deserialize, Serialize};
@@ -267,12 +270,13 @@ impl Schematic {
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (id, template) in &self.templates {
             template.validate(id)?;
+            template.validate_symbols(board)?;
         }
         self.validate_template_dependencies()?;
         for (path, template) in &self.template_instances {
             self.validate_template_instance(path, template)?;
         }
-        self.expand_template_instances()?;
+        self.validate_template_symbol_count()?;
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
             check_sheet(sheet, name)?;

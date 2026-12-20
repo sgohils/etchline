@@ -291,6 +291,11 @@ fn full_tools() -> Value {
         edit("instantiate_sheet_template",json!({
             "path":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"},"template":name
         }), &["path","template"]),
+        edit("set_sheet_template_symbols",json!({
+            "id":name,"symbols":{"type":"array","items":object(json!({
+                "local_ref":name,"part":part,"library_revision":library_rev
+            }), &["local_ref","part","library_revision"])}
+        }), &["id","symbols"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

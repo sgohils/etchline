@@ -11,9 +11,34 @@ pub(super) struct SheetTemplate {
     ports: BTreeMap<String, Port>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     children: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    symbols: BTreeMap<String, TemplateSymbol>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TemplateSymbol {
+    part: String,
+    library_revision: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TemplateSymbolIdentity {
+    pub path: String,
+    pub local_ref: String,
+    pub part: String,
+    pub library_revision: u32,
 }
 
 impl SheetTemplate {
+    pub(super) fn validate_symbols(&self, board: &Board) -> Result<()> {
+        for (local_ref, symbol) in &self.symbols {
+            id(local_ref)?;
+            board.footprint(&symbol.part, symbol.library_revision, crate::parts::get)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn validate(&self, template_id: &str) -> Result<()> {
         check_sheet(template_id, &self.name)?;
         for (name, port) in &self.ports {
@@ -70,6 +95,7 @@ impl DefineSheetTemplate {
             name: self.name,
             ports,
             children: BTreeMap::new(),
+            symbols: BTreeMap::new(),
         };
         template.validate(&self.id)?;
         templates.insert(self.id, template);
@@ -115,7 +141,7 @@ impl SetSheetTemplateChildren {
         if let Err(error) = board
             .schematic
             .validate_template_dependencies()
-            .and_then(|()| board.schematic.expand_template_instances().map(|_| ()))
+            .and_then(|()| board.schematic.validate_template_symbol_count())
         {
             board
                 .schematic
@@ -242,7 +268,7 @@ impl InstantiateSheetTemplate {
         schematic
             .template_instances
             .insert(self.path.clone(), self.template);
-        if let Err(error) = schematic.expand_template_instances() {
+        if let Err(error) = schematic.validate_template_symbol_count() {
             schematic.template_instances.remove(&self.path);
             return Err(error);
         }
@@ -271,6 +297,7 @@ impl super::Schematic {
 
 const MAX_INSTANCE_DEPTH: usize = 16;
 const MAX_EXPANDED_INSTANCES: usize = 512;
+const MAX_EXPANDED_SYMBOLS: usize = 4096;
 
 impl super::Schematic {
     pub(super) fn expand_template_instances(&self) -> Result<Vec<(QualifiedSheetPath, &str)>> {
@@ -311,5 +338,97 @@ impl super::Schematic {
             expanded.push((path, id));
         }
         Ok(expanded)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateSymbols {
+    id: String,
+    symbols: Vec<SymbolDeclaration>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SymbolDeclaration {
+    local_ref: String,
+    part: String,
+    library_revision: u32,
+}
+
+impl SetSheetTemplateSymbols {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let mut symbols = BTreeMap::new();
+        for symbol in self.symbols {
+            id(&symbol.local_ref)?;
+            board.footprint(&symbol.part, symbol.library_revision, crate::parts::get)?;
+            let local_ref = symbol.local_ref;
+            if symbols
+                .insert(
+                    local_ref.clone(),
+                    TemplateSymbol {
+                        part: symbol.part,
+                        library_revision: symbol.library_revision,
+                    },
+                )
+                .is_some()
+            {
+                return Err(format!("duplicate template symbol {local_ref}").into());
+            }
+        }
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        let previous = std::mem::replace(&mut template.symbols, symbols);
+        if let Err(error) = board.schematic.validate_template_symbol_count() {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .symbols = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+impl super::Schematic {
+    fn bounded_symbol_instances(&self) -> Result<Vec<(QualifiedSheetPath, &str)>> {
+        let instances = self.expand_template_instances()?;
+        let count = instances.iter().fold(0usize, |total, (_, id)| {
+            total.saturating_add(self.templates[*id].symbols.len())
+        });
+        if count > MAX_EXPANDED_SYMBOLS {
+            return Err(
+                format!("schematic expansion exceeds {MAX_EXPANDED_SYMBOLS} symbols").into(),
+            );
+        }
+        Ok(instances)
+    }
+
+    pub(super) fn validate_template_symbol_count(&self) -> Result<()> {
+        self.bounded_symbol_instances().map(|_| ())
+    }
+
+    pub fn expanded_template_symbols(&self) -> Result<Vec<TemplateSymbolIdentity>> {
+        let mut symbols = Vec::new();
+        for (path, template) in self.bounded_symbol_instances()? {
+            let path = String::from(path);
+            symbols.extend(
+                self.templates[template]
+                    .symbols
+                    .iter()
+                    .map(|(local_ref, symbol)| TemplateSymbolIdentity {
+                        path: path.clone(),
+                        local_ref: local_ref.clone(),
+                        part: symbol.part.clone(),
+                        library_revision: symbol.library_revision,
+                    }),
+            );
+        }
+        Ok(symbols)
     }
 }

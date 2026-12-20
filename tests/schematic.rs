@@ -1941,3 +1941,54 @@ fn schematic_expansion_checks_depth_and_total_instances_before_saving() {
         }
     }
 }
+
+#[test]
+fn repeated_nested_templates_expand_symbols_with_distinct_local_identities() {
+    let run = Run::new("instance-symbols", false);
+    let project = run.root.join("symbols.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"wrap","name":"Wrap"},
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                {"local_ref":"C1","part":"C-0805","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_children","id":"wrap","children":[{"name":"sample","template":"cell"}]},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"wrap"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"wrap"}
+        ]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let found = project.board(1)?.schematic.expanded_template_symbols()?;
+        assert_eq!(
+            found
+                .iter()
+                .map(|identity| identity.path.as_str())
+                .collect::<Vec<_>>(),
+            ["root/U1/sample", "root/U10/sample"]
+        );
+        assert!(found.iter().all(|identity| identity.local_ref == "C1"
+            && identity.part == "C-0805"
+            && identity.library_revision == 1));
+        assert!(project.board(1)?.unplaced.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    let before = fs::read(&project).unwrap();
+    let duplicate = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                    {"local_ref":"C1","part":"C-0805","library_revision":1},
+                    {"local_ref":"C1","part":"C-0805","library_revision":1}
+                ]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(duplicate.to_string().contains("duplicate template symbol"));
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
