@@ -93,6 +93,16 @@ pub fn read_bundle(input: impl Read) -> Result<super::Project> {
     super::Project::from_reader(data.as_slice())
 }
 
+pub(crate) fn restore_bundle(input: impl Read, destination: &std::path::Path) -> Result<u64> {
+    let project = read_bundle(input)?;
+    let _lock = super::lock_project(destination)?;
+    super::publish_fresh(destination, |out| {
+        serde_json::to_writer(out, &project)?;
+        Ok(())
+    })?;
+    Ok(project.head())
+}
+
 fn read_member<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     name: &str,
@@ -133,6 +143,43 @@ mod tests {
         zip.start_file(PROJECT, options).unwrap();
         zip.write_all(project).unwrap();
         zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn refuses_occupied_restore_path_and_reopens_fresh_project() {
+        use std::{fs, io::Cursor};
+        let dir =
+            std::env::temp_dir().join(format!("etchline-restore-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let occupied = dir.join("existing.etch");
+        let fresh = dir.join("restored.etch");
+        fs::write(&occupied, b"keep existing bytes").unwrap();
+        let mut original = super::super::Project::default();
+        original
+            .apply(0, |board| {
+                board.thickness_um = Some(1400);
+                Ok(())
+            })
+            .unwrap();
+        let mut archive = Cursor::new(Vec::new());
+        write_bundle(&mut archive, &original).unwrap();
+        let bytes = archive.into_inner();
+        let error = restore_bundle(bytes.as_slice(), &occupied).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&occupied).unwrap(), b"keep existing bytes");
+        assert_eq!(restore_bundle(bytes.as_slice(), &fresh).unwrap(), 1);
+        let restored = super::super::Project::read(&fresh).unwrap();
+        assert_eq!(restored.board(1).unwrap(), original.board(1).unwrap());
+        assert!(!fs::read_dir(&dir).unwrap().flatten().any(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .contains(".pending-fresh")
+        }));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

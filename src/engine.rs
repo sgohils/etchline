@@ -202,6 +202,7 @@ enum Transaction {
     Compact,
     Backup,
     VerifyBackup { path: PathBuf },
+    RestoreBackup { path: PathBuf },
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -648,6 +649,14 @@ impl Engine {
                         crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
                     return Ok(json!({"verified": true, "revision": backup.head()}));
                 }
+                if let Transaction::RestoreBackup { path } = &transaction {
+                    let file = std::fs::File::open(path)?;
+                    let revision = crate::project::backup::restore_bundle(
+                        std::io::BufReader::new(file),
+                        &self.project,
+                    )?;
+                    return Ok(json!({"revision": revision, "native": self.project}));
+                }
                 with_project(
                     &self.project,
                     !matches!(
@@ -719,7 +728,8 @@ impl Engine {
                                 })?;
                                 return Ok(json!({"revision": p.head(), "backup": path}));
                             }
-                            Transaction::VerifyBackup { .. } => {
+                            Transaction::VerifyBackup { .. }
+                            | Transaction::RestoreBackup { .. } => {
                                 unreachable!("backup verification reads the bundle directly")
                             }
                             Transaction::Audit => {

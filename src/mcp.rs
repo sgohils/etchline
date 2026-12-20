@@ -321,7 +321,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["start","stop"]},
                 "port":{"type":"integer","minimum":0,"maximum":65535}}), &["action"])},
         {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
-            "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","checkpoint","restore","undo"]},
+            "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"ratsnest":boolean,

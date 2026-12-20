@@ -31,7 +31,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | history | audit | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP";
+    tx PROJECT status | format | history | audit | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP";
 
 fn main() {
     if let Err(error) = run() {
@@ -423,6 +423,12 @@ fn run() -> Result<()> {
             *path,
             tail.first().map(PathBuf::from),
             json!({"action":"backup"}),
+        ),
+        ["tx", path, "restore-backup", backup] => (
+            "tx",
+            *path,
+            None,
+            json!({"action":"restore_backup","path":backup}),
         ),
         ["tx", path, "verify-backup", backup] => (
             "tx",

@@ -604,11 +604,35 @@ fn finish_atomic_with(
     result
 }
 
-pub fn with_project<T>(
+fn publish_fresh(
     path: &Path,
-    save: bool,
-    action: impl FnOnce(&mut Project) -> Result<T>,
-) -> Result<T> {
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+) -> Result<()> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    loop {
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let pending = sibling(path, &format!(".pending-fresh-{}-{id}", std::process::id()));
+        let file = match File::create_new(&pending) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let result = (|| {
+            let mut writer = BufWriter::new(file);
+            write(&mut writer)?;
+            writer.flush()?;
+            writer.get_ref().sync_all()?;
+            drop(writer);
+            // Hard-link publication is atomic and fails if path already exists.
+            fs::hard_link(&pending, path)?;
+            Ok(())
+        })();
+        let _ = fs::remove_file(&pending);
+        return result;
+    }
+}
+
+fn lock_project(path: &Path) -> Result<File> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -616,6 +640,15 @@ pub fn with_project<T>(
         .write(true)
         .open(sibling(path, ".lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+pub fn with_project<T>(
+    path: &Path,
+    save: bool,
+    action: impl FnOnce(&mut Project) -> Result<T>,
+) -> Result<T> {
+    let _lock = lock_project(path)?;
     let mut project = read_snapshot(path)?;
     let result = action(&mut project)?;
     if save {
