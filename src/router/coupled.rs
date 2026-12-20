@@ -1,8 +1,8 @@
-use super::{Budget, DIRECTIONS, STEP, Space, ViaTransitions, items, pad_access};
+use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};
 use crate::geometry::CopperLayer;
 use crate::model::{Board, LIMIT, Point, Result};
 use crate::pairs::{DifferentialPair, PairEnd};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairPadAccess {
@@ -382,6 +382,226 @@ pub fn pair_breakouts(board: &Board, pair: &DifferentialPair) -> Result<[Vec<Pai
     ])
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoupledPlan {
+    pub layer: CopperLayer,
+    pub paths_um: [Vec<Point>; 2],
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Previous {
+    Pad([Point; 2]),
+    Station {
+        from: PairStation,
+        bends: Option<[Point; 2]>,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Label {
+    cost: u64,
+    previous: Previous,
+}
+
+fn paired_distance(start: [Point; 2], end: [Point; 2]) -> u64 {
+    start
+        .into_iter()
+        .zip(end)
+        .map(|(a, b)| super::distance(a, b) as u64)
+        .sum()
+}
+
+impl CoupledSpace<'_> {
+    fn successors(
+        &self,
+        from: PairStation,
+    ) -> impl Iterator<Item = (PairStation, Option<[Point; 2]>, u64)> + '_ {
+        let straight = from
+            .points_um
+            .map(|point| std::array::from_fn(|axis| point[axis] + STEP * from.heading[axis]));
+        let direct = (native_points(straight)
+            && self
+                .legal_straight(from.layer, from.points_um, straight)
+                .is_ok())
+        .then(|| {
+            (
+                PairStation {
+                    points_um: straight,
+                    ..from
+                },
+                None,
+                paired_distance(from.points_um, straight),
+            )
+        });
+        let order = lane_order(from.heading, from.points_um);
+        let stride = ((self.min_clearance_um / f64::from(STEP)).ceil() as i32 + 1) * STEP;
+        let turns = DIRECTIONS.into_iter().filter_map(move |heading| {
+            if cross(from.heading, heading) == 0
+                || from.heading[0] * heading[0] + from.heading[1] * heading[1] < 0
+            {
+                return None;
+            }
+            let positive = std::array::from_fn(|axis| {
+                from.points_um[0][axis] + stride * (from.heading[axis] + heading[axis])
+            });
+            let offset = station_offset(heading, order, self.min_clearance_um);
+            let end = [
+                positive,
+                std::array::from_fn(|axis| positive[axis] + offset[axis]),
+            ];
+            if !native_points(end) {
+                return None;
+            }
+            let turn = PairTurn {
+                layer: from.layer,
+                start: from.points_um,
+                end,
+                incoming: from.heading,
+                outgoing: heading,
+            };
+            let paths = turn.points()?;
+            self.legal_paths(from.layer, [&paths[0], &paths[1]]).ok()?;
+            let bends = paths.map(|points| points[1]);
+            Some((
+                PairStation {
+                    layer: from.layer,
+                    points_um: end,
+                    heading,
+                },
+                Some(bends),
+                paired_distance(from.points_um, bends) + paired_distance(bends, end),
+            ))
+        });
+        direct.into_iter().chain(turns)
+    }
+
+    fn search_corridor(
+        &self,
+        starts: &[PairBreakout],
+        targets: &[PairBreakout],
+    ) -> Option<CoupledPlan> {
+        let mut goals = BTreeMap::new();
+        let mut layers = BTreeMap::<_, Vec<_>>::new();
+        for terminal in targets {
+            if let std::collections::btree_map::Entry::Vacant(entry) = goals.entry(terminal.station)
+            {
+                entry.insert(terminal.contacts_um);
+                layers
+                    .entry(terminal.station.layer)
+                    .or_default()
+                    .push(terminal.station.points_um);
+            }
+        }
+        let mut frontier = BTreeSet::new();
+        let mut labels = BTreeMap::new();
+        let heuristic = |station: PairStation| {
+            layers
+                .get(&station.layer)?
+                .iter()
+                .map(|&end| paired_distance(station.points_um, end))
+                .min()
+        };
+        for terminal in starts {
+            let station = terminal.station;
+            if let Some(distance) = heuristic(station)
+                && let std::collections::btree_map::Entry::Vacant(label) = labels.entry(station)
+            {
+                let cost = terminal
+                    .lengths_um
+                    .into_iter()
+                    .map(|length| length as u64)
+                    .sum::<u64>();
+                label.insert(Label {
+                    cost,
+                    previous: Previous::Pad(terminal.contacts_um),
+                });
+                frontier.insert((cost + distance, cost, station));
+            }
+        }
+        let mut expanded = 0;
+        while let Some((_, cost, at)) = frontier.pop_first() {
+            if labels[&at].cost != cost {
+                continue;
+            }
+            if let Some(&end) = goals.get(&at) {
+                let plan = rebuild_plan(at, end, &labels);
+                if self
+                    .legal_paths(plan.layer, [&plan.paths_um[0], &plan.paths_um[1]])
+                    .is_ok()
+                {
+                    return Some(plan);
+                }
+            }
+            if expanded == SEARCH_LIMIT {
+                break;
+            }
+            expanded += 1;
+            for (next, bends, length) in self.successors(at) {
+                let cost = cost + length;
+                if labels.get(&next).is_some_and(|label| label.cost <= cost) {
+                    continue;
+                }
+                labels.insert(
+                    next,
+                    Label {
+                        cost,
+                        previous: Previous::Station { from: at, bends },
+                    },
+                );
+                if let Some(distance) = heuristic(next) {
+                    frontier.insert((cost + distance, cost, next));
+                }
+            }
+        }
+        None
+    }
+}
+
+fn rebuild_plan(
+    mut at: PairStation,
+    goal: [Point; 2],
+    labels: &BTreeMap<PairStation, Label>,
+) -> CoupledPlan {
+    let layer = at.layer;
+    let mut paths_um = goal.map(|contact| vec![contact]);
+    loop {
+        for (path, point) in paths_um.iter_mut().zip(at.points_um) {
+            path.push(point);
+        }
+        match labels[&at].previous {
+            Previous::Pad(contacts) => {
+                for (path, point) in paths_um.iter_mut().zip(contacts) {
+                    path.push(point);
+                    path.reverse();
+                    path.dedup();
+                }
+                return CoupledPlan { layer, paths_um };
+            }
+            Previous::Station { from, bends } => {
+                if let Some(bends) = bends {
+                    for (path, bend) in paths_um.iter_mut().zip(bends) {
+                        path.push(bend);
+                    }
+                }
+                at = from;
+            }
+        }
+    }
+}
+
+pub fn plan_coupled_pair(board: &Board, pair: &DifferentialPair) -> Result<Option<CoupledPlan>> {
+    let [start, goal] = pair_pad_accesses(board, pair)?;
+    let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    let space = CoupledSpace::new(board, pair, &budgets, &transitions)?;
+    let starts = space.breakouts(&start, 1, pair.max_breakout_um());
+    let goals = space.breakouts(&goal, -1, pair.max_breakout_um());
+    Ok(space.search_corridor(&starts, &goals))
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -675,5 +895,27 @@ mod tests {
                 .into_iter()
                 .all(|end| end.is_empty())
         );
+    }
+
+    #[test]
+    fn coupled_search_takes_both_legs_around_a_rectangular_obstruction() {
+        let mut board = board();
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"block","min":[10,2.5],"max":[14,6]
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        let pair = &board.differential_pairs["BUS"];
+        let plan = plan_coupled_pair(&board, pair)
+            .unwrap()
+            .expect("common-layer route around keepout");
+        assert_eq!(plan.layer, CopperLayer::Top);
+        for (leg, path) in plan.paths_um.iter().enumerate() {
+            assert_eq!(path[0], [4000, 4000 + 1000 * leg as i32]);
+            assert_eq!(path[path.len() - 1], [24000, 4000 + 1000 * leg as i32]);
+            assert!(path.iter().any(|point| point[1] < 2375 || point[1] > 6125));
+        }
+        assert_eq!(plan_coupled_pair(&board, pair).unwrap(), Some(plan));
+        assert!(board.tracks.is_empty());
     }
 }
