@@ -4812,3 +4812,26 @@ fn mechanical_glb_names_highlight_nodes_after_the_reported_issue_ids() {
     let doc = gltf::Gltf::open(result["glb"].as_str().unwrap()).unwrap();
     assert!(doc.nodes().any(|node| node.name() == Some(name.as_str())));
 }
+
+#[test]
+fn assembly_dimensions_include_transformed_model_peaks_on_both_board_faces() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"C1","part":"C-0805","library_revision":1,"at":[10,6],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    let dimension = &detail["assembly_dimensions"];
+    assert_eq!(
+        dimension["dimensions_um"],
+        json!([25000.0, 15000.0, 3020.0])
+    );
+    assert_eq!(dimension["above_top_face_um"], 585.0);
+    assert_eq!(dimension["below_bottom_face_um"], 835.0);
+}

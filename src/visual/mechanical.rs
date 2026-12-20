@@ -467,6 +467,28 @@ fn blocked_mating_volumes(
     issues
 }
 
+fn assembly_dimensions(
+    board: &Board,
+    components: &BTreeMap<String, ComponentEnvelope>,
+) -> Option<Value> {
+    let outline = board.outline?;
+    let half = f64::from(board.thickness_um()) / 2.0;
+    let mut bounds = Bounds {
+        min_um: [f64::from(outline.min[0]), f64::from(outline.min[1]), -half],
+        max_um: [f64::from(outline.max[0]), f64::from(outline.max[1]), half],
+    };
+    for component in components.values() {
+        if let Some(body) = component.bounds {
+            bounds.include(body.min_um);
+            bounds.include(body.max_um);
+        }
+    }
+    let dimensions: [f64; 3] =
+        std::array::from_fn(|axis| bounds.max_um[axis] - bounds.min_um[axis]);
+    Some(json!({"bounds":bounds,"dimensions_um":dimensions,
+        "above_top_face_um":bounds.max_um[2]-half,"below_bottom_face_um":-bounds.min_um[2]-half}))
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
     let assembly = assembly(board, catalogs)?;
@@ -480,6 +502,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
+        "assembly_dimensions":assembly_dimensions(board,components),
         "components":components,
         "issues":issues,
         "body_overlap_candidates":candidates,

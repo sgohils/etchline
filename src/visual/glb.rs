@@ -178,6 +178,7 @@ pub(crate) fn save(
         let marked = add_mechanical_highlights(&mut scene, &frame, &review)?;
         report_json["mechanical_nodes"] = json!(marked);
         report_json["mechanical_issues"] = review["issues"].clone();
+        report_json["assembly_dimensions"] = review["assembly_dimensions"].clone();
     }
     let bytes = scene.encode()?;
     publish(path, &bytes)?;
