@@ -133,6 +133,7 @@ impl Entry<'_> {
         }
         if batch.source || legacy {
             reply["source"] = json!(self.footprint.source);
+            super::evidence::add_to(&mut reply, &self.footprint, self.part);
             if let Some(part) = self.part {
                 reply["metadata"] = json!(part.metadata);
             }

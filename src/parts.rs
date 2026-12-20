@@ -203,8 +203,10 @@ pub fn find(board: &Board, query: &str) -> Vec<Value> {
     catalog(board)
         .filter(|part| matches(part, &terms))
         .map(|part| {
-            json!({"part":part.id,"library_revision":part.revision,
-            "description":part.description,"pins":pins(&part),"source":part.source})
+            let mut reply = json!({"part":part.id,"library_revision":part.revision,
+                "description":part.description,"pins":pins(&part),"source":part.source});
+            evidence::add_to(&mut reply, &part, None);
+            reply
         })
         .collect()
 }
@@ -213,5 +215,6 @@ pub(crate) const MAX_QUERIES: usize = 8;
 pub(crate) const MAX_RESULTS: usize = 5;
 pub(crate) const DEFAULT_RESULTS: usize = 3;
 
+mod evidence;
 mod search;
 pub(crate) use search::Batch;
