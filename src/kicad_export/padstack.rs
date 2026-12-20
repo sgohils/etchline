@@ -2,12 +2,12 @@ use crate::model::{Board, Pad, Result};
 use crate::pad_geometry::{LayerLand, normalize_pad_layer_overrides, resolve_pad_layer};
 use std::fmt::Write;
 
-pub(super) struct GroupedStack {
+pub(super) struct ExportStack {
     pub front: LayerLand,
     pub sexpr: String,
 }
 
-pub(super) fn grouped(board: &Board, pad: &Pad) -> Result<Option<GroupedStack>> {
+pub(super) fn for_pad(board: &Board, pad: &Pad) -> Result<Option<ExportStack>> {
     let mut overrides = pad.layer_overrides.clone();
     normalize_pad_layer_overrides(board, pad, &mut overrides);
     if overrides.is_empty() {
@@ -23,33 +23,38 @@ pub(super) fn grouped(board: &Board, pad: &Pad) -> Result<Option<GroupedStack>> 
     };
     let front = resolve("top")?;
     let back = resolve("bottom")?;
-    let inner = if let Some(first) = board.inner_copper_layers.first() {
-        let first = resolve(first)?;
-        for layer in board.inner_copper_layers.iter().skip(1) {
-            if resolve(layer)? != first {
-                return Err("grouped stack export requires equal inner lands".into());
-            }
-        }
-        first
-    } else {
-        front.clone()
-    };
-    let anchor = pad.slot.map_or(pad.a, |slot| slot.center);
-    if [&front, &inner, &back]
+    let inner = board
+        .inner_copper_layers
         .iter()
+        .map(|layer| resolve(layer))
+        .collect::<Result<Vec<_>>>()?;
+    let anchor = pad.slot.map_or(pad.a, |slot| slot.center);
+    if [&front, &back]
+        .into_iter()
+        .chain(&inner)
         .any(|land| land.a != anchor || land.b != anchor)
     {
-        return Err("grouped stack export requires centered lands on the pad anchor".into());
+        return Err("stack export requires centered lands on the pad anchor".into());
     }
     let angle = front.shape.as_ref().map_or_else(
         || pad.slot.map_or(0, |slot| slot.rotation_mdeg),
         |shape| shape.rotation_mdeg,
     );
-    let mut sexpr = String::from("(padstack (mode front_inner_back)");
-    write_layer(&mut sexpr, "Inner", &inner, angle)?;
+    let first = inner.first().unwrap_or(&front);
+    let mut sexpr = if inner.iter().all(|land| land == first) {
+        let mut grouped = String::from("(padstack (mode front_inner_back)");
+        write_layer(&mut grouped, "Inner", first, angle)?;
+        grouped
+    } else {
+        let mut custom = String::from("(padstack (mode custom)");
+        for (index, land) in inner.iter().enumerate() {
+            write_layer(&mut custom, &format!("In{}.Cu", index + 1), land, angle)?;
+        }
+        custom
+    };
     write_layer(&mut sexpr, "B.Cu", &back, angle)?;
     sexpr.push(')');
-    Ok(Some(GroupedStack { front, sexpr }))
+    Ok(Some(ExportStack { front, sexpr }))
 }
 
 fn write_layer(out: &mut String, layer: &str, land: &LayerLand, angle: i32) -> Result<()> {

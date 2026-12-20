@@ -256,7 +256,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     for (reference, component) in &board.components {
         for (pin, pad) in &component.pads {
             let id = format!("{reference}.{pin}");
-            if let Some(stack) = padstack::grouped(board, pad).map_err(|error| {
+            if let Some(stack) = padstack::for_pad(board, pad).map_err(|error| {
                 format!("KiCad export cannot preserve per-layer pad stacks: {id}: {error}")
             })? {
                 stacks.insert(id, stack);

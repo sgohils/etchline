@@ -3249,3 +3249,73 @@ fn kicad_grouped_stack_exports_and_reimports_named_lands() {
         assert_eq!(pad(&source_json)[key], pad(&destination)[key], "{key}");
     }
 }
+
+#[test]
+fn kicad_custom_stack_exports_and_reimports_distinct_named_lands() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), Some(dir.0.join("artifacts")));
+    let replace = |layer: &str, diameter: f64| json!({"layer":layer,"land":{"mode":"replace","geometry":{"a":[10,10],"b":[10,10],"diameter":diameter}}});
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,20]},
+        {"op":"set_copper_layers","inner":["near","mid_a","mid_b","far"]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+        {"op":"set_pad_stack","pad":"J1.POS","overrides":[
+            replace("near",2.1),replace("mid_a",2.2),replace("mid_b",2.3),replace("far",2.1),replace("bottom",2.5)
+        ]}
+    ]})).unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let source = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(source).unwrap();
+    assert!(text.contains("(version 20241229)"));
+    assert!(text.contains("(padstack (mode custom)"));
+    for layer in ["In1.Cu", "In2.Cu", "In3.Cu", "In4.Cu", "B.Cu"] {
+        assert!(
+            text.contains(&format!(r#"(layer "{layer}""#)),
+            "missing {layer}"
+        );
+    }
+    for size in ["2.1 2.1", "2.2 2.2", "2.3 2.3", "2.5 2.5"] {
+        assert!(text.contains(&format!("(size {size})")), "missing {size}");
+    }
+    let replay = dir.0.join("replayed.etch");
+    Engine::new(&replay, None)
+        .call("import", asset(0, "kicad_pcb", source, false))
+        .unwrap();
+    let saved =
+        |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap()).unwrap() };
+    let source_json = saved(&dir.project());
+    let destination = saved(&replay);
+    let source_pad = &source_json["revisions"][1]["board"]["components"]["J1"]["pads"]["POS"];
+    let replay_pad = &destination["revisions"][1]["board"]["components"]["J1"]["pads"]["POS"];
+    for key in ["a", "b", "shape", "diameter", "drill"] {
+        assert_eq!(source_pad[key], replay_pad[key], "{key}");
+    }
+    let source_stack = &source_pad["layer_overrides"];
+    let replay_stack = &replay_pad["layer_overrides"];
+    for (layer, diameter) in [
+        ("near", 2100),
+        ("mid_a", 2200),
+        ("mid_b", 2300),
+        ("far", 2100),
+        ("bottom", 2500),
+    ] {
+        assert_eq!(source_stack[layer]["geometry"]["diameter"], diameter);
+        assert_eq!(replay_stack[layer]["geometry"]["diameter"], diameter);
+    }
+
+    // A second export without overrides keeps the existing uniform file version.
+    let uniform_dir = Workspace::new();
+    let uniform_engine = Engine::new(uniform_dir.project(), None);
+    uniform_engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,20]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let uniform = uniform_engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let uniform_text = fs::read_to_string(uniform["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(uniform_text.contains("(version 20240108)"));
+    assert!(!uniform_text.contains("(padstack"));
+}
