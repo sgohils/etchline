@@ -411,6 +411,10 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                         &["revision"],
                     );
                 }
+                Some("tx") => {
+                    tool["description"] = json!("History and recovery. See inspect topic tx.");
+                    tool["inputSchema"]["properties"]["action"] = json!({"type":"string"});
+                }
                 Some("library") => {
                     tool["inputSchema"] = object(
                         json!({"action":{"enum":["publish","import_pack","export_pack"]},
@@ -446,6 +450,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         .as_array()
         .expect("import variants");
     let details = match topic {
+        "tx" => json!({"schema":schema("tx")}),
         "quickstart" => json!({
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
