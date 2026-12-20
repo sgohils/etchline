@@ -2089,3 +2089,45 @@ fn paired_transition_budget_exhaustion_preserves_project_bytes_on_both_clients()
     assert!(unchanged.vias.is_empty());
     session.close();
 }
+
+fn skewed_pair_tracks() -> Value {
+    let mut edits = coupled_terminal_board();
+    edits.as_array_mut().unwrap().extend([
+        json!({"op":"track","id":"p","net":"DP","side":"top","from":[7,9],"to":[17,9],"width":0.25}),
+        json!({"op":"track","id":"n","net":"DM","side":"top","from":[7,9.5],"to":[18,9.5],"width":0.25}),
+    ]);
+    edits
+}
+
+#[test]
+fn pair_tuning_preview_reports_residual_skew_and_keeps_the_revision() {
+    let demo = Demo::new("pair-tuning-preview", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, skewed_pair_tracks());
+    let before = demo.bytes();
+    let request = json!({"view":"pair_tuning","pair_tuning":{"pair":"BUS","max_added_mm":0.4,"search_nodes":20}});
+    let preview = session.tool("inspect", request.clone()).0;
+    assert_eq!(preview["revision"], 1);
+    assert_eq!(preview["baseline_skew_um"], 1000);
+    assert_eq!(preview["alternatives"][0]["residual_skew_um"], 600);
+    assert_eq!(preview["alternatives"][0]["track"], "p");
+    let request = write_json(&demo, "tuning.json", &request);
+    let output = Command::new(BIN)
+        .arg("inspect")
+        .arg(demo.project())
+        .arg("--request")
+        .arg(request)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        preview
+    );
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

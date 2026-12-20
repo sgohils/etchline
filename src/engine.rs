@@ -115,6 +115,7 @@ struct Selected {
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
     track_point: Option<crate::route_edit::TrackPoint>,
+    pair_tuning: Option<router::PairTuningQuery>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -144,6 +145,8 @@ enum InspectView {
     RoutePick,
     #[serde(rename = "route_chain")]
     RouteChain,
+    #[serde(rename = "pair_tuning")]
+    PairTuning,
     Ratsnest,
     Placement,
     #[serde(rename = "auto_place")]
@@ -460,6 +463,7 @@ impl Engine {
                     ownership,
                     priority_swap,
                     track_point,
+                    pair_tuning,
                     movement,
                     against,
                     copper_diff,
@@ -481,6 +485,7 @@ impl Engine {
                         || ownership.is_some()
                         || priority_swap.is_some()
                         || track_point.is_some()
+                        || pair_tuning.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -512,6 +517,7 @@ impl Engine {
                                     | InspectView::RouteChain
                             )
                         ))
+                    || (pair_tuning.is_some() && !matches!(view, Some(InspectView::PairTuning)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
                         || copper_diff.is_some()
@@ -578,6 +584,20 @@ impl Engine {
                         Some(InspectView::RoutePick) => {
                             let query = track_point.ok_or("route_pick requires track_point")?;
                             return crate::route_edit::pick(board, revision, query);
+                        }
+                        Some(InspectView::PairTuning) => {
+                            let query = pair_tuning
+                                .ok_or("pair_tuning view requires pair_tuning options")?;
+                            let report = query.preview(board, revision)?;
+                            let bytes = serde_json::to_vec(&report)?;
+                            if bytes.len() <= INLINE_REPORT_BYTES {
+                                return Ok(report);
+                            }
+                            let path = self.write_report("pair-tuning", revision, &bytes)?;
+                            return Ok(json!({
+                                "revision":revision,"pair":report["pair"],"exhausted":report["exhausted"],
+                                "report":path,
+                            }));
                         }
                         Some(InspectView::RouteChain) => {
                             let query = track_point.ok_or("route_chain requires track_point")?;

@@ -404,6 +404,51 @@ pub fn search_pair_tunings(
     })
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PairTuningQuery {
+    pair: String,
+    max_added_mm: f64,
+    search_nodes: Option<usize>,
+}
+
+impl PairTuningQuery {
+    pub(crate) fn preview(self, board: &Board, revision: u64) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let pair = board
+            .differential_pairs
+            .get(&self.pair)
+            .ok_or_else(|| format!("unknown differential pair {}", self.pair))?;
+        let max_added_um = crate::model::um(self.max_added_mm)?;
+        let result = search_pair_tunings(
+            board,
+            pair,
+            max_added_um,
+            self.search_nodes.unwrap_or(super::SEARCH_LIMIT),
+        )?;
+        let lengths = pair_lengths(board, pair);
+        let alternatives = result
+            .alternatives
+            .iter()
+            .map(|ranked| {
+                let candidate = &ranked.candidate;
+                json!({
+                    "track":candidate.window.track,
+                    "mate":candidate.window.mate,
+                    "path_um":candidate.path_um,
+                    "normal_steps_um":candidate.normal_steps_um,
+                    "added_length_um":candidate.added_length_um,
+                    "residual_skew_um":ranked.residual_skew_um,
+                })
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({
+            "revision":revision,"pair":self.pair,"baseline_skew_um":(lengths[0]-lengths[1]).abs().round() as i64,
+            "probes":result.probes,"exhausted":result.exhausted,"alternatives":alternatives
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

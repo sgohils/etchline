@@ -335,11 +335,13 @@ fn full_tools() -> Value {
     ];
     let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "track_point":object(json!({"track":name,"at":point}), &["track","at"]),
+            "pair_tuning":object(json!({"pair":name,"max_added_mm":{"type":"number","minimum":0},
+                "search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT}}), &["pair","max_added_mm"]),
             "ownership":object(json!({"at":point,"layer":name}), &["at","layer"]),
             "priority_swap":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},
             "opening_width_um":{"type":"integer","minimum":1,"maximum":crate::model::LIMIT,
@@ -439,7 +441,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"view":{"type":"string"},"track_point":{"type":"object"},
+                        json!({"revision":{"type":"integer"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
                             "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},

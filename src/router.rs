@@ -11,6 +11,7 @@ mod diagnostics;
 mod plan;
 mod trace;
 
+pub(crate) use coupled::PairTuningQuery;
 pub use coupled::{
     CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock, PairPadAccess,
     PairSearch, PairSearchStop, PairStation, PairTurn, PairViaFanout, RankedPairAccess,
