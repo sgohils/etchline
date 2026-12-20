@@ -507,16 +507,22 @@ fn ordered_openings(first: &str, second: &str) -> Vec<String> {
 }
 
 fn minimum_region_web_um(contours: &[Vec<[i32; 2]>], minimum: i32) -> Option<i32> {
+    // Use quarter-micrometer steps so exact equality and a neck one
+    // micrometer below the threshold have different erosion results.
     let paths: Vec<Vec<IntPoint<i32>>> = contours
         .iter()
-        .map(|path| path.iter().map(|&[x, y]| IntPoint::new(x, y)).collect())
+        .map(|path| {
+            path.iter()
+                .map(|&[x, y]| IntPoint::new(4 * x, 4 * y))
+                .collect()
+        })
         .collect();
-    let component_count = |distance: i32| {
+    let component_count = |quarters: i32| {
         paths
-            .outline(&IntOutlineStyle::new(-distance))
+            .outline(&IntOutlineStyle::new(-quarters))
             .map_or(0, |shapes| shapes.len())
     };
-    let mut high = (minimum / 2 + minimum % 2).max(1);
+    let mut high = minimum.min(2 * crate::model::LIMIT + 1) * 2 - 1;
     if component_count(high) == 1 {
         return None;
     }
@@ -529,7 +535,7 @@ fn minimum_region_web_um(contours: &[Vec<[i32; 2]>], minimum: i32) -> Option<i32
             high = middle;
         }
     }
-    Some((high * 2 - 1).max(0))
+    Some(high / 2)
 }
 
 impl Preset {
@@ -1004,6 +1010,31 @@ mod tests {
         assert_eq!(minimum_region_web_um(&dumbbell, 800), None);
         let estimated = minimum_region_web_um(&dumbbell, 1200).unwrap();
         assert!(estimated > 0 && estimated < 1200, "{estimated}");
+    }
+
+    #[test]
+    fn pour_neck_width_threshold_distinguishes_adjacent_micrometers() {
+        let minimum = 400;
+        for (width, narrow) in [(399, true), (400, false), (401, false)] {
+            let near = 1500;
+            let far = near + width;
+            let region = vec![vec![
+                [0, 0],
+                [4000, 0],
+                [4000, near],
+                [6000, near],
+                [6000, 0],
+                [10000, 0],
+                [10000, 4000],
+                [6000, 4000],
+                [6000, far],
+                [4000, far],
+                [4000, 4000],
+                [0, 4000],
+            ]];
+            let result = minimum_region_web_um(&region, minimum);
+            assert_eq!(result.is_some(), narrow, "{width} µm: {result:?}");
+        }
     }
 
     #[test]
