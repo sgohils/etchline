@@ -769,9 +769,11 @@ impl Engine {
                             let selected =
                                 crate::fab::assembly::Variant::select(board, variant.as_deref())?;
                             let stencil = crate::apertures::Stencil::build(board, selected)?;
-                            return Ok(
-                                json!({"revision":revision,"variant":variant,"stencil":stencil.coverage(board)}),
-                            );
+                            let mut result = json!({"revision":revision,"variant":variant,"stencil":stencil.coverage(board)});
+                            if let Some(thickness) = board.dfm_rules.stencil_thickness_um {
+                                result["paste_volume"] = stencil.paste_volume(thickness);
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =

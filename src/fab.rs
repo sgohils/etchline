@@ -283,6 +283,10 @@ impl Bundle {
                     .flat_map(assembly::Variant::dnp)
                     .collect::<Vec<_>>()
             );
+            if let (Some(paste), Some(thickness)) = (&stencil, board.dfm_rules.stencil_thickness_um)
+            {
+                manifest["paste_volume"] = paste.paste_volume(thickness);
+            }
             manifest["stencil"] = json!({
                 "requested": options.stencil,
                 "layers": stencil_layers,

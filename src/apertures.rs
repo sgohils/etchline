@@ -887,6 +887,24 @@ impl Stencil {
             .collect();
         json!({"lands":lands,"disabled_pads":self.omitted,"window_grids":grids})
     }
+
+    pub(crate) fn paste_volume(&self, thickness_um: i32) -> Value {
+        let mut volumes = BTreeMap::<&str, f64>::new();
+        for aperture in self.layers.values().flatten() {
+            let Some((component, _)) = aperture.id.split_once('.') else {
+                continue;
+            };
+            let area = aperture
+                .paste_regions()
+                .iter()
+                .map(|region| paste_region_metrics(region).0)
+                .sum::<f64>();
+            *volumes.entry(component).or_default() += area * f64::from(thickness_um);
+        }
+        json!({"foil_thickness_um":thickness_um,"volume_um3":volumes,
+            "model":"resolved aperture area times foil thickness",
+            "limitations":"does not estimate paste transfer or process loss"})
+    }
 }
 
 pub(crate) fn inspect(board: &Board) -> Value {

@@ -1435,3 +1435,27 @@ fn windowed_stencil_preview_uses_the_resolved_region_count_and_board_coordinates
     assert!(svg.contains("5.9"));
     assert!(svg.contains("6.1"));
 }
+
+#[test]
+fn paste_volume_uses_foil_thickness_and_the_selected_variant_population() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[4,2]}}}},
+        {"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"Q","part":"plate","library_revision":1,"at":[13,6],"rotation":0,"side":"top"},
+        {"op":"set_paste_window_grid","pad":"P.1","grid":{"rows":1,"columns":2,"web_mm":0.2}},
+        {"op":"assembly_variant","name":"lite","populate":{"Q":false}},
+        {"op":"dfm_rules","rules":{"stencil_thickness_mm":0.12,"minimum_paste_area_ratio":0.66}}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stencil","variant":"lite"}))
+        .unwrap();
+    assert_eq!(
+        report["paste_volume"]["volume_um3"],
+        json!({"P":912_000_000.0})
+    );
+    assert_eq!(report["paste_volume"]["foil_thickness_um"], 120);
+}
