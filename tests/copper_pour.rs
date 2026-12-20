@@ -1171,6 +1171,21 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
     assert!(swapped["pours"]["b-power"]["lost_pads"].is_array());
     assert_eq!(fs::read(&project).unwrap(), before);
 
+    let rejected = session.request("tools/call", json!({
+        "name":"apply","arguments":{"revision":2,"edits":[
+            {"op":"set_pour_priorities","priorities":[{"id":"a-ground","priority":6},{"id":"a-ground","priority":7}]}
+        ]}
+    })).0;
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(fs::read(&project).unwrap(), before);
+
+    let committed = session.tool("apply", json!({"revision":2,"edits":[
+        {"op":"set_pour_priorities","priorities":[{"id":"a-ground","priority":5},{"id":"b-power","priority":0}]}
+    ]})).0;
+    assert_eq!(committed["revision"], 3);
+    let rechecked = report_for(&mut session, 3);
+    assert_eq!(rechecked["pours_um"]["a-ground"]["priority"], 5);
+    assert!(gerber_at(&paths(&rechecked, "a-ground"), 9000.0, 12000.5));
     session.close();
 }
 

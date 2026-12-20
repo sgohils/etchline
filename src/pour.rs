@@ -196,6 +196,36 @@ impl PourEdit {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityChange {
+    id: String,
+    priority: i32,
+}
+
+pub(crate) fn set_priorities(board: &mut Board, changes: Vec<PriorityChange>) -> Result<()> {
+    if changes.is_empty() {
+        return Err("set_pour_priorities requires at least one named pour".into());
+    }
+    let mut seen = BTreeSet::new();
+    for change in &changes {
+        if !seen.insert(&change.id) {
+            return Err(format!("repeated copper pour {}", change.id).into());
+        }
+        if !board.pours.contains_key(&change.id) {
+            return Err(format!("unknown named copper pour {}", change.id).into());
+        }
+    }
+    for change in changes {
+        board
+            .pours
+            .get_mut(&change.id)
+            .expect("validated pour id")
+            .priority = change.priority;
+    }
+    Ok(())
+}
+
 impl Pour {
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
         if self

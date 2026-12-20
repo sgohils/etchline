@@ -258,6 +258,11 @@ fn full_tools() -> Value {
         edit("delete_differential_pair",json!({"id":name}), &["id"]),
         copper_pour,
         edit("delete_copper_pour",json!({"id":name}), &[]),
+        edit("set_pour_priorities", json!({
+            "priorities":{"type":"array","minItems":1,"items":object(
+                json!({"id":name,"priority":{"type":"integer"}}), &["id","priority"]
+            )}
+        }), &["priorities"]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),

@@ -1245,6 +1245,9 @@ pub enum Edit {
         id: String,
     },
     CopperPour(crate::pour::PourEdit),
+    SetPourPriorities {
+        priorities: Vec<crate::pour::PriorityChange>,
+    },
     DeleteCopperPour {
         #[serde(default)]
         id: Option<String>,
@@ -1699,6 +1702,7 @@ pub(crate) fn edit_with_report(
         Edit::DifferentialPair(pair) => pair.put(board)?,
         Edit::DeleteDifferentialPair { id } => crate::pairs::remove(board, &id)?,
         Edit::CopperPour(pour) => pour.put(board)?,
+        Edit::SetPourPriorities { priorities } => crate::pour::set_priorities(board, priorities)?,
         Edit::DeleteCopperPour { id: None } => {
             if board.pour.take().is_none() && !board.pours.is_empty() {
                 return Err("delete_copper_pour requires the named pour id".into());
