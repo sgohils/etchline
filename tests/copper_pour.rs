@@ -1951,3 +1951,33 @@ fn thermal_report_exposes_the_surviving_spoke_polygons_by_pad_and_layer() {
         assert!(spoke["contours_um"][0][0].as_array().unwrap().len() >= 4);
     }
 }
+
+#[test]
+fn thermal_spoke_diagnostics_identify_the_clipping_foreign_track() {
+    let run = Run::new("thermal-clipping");
+    let engine =
+        etchline::engine::Engine::new(run.dir.join("board.etch"), Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"footprint","id":"TAB","revision":1,"description":"Thermal relief tab","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":1.2}}},
+        {"op":"place","id":"A","part":"TAB","library_revision":1,"at":[9,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"TAB","library_revision":1,"at":[16,8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"connect","net":"SIGNAL","pads":["B.1"]},
+        {"op":"track","id":"block","net":"SIGNAL","side":"top","from":[10.3,7.2],"to":[10.3,8.8],"width":0.2},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[22,14],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25}
+    ]})).unwrap();
+    let details = report(&engine.call("inspect", json!({"view":"pour"})).unwrap());
+    let fill = &details["fills"]["ground"];
+    assert_eq!(
+        fill["thermal_spoke_geometry"].as_array().unwrap().len(),
+        3,
+        "{fill}"
+    );
+    let clipped = fill["clipped_thermal_spokes"].as_array().unwrap();
+    assert_eq!(clipped.len(), 1, "{clipped:?}");
+    assert_eq!(clipped[0]["pad"], "A.1");
+    assert_eq!(clipped[0]["blockers"], json!(["track/block"]));
+}

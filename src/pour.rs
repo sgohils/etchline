@@ -305,6 +305,13 @@ pub struct ThermalSpoke {
     pub contours_um: Vec<Shape>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ClippedThermalSpoke {
+    pub pad: String,
+    pub candidate_um: Contour,
+    pub blockers: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Fill {
     pub discarded_area_um2: DiscardedArea,
@@ -314,6 +321,8 @@ pub struct Fill {
     pub thermal_spokes: BTreeMap<String, usize>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub thermal_spoke_geometry: Vec<ThermalSpoke>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clipped_thermal_spokes: Vec<ClippedThermalSpoke>,
     pub failure: Option<&'static str>,
     #[serde(skip)]
     pub(crate) failing_pour: Option<String>,
@@ -507,6 +516,8 @@ impl Fill {
         self.removed_islands.extend(other.removed_islands);
         self.thermal_spoke_geometry
             .extend(other.thermal_spoke_geometry);
+        self.clipped_thermal_spokes
+            .extend(other.clipped_thermal_spokes);
         self.discarded_area_um2.pour_cutouts += other.discarded_area_um2.pour_cutouts;
         self.discarded_area_um2.other_clipping += other.discarded_area_um2.other_clipping;
         self.discarded_area_um2.disconnected_islands +=
@@ -525,6 +536,7 @@ impl Fill {
 struct Obstacle {
     path: Contour,
     bounds: Rect,
+    source: Option<String>,
 }
 
 impl Obstacle {
@@ -532,6 +544,7 @@ impl Obstacle {
         Self {
             bounds: bounds(&path),
             path,
+            source: None,
         }
     }
 }
@@ -793,21 +806,46 @@ fn thermals(
             }) {
                 continue;
             }
-            let clips = hard
+            let clips: Vec<_> = hard
                 .iter()
                 .filter(|(owner, _)| *owner != Some(*index))
-                .map(|(_, obstacle)| obstacle)
+                .map(|(owner, obstacle)| (*owner, obstacle))
                 .chain(
                     reliefs
                         .iter()
                         .filter(|(owner, _, _)| owner != index)
-                        .map(|(_, _, relief)| relief),
+                        .map(|(owner, _, relief)| (Some(*owner), relief)),
                 )
-                .filter(|obstacle| overlaps(obstacle.bounds, candidate_bounds))
-                .map(|obstacle| &obstacle.path);
-            if boolean([&candidate], clips, OverlayRule::Intersect).is_empty() {
+                .filter(|(_, obstacle)| overlaps(obstacle.bounds, candidate_bounds))
+                .collect();
+            if boolean(
+                [&candidate],
+                clips.iter().map(|(_, obstacle)| &obstacle.path),
+                OverlayRule::Intersect,
+            )
+            .is_empty()
+            {
                 spokes.push((*index, candidate));
                 count += 1;
+            } else {
+                let blockers = clips
+                    .into_iter()
+                    .filter(|(_, obstacle)| {
+                        !boolean([&candidate], [&obstacle.path], OverlayRule::Intersect).is_empty()
+                    })
+                    .map(|(owner, obstacle)| {
+                        obstacle
+                            .source
+                            .clone()
+                            .or_else(|| owner.map(|i| items[i].id.clone()))
+                            .unwrap_or_else(|| "pour obstruction".to_owned())
+                    })
+                    .collect();
+                report.clipped_thermal_spokes.push(ClippedThermalSpoke {
+                    pad: item.id.clone(),
+                    candidate_um: candidate,
+                    blockers,
+                });
             }
         }
         report.thermal_spokes.insert(item.id.clone(), count);
@@ -935,20 +973,22 @@ fn compute(
                 .values()
                 .map(|hole| obstacle(hole_extent(hole), CLEARANCE)),
         )
-        .chain(
-            items
-                .iter()
-                .filter(|item| !item_on_identity(item, config_identity))
-                .filter_map(|item| Some((item, foreign_land(config, item)?)))
-                .map(|(item, land)| {
-                    obstacle(
-                        land,
-                        copper_clearance(config, board, item.net, resolved_names),
-                    )
-                }),
-        )
         .map(|path| (None, Obstacle::new(path)))
         .collect();
+    hard.extend(
+        items
+            .iter()
+            .filter(|item| !item_on_identity(item, config_identity))
+            .filter_map(|item| {
+                let land = foreign_land(config, item)?;
+                let mut blocker = Obstacle::new(obstacle(
+                    land,
+                    copper_clearance(config, board, item.net, resolved_names),
+                ));
+                blocker.source = Some(item.id.clone());
+                Some((None, blocker))
+            }),
+    );
     hard.extend(
         config
             .cutouts
