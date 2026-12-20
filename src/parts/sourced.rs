@@ -3,7 +3,7 @@ use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Si
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
 pub(super) const ALL: &[Spec] = &[
-    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306,
+    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306, SN65,
 ];
 type Terminal = (&'static str, Kind, Point, Point);
 
@@ -191,6 +191,28 @@ const PCA9306: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[([-1400, -1480], [-1090, -1480])],
+};
+
+const SN65: Spec = Spec {
+    id: "SN65HVD3082EDR",
+    package: "SOIC-8",
+    description: "TI half-duplex RS-485 transceiver, active-high driver enable",
+    source: "Texas Instruments SN65HVD3082E data sheet pin functions https://www.ti.com/lit/ds/symlink/sn65hvd3082e.pdf",
+    land_reference: "Etchline nominal D-package 1.27 mm SOIC lands",
+    body: [3900, 4900, 1750],
+    courtyard: [7300, 5600],
+    terminals: &[
+        ("R", Kind::Output, [-2700, -1905], [1550, 600]),
+        ("/RE", Kind::Input, [-2700, -635], [1550, 600]),
+        ("DE", Kind::Input, [-2700, 635], [1550, 600]),
+        ("D", Kind::Input, [-2700, 1905], [1550, 600]),
+        ("GND", Kind::PowerIn, [2700, 1905], [1550, 600]),
+        ("A", Kind::Bidirectional, [2700, 635], [1550, 600]),
+        ("B", Kind::Bidirectional, [2700, -635], [1550, 600]),
+        ("VCC", Kind::PowerIn, [2700, -1905], [1550, 600]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-2500, -2510], [-2200, -2510])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {

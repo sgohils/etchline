@@ -322,3 +322,15 @@ fn i2c_translator_keeps_voltage_domains_and_enable_distinct() {
         assert_eq!(pins[index]["kind"], kind);
     }
 }
+
+#[test]
+fn rs485_assigns_bus_polarity_and_both_enable_pins() {
+    let symbol = sourced_symbol("SN65HVD3082EDR");
+    let pins = symbol["pins"].as_array().unwrap();
+    assert_eq!(pins[1]["label"], "/RE");
+    assert_eq!(pins[2]["label"], "DE");
+    assert_eq!(pins[2]["kind"], "input");
+    assert_eq!(pins[5]["label"], "A");
+    assert_eq!(pins[6]["label"], "B");
+    assert_eq!(pins[6]["kind"], "bidirectional");
+}
