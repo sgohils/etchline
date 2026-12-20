@@ -202,6 +202,7 @@ enum Transaction {
     Compact,
     Backup,
     Pending,
+    RecoverPending { candidate: String },
     VerifyBackup { path: PathBuf },
     RestoreBackup { path: PathBuf },
     Checkpoint { revision: u64, name: String },
@@ -678,6 +679,12 @@ impl Engine {
                 if matches!(transaction, Transaction::Pending) {
                     return crate::project::recovery::pending_report(&self.project);
                 }
+                if let Transaction::RecoverPending { candidate } = &transaction {
+                    let path = self.output_path("recovered.etch")?;
+                    let revision =
+                        crate::project::recovery::recover_pending(&self.project, candidate, &path)?;
+                    return Ok(json!({"revision":revision,"native":path}));
+                }
                 with_project(
                     &self.project,
                     !matches!(
@@ -753,7 +760,9 @@ impl Engine {
                             | Transaction::RestoreBackup { .. } => {
                                 unreachable!("backup verification reads the bundle directly")
                             }
-                            Transaction::Audit | Transaction::Pending => {
+                            Transaction::Audit
+                            | Transaction::Pending
+                            | Transaction::RecoverPending { .. } => {
                                 unreachable!("audit reads the saved file directly")
                             }
                             Transaction::Checkpoint { revision, name } => {

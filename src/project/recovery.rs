@@ -65,6 +65,57 @@ pub(crate) fn pending_report(project: &Path) -> Result<Value> {
     Ok(json!({"candidates":candidates}))
 }
 
+pub(crate) fn recover_pending(project: &Path, candidate: &str, destination: &Path) -> Result<u64> {
+    let path = pending_paths(project)?
+        .into_iter()
+        .find(|path| path.file_name() == Some(std::ffi::OsStr::new(candidate)))
+        .ok_or("pending candidate is not a recognized sibling file")?;
+    let restored = Project::read(&path)?;
+    let _lock = super::lock_project(destination)?;
+    super::publish_fresh(destination, |out| {
+        serde_json::to_writer(out, &restored)?;
+        Ok(())
+    })?;
+    Ok(restored.head())
+}
+
+#[cfg(test)]
+#[test]
+fn recovers_the_selected_save_as_a_fresh_project() {
+    let dir = std::env::temp_dir().join(format!("etchline-recover-pending-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("source.etch");
+    let destination = dir.join("restored.etch");
+    let candidate = "source.etch.pending-42-7";
+    let candidate_path = dir.join(candidate);
+    let original = serde_json::to_vec(&Project::default()).unwrap();
+    fs::write(&source, &original).unwrap();
+    let mut saved = Project::default();
+    saved
+        .apply(0, |board| {
+            board.thickness_um = Some(1700);
+            Ok(())
+        })
+        .unwrap();
+    saved.checkpoint(1, "saved".into()).unwrap();
+    saved.apply(1, |_| Ok(())).unwrap();
+    let saved_bytes = serde_json::to_vec(&saved).unwrap();
+    fs::write(&candidate_path, &saved_bytes).unwrap();
+    assert!(recover_pending(&source, "../source.etch", &destination).is_err());
+    assert!(!destination.exists());
+    assert_eq!(
+        recover_pending(&source, candidate, &destination).unwrap(),
+        2
+    );
+    let recovered = Project::read(&destination).unwrap();
+    assert_eq!(recovered.head(), saved.head());
+    assert_eq!(recovered.checkpoints(), saved.checkpoints());
+    assert_eq!(recovered.board(2).unwrap(), saved.board(2).unwrap());
+    assert_eq!(fs::read(&source).unwrap(), original);
+    assert_eq!(fs::read(&candidate_path).unwrap(), saved_bytes);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(test)]
 #[test]
 fn pending_report_distinguishes_readable_and_incomplete_unicode_siblings() {
