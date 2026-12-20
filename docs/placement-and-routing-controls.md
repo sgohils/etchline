@@ -36,6 +36,8 @@ Both move previews and revision comparisons can route disposable copies of the b
 
 The CLI accepts the same JSON inspect requests through `etchline inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]`. For syntax at the tool, use `inspect` with a help topic such as `ratsnest`, `placement`, or `compare`. The CLI form is `etchline inspect PROJECT --help-topic compare`.
 
+Save the move-preview JSON above to `move.json` and run `etchline inspect board.etch --request move.json artifacts`. Replace the component ID and revision with values from your project. Review the report and candidate SVG before applying `move_component`.
+
 ## Keep hand-routed copper fixed
 
 Call `inspect` with `{"view":"copper","net":"3V3"}` to find stable IDs and lock status. Use IDs such as `track/feed` and `via/feed`, which distinguish objects with identical names. Lock or unlock them with revisioned edits.

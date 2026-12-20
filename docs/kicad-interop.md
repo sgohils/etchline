@@ -16,6 +16,7 @@ Use an empty Etchline revision. Preview reports mapped nets and components, unsu
 | Front and back copper, straight traces, and locked traces and vias | Two copper layers and through vias only. Curved traces, extra copper layers, and custom copper artwork block migration. |
 | Components on either side, net assignments, supported pads, circular holes, and plated slots | Placements use quarter turns. Custom pads, non-plated slots, and conductive footprint graphics block migration. |
 | Polygonal board edges, cutouts, and supported silkscreen strokes | Curved edges block migration. Preview lists unsupported nonconductive artwork such as board text. |
+| Supported front and back footprint courtyards | Closed straight-sided contours, including rectangles and polygons. Preview reports open contours and unsupported curves. |
 | Pad mask and paste layer presence and absolute margins | Relative paste ratios and side-specific through-hole apertures block migration. Etchline uses tented routing vias. |
 | Native identifiers from valid KiCad names | Other net names receive deterministic aliases such as `KiCadNet1`, with original names in the preview. Repeated or incompatible pad identifiers receive distinct native endpoints. |
 
@@ -39,6 +40,8 @@ etchline export layout.etch 2 artifacts --kicad-footprints
 ```
 
 The board export writes `board-r2.kicad_pcb` with the selected revision's copper, native net names, pads, holes, outline, and silkscreen strokes. Etchline text is emitted as strokes. The writer uses the KiCad 8 board header and nominal 1.6 mm thickness. It blocks revisions with copper pours, stale routes, or slot geometry that a KiCad pad cannot describe. The reply lists metadata outside the export, including routing rules and assembly variants. Review the board with its intended KiCad project rules before fabrication.
+
+After opening the board in KiCad, apply the project's intended design rules before running its DRC. An Etchline DRC result describes the checks and rule values used in Etchline. The reference readback below shows how a different clearance threshold affects the result.
 
 The footprint export writes `footprints-r2-kicad.zip` containing an `Etchline.pretty` directory. Extract that directory and add it to KiCad's footprint library table. It contains one `.kicad_mod` per used or saved footprint revision. Native pin aliases retain their saved KiCad pad numbers. External model assets stay with their existing catalogs or libraries.
 

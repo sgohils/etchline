@@ -60,6 +60,8 @@ An embedded revision carries its footprint, symbol, pin mapping, and assembly me
 
 ## Find parts
 
+For the CLI batch example above, save `{"queries":["FT232RL","UART-TEST-3"],"limit":2}` as `find.json`. Use the resulting `part` and `library_revision` values when embedding or placing a part. Use the returned `catalog` if the same key appears in multiple catalogs.
+
 Use `{"queries":["FT232RL","UART-TEST-3"],"limit":2}` for compact results. Each batch accepts up to eight queries and five results per query. Exact matches to an available manufacturer part number or part ID rank first. Ties sort by part ID, then newest revision within an ID, then catalog index. If an exact query matches several configured catalogs, the result reports `ambiguous` and `matching_catalogs` even when `limit` is one.
 
 Add `exact: true` for exact matching. Use `package`, `electrical`, and `verification` to narrow results. Electrical filters match stored string values, such as `{"pitch":"2.54 mm"}`. Set `pins`, `source`, or `assets` to include pin mappings, provenance, or model availability. The single `query` request and positional CLI query still return the legacy detailed result.

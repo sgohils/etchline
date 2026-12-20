@@ -33,6 +33,8 @@ executable if it is elsewhere.
 Use `--stl` or `--obj` for the other mesh formats. On Windows replace
 `./etchline` with `.\etchline.exe`. All exports run offline.
 
+Open `artifacts/board-r1-bare.3mf` in a viewer to see the 20 × 12 mm profile and drilled hole. The 3MF explicitly declares millimeters. Pick a new project filename if you repeat the `apply` command at revision 0.
+
 ## Connect a local MCP client
 
 Configure a stdio server with the absolute launch command and three arguments.
@@ -45,5 +47,5 @@ Configure a stdio server with the absolute launch command and three arguments.
 ```
 
 Point to the unpacked `etchline.exe` on Windows and escape backslashes in JSON.
-See [client setup](https://github.com/sgohils/etchline/blob/milestone/04-3d-exports-and-releases/docs/release-clients.md)
+See [client setup](https://github.com/sgohils/etchline/blob/main/docs/release-clients.md)
 for Codex, Claude Code, Cursor, GitHub Copilot and Gemini CLI.

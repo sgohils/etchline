@@ -18,7 +18,7 @@ MCP `inspect` accepts topics such as `edit:add_component` and `edit:define_symbo
 | `move_symbol` | `id` and at least one of `at` or `rotation`. Rotation is an absolute clockwise angle in 90° increments. |
 | `move_label` | `pin` and an absolute `at` position. Omit `at` or use `null` to return the label to the pin. |
 | `no_connect` | `pin` and `marked` (boolean). Marks an intentional open pin. Connecting it while marked produces an ERC issue. |
-| `clear_route` | `net`. Removes all existing tracks and vias for that net so it can be routed again. |
+| `clear_route` | `net`. Removes unlocked tracks and vias on that net so it can be routed again. Locked copper is retained. [Copper controls](placement-and-routing-controls.md#keep-hand-routed-copper-fixed) |
 
 Schematic positions use integer SVG units with positive X to the right and positive Y down. For an older project, inspect or export can preview automatic layout without writing the project file. Apply `[{"op":"generate_schematic"}]` to store the layout as a new revision.
 
@@ -54,6 +54,13 @@ Pin positions are relative to the symbol. Use negative X for a left-hand tip and
 ERC detects required pins without another endpoint on the net, missing or duplicate mappings, multiple assignments to the same pad, connected no-connects, and nets with multiple declared outputs. An explicit no-connect records an intentional open pin. Generic pin types contribute to limited coverage. The FT232RL rules use the documented package and pin types. [FTDI FT232R datasheet, §3](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7)
 
 Adding or removing pads on a routed net marks the previous copper stale. `apply` reports affected net counts and up to eight names per category. Board `inspect` gives the complete DRC report including stale nets and nets with missing board pads. Place pending components, clear affected routes, and reroute before fabrication can pass. ERC and fabrication DRC report different checks. The latter also checks board geometry and actual copper connectivity.
+
+Review an existing routed project with the following commands. Open the returned ERC report for electrical issues and the SVG for the sheet.
+
+```sh
+etchline inspect board.etch --erc
+etchline export board.etch --schematic
+```
 
 ## Reproduce USB-to-UART verification
 

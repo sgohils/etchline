@@ -46,6 +46,13 @@ Net names and component and pin identifiers use letters, digits, underscores, an
 
 ## Board outlines
 
+Try the checked-in outline from the repository root. Use a fresh `outline-demo.etch` path, inspect the preview reply, and apply only after it reports `ready: true`.
+
+```sh
+etchline import outline-demo.etch 0 svg fixtures/imports/usb-uart-outline.svg --preview
+etchline import outline-demo.etch 0 svg fixtures/imports/usb-uart-outline.svg
+```
+
 A profile has one closed, simple polygonal outer perimeter and may have multiple internal cutouts. Cutouts must lie fully inside the outer edge and must be separated from each other. Curves, open segments, intersecting contours, and disconnected outer boundaries block preview and application. Coordinates resolve to native integer micrometers.
 
 Use `inspect PROJECT --help-topic board_profile` for a native `apply` example. Repeat the first vertex at the end of each contour. The `outline` rectangle edit is still available as a shortcut.

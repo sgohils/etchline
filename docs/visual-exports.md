@@ -8,6 +8,15 @@ Add `--side top` or `--side bottom` to a PNG or SVG export. MCP accepts a `side`
 
 ## SVG top view
 
+Export both faces to the same artifact directory. The side suffix keeps the two files distinct.
+
+```sh
+etchline export board.etch 2 artifacts --svg --side top
+etchline export board.etch 2 artifacts --svg --side bottom
+```
+
+Open `board-r2-top.svg` and `board-r2-bottom.svg`.
+
 `board-rN.svg` uses the outline bounding box in mm for its width, height, and `viewBox`. The outer profile and internal cutouts form a compound path. PNG and SVG clip the artwork to the board. Copper strokes have round caps. Amber identifies top copper and blue identifies bottom copper. Through-hole lands and vias appear in both copper groups in the combined view. The drill overlay shows circular hits and straight plated slots. The `silk-top` and `silk-bottom` groups hold the legend geometry and marking IDs. The `references` group contains the inspection-only text.
 
 ## GLB scene

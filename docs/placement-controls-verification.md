@@ -42,10 +42,11 @@ The compact fixture covers courtyard dimensions on both faces, a deliberate same
 To retain the USB-to-UART fabrication replay, use a fresh output directory.
 
 ```powershell
+New-Item -ItemType Directory -Force .dev/placement-and-routing-controls | Out-Null
 $env:ETCHLINE_CONTROLS_USB_DEMO = ".dev/placement-and-routing-controls/usb-$([guid]::NewGuid())"
 cargo test --locked --test placement_controls usb_uart_fabrication_is_byte_identical_after_inspection -- --nocapture
 ```
 
 The passing revision-2 ZIP was byte-identical before and after inspection, trial comparison, and overlay export. It also matched the verified net-class and copper-pour checkpoint. SHA-256 `bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245`.
 
-Courtyards are explicit rectangles and KiCad graphic courtyards require supplying the rectangle in import options. The ratsnest estimate ignores obstacles and layer-change costs. Trial routing is bounded and may leave unresolved connections. The sensor walkthrough routes two selected signal nets.
+The compact fixture exercises explicit rectangles. The newer import path also preserves supported straight-sided KiCad courtyard contours. [Supported courtyard geometry](placement-and-routing-controls.md#review-or-move-a-component) The ratsnest estimate ignores obstacles and layer-change costs. Trial routing is bounded and may leave unresolved connections. The sensor walkthrough routes two selected signal nets.

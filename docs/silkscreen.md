@@ -30,6 +30,7 @@ Through-hole and mechanical drill openings apply to both faces. Routing vias fol
 Run from the repository root with a fresh output path. The test retains the generated projects, previews, reports, production ZIPs, and the draft ZIP in that directory.
 
 ```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
 $env:ETCHLINE_SILKSCREEN_DEMO_DIR = Join-Path (Get-Location) ('.dev/silkscreen-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 cargo test --locked --test silkscreen -- --nocapture
 Remove-Item Env:ETCHLINE_SILKSCREEN_DEMO_DIR

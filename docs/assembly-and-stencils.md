@@ -31,13 +31,14 @@ The matching MCP fabrication request is `{"format":"fab","revision":3,"variant":
 
 Stencil generation covers populated SMD pads on their component’s mounted side. Through-hole parts stay in the BOM for hand placement when populated. Bare lands and wire terminations stay in the board files and are excluded from assembly tables and paste. Vias and mechanical features have no automatic paste. A board with apertures on only one side has one paste Gerber. The manifest lists the source revision, selected variant, DNP references, emitted stencil layers, and pad IDs whose eligible apertures were explicitly disabled.
 
-Without `--variant`, all eligible parts are populated. Without `--stencil`, the ZIP contains the usual board and assembly files. Existing project files open directly. Stencil geometry supports circular, capsule, rectangular, and rounded-rectangular pads. KiCad paste-layer assignments and margins are outside the import subset, and stencil export does not check stencil thickness or aperture spacing. Mask and paste review uses the dedicated SVGs. The board PNG and standard SVG show copper, and GLB uses a simplified mask material.
+Without `--variant`, all eligible parts are populated. Without `--stencil`, the ZIP contains the usual board and assembly files. Existing project files open directly. Stencil geometry supports circular, capsule, rectangular, and rounded-rectangular pads. KiCad footprint-library imports omit mask and paste overrides. Supported KiCad board imports preserve pad layer presence and absolute margins. [KiCad board import limits](kicad-interop.md#import-an-editable-board). Stencil export does not check stencil thickness or aperture spacing. Mask and paste review uses the dedicated SVGs. The board PNG and standard SVG show copper, and GLB uses a simplified mask material.
 
 ## Rust verification
 
 Run from the repository root with the pinned Rust toolchain. The test uses a fresh output directory and retains both USB-to-UART variants, the bottom-side fixture, the previews, and the MCP request transcript.
 
 ```powershell
+New-Item -ItemType Directory -Force .dev | Out-Null
 $env:ETCHLINE_ASSEMBLY_DEMO_DIR = ".dev/assembly-and-stencils-$([guid]::NewGuid())"
 cargo test --locked --test assembly_stencils -- --nocapture
 Remove-Item Env:ETCHLINE_ASSEMBLY_DEMO_DIR
