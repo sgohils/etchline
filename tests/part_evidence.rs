@@ -232,3 +232,13 @@ fn usb_protection_array_preserves_pair_order_and_outer_ground_contacts() {
         ])
     );
 }
+
+#[test]
+fn sot23_npn_maps_base_emitter_and_collector_by_documented_pin_number() {
+    let result = parts::find(&Board::default(), "MMBT3904LT1G");
+    assert_eq!(result[0]["pins"], serde_json::json!(["1:B", "2:E", "3:C"]));
+    let part = parts::get("MMBT3904LT1G", 1).unwrap();
+    assert_eq!(part.pads["1"].a[0], part.pads["2"].a[0]);
+    assert_eq!(part.pads["2"].a[1] - part.pads["1"].a[1], 1900);
+    assert_eq!(part.pads["3"].a[0], -part.pads["1"].a[0]);
+}

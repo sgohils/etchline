@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -91,6 +91,23 @@ const TPD4: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[([-600, -1330], [-350, -1330])],
+};
+
+const MMBT3904: Spec = Spec {
+    id: "MMBT3904LT1G",
+    package: "SOT-23",
+    description: "onsemi general-purpose NPN transistor",
+    source: "onsemi MMBT3904L data sheet, case 318 style 6 https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf",
+    land_reference: "Etchline nominal SOT-23 land pattern, 1.9 mm pitch on the paired leads",
+    body: [1300, 2900, 1000],
+    courtyard: [3400, 3400],
+    terminals: &[
+        ("B", Kind::Input, [-1050, -950], [950, 800]),
+        ("E", Kind::Passive, [-1050, 950], [950, 800]),
+        ("C", Kind::Passive, [1050, 0], [950, 800]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1050, -1510], [-750, -1510])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
