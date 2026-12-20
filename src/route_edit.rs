@@ -816,3 +816,60 @@ impl MoveVia {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetViaSpan {
+    id: String,
+    span: Option<crate::model::ViaSpan>,
+}
+
+impl SetViaSpan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let via = editable_via(board, &self.id)?;
+        let span = self
+            .span
+            .filter(|span| span.from != "top" || span.to != "bottom");
+        if span == via.span {
+            return Ok(());
+        }
+        let range = span
+            .as_ref()
+            .map(|span| span.indices(&board.inner_copper_layers))
+            .transpose()?
+            .map(|(from, to)| from..=to);
+        if let Some(range) = range {
+            for object in via_contacts(board, &self.id) {
+                if let Some(id) = object.strip_prefix("track/") {
+                    let track = &board.tracks[id];
+                    let index = match physical_layer(board, &track.layer) {
+                        crate::geometry::CopperLayer::Top => 0,
+                        crate::geometry::CopperLayer::Bottom => board.inner_copper_layers.len() + 1,
+                        crate::geometry::CopperLayer::Inner(index) => index + 1,
+                    };
+                    if !range.contains(&index) {
+                        return Err(format!(
+                            "via span change would strand {object} on {}",
+                            layer_name(&track.layer)
+                        )
+                        .into());
+                    }
+                }
+            }
+        }
+        let mut candidate = board.clone();
+        candidate.vias.insert(
+            self.id.clone(),
+            crate::model::Via {
+                span,
+                ..via.clone()
+            },
+        );
+        candidate
+            .automatic_copper
+            .remove(&format!("via/{}", self.id));
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

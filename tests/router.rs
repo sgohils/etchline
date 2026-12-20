@@ -1069,3 +1069,43 @@ fn moving_a_via_updates_connected_copper_across_its_span() {
     assert_eq!(std::fs::read(&project).unwrap(), before);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn via_span_changes_refuse_to_strand_an_inner_track() {
+    use serde_json::{Value, json};
+    let dir = std::env::temp_dir().join(format!("etchline-via-span-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    let edits: Value = serde_json::from_str(VIA_EDIT_BOARD).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let change = |revision, span| {
+        engine.call(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"set_via_span","id":"blind","span":span}
+            ]}),
+        )
+    };
+    change(1, json!(null)).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let blocked = change(2, json!({"from":"top","to":"signal"})).unwrap_err();
+    assert!(
+        blocked.to_string().contains("strand track/plane"),
+        "{blocked}"
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    change(2, json!({"from":"top","to":"plane"})).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(3)?;
+        let via = &board.vias["blind"];
+        assert_eq!(via.at, [8000, 8000]);
+        assert_eq!(via.span.as_ref().unwrap().to, "plane");
+        assert_eq!(via.diameter, 600);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -315,6 +315,9 @@ fn full_tools() -> Value {
         edit("add_rounded_cutout",json!({"center":point,"width":dimension,"length":dimension,"rotation":{"type":"number"}}), &["center","width"]),
         edit("board_slot",json!({"id":name,"slot":slot}), &["id","slot"]),
         edit("hole",json!({"id":name,"at":point,"diameter":dimension,"drill_offset":point}), &["id","at","diameter"]),
+        edit("set_via_span",json!({"id":name,
+            "span":{"anyOf":[object(json!({"from":name,"to":name}), &["from","to"]),{"type":"null"}]}
+        }), &["id"]),
         edit("move_via",json!({"id":name,"at":point}), &["id","at"]),
         edit("via",json!({"id":name,"net":name,"at":point,"diameter":dimension,"drill":dimension,
             "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
