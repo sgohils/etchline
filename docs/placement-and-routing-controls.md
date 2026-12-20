@@ -151,6 +151,12 @@ Run `etchline route PROJECT REVISION pair USB --coupled` or send `{"revision":3,
 
 The rules report lists `planar_track_length_um` and `estimated_via_barrel_depth_um` separately for each pair net. Through vias use the saved board thickness. Partial vias use their fraction of the ordered copper stack and assume equally spaced layers. The estimate describes the physical barrels and does not change the planar length or skew checks.
 
+## Tune the shorter leg of a pair
+
+Send `{"view":"pair_tuning","pair_tuning":{"pair":"USB","max_added_mm":0.8,"search_nodes":200}}` to MCP `inspect` or save it as a JSON request for `etchline inspect PROJECT --request REQUEST.json`. The preview searches straight, unlocked copper on the shorter net. It reports the baseline skew, added copper length, and residual skew for each alternative. If the request reaches its probe limit, `exhausted` is true and the report contains the alternatives it could verify.
+
+Apply an alternative by passing its `edit` object in an `apply` batch at the preview revision. The edit repeats the clearance and skew checks against the current board and refuses a stale path. Use `--dry-run` to preview the batch's rule and length changes.
+
 ## Repair a blocked track corner
 
 Run this example from an empty directory. Save the following edits as `corner.json`. Edit and selection coordinates are in millimeters.

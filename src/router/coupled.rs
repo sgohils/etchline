@@ -2,7 +2,7 @@ mod tuning;
 
 pub(crate) use tuning::PairTuningQuery;
 pub use tuning::{
-    RankedTuning, TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow,
+    ApplyPairTuning, RankedTuning, TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow,
     pair_trombone_candidate, pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows,
     rank_pair_tunings, search_pair_tunings,
 };

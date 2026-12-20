@@ -483,7 +483,7 @@ impl std::fmt::Display for RoutingEditBlocked {
 
 impl std::error::Error for RoutingEditBlocked {}
 
-fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
+pub(crate) fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
     let existing: std::collections::BTreeSet<_> = crate::geometry::check(before)
         .into_iter()
         .map(|issue| (issue.code, issue.items))

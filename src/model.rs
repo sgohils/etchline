@@ -1314,6 +1314,7 @@ pub enum Edit {
         class: String,
     },
     DifferentialPair(crate::pairs::DifferentialPairEdit),
+    ApplyPairTuning(crate::router::ApplyPairTuning),
     DeleteDifferentialPair {
         id: String,
     },
@@ -1784,6 +1785,7 @@ pub(crate) fn edit_with_report(
         Edit::NetClass(class) => class.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::DifferentialPair(pair) => pair.put(board)?,
+        Edit::ApplyPairTuning(tuning) => tuning.put(board)?,
         Edit::DeleteDifferentialPair { id } => crate::pairs::remove(board, &id)?,
         Edit::SplitTrack(split) => split.put(board)?,
         Edit::JoinTracks(join) => join.put(board)?,

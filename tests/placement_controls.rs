@@ -2131,3 +2131,58 @@ fn pair_tuning_preview_reports_residual_skew_and_keeps_the_revision() {
     assert_eq!(demo.bytes(), before);
     session.close();
 }
+
+#[test]
+fn selected_timing_plan_rechecks_the_preview_geometry_and_retains_copper_locks() {
+    let demo = Demo::new("selected-pair-tuning", None);
+    let mut session = demo.connect();
+    let mut edits = skewed_pair_tracks();
+    edits
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"op":"lock_copper","objects":["track/n"]}));
+    apply(&mut session, 0, edits);
+    let before = demo.bytes();
+    let result = session
+        .tool(
+            "inspect",
+            json!({
+                "view":"pair_tuning","pair_tuning":{"pair":"BUS","max_added_mm":0.4}
+            }),
+        )
+        .0;
+    let selected = &result["alternatives"][0]["edit"];
+    assert_eq!(selected["op"], "apply_pair_tuning", "{result}");
+    let mut invalid = selected.clone();
+    invalid["expected_path_um"][1][1] = json!(8000);
+    assert_eq!(
+        fail(&mut session, 1, json!([invalid]))["message"],
+        "selected tuning geometry is stale"
+    );
+    assert_eq!(demo.bytes(), before);
+    let dry = session
+        .tool(
+            "apply",
+            json!({"revision":1,"dry_run":true,"edits":[selected]}),
+        )
+        .0;
+    assert_eq!(dry["copper"]["by_net"]["DP"]["length_um"]["delta"], 400);
+    assert_eq!(demo.bytes(), before);
+    apply(&mut session, 1, json!([selected]));
+    let project = demo.read();
+    let earlier = project.board(1).unwrap();
+    let later = project.board(2).unwrap();
+    assert_eq!(later.locked_copper, earlier.locked_copper);
+    assert_eq!(later.tracks["n"], earlier.tracks["n"]);
+    assert_eq!(
+        later
+            .tracks
+            .values()
+            .filter(|track| track.net == "DP")
+            .count(),
+        3
+    );
+    session.tool("tx", json!({"action":"undo","revision":2}));
+    assert_eq!(demo.read().board(3).unwrap(), earlier);
+    session.close();
+}

@@ -262,6 +262,13 @@ fn full_tools() -> Value {
             "terminals":object(json!({"start":pair_end,"goal":pair_end}), &["start","goal"]),
             "max_breakout_mm":{"type":"number","minimum":0,"default":0.5}}),
             &["id","nets","spacing_mm","width_mm"]),
+        edit("apply_pair_tuning",json!({
+            "pair":name,"track":name,"mate":name,
+            "normal_steps_um":{"type":"integer","minimum":1,"maximum":crate::model::LIMIT},
+            "expected_path_um":{"type":"array","minItems":4,"maxItems":4,"items":{
+                "type":"array","minItems":2,"maxItems":2,"items":{"type":"integer"}
+            }}
+        }), &["pair","track","mate","normal_steps_um","expected_path_um"]),
         edit("delete_differential_pair",json!({"id":name}), &["id"]),
         copper_pour,
         edit("delete_copper_pour",json!({"id":name}), &[]),

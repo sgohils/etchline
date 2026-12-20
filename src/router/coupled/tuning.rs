@@ -439,6 +439,11 @@ impl PairTuningQuery {
                     "normal_steps_um":candidate.normal_steps_um,
                     "added_length_um":candidate.added_length_um,
                     "residual_skew_um":ranked.residual_skew_um,
+                "edit":{
+                    "op":"apply_pair_tuning","pair":self.pair,"track":candidate.window.track,
+                    "mate":candidate.window.mate,"normal_steps_um":candidate.normal_steps_um,
+                    "expected_path_um":candidate.path_um,
+                },
                 })
             })
             .collect::<Vec<_>>();
@@ -446,6 +451,72 @@ impl PairTuningQuery {
             "revision":revision,"pair":self.pair,"baseline_skew_um":(lengths[0]-lengths[1]).abs().round() as i64,
             "probes":result.probes,"exhausted":result.exhausted,"alternatives":alternatives
         }))
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyPairTuning {
+    pair: String,
+    track: String,
+    mate: String,
+    normal_steps_um: i32,
+    expected_path_um: [Point; 4],
+}
+
+impl ApplyPairTuning {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let pair = board
+            .differential_pairs
+            .get(&self.pair)
+            .ok_or_else(|| format!("unknown differential pair {}", self.pair))?;
+        let window = pair_tuning_windows(board, pair)?
+            .into_iter()
+            .find(|window| window.track == self.track && window.mate == self.mate)
+            .ok_or("selected tuning window is stale or locked")?;
+        let candidate = pair_trombone_candidate(board, pair, &window, self.normal_steps_um)?;
+        if self.expected_path_um != candidate.path_um {
+            return Err("selected tuning geometry is stale".into());
+        }
+        let before = pair_lengths(board, pair);
+        let original = &board.tracks[&self.track];
+        let mut path = candidate.path_um;
+        let distance = |at: Point| crate::geometry::point_distance(at, original.a, original.a);
+        if distance(path[0]) > distance(path[3]) {
+            path.reverse();
+        }
+        let mut points = std::iter::once(original.a)
+            .chain(path)
+            .chain([original.b])
+            .collect::<Vec<_>>();
+        points.dedup();
+        let mut trial = board.clone();
+        trial
+            .automatic_copper
+            .remove(&format!("track/{}", self.track));
+        let mut next = trial.tracks.len() + 1;
+        for (index, ends) in points.windows(2).enumerate() {
+            let id = if index == 0 {
+                self.track.clone()
+            } else {
+                super::super::unique_id(&trial.tracks, &mut next)
+            };
+            trial.tracks.insert(
+                id,
+                Track {
+                    a: ends[0],
+                    b: ends[1],
+                    ..original.clone()
+                },
+            );
+        }
+        let after = pair_lengths(&trial, pair);
+        if (after[0] - after[1]).abs() >= (before[0] - before[1]).abs() - 1e-7 {
+            return Err("selected tuning must reduce pair skew".into());
+        }
+        crate::route_edit::routing_edit_check(board, &trial)?;
+        *board = trial;
+        Ok(())
     }
 }
 

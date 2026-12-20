@@ -13,9 +13,9 @@ mod trace;
 
 pub(crate) use coupled::PairTuningQuery;
 pub use coupled::{
-    CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock, PairPadAccess,
-    PairSearch, PairSearchStop, PairStation, PairTurn, PairViaFanout, RankedPairAccess,
-    RankedTuning, TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow,
+    ApplyPairTuning, CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock,
+    PairPadAccess, PairSearch, PairSearchStop, PairStation, PairTurn, PairViaFanout,
+    RankedPairAccess, RankedTuning, TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow,
     apply_coupled_plan, check_pair_straight, check_pair_turn, check_pair_via_fanout,
     compatible_pair_vias, pair_breakouts, pair_center_clearance_um, pair_pad_accesses,
     pair_trombone_candidate, pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows,
