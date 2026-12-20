@@ -41,6 +41,36 @@ impl PairTerminals {
         }
         Ok(())
     }
+
+    pub fn validate(&self, board: &Board, nets: &[String; 2]) -> Result<()> {
+        self.validate_membership(board, nets)?;
+        for (leg, (start, goal)) in [
+            (&self.start.positive, &self.goal.positive),
+            (&self.start.negative, &self.goal.negative),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if start == goal {
+                return Err(format!("pair pad {start} is assigned to both start and goal").into());
+            }
+            let members = board.resolved_net_endpoints(&nets[leg]);
+            if members.len() != 2 {
+                let unmatched = members
+                    .iter()
+                    .filter(|pad| *pad != start && *pad != goal)
+                    .cloned()
+                    .collect::<Vec<_>>();
+                return Err(format!(
+                    "pair net {} requires two terminals; unmatched pads [{}]",
+                    nets[leg],
+                    unmatched.join(", ")
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -97,5 +127,37 @@ mod tests {
             .validate_membership(&board, &["DP".into(), "DP_ALIAS".into()])
             .unwrap_err();
         assert!(error.to_string().contains("same net"), "{error}");
+    }
+
+    #[test]
+    fn matched_terminals_reject_duplicate_pads_and_unmatched_branches() {
+        let mut board = board();
+        let nets = ["DP".into(), "DM".into()];
+        let mut mapping = terminals();
+        mapping.validate(&board, &nets).unwrap();
+
+        mapping.goal.positive = mapping.start.positive.clone();
+        let error = mapping.validate(&board, &nets).unwrap_err();
+        assert!(
+            error.to_string().contains("C1.1 is assigned to both"),
+            "{error}"
+        );
+
+        for change in [
+            json!({"op":"add_component","id":"C3","part":"C-0805","library_revision":1}),
+            json!({"op":"connect_pins","net":"DP_ALIAS","pins":["C3.1"]}),
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        let error = terminals().validate(&board, &nets).unwrap_err();
+        assert!(
+            error.to_string().contains("unmatched pads [C3.1]"),
+            "{error}"
+        );
     }
 }
