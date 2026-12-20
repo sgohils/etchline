@@ -194,6 +194,7 @@ enum Transaction {
     Status,
     Format,
     History,
+    Audit,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -629,6 +630,11 @@ impl Engine {
             }
             "tx" => {
                 let transaction: Transaction = args(input)?;
+                if matches!(transaction, Transaction::Audit) {
+                    let file = std::fs::File::open(&self.project)?;
+                    let report = crate::project::audit_reader(std::io::BufReader::new(file))?;
+                    return Ok(serde_json::to_value(report)?);
+                }
                 with_project(
                     &self.project,
                     !matches!(
@@ -640,6 +646,9 @@ impl Engine {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::Audit => {
+                                unreachable!("audit reads the saved file directly")
+                            }
                             Transaction::Checkpoint { revision, name } => {
                                 p.checkpoint(revision, name)?
                             }

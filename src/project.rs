@@ -7,6 +7,10 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod ancestry;
+
+pub(crate) use ancestry::audit_reader;
+
 const TWO_LAYER_FORMAT: u32 = 1;
 const MULTILAYER_FORMAT: u32 = 2;
 const NATIVE_ARC_TRACK_FORMAT: u32 = 3;
