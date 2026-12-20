@@ -3948,3 +3948,41 @@ fn invalid_native_model_coordinates_report_the_asset_and_triangle_index() {
         "{error}"
     );
 }
+
+#[test]
+fn imported_native_models_share_a_content_budget_across_repeated_references() {
+    let dir = Workspace::new();
+    let mut names = vec!["mesh-0.json".to_owned(); 10];
+    for index in 0..9 {
+        let name = format!("mesh-{index}.json");
+        let mut bytes = br#"{"units":"um","triangles":[[[0,0,0],[100,0,0],[0,100,25]]]}"#.to_vec();
+        bytes.resize(2 * 1024 * 1024 - index, b' ');
+        fs::write(dir.0.join(&name), bytes).unwrap();
+        if index > 0 {
+            names.push(name);
+        }
+    }
+    let refs = names.iter().map(String::as_str).collect::<Vec<_>>();
+    let fixture = board_with_models(&dir, &refs);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let problems = result["preview"]["fallbacks"].as_array().unwrap();
+    assert_eq!(
+        problems
+            .iter()
+            .filter(|problem| problem["reason"]
+                .as_str()
+                .unwrap()
+                .contains("contains a valid"))
+            .count(),
+        17
+    );
+    assert!(
+        problems.last().unwrap()["reason"]
+            .as_str()
+            .unwrap()
+            .contains("16 MiB aggregate")
+    );
+}

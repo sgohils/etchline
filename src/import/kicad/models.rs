@@ -1,6 +1,7 @@
 use crate::model::{Result, id};
 use serde::Deserialize;
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -18,7 +19,17 @@ struct Root {
 }
 
 #[derive(Default)]
-pub(super) struct ModelRoots(BTreeMap<String, PathBuf>);
+pub(super) struct ModelRoots {
+    directories: BTreeMap<String, PathBuf>,
+    cache: RefCell<ModelCache>,
+}
+
+#[derive(Default)]
+struct ModelCache {
+    paths: BTreeMap<PathBuf, crate::library::Model>,
+    digests: BTreeMap<String, usize>,
+    bytes: usize,
+}
 
 impl ModelRoots {
     pub(super) fn new(options: Option<Value>) -> Result<Self> {
@@ -46,13 +57,16 @@ impl ModelRoots {
                 return Err(format!("duplicate model root alias {:?}", root.alias).into());
             }
         }
-        Ok(Self(roots))
+        Ok(Self {
+            directories: roots,
+            cache: RefCell::default(),
+        })
     }
 }
 
 impl ModelRoots {
     pub(super) fn diagnostic(&self, source: &str) -> Option<String> {
-        if self.0.is_empty() {
+        if self.directories.is_empty() {
             return None;
         }
         if remote(source) {
@@ -63,10 +77,7 @@ impl ModelRoots {
         let result = reference(source).and_then(|(alias, file)| {
             normalized(file).and_then(|file| self.contained(alias, &file))
         });
-        match result
-            .and_then(|path| checked_text(&path))
-            .and_then(|text| crate::library::Model::from_text(&text).map(|(model, _)| model))
-        {
+        match result.and_then(|path| self.load(path)) {
             Ok(model) => Some(format!(
                 "local model reference {source:?} contains a valid {} byte native mesh; model bytes are not embedded",
                 model.bytes
@@ -75,9 +86,33 @@ impl ModelRoots {
         }
     }
 
+    fn load(&self, path: PathBuf) -> Result<crate::library::Model> {
+        const MAX_ASSETS: usize = 128;
+        const MAX_BYTES: usize = 16 * 1024 * 1024;
+        let mut cache = self.cache.borrow_mut();
+        if let Some(model) = cache.paths.get(&path) {
+            return Ok(model.clone());
+        }
+        if cache.paths.len() >= MAX_ASSETS {
+            return Err("KiCad model import exceeds 128 distinct source files".into());
+        }
+        let text = checked_text(&path)?;
+        let (model, _) = crate::library::Model::from_text(&text)?;
+        if !cache.digests.contains_key(&model.sha256) {
+            let total = cache.bytes + text.len();
+            if total > MAX_BYTES {
+                return Err("KiCad model import exceeds the 16 MiB aggregate asset budget".into());
+            }
+            cache.digests.insert(model.sha256.clone(), text.len());
+            cache.bytes = total;
+        }
+        cache.paths.insert(path, model.clone());
+        Ok(model)
+    }
+
     fn contained(&self, alias: &str, relative: &std::path::Path) -> Result<PathBuf> {
         let root = self
-            .0
+            .directories
             .get(alias)
             .ok_or_else(|| format!("no configured model root {alias}"))?;
         let candidate = root.join(relative).canonicalize()?;
