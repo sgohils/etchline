@@ -9,7 +9,7 @@ pub(crate) const FTDI_PINS: [&str; 28] = [
     "CBUS2", "CBUS3", "USBDP", "USBDM", "3V3OUT", "GND", "RESET#", "VCC", "GND", "CBUS1", "CBUS0",
     "NC", "AGND", "TEST", "OSCI", "OSCO",
 ];
-const BUILTINS: [&str; 10] = [
+const BUILTINS: [&str; 12] = [
     "LED-5MM",
     "R-0805",
     "C-0805",
@@ -17,6 +17,8 @@ const BUILTINS: [&str; 10] = [
     "C-0603",
     "R-0402",
     "C-0402",
+    "R-1206",
+    "C-1206",
     "POWER-2",
     "FT232RL",
     "USB-CABLE",
@@ -45,6 +47,7 @@ pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static st
         "R-0805" | "C-0805" => Some((Assembly::Smd, "0805")),
         "R-0603" | "C-0603" => Some((Assembly::Smd, "0603")),
         "R-0402" | "C-0402" => Some((Assembly::Smd, "0402")),
+        "R-1206" | "C-1206" => Some((Assembly::Smd, "1206")),
         "FT232RL" => Some((Assembly::Smd, "SSOP-28")),
         "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
         "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
@@ -110,6 +113,20 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
             .into_iter()
             .collect(),
         ),
+        "R-1206" | "C-1206" => (
+            if id == "R-1206" {
+                "Generic 1206 resistor"
+            } else {
+                "Generic 1206 capacitor"
+            },
+            "Etchline generic nominal 3.2 × 1.6 mm passive land pattern",
+            [
+                ("1".into(), pad([-1600, 0], 1400, None)),
+                ("2".into(), pad([1600, 0], 1400, None)),
+            ]
+            .into_iter()
+            .collect(),
+        ),
         "POWER-2" => (
             "Two soldered power terminals",
             "Etchline 2.54 mm wire termination",
@@ -169,6 +186,10 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
         assembly: assembly(id, revision).map(|(mounting, _)| mounting),
         geometry: crate::model::FootprintGeometry {
             body: body(id, revision),
+            courtyard: matches!(id, "R-1206" | "C-1206").then_some(Rect {
+                min: [-2550, -1050],
+                max: [2550, 1050],
+            }),
             ..Default::default()
         },
         metadata: crate::model::AssemblyMetadata::default(),
@@ -184,6 +205,7 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
         "R-0805" => ([-1000, -625], [1000, 625], 550),
         "R-0603" | "C-0603" => ([-800, -400], [800, 400], 500),
         "R-0402" | "C-0402" => ([-500, -250], [500, 250], 400),
+        "R-1206" | "C-1206" => ([-1600, -800], [1600, 800], 700),
         "C-0805" => ([-1000, -625], [1000, 625], 800),
         "LED-5MM" => ([-1230, -2500], [3770, 2500], 8600),
         _ => return None,

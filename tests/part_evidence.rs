@@ -133,3 +133,19 @@ fn generic_0402_paste_web_accounts_for_per_edge_expansion() {
         json!(["R1.1", "R1.2"])
     );
 }
+
+#[test]
+fn generic_1206_courtyards_enclose_wider_body_and_land_span_than_0805() {
+    for (larger, smaller) in [("R-1206", "R-0805"), ("C-1206", "C-0805")] {
+        let larger = parts::get(larger, 1).unwrap();
+        let smaller = parts::get(smaller, 1).unwrap();
+        let courtyard = larger.geometry.courtyard.unwrap();
+        let body = smaller.geometry.body.unwrap().profile;
+        assert!(courtyard.min[0] < body.min[0]);
+        assert!(courtyard.max[1] > body.max[1]);
+        for pad in larger.pads.values() {
+            assert!(pad.a[0] - pad.diameter / 2 > courtyard.min[0]);
+            assert!(pad.a[0] + pad.diameter / 2 < courtyard.max[0]);
+        }
+    }
+}
