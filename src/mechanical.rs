@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub(crate) struct Rules {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) height_regions: BTreeMap<String, HeightRegion>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) mating_clearances: BTreeMap<String, MatingClearance>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -44,7 +46,7 @@ impl HeightRegionEdit {
 
 impl Rules {
     pub(crate) fn is_empty(&self) -> bool {
-        self.height_regions.is_empty()
+        self.height_regions.is_empty() && self.mating_clearances.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -82,6 +84,66 @@ impl Rules {
                 }
             }
         }
+        if self.mating_clearances.len() > 128 {
+            return Err("a board supports at most 128 mating clearances".into());
+        }
+        for (name, clearance) in &self.mating_clearances {
+            id(name)?;
+            id(&clearance.component)?;
+            if (0..3).any(|axis| {
+                clearance.min_um[axis] >= clearance.max_um[axis]
+                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
+                        .contains(&clearance.min_um[axis])
+                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
+                        .contains(&clearance.max_um[axis])
+            }) {
+                return Err(format!("invalid mating clearance {name}").into());
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MatingClearance {
+    pub component: String,
+    pub min_um: [i32; 3],
+    pub max_um: [i32; 3],
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatingClearanceEdit {
+    id: String,
+    component: String,
+    min: [f64; 3],
+    max: [f64; 3],
+}
+
+impl MatingClearanceEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if !board.components.contains_key(&self.component) {
+            return Err(format!("unknown mating clearance component {}", self.component).into());
+        }
+        let native = |[x, y, z]: [f64; 3]| -> Result<[i32; 3]> {
+            Ok([
+                crate::model::um(x)?,
+                crate::model::um(y)?,
+                crate::model::um(z)?,
+            ])
+        };
+        let mut rules = board.mechanical.clone();
+        rules.mating_clearances.insert(
+            self.id,
+            MatingClearance {
+                component: self.component,
+                min_um: native(self.min)?,
+                max_um: native(self.max)?,
+            },
+        );
+        rules.validate()?;
+        board.mechanical = rules;
         Ok(())
     }
 }

@@ -1195,6 +1195,10 @@ pub struct PadInput {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
     SetHeightRegion(crate::mechanical::HeightRegionEdit),
+    SetMatingClearance(crate::mechanical::MatingClearanceEdit),
+    RemoveMatingClearance {
+        id: String,
+    },
     RemoveHeightRegion {
         id: String,
     },
@@ -1804,6 +1808,12 @@ pub(crate) fn edit_with_report(
     catalog: fn(&str, u32) -> Option<Footprint>,
 ) -> Result<EditReport> {
     match edit {
+        Edit::SetMatingClearance(clearance) => clearance.put(board)?,
+        Edit::RemoveMatingClearance { id } => {
+            if board.mechanical.mating_clearances.remove(&id).is_none() {
+                return Err(format!("unknown mating clearance {id}").into());
+            }
+        }
         Edit::SetHeightRegion(region) => region.put(board)?,
         Edit::RemoveHeightRegion { id } => {
             if board.mechanical.height_regions.remove(&id).is_none() {

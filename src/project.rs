@@ -40,6 +40,7 @@ const TEMPLATE_REFERENCE_FORMAT: u32 = 24;
 const TEMPLATE_PROJECTION_FORMAT: u32 = 25;
 const IMPORTED_MODELS_FORMAT: u32 = 26;
 const MECHANICAL_REGIONS_FORMAT: u32 = 27;
+const MATING_CLEARANCES_FORMAT: u32 = 28;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -73,7 +74,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 26] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 27] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -233,6 +234,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 26] {
             MECHANICAL_REGIONS_FORMAT,
             "mechanical_regions",
             !board.mechanical.is_empty(),
+        ),
+        (
+            MATING_CLEARANCES_FORMAT,
+            "mating_clearances",
+            !board.mechanical.mating_clearances.is_empty(),
         ),
     ]
 }
@@ -555,6 +561,7 @@ impl Project {
                 | TEMPLATE_PROJECTION_FORMAT
                 | IMPORTED_MODELS_FORMAT
                 | MECHANICAL_REGIONS_FORMAT
+                | MATING_CLEARANCES_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -810,6 +817,14 @@ impl Project {
         {
             return Err("mechanical regions require Etchline project format 27".into());
         }
+        if project.format < MATING_CLEARANCES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.mating_clearances.is_empty())
+        {
+            return Err("mating clearances require Etchline project format 28".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -850,6 +865,13 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     }
     board.imported_models.validate(board)?;
     board.mechanical.validate()?;
+    for clearance in board.mechanical.mating_clearances.values() {
+        if !board.components.contains_key(&clearance.component) {
+            return Err(
+                format!("unknown mating clearance component {}", clearance.component).into(),
+            );
+        }
+    }
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;

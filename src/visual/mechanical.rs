@@ -376,6 +376,45 @@ fn substrate_issues(board: &Board, assembly: &Assembly) -> Vec<Value> {
     issues
 }
 
+fn mating_bounds(board: &Board) -> BTreeMap<&str, Bounds> {
+    board
+        .mechanical
+        .mating_clearances
+        .iter()
+        .filter_map(|(id, clearance)| {
+            let component = board.components.get(&clearance.component)?;
+            let transform = crate::model::ComponentTransform::from_component(component);
+            let face = if component.side == Side::Top {
+                1.0
+            } else {
+                -1.0
+            };
+            let half = f64::from(board.thickness_um()) * 0.5;
+            let points = (0..8).map(|index| {
+                let local: [i32; 3] = std::array::from_fn(|axis| {
+                    if index & (1 << axis) == 0 {
+                        clearance.min_um[axis]
+                    } else {
+                        clearance.max_um[axis]
+                    }
+                });
+                let [x, y] = transform.point([local[0], local[1]]);
+                [
+                    f64::from(x),
+                    f64::from(y),
+                    face * (half + f64::from(local[2])),
+                ]
+            });
+            let mut points = points.peekable();
+            let mut bounds = Bounds::at(*points.peek()?);
+            for point in points {
+                bounds.include(point);
+            }
+            Some((id.as_str(), bounds))
+        })
+        .collect()
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
     let assembly = assembly(board, catalogs)?;
@@ -391,5 +430,6 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
         "issues":issues,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
+        "mating_clearances":mating_bounds(board),
     }))
 }

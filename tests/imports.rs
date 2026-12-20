@@ -4745,3 +4745,23 @@ fn mechanical_review_separates_board_intrusion_from_a_model_inside_its_plated_bo
         );
     }
 }
+
+#[test]
+fn connector_mating_volume_mirrors_and_rotates_with_a_bottom_component() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[8,8],"rotation":90,"side":"bottom"},
+        {"op":"set_mating_clearance","id":"POWER-PLUG","component":"J1","min":[1,-2,0.5],"max":[3,1,2]}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        detail["mating_clearances"]["POWER-PLUG"],
+        json!({"min_um":[7000.0,5000.0,-2800.0],"max_um":[10000.0,7000.0,-1300.0]})
+    );
+}
