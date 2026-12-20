@@ -31,7 +31,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | history | audit | storage | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | history | audit | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR]";
 
 fn main() {
     if let Err(error) = run() {
@@ -417,6 +417,7 @@ fn run() -> Result<()> {
         ["tx", path, "history"] => ("tx", *path, None, json!({"action":"history"})),
         ["tx", path, "storage"] => ("tx", *path, None, json!({"action":"storage"})),
         ["tx", path, "audit"] => ("tx", *path, None, json!({"action":"audit"})),
+        ["tx", path, "prune-preview"] => ("tx", *path, None, json!({"action":"prune_preview"})),
         ["tx", path, "lineage", name, tail @ ..] if tail.len() <= 1 => (
             "tx",
             *path,

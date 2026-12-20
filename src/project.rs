@@ -1,7 +1,7 @@
 use crate::error::CallError;
 use crate::model::{BOARD_THICKNESS_UM_RANGE, Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -209,11 +209,7 @@ impl Project {
         })
     }
 
-    fn include_ancestry(
-        &self,
-        mut revision: u64,
-        retained: &mut std::collections::BTreeSet<u64>,
-    ) -> Result<()> {
+    fn include_ancestry(&self, mut revision: u64, retained: &mut BTreeSet<u64>) -> Result<()> {
         while retained.insert(revision) {
             let Some(parent) = self.entry(revision)?.parent else {
                 break;
@@ -226,7 +222,7 @@ impl Project {
     fn retained_copy(
         &self,
         head: u64,
-        retained: &std::collections::BTreeSet<u64>,
+        retained: &BTreeSet<u64>,
     ) -> Result<(Self, BTreeMap<u64, u64>)> {
         let revision_map: BTreeMap<_, _> = retained
             .iter()
@@ -267,9 +263,36 @@ impl Project {
         name: &str,
     ) -> Result<(Self, BTreeMap<u64, u64>)> {
         let checkpoint = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
-        let mut retained = std::collections::BTreeSet::new();
+        let mut retained = BTreeSet::new();
         self.include_ancestry(checkpoint, &mut retained)?;
         self.retained_copy(checkpoint, &retained)
+    }
+
+    fn pruning_roots(&self) -> Result<(BTreeSet<u64>, BTreeSet<u64>)> {
+        let mut head_lineage = BTreeSet::new();
+        self.include_ancestry(self.head, &mut head_lineage)?;
+        let mut retained = head_lineage.clone();
+        for &revision in self.checkpoints.values() {
+            self.include_ancestry(revision, &mut retained)?;
+        }
+        Ok((head_lineage, retained))
+    }
+
+    pub(crate) fn pruning_preview(&self) -> Result<serde_json::Value> {
+        let (head_lineage, retained) = self.pruning_roots()?;
+        let removed: Vec<_> = (0..self.revisions.len() as u64)
+            .filter(|revision| !retained.contains(revision))
+            .collect();
+        let checkpoint_only: Vec<_> = retained.difference(&head_lineage).copied().collect();
+        Ok(serde_json::json!({
+            "revision": self.head,
+            "retained_revision_count": retained.len(),
+            "removed_revision_count": removed.len(),
+            "checkpoint_only_revision_count": checkpoint_only.len(),
+            "retained_revision_ids": retained,
+            "removed_revision_ids": removed,
+            "checkpoint_only_revision_ids": checkpoint_only
+        }))
     }
 
     pub fn selected(&self, revision: u64) -> Result<Self> {
@@ -611,6 +634,31 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pruning_preview_protects_checkpoint_ancestry_without_saving() {
+        let mut project = Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.checkpoint(1, "protected".into()).unwrap();
+        project.undo(1).unwrap();
+        project.apply(2, |_| Ok(())).unwrap();
+        project.undo(3).unwrap();
+        project.apply(4, |_| Ok(())).unwrap();
+        let before = serde_json::to_vec(&project).unwrap();
+        assert_eq!(
+            project.pruning_preview().unwrap(),
+            serde_json::json!({
+                "revision": 5,
+                "retained_revision_count": 4,
+                "removed_revision_count": 2,
+                "checkpoint_only_revision_count": 2,
+                "retained_revision_ids": [0, 1, 4, 5],
+                "removed_revision_ids": [2, 3],
+                "checkpoint_only_revision_ids": [0, 1]
+            })
+        );
+        assert_eq!(serde_json::to_vec(&project).unwrap(), before);
+    }
 
     #[test]
     fn checkpoint_lineage_renumbers_and_excludes_other_branches() {

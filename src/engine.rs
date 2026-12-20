@@ -198,6 +198,7 @@ enum Transaction {
     Storage,
     Snapshot { revision: u64 },
     Lineage { name: String },
+    PrunePreview,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -648,12 +649,14 @@ impl Engine {
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
                             | Transaction::Lineage { .. }
+                            | Transaction::PrunePreview
                     ),
                     |p| {
                         match transaction {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::PrunePreview => return p.pruning_preview(),
                             Transaction::Storage => {
                                 return Ok(serde_json::to_value(p.storage_report()?)?);
                             }
