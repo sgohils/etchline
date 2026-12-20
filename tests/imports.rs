@@ -4835,3 +4835,41 @@ fn assembly_dimensions_include_transformed_model_peaks_on_both_board_faces() {
     assert_eq!(dimension["above_top_face_um"], 585.0);
     assert_eq!(dimension["below_bottom_face_um"], 835.0);
 }
+
+#[test]
+fn unsupported_local_model_omission_is_consistent_across_assembly_formats() {
+    let dir = Workspace::new();
+    dir.asset("unconverted.wrl", "#VRML V2.0 utf8");
+    let fixture = board_with_models(&dir, &["unconverted.wrl"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+
+    let expected = json!({"R1":["unsupported"]});
+    for format in ["glb", "stl", "step"] {
+        let output = engine
+            .call(
+                "export",
+                json!({"format":format,"experimental":format=="step"}),
+            )
+            .unwrap();
+        let detail = report::read(output);
+        assert_eq!(detail["imported_model_omissions"], expected, "{format}");
+        assert!(
+            detail["missing_component_models"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("R1"))
+        );
+    }
+    let studio = report::read(
+        engine
+            .call(
+                "export",
+                json!({"format":"glb","render":{"preset":"draft"}}),
+            )
+            .unwrap(),
+    );
+    assert_eq!(studio["component_models"]["imported_omissions"], expected);
+}
