@@ -1200,3 +1200,28 @@ fn clearing_new_dfm_options_restores_legacy_findings_and_fabrication_status() {
         fabrication()["check_status"]
     );
 }
+
+#[test]
+fn stencil_inspection_resolves_enabled_lands_and_keeps_disabled_pads_out_of_coverage() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[15,10]},
+        {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-1],[2,-1],[2,1],[0,1],[0,0],[-2,0]]}},
+                    "2":{"at":[4,0],"diameter":1}}},
+        {"op":"place","id":"R","part":"plate","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"pad_apertures","pad":"R.2","settings":{"paste_enabled":false}}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"stencil"})).unwrap();
+    assert_eq!(
+        report,
+        cli(&["inspect", project.to_str().unwrap(), "--stencil"])
+    );
+    let stencil = &report["stencil"];
+    assert_eq!(stencil["lands"]["R.1"]["paste_area_um2"], 6_000_000.0);
+    assert_eq!(stencil["lands"]["R.1"]["coverage_ppm"], 1_000_000);
+    assert!(stencil["lands"].get("R.2").is_none());
+    assert_eq!(stencil["disabled_pads"], json!(["R.2"]));
+}

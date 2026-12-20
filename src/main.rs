@@ -16,7 +16,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     route PROJECT REVISION [NET [through X,Y]] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stackup|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stackup|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
@@ -187,7 +187,7 @@ fn run() -> Result<()> {
             ..,
             option @ ("--schematic" | "--erc" | "--silkscreen" | "--rules" | "--pour"
             | "--ratsnest" | "--placement" | "--copper" | "--pads" | "--assembly"
-            | "--stackup" | "--dfm" | "--dfm-compare" | "--mechanical"),
+            | "--stencil" | "--stackup" | "--dfm" | "--dfm-compare" | "--mechanical"),
         ] => (
             &args[..args.len() - 1],
             Some(if *option == "--dfm-compare" {

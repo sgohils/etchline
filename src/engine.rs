@@ -107,6 +107,7 @@ struct NativeImport {
 struct Selected {
     revision: Option<u64>,
     view: Option<InspectView>,
+    variant: Option<String>,
     sheet: Option<String>,
     topic: Option<String>,
     net: Option<String>,
@@ -159,6 +160,7 @@ enum InspectView {
     Profile,
     Stackup,
     Mechanical,
+    Stencil,
     Assembly,
     Dfm,
     #[serde(rename = "dfm_compare")]
@@ -472,6 +474,7 @@ impl Engine {
                 let Selected {
                     revision,
                     view,
+                    variant,
                     sheet,
                     topic,
                     net,
@@ -492,6 +495,9 @@ impl Engine {
                     sides,
                     rotations,
                 } = args(input)?;
+                if variant.is_some() && !matches!(view, Some(InspectView::Stencil)) {
+                    return Err("the variant selector requires stencil inspection".into());
+                }
                 if let Some(topic) = topic {
                     if revision.is_some()
                         || view.is_some()
@@ -758,6 +764,14 @@ impl Engine {
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
+                        }
+                        Some(InspectView::Stencil) => {
+                            let selected =
+                                crate::fab::assembly::Variant::select(board, variant.as_deref())?;
+                            let stencil = crate::apertures::Stencil::build(board, selected)?;
+                            return Ok(
+                                json!({"revision":revision,"variant":variant,"stencil":stencil.coverage(board)}),
+                            );
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =

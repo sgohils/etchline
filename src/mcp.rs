@@ -450,7 +450,7 @@ fn full_tools() -> Value {
     ];
     let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm","dfm_compare","mechanical"]},
+        json!({"revision":revision,"variant":name,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stencil","stackup","dfm","dfm_compare","mechanical"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -599,7 +599,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
+                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
                             "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},

@@ -495,6 +495,18 @@ pub(crate) struct Opening {
     pub bore: Option<Copper>,
 }
 
+impl Opening {
+    pub(crate) fn paste_regions(&self) -> Vec<crate::pour::polygon::Shape> {
+        use crate::pour::polygon::boolean;
+        use i_overlay::core::overlay_rule::OverlayRule::Difference;
+        let outline = self.shape.polygon_path();
+        match &self.bore {
+            Some(bore) => boolean([&outline], [&bore.polygon_path()], Difference),
+            None => vec![vec![outline]],
+        }
+    }
+}
+
 fn opening(id: String, pad: &Pad, side: Side, width: i32, bore: Option<Copper>) -> Opening {
     let land = pad.shape.as_ref().map(|shape| {
         let expansion = (width - pad.diameter) / 2;
@@ -796,6 +808,32 @@ impl Stencil {
             return Err(errors.join("\n").into());
         }
         Ok(Self { layers, omitted })
+    }
+
+    pub(crate) fn coverage(&self, board: &Board) -> Value {
+        use crate::pour::polygon::shape_area2;
+        let lands: BTreeMap<_, _> = self
+            .layers
+            .iter()
+            .flat_map(|(side, openings)| {
+                openings.iter().filter_map(move |opening| {
+                    let pad = board.pad(&opening.id).ok()?;
+                    let land = crate::geometry::pad_copper(&face_pad(pad, *side));
+                    let land_area =
+                        shape_area2(&vec![land.polygon_path()]).unsigned_abs() as f64 / 2.0;
+                    let regions = opening.paste_regions();
+                    let area = regions.iter().map(shape_area2).sum::<i64>() as f64 / 2.0;
+                    let fraction =
+                        (land_area > 0.0).then(|| (area * 1_000_000.0 / land_area).round() as i64);
+                    Some((
+                        &opening.id,
+                        json!({"side":side,"paste_area_um2":area,"land_area_um2":land_area,
+                    "coverage_ppm":fraction,"contours_um":regions}),
+                    ))
+                })
+            })
+            .collect();
+        json!({"lands":lands,"disabled_pads":self.omitted})
     }
 }
 
