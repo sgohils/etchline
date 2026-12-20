@@ -27,7 +27,10 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
 
 pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue>) {
     let rules = &board.dfm_rules;
-    if rules.minimum_hole_web_um.is_none() && rules.minimum_slot_to_hole_web_um.is_none() {
+    if rules.minimum_hole_web_um.is_none()
+        && rules.minimum_slot_to_hole_web_um.is_none()
+        && rules.minimum_slot_web_um.is_none()
+    {
         return;
     }
     let drilled = drills(board, items);
@@ -35,7 +38,7 @@ pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue
         for second in &drilled[..index] {
             let (rule, code) = match (first.slot, second.slot) {
                 (false, false) => (rules.minimum_hole_web_um, "hole_web"),
-                (true, true) => continue,
+                (true, true) => (rules.minimum_slot_web_um, "slot_web"),
                 _ => (rules.minimum_slot_to_hole_web_um, "slot_to_hole_web"),
             };
             let Some(minimum) = rule else {

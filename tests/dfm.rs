@@ -608,3 +608,38 @@ fn slot_web_uses_the_near_endcap_instead_of_the_slot_center() {
     assert_eq!(web.actual_um, 300);
     assert_eq!(web.items, ["hole/channel", "hole/round"]);
 }
+
+#[test]
+fn adjacent_slots_find_crossing_and_parallel_centerlines() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_slot","id":"horizontal","slot":{"center":[5,5],"width":0.6,"length":4,"rotation":0}}),
+        json!({"op":"board_slot","id":"parallel","slot":{"center":[5,6],"width":0.6,"length":4,"rotation":0}}),
+        json!({"op":"board_slot","id":"crossing","slot":{"center":[5,5],"width":0.6,"length":4,"rotation":90}}),
+        json!({"op":"dfm_rules","rules":{"minimum_slot_web_mm":0.41}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let web = |second| {
+        issues
+            .iter()
+            .find(|issue| issue.code == "slot_web" && issue.items == second)
+            .unwrap()
+            .actual_um
+    };
+    assert_eq!(
+        web(["crossing", "horizontal"].map(|id| format!("hole/{id}"))),
+        -600
+    );
+    assert_eq!(
+        web(["horizontal", "parallel"].map(|id| format!("hole/{id}"))),
+        400
+    );
+}

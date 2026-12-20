@@ -186,6 +186,7 @@ fn full_tools() -> Value {
         "stripline_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
         "minimum_hole_web_mm":dimension,
         "minimum_slot_to_hole_web_mm":dimension,
+        "minimum_slot_web_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     let layer_land = object(
