@@ -248,13 +248,37 @@ fn surfaces_intersect(a: &[BodyTriangle], b: &[BodyTriangle], budget: &mut usize
     Ok(false)
 }
 
+fn inside_shell(point: [f64; 3], triangles: &[BodyTriangle]) -> bool {
+    if triangles.len() < 4 {
+        return false;
+    }
+    let sum: f64 = triangles
+        .iter()
+        .map(|triangle| {
+            let [a, b, c] = triangle.points.map(|vertex| subtract(vertex, point));
+            let [la, lb, lc] = [a, b, c].map(|v| dot(v, v).sqrt());
+            let determinant = dot(a, cross(b, c));
+            let divisor = la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb;
+            2.0 * determinant.atan2(divisor)
+        })
+        .sum();
+    (sum.abs() - 4.0 * std::f64::consts::PI).abs() < 1e-6
+}
+
 fn body_issues(assembly: &Assembly, candidates: &[(&str, &str)]) -> Result<Vec<Value>> {
     let mut issues = Vec::new();
     let mut budget = 2_000_000;
     for &(a, b) in candidates {
-        if surfaces_intersect(&assembly.triangles[a], &assembly.triangles[b], &mut budget)? {
+        let first = &assembly.triangles[a];
+        let second = &assembly.triangles[b];
+        if surfaces_intersect(first, second, &mut budget)? {
             issues.push(json!({"id":format!("body_intersection/{a}/{b}"),
                 "code":"body_intersection","components":[a,b],"mode":"surface"}));
+        } else if inside_shell(first[0].points[0], second)
+            || inside_shell(second[0].points[0], first)
+        {
+            issues.push(json!({"id":format!("body_intersection/{a}/{b}"),
+                "code":"body_intersection","components":[a,b],"mode":"containment"}));
         }
     }
     Ok(issues)

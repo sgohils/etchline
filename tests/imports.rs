@@ -4679,3 +4679,31 @@ fn mechanical_interference_filters_overlapping_boxes_with_separated_triangles() 
     assert_eq!(detail["body_overlap_candidates"], json!([["A", "B"]]));
     assert_eq!(detail["issues"], json!([]));
 }
+
+#[test]
+fn mechanical_review_detects_nested_closed_bodies_without_surface_crossing() {
+    let dir = Workspace::new();
+    dir.asset(
+        "closed.json",
+        r#"{"units":"um","triangles":[
+        [[0,0,0],[0,4000,0],[4000,0,0]],[[0,0,0],[4000,0,0],[0,0,4000]],
+        [[4000,0,0],[0,4000,0],[0,0,4000]],[[0,4000,0],[0,0,0],[0,0,4000]]
+    ]}"#,
+    );
+    let fixture = two_local_model_bodies(
+        &dir,
+        r#"(model "closed.json")"#,
+        r#"(model "closed.json" (scale (xyz .15 .15 .15)) (offset (xyz -.7 -.3 .3)))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["issues"][0]["mode"], "containment");
+    assert_eq!(detail["issues"][0]["components"], json!(["A", "B"]));
+}
