@@ -6,10 +6,12 @@ use crate::model::{
     Board, CLEARANCE, Keepout, MechanicalHole, Pad, Point, Rect, Result, Side, Track, Via, ViaSpan,
     point,
 };
+mod coupled;
 mod diagnostics;
 mod plan;
 mod trace;
 
+pub use coupled::{PairPadAccess, pair_pad_accesses};
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
