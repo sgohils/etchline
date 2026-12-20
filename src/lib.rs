@@ -11,6 +11,7 @@ mod kicad_export;
 pub mod land;
 pub mod library;
 pub mod mcp;
+mod mechanical;
 pub mod model;
 pub mod pad_geometry;
 pub mod pairs;

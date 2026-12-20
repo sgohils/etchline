@@ -98,5 +98,6 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
         "components":component_envelopes(board,catalogs)?,
+        "height_regions":board.mechanical.height_regions,
     }))
 }

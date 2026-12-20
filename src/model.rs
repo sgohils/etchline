@@ -929,6 +929,8 @@ pub struct Board {
     pub inner_copper_layers: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<crate::profile::Profile>,
+    #[serde(default, skip_serializing_if = "crate::mechanical::Rules::is_empty")]
+    pub(crate) mechanical: crate::mechanical::Rules,
     pub keepouts: BTreeMap<String, Keepout>,
     pub custom: BTreeMap<String, BTreeMap<u32, Footprint>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1192,6 +1194,10 @@ pub struct PadInput {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Edit {
+    SetHeightRegion(crate::mechanical::HeightRegionEdit),
+    RemoveHeightRegion {
+        id: String,
+    },
     Outline {
         min: [f64; 2],
         max: [f64; 2],
@@ -1798,6 +1804,12 @@ pub(crate) fn edit_with_report(
     catalog: fn(&str, u32) -> Option<Footprint>,
 ) -> Result<EditReport> {
     match edit {
+        Edit::SetHeightRegion(region) => region.put(board)?,
+        Edit::RemoveHeightRegion { id } => {
+            if board.mechanical.height_regions.remove(&id).is_none() {
+                return Err(format!("unknown height region {id}").into());
+            }
+        }
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,

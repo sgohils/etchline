@@ -39,6 +39,7 @@ const TEMPLATE_INSTANCE_FORMAT: u32 = 23;
 const TEMPLATE_REFERENCE_FORMAT: u32 = 24;
 const TEMPLATE_PROJECTION_FORMAT: u32 = 25;
 const IMPORTED_MODELS_FORMAT: u32 = 26;
+const MECHANICAL_REGIONS_FORMAT: u32 = 27;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -72,7 +73,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 25] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 26] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -227,6 +228,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 25] {
             IMPORTED_MODELS_FORMAT,
             "imported_models",
             !board.imported_models.is_empty(),
+        ),
+        (
+            MECHANICAL_REGIONS_FORMAT,
+            "mechanical_regions",
+            !board.mechanical.is_empty(),
         ),
     ]
 }
@@ -548,6 +554,7 @@ impl Project {
                 | TEMPLATE_REFERENCE_FORMAT
                 | TEMPLATE_PROJECTION_FORMAT
                 | IMPORTED_MODELS_FORMAT
+                | MECHANICAL_REGIONS_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -795,6 +802,14 @@ impl Project {
         {
             return Err("imported models require Etchline project format 26".into());
         }
+        if project.format < MECHANICAL_REGIONS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.is_empty())
+        {
+            return Err("mechanical regions require Etchline project format 27".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -834,6 +849,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         return Err("invalid board thickness in saved Etchline project".into());
     }
     board.imported_models.validate(board)?;
+    board.mechanical.validate()?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;

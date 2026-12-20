@@ -4556,3 +4556,36 @@ fn mechanical_inspection_distinguishes_faces_from_the_board_substrate() {
         assert!((height - 585.0).abs() < 0.01, "{detail}");
     }
 }
+
+#[test]
+fn mechanical_height_regions_are_versioned_and_reject_contradictory_overlaps() {
+    let dir = Workspace::new();
+    let path = dir.project();
+    let engine = Engine::new(&path, None);
+    let edit = json!({"op":"set_height_region","id":"LID","side":"top","min":[0,0],"max":[10,10],"max_height_mm":2});
+    engine
+        .call("apply", json!({"revision":0,"edits":[edit]}))
+        .unwrap();
+    let saved = fs::read(&path).unwrap();
+    let project: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(project["format"], 27);
+    let mut second = edit;
+    second["id"] = json!("BAR");
+    second["max_height_mm"] = json!(3);
+    let err = engine
+        .call("apply", json!({"revision":1,"edits":[second]}))
+        .unwrap_err();
+    assert!(err.to_string().contains("overlap with different limits"));
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    second["side"] = json!("bottom");
+    engine
+        .call("apply", json!({"revision":1,"edits":[second]}))
+        .unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["height_regions"]["LID"]["max_height_um"], 2000);
+    assert_eq!(detail["height_regions"]["BAR"]["side"], "bottom");
+}
