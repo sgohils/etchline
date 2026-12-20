@@ -830,3 +830,40 @@ fn physical_dielectrics_cover_adjacent_conductors_in_top_to_bottom_order() {
         1530
     );
 }
+
+#[test]
+fn stackup_reports_the_signed_difference_between_laminate_and_board_thickness() {
+    let mut board = etchline::model::Board::default();
+    let apply = |board: &mut etchline::model::Board, edit| {
+        etchline::model::edit(
+            board,
+            serde_json::from_value(edit).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    apply(
+        &mut board,
+        serde_json::json!({"op":"set_copper_thicknesses","layers":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}
+        ]}),
+    )
+    .unwrap();
+    let interval = |mm| serde_json::json!({"op":"set_dielectrics","intervals":[{"upper":"top","lower":"bottom","thickness_mm":mm}]});
+    assert!(
+        apply(&mut board, interval(1.52))
+            .unwrap_err()
+            .to_string()
+            .contains("difference -10 um")
+    );
+    apply(&mut board, interval(1.53)).unwrap();
+    assert!(
+        apply(
+            &mut board,
+            serde_json::json!({"op":"set_board_thickness","thickness_mm":1.61})
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("difference -10 um")
+    );
+    assert_eq!(board.thickness_um(), 1600);
+}

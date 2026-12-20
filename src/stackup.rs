@@ -42,6 +42,27 @@ pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<
 }
 
 impl Stackup {
+    pub(crate) fn validate_total(&self, requested: i32) -> Result<()> {
+        if self.dielectrics.is_empty() {
+            return Ok(());
+        }
+        let total = self
+            .copper_um
+            .values()
+            .map(|&value| i64::from(value))
+            .chain(
+                self.dielectrics
+                    .iter()
+                    .map(|interval| i64::from(interval.thickness_um)),
+            )
+            .sum::<i64>();
+        if total != i64::from(requested) {
+            return Err(format!("physical stackup totals {total} um against board thickness {requested} um (difference {:+} um)",
+                total-i64::from(requested)).into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         let expected: Vec<_> = board.copper_layer_names().collect();
         for layer in &expected {
@@ -62,6 +83,7 @@ impl Stackup {
         }
         if !self.dielectrics.is_empty() {
             validate_intervals(&expected, &self.dielectrics)?;
+            self.validate_total(board.thickness_um())?;
         }
         Ok(())
     }

@@ -1972,6 +1972,9 @@ pub(crate) fn edit_with_report(
             if !BOARD_THICKNESS_UM_RANGE.contains(&thickness) {
                 return Err("board thickness must be between 0.1 and 10 mm".into());
             }
+            if let Some(stack) = &board.physical_stackup {
+                stack.validate_total(thickness)?;
+            }
             board.thickness_um = (thickness != BOARD_THICKNESS_UM_DEFAULT).then_some(thickness);
         }
         Edit::DfmPreset { preset } => board.dfm_preset = preset,
