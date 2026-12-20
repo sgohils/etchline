@@ -1528,6 +1528,10 @@ impl Engine {
                 args(change)
                     .and_then(|request| self.use_part(board, request))
                     .map(|()| Default::default())
+            } else if change["op"] == "upgrade_part" {
+                args(change)
+                    .and_then(|request| self.upgrade_part(board, request))
+                    .map(|()| Default::default())
             } else {
                 args(change).and_then(|change| edit_with_report(board, change, parts::get))
             }

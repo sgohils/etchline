@@ -1307,3 +1307,48 @@ fn pin_migration_preview_requires_a_complete_one_to_one_explicit_map() {
             .contains("missing explicit migration")
     );
 }
+
+#[test]
+fn metadata_upgrade_preserves_board_geometry_copper_and_prior_revision() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["description"] = json!("Reviewed UART footprint");
+    uart_revision(&root, &catalog, 2, edits, None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":90},
+        {"op":"add_component","id":"J3","part":PART,"library_revision":1},
+        {"op":"connect","net":"TXD","pads":["J2.TX","J3.TX"]},
+        {"op":"track","id":"tx","net":"TXD","side":"top","from":[5,8],"to":[9,8],"width":0.25},
+        {"op":"lock_copper","objects":["track/tx"]}
+    ]})).unwrap();
+    let mut before = board_at(&path);
+    let from = publish()["key"].clone();
+    let mut target = from.clone();
+    target["revision"] = json!(2);
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"upgrade_part","reference":"J2","from":from,"target":target},
+                {"op":"upgrade_part","reference":"J3","from":from,"target":target}
+            ]}),
+        )
+        .unwrap();
+    let mut after = board_at(&path);
+    assert_eq!(after.components["J2"].library_revision, 2);
+    assert_eq!(after.unplaced["J3"].library_revision, 2);
+    assert!(after.library[PART].contains_key(&1));
+    after.library = before.library.clone();
+    before.components.get_mut("J2").unwrap().library_revision = 2;
+    before.unplaced.get_mut("J3").unwrap().library_revision = 2;
+    assert_eq!(
+        serde_json::to_value(before).unwrap(),
+        serde_json::to_value(after).unwrap()
+    );
+}

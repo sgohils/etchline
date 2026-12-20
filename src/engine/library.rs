@@ -66,6 +66,22 @@ enum UseOp {
     UsePart,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UpgradePart {
+    op: UpgradeOp,
+    reference: String,
+    from: Key,
+    target: Key,
+    catalog: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UpgradeOp {
+    UpgradePart,
+}
+
 impl Engine {
     pub(super) fn model_catalogs(&self, board: &Board) -> Vec<Catalog> {
         if !board.components.values().any(|component| {
@@ -163,6 +179,18 @@ impl Engine {
                 Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
             }
         }
+    }
+
+    pub(super) fn upgrade_part(&self, board: &mut Board, request: UpgradePart) -> Result<()> {
+        let UpgradePart {
+            op: UpgradeOp::UpgradePart,
+            reference,
+            from,
+            target,
+            catalog,
+        } = request;
+        let target = self.upgrade_target(board, &target, catalog)?;
+        crate::library::UpgradePreview::apply_metadata(board, &reference, &from, target)
     }
 
     fn upgrade_target(&self, board: &Board, key: &Key, catalog: Option<usize>) -> Result<Part> {

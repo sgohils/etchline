@@ -1626,3 +1626,54 @@ pub(crate) fn template_definition_changes(
     }
     Ok(changes)
 }
+
+impl super::Schematic {
+    pub(crate) fn revise_template_parts(
+        &mut self,
+        chosen: &BTreeSet<&str>,
+        from: &crate::library::Key,
+        target_revision: u32,
+    ) -> Result<()> {
+        let part = from.qualified();
+        let mut matches = BTreeMap::<(String, String), (Vec<String>, Vec<String>)>::new();
+        for (path, template) in self.bounded_symbol_instances()? {
+            let path = String::from(path);
+            for (local, symbol) in &self.templates[template].symbols {
+                if symbol.part != part || symbol.library_revision != from.revision {
+                    continue;
+                }
+                let reference = self
+                    .template_reference(&path, local)
+                    .ok_or_else(|| format!("missing schematic reference for {path}/{local}"))?;
+                let (selected, omitted) = matches
+                    .entry((template.to_owned(), local.clone()))
+                    .or_default();
+                if chosen.contains(reference) {
+                    selected.push(reference.to_owned());
+                } else {
+                    omitted.push(reference.to_owned());
+                }
+            }
+        }
+        for ((template, local), (selected, omitted)) in matches {
+            if selected.is_empty() {
+                continue;
+            }
+            if !omitted.is_empty() {
+                return Err(format!(
+                    "upgrade all instances of {template}/{local}; also select {}",
+                    omitted.join(", ")
+                )
+                .into());
+            }
+            self.templates
+                .get_mut(&template)
+                .unwrap()
+                .symbols
+                .get_mut(&local)
+                .unwrap()
+                .library_revision = target_revision;
+        }
+        Ok(())
+    }
+}

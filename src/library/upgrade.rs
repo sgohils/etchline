@@ -298,3 +298,44 @@ fn validated_pad_map(
     }
     Ok(pads)
 }
+
+impl UpgradePreview {
+    pub(crate) fn apply_metadata(
+        board: &mut Board,
+        reference: &str,
+        from: &Key,
+        target: super::Part,
+    ) -> Result<()> {
+        let upgrade = Self::new(board, reference, &target, None)?;
+        if &upgrade.comparison.from != from || upgrade.comparison.to == *from {
+            return Err(
+                format!("{reference} needs a different pinned source and target revision").into(),
+            );
+        }
+        if upgrade.component_locked {
+            return Err(format!("unlock component {reference} before upgrading it").into());
+        }
+        if !matches!(
+            upgrade.comparison.compatibility,
+            super::Compatibility::Identical | super::Compatibility::MetadataOnly
+        ) {
+            return Err(format!("{reference} requires footprint or electrical review").into());
+        }
+        let mut candidate = board.clone();
+        let target_revision = target.key.revision;
+        candidate.embed_library_part(target)?;
+        candidate.schematic.revise_template_parts(
+            &BTreeSet::from([reference]),
+            from,
+            target_revision,
+        )?;
+        if let Some(component) = candidate.components.get_mut(reference) {
+            component.library_revision = target_revision;
+        } else if let Some(component) = candidate.unplaced.get_mut(reference) {
+            component.library_revision = target_revision;
+        }
+        candidate.schematic.validate(&candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

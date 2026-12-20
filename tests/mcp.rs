@@ -157,7 +157,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
     assert_eq!(init["protocolVersion"], "2025-11-25");
     request(None, "notifications/initialized", json!({}));
     let listed = request(Some(1), "tools/list", json!({})).unwrap();
-    assert_eq!(listed["tools"].as_array().unwrap().len(), 8);
+    assert_eq!(listed["tools"].as_array().unwrap().len(), 7);
     let mut tool = |id, name, args: Value| {
         println!("> {name} {args}");
         let reply = request(
@@ -298,10 +298,12 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
     assert_eq!(
         names(&compact),
         [
-            "find", "apply", "import", "inspect", "viewer", "tx", "export", "library"
+            "find", "apply", "import", "inspect", "viewer", "tx", "export"
         ]
     );
-    assert_eq!(names(&compact), names(&full_tools));
+    let mut expected_full = names(&compact);
+    expected_full.push("library".into());
+    assert_eq!(expected_full, names(&full_tools));
 
     let quickstart = session.tool("inspect", json!({"topic":"quickstart"})).0;
     assert_eq!(

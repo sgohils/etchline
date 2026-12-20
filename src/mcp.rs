@@ -232,6 +232,8 @@ fn full_tools() -> Value {
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata,
             "clear":{"type":"array","items":assembly_metadata_field,"uniqueItems":true}}), &["id","metadata"]),
+        edit("upgrade_part",json!({"reference":name,"from":key,"target":key,"catalog":catalog}),
+            &["reference","from","target"]),
         edit("use_part",json!({"part":qualified,"library_revision":library_rev,"catalog":catalog}),
             &["part","library_revision"]),
         edit("place",json!({"id":name,"part":part,"library_revision":library_rev,
@@ -468,6 +470,12 @@ fn full_tools() -> Value {
 
 fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     let mut discovery = full_tools();
+    if !has_catalogs && !full_schema {
+        discovery["tools"]
+            .as_array_mut()
+            .expect("tools array")
+            .retain(|tool| tool["name"] != "library");
+    }
     if !has_catalogs
         && let Some(library) = discovery["tools"]
             .as_array_mut()
