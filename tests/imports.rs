@@ -4707,3 +4707,41 @@ fn mechanical_review_detects_nested_closed_bodies_without_surface_crossing() {
     assert_eq!(detail["issues"][0]["mode"], "containment");
     assert_eq!(detail["issues"][0]["components"], json!(["A", "B"]));
 }
+
+#[test]
+fn mechanical_review_separates_board_intrusion_from_a_model_inside_its_plated_bore() {
+    let dir = Workspace::new();
+    dir.asset(
+        "tip.json",
+        r#"{"units":"um","triangles":[[[0,0,0],[100,0,0],[0,100,100]]]}"#,
+    );
+    let fixture = two_local_model_bodies(&dir, r#"(model "tip.json" (offset (xyz 0 0 -1)))"#, "");
+    let original = fs::read_to_string(fixture).unwrap();
+    for (index, plated) in [false, true].into_iter().enumerate() {
+        let text = if plated {
+            original.replacen(r#"(pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu" "F.Paste" "F.Mask"))"#,
+                r#"(pad "1" thru_hole circle (at 0 0) (size 1.0 1.0) (drill .4) (layers "*.Cu" "*.Mask"))"#,1)
+        } else {
+            original.clone()
+        };
+        let board = dir.asset(&format!("fit-tip-{index}.kicad_pcb"), &text);
+        let engine = Engine::new(dir.0.join(format!("tip-{index}.etch")), None);
+        let mut request = asset(0, "kicad_pcb", &board, false);
+        request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+        engine.call("import", request).unwrap();
+        let inspected = report::read(
+            engine
+                .call("inspect", json!({"view":"mechanical"}))
+                .unwrap(),
+        );
+        assert_eq!(inspected["issues"][0]["reference"], "A");
+        assert_eq!(
+            inspected["issues"][0]["code"],
+            if plated {
+                "substrate_lead"
+            } else {
+                "substrate_intrusion"
+            }
+        );
+    }
+}

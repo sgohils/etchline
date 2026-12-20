@@ -284,6 +284,98 @@ fn body_issues(assembly: &Assembly, candidates: &[(&str, &str)]) -> Result<Vec<V
     Ok(issues)
 }
 
+fn clip_polygon(contour: &[[f64; 3]], axis: usize, limit: f64, keep_above: bool) -> Vec<[f64; 3]> {
+    let distance = |p: [f64; 3]| {
+        let offset = p[axis] - limit;
+        if keep_above { offset } else { -offset }
+    };
+    let mut clipped = Vec::new();
+    for (&a, &b) in contour.iter().zip(contour.iter().cycle().skip(1)) {
+        let first = distance(a);
+        let second = distance(b);
+        if first >= 0.0 {
+            clipped.push(a);
+        }
+        if (first < 0.0) != (second < 0.0) {
+            let fraction = first / (first - second);
+            clipped.push(std::array::from_fn(|axis| {
+                a[axis] + fraction * (b[axis] - a[axis])
+            }));
+        }
+    }
+    clipped
+}
+
+fn substrate_issues(board: &Board, assembly: &Assembly) -> Vec<Value> {
+    let half = f64::from(board.thickness_um()) * 0.5;
+    let Some(outline) = board.outline else {
+        return Vec::new();
+    };
+    let mut bores = BTreeMap::<_, Vec<_>>::new();
+    let items = crate::geometry::items(board);
+    for item in &items {
+        if let Some((reference, _)) = item.id.split_once('.')
+            && let Some(bore) = item.bore()
+        {
+            bores.entry(reference).or_default().push(bore);
+        }
+    }
+    let contains = |point: [i32; 2]| {
+        board.profile.as_ref().map_or_else(
+            || (0..2).all(|axis| (outline.min[axis]..=outline.max[axis]).contains(&point[axis])),
+            |profile| profile.contains(point),
+        )
+    };
+    let mut issues = Vec::new();
+    for (reference, body) in &assembly.triangles {
+        let mut housing = false;
+        let mut lead = false;
+        for triangle in body {
+            if triangle.bounds.min_um[2] >= half || triangle.bounds.max_um[2] <= -half {
+                continue;
+            }
+            let slab = clip_polygon(
+                &clip_polygon(&triangle.points, 2, -half, true),
+                2,
+                half,
+                false,
+            );
+            if slab.len() < 3 {
+                continue;
+            }
+            let projected: Vec<_> = slab
+                .iter()
+                .map(|&[x, y, _]| [x.round() as i32, y.round() as i32])
+                .collect();
+            let center = std::array::from_fn(|axis| {
+                (slab.iter().map(|point| point[axis]).sum::<f64>() / slab.len() as f64).round()
+                    as i32
+            });
+            if !projected.iter().copied().any(contains) && !contains(center) {
+                continue;
+            }
+            if bores.get(reference.as_str()).is_some_and(|bores| {
+                bores
+                    .iter()
+                    .any(|bore| projected.iter().all(|&at| bore.signed_distance(at) <= 0.0))
+            }) {
+                lead = true;
+            } else {
+                housing = true;
+                break;
+            }
+        }
+        if housing {
+            issues.push(json!({"id":format!("substrate_intrusion/{reference}"),
+                "code":"substrate_intrusion","reference":reference,"classification":"body"}));
+        } else if lead {
+            issues.push(json!({"id":format!("substrate_lead/{reference}"),
+                "code":"substrate_lead","reference":reference,"classification":"plated_pad_bore"}));
+        }
+    }
+    issues
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
     let assembly = assembly(board, catalogs)?;
@@ -291,6 +383,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let candidates = body_candidates(components)?;
     let mut issues = height_issues(board, components);
     issues.extend(body_issues(&assembly, &candidates)?);
+    issues.extend(substrate_issues(board, &assembly));
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
