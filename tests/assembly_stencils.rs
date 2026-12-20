@@ -332,7 +332,9 @@ fn usb_uart_variants_match_across_zip_and_preview() {
     assert_eq!(without_stencil["placement.csv"], partial["placement.csv"]);
     mcp.tool("tx", json!({"action":"undo","revision":3}));
     let (after_undo, _) = mcp.tool("inspect", json!({"view":"assembly"}));
-    assert_eq!(after_undo, json!({"revision":4,"variants":{}}));
+    assert_eq!(after_undo["revision"], 4);
+    assert_eq!(after_undo["variants"], json!({}));
+    assert_eq!(after_undo["reconciliation"]["reconciled"], true);
     let engine = run.engine();
     let unknown = engine
         .call("export", json!({"format":"fab","variant":"partial"}))

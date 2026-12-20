@@ -600,6 +600,49 @@ pub(crate) fn polarity_svg(board: &Board, variant: Option<&Variant>) -> Result<S
     Ok(svg)
 }
 
+pub(crate) fn reconciliation(board: &Board, variant: Option<&Variant>) -> serde_json::Value {
+    use serde_json::json;
+    let mut bom = 0_usize;
+    let mut placement = 0_usize;
+    let mut insertion = 0_usize;
+    let mut omitted = BTreeMap::new();
+    let mut unplaced = Vec::new();
+    for (reference, component) in &board.components {
+        if !Variant::populated(variant, reference) {
+            omitted.insert(reference.as_str(), "do_not_populate");
+            continue;
+        }
+        match classification(board, component).0 {
+            Some(Assembly::Smd) => {
+                bom += 1;
+                placement += 1;
+            }
+            Some(Assembly::ThroughHole) => {
+                bom += 1;
+                insertion += 1;
+            }
+            Some(Assembly::BareLand) => {
+                omitted.insert(reference.as_str(), "bare_land");
+            }
+            Some(Assembly::WireTermination) => {
+                omitted.insert(reference.as_str(), "wire_termination");
+            }
+            None => {
+                omitted.insert(reference.as_str(), "unspecified_mounting");
+            }
+        }
+    }
+    for reference in board
+        .unplaced
+        .keys()
+        .filter(|reference| Variant::populated(variant, reference))
+    {
+        unplaced.push(reference);
+    }
+    json!({"purchasable_quantity":bom,"machine_placement_quantity":placement,"manual_insertion_quantity":insertion,
+        "reconciled":bom==placement+insertion,"omitted":omitted,"unplaced":unplaced})
+}
+
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
     for (index, field) in fields.iter().enumerate() {
         let field = field.as_ref();

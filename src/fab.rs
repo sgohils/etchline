@@ -284,6 +284,7 @@ impl Bundle {
             manifest["solder_mask"]["vias"] = vias;
         }
         if variant.is_some() || stencil.is_some() {
+            manifest["assembly"]["reconciliation"] = assembly::reconciliation(board, variant);
             manifest["assembly"]["variant"] = json!(options.variant);
             manifest["assembly"]["dnp_references"] = json!(
                 variant

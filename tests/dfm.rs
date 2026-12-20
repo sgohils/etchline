@@ -1680,3 +1680,24 @@ fn polarity_marks_the_rotated_bottom_pin_one_in_board_coordinates() {
     assert!(svg.contains("data-reference=\"R\" data-pin=\"1\" data-side=\"bottom\""));
     assert!(svg.contains(&format!("cx=\"{x:.3}\" cy=\"{:.3}\"", 18.0 - y)));
 }
+
+#[test]
+fn assembly_quantity_reconciles_manual_insertion_and_machine_placement() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"D","part":"LED-5MM","library_revision":1,"at":[10,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[15,6],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"full","populate":{}}
+    ]})).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"assembly","variant":"full"}))
+        .unwrap();
+    let numbers = &result["reconciliation"];
+    assert_eq!(numbers["purchasable_quantity"], 2);
+    assert_eq!(numbers["machine_placement_quantity"], 1);
+    assert_eq!(numbers["manual_insertion_quantity"], 1);
+    assert_eq!(numbers["omitted"]["P"], "wire_termination");
+    assert_eq!(numbers["reconciled"], true);
+}

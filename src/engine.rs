@@ -499,8 +499,12 @@ impl Engine {
                     sides,
                     rotations,
                 } = args(input)?;
-                if variant.is_some() && !matches!(view, Some(InspectView::Stencil)) {
-                    return Err("the variant selector requires stencil inspection".into());
+                if variant.is_some()
+                    && !matches!(view, Some(InspectView::Stencil | InspectView::Assembly))
+                {
+                    return Err(
+                        "the variant selector requires stencil or assembly inspection".into(),
+                    );
                 }
                 if let Some(topic) = topic {
                     if revision.is_some()
@@ -805,6 +809,10 @@ impl Engine {
                             if let Some(convention) = board.bottom_placement {
                                 report["bottom_convention"] = json!(convention);
                             }
+                            let selection =
+                                crate::fab::assembly::Variant::select(board, variant.as_deref())?;
+                            report["reconciliation"] =
+                                crate::fab::assembly::reconciliation(board, selection);
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);
