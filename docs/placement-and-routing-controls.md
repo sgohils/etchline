@@ -130,6 +130,23 @@ An unresolved route returns a short summary and a report with each remaining con
 
 [Verification and eight-port sensor walkthrough](placement-controls-verification.md)
 
+## Terminal matching for coupled pair routing
+
+A coupled route requires two explicit terminal matches, one at the start and one at the goal. Each match names a positive pad and a negative pad. The order of the nets in the pair definition gives their polarity. Etchline resolves schematic net bindings before it checks pad membership. Each resolved net must have exactly two terminals, with one assigned to each end. Branches require a separate routing strategy.
+
+For a pair with nets `["USB_DP", "USB_DM"]`, suppose connector pads `J1.1` and `J2.3` belong to `USB_DP` and pads `J1.2` and `J2.4` belong to `USB_DM`.
+
+| End | Positive pad | Negative pad |
+| --- | --- | --- |
+| Start | `J1.1` | `J1.2` |
+| Goal | `J2.3` | `J2.4` |
+
+Exchanging the two pads in the goal match is a polarity error, even if a mirrored footprint makes that assignment look shorter. If four pads lie at the corners of a square with the positive pads on one side and the negative pads on the other, several candidate pairings are possible. The caller still supplies both matches. Pad proximity, connector reference and pin numbering do not establish a match.
+
+The maximum breakout defaults to **0.5 mm**. It limits the uncoupled centerline length of each leg between its selected pad contact and the coupled corridor at each end. The limit is independent of the trace-to-trace gap. A caller can set a different breakout limit for a pair.
+
+This contract applies to opt-in coupled routing. The existing sequential `route pair ID` command remains available for pair definitions without terminal matches.
+
 ## Repair a blocked track corner
 
 Run this example from an empty directory. Save the following edits as `corner.json`. Edit and selection coordinates are in millimeters.
