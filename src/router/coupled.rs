@@ -1,6 +1,6 @@
-use super::{items, pad_access};
+use super::{Budget, Space, ViaTransitions, items, pad_access};
 use crate::geometry::CopperLayer;
-use crate::model::{Board, Point, Result};
+use crate::model::{Board, LIMIT, Point, Result};
 use crate::pairs::{DifferentialPair, PairEnd};
 use std::collections::BTreeMap;
 
@@ -59,6 +59,102 @@ pub fn pair_center_clearance_um(board: &Board, pair: &DifferentialPair) -> f64 {
         .copper_clearance(Some(&pair.nets[0]), Some(&pair.nets[1]))
         .max(f64::from(pair.spacing_um));
     (positive + negative) / 2.0 + edge_gap
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairMoveBlock {
+    InvalidGeometry,
+    InsufficientGap,
+    ObstructedLeg(usize),
+}
+
+struct CoupledSpace<'a> {
+    legs: [Space<'a>; 2],
+    min_clearance_um: f64,
+}
+
+impl<'a> CoupledSpace<'a> {
+    fn new(
+        board: &'a Board,
+        pair: &DifferentialPair,
+        budgets: &'a [Budget; 2],
+        transitions: &'a ViaTransitions,
+    ) -> Result<Self> {
+        let outline = board.outline.ok_or("coupled routing requires an outline")?;
+        let mut legs = std::array::from_fn(|leg| {
+            Space::for_net(
+                board,
+                outline,
+                &pair.nets[leg],
+                items(board),
+                transitions,
+                &budgets[leg],
+                false,
+            )
+        });
+        for (space, width) in legs.iter_mut().zip(pair_widths(board, pair)) {
+            space.trace_width = width;
+            space.index_items();
+        }
+        Ok(Self {
+            legs,
+            min_clearance_um: pair_center_clearance_um(board, pair),
+        })
+    }
+
+    fn legal_straight(
+        &self,
+        layer: CopperLayer,
+        start: [Point; 2],
+        end: [Point; 2],
+    ) -> std::result::Result<(), PairMoveBlock> {
+        let delta =
+            |leg: usize| std::array::from_fn::<_, 2, _>(|axis| end[leg][axis] - start[leg][axis]);
+        let [dx, dy] = delta(0);
+        if delta(0) != delta(1)
+            || (dx == 0 && dy == 0)
+            || (dx != 0 && dy != 0 && dx.abs() != dy.abs())
+        {
+            return Err(PairMoveBlock::InvalidGeometry);
+        }
+        if crate::geometry::segment_distance(start[0], end[0], start[1], end[1])
+            < self.min_clearance_um - 1e-7
+        {
+            return Err(PairMoveBlock::InsufficientGap);
+        }
+        for (leg, space) in self.legs.iter().enumerate() {
+            if !space.trace(start[leg], end[leg], layer) {
+                return Err(PairMoveBlock::ObstructedLeg(leg));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn check_pair_straight(
+    board: &Board,
+    pair: &DifferentialPair,
+    layer: CopperLayer,
+    start: [Point; 2],
+    end: [Point; 2],
+) -> Result<std::result::Result<(), PairMoveBlock>> {
+    if matches!(layer, CopperLayer::Inner(index) if index >= board.inner_copper_layers.len()) {
+        return Err("undeclared copper layer for coupled routing".into());
+    }
+    if start
+        .into_iter()
+        .chain(end)
+        .flatten()
+        .any(|coordinate| !(-LIMIT..=LIMIT).contains(&coordinate))
+    {
+        return Ok(Err(PairMoveBlock::InvalidGeometry));
+    }
+    let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    Ok(CoupledSpace::new(board, pair, &budgets, &transitions)?.legal_straight(layer, start, end))
 }
 
 pub fn pair_pad_accesses(
@@ -201,5 +297,28 @@ mod tests {
             pair_center_clearance_um(&board, &board.differential_pairs["BUS"]),
             650.5
         );
+    }
+
+    #[test]
+    fn straight_pair_move_checks_a_legal_first_leg_and_blocked_mate() {
+        let mut board = board();
+        let movement = |board: &Board, inner_y| {
+            check_pair_straight(
+                board,
+                &board.differential_pairs["BUS"],
+                CopperLayer::Top,
+                [[6000, 8000], [6000, inner_y]],
+                [[12000, 8000], [12000, inner_y]],
+            )
+            .unwrap()
+        };
+        assert_eq!(movement(&board, 9000), Ok(()));
+        assert_eq!(movement(&board, 8400), Err(PairMoveBlock::InsufficientGap));
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"mate","min":[8,8.9],"max":[10,9.1]
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        assert_eq!(movement(&board, 9000), Err(PairMoveBlock::ObstructedLeg(1)));
     }
 }

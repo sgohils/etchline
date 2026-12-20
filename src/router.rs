@@ -12,8 +12,8 @@ mod plan;
 mod trace;
 
 pub use coupled::{
-    PairPadAccess, RankedPairAccess, pair_center_clearance_um, pair_pad_accesses,
-    rank_pair_accesses,
+    PairMoveBlock, PairPadAccess, RankedPairAccess, check_pair_straight, pair_center_clearance_um,
+    pair_pad_accesses, rank_pair_accesses,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
@@ -417,7 +417,46 @@ fn tile_layers(scope: LayerSet, inner_count: usize) -> impl Iterator<Item = Copp
     (first..=last).map(move |index| CopperLayer::at(index, inner_count + 2))
 }
 
-impl Space<'_> {
+impl<'a> Space<'a> {
+    fn for_net(
+        board: &'a Board,
+        outline: Rect,
+        net: &str,
+        copper: Vec<Item<'a>>,
+        transitions: &'a ViaTransitions,
+        budget: &'a Budget,
+        dense: bool,
+    ) -> Self {
+        let rules = board.net_rules(net);
+        Self {
+            outline,
+            profile: board.profile.as_ref(),
+            keepouts: KeepoutIndex::new(&board.keepouts),
+            holes: &board.holes,
+            locked_copper: &board.locked_copper,
+            items: copper
+                .into_iter()
+                .map(|item| {
+                    let clearance = board.copper_clearance(Some(net), item.net);
+                    (item, clearance)
+                })
+                .collect(),
+            net_identity: board
+                .resolved_net_names()
+                .get(net)
+                .cloned()
+                .unwrap_or_else(|| net.to_owned()),
+            trace_width: rules.trace_width,
+            rule_clearance: rules.clearance,
+            inner_count: board.inner_copper_layers.len(),
+            inner_layers: &board.inner_copper_layers,
+            via: board.routing_via(net),
+            transitions,
+            budget,
+            dense,
+        }
+    }
+
     fn index_items(&self) {
         self.budget
             .obstacle_index
@@ -1182,29 +1221,7 @@ fn route_net(
                 }
             }
         }
-        let space = Space {
-            outline,
-            profile: board.profile.as_ref(),
-            keepouts: KeepoutIndex::new(&board.keepouts),
-            holes: &board.holes,
-            locked_copper: &board.locked_copper,
-            items: copper
-                .into_iter()
-                .map(|item| {
-                    let clearance = board.copper_clearance(Some(net), item.net);
-                    (item, clearance)
-                })
-                .collect(),
-            net_identity: identity.clone().unwrap_or_else(|| net.to_owned()),
-            trace_width,
-            rule_clearance: board.net_rules(net).clearance,
-            inner_count,
-            inner_layers: &board.inner_copper_layers,
-            via: board.routing_via(net),
-            transitions: &transitions,
-            budget,
-            dense,
-        };
+        let space = Space::for_net(board, outline, net, copper, &transitions, budget, dense);
         space.index_items();
         let mut path = None;
         let mut reason = "no_path";
