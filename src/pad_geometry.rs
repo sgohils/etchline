@@ -460,7 +460,7 @@ pub fn resolve_pad_layer(
     })
 }
 
-fn plated_bore(pad: &crate::model::Pad) -> Option<Copper> {
+pub(crate) fn plated_bore(pad: &crate::model::Pad) -> Option<Copper> {
     pad.slot.map(Slot::bore).or_else(|| {
         pad.drill.map(|width| {
             let offset = pad.drill_offset.unwrap_or_default();

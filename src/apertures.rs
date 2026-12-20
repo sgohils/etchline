@@ -221,6 +221,7 @@ pub(crate) fn set(board: &mut Board, id: &str, input: Input) -> Result<()> {
     let effective = settings.over(pad.aperture_defaults);
     validate_land_settings(pad.shape.as_ref(), effective, id)?;
     effective.validate_mask(pad.diameter, id)?;
+    validate_override_apertures(pad, effective, id)?;
     if settings
         .paste_margin_ratio_ppm
         .is_some_and(|ratio| !(-500_000..=1_000_000).contains(&ratio))
@@ -255,6 +256,36 @@ pub(crate) fn validate_land_settings(
     Ok(())
 }
 
+pub(crate) fn validate_override_apertures(pad: &Pad, settings: Settings, id: &str) -> Result<()> {
+    use crate::pad_geometry::LayerLandOverride;
+    for (layer, entry) in &pad.layer_overrides {
+        if matches!(layer.as_str(), "top" | "bottom")
+            && let LayerLandOverride::Replace { geometry } = entry
+        {
+            let id = format!("{id} on {layer}");
+            validate_land_settings(geometry.shape.as_ref(), settings, &id)?;
+            settings.validate_mask(geometry.diameter, &id)?;
+        }
+    }
+    Ok(())
+}
+
+fn face_pad(pad: &Pad, side: Side) -> std::borrow::Cow<'_, Pad> {
+    let key = if side == Side::Top { "top" } else { "bottom" };
+    if let Some(crate::pad_geometry::LayerLandOverride::Replace { geometry }) =
+        pad.layer_overrides.get(key)
+    {
+        let mut face = pad.clone();
+        face.a = geometry.a;
+        face.b = geometry.b;
+        face.diameter = geometry.diameter;
+        face.shape = geometry.shape.clone();
+        std::borrow::Cow::Owned(face)
+    } else {
+        std::borrow::Cow::Borrowed(pad)
+    }
+}
+
 fn effective(pad: &Pad) -> Settings {
     pad.aperture_overrides.over(pad.aperture_defaults)
 }
@@ -265,7 +296,7 @@ pub(crate) struct Opening {
     pub bore: Option<Copper>,
 }
 
-fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
+fn opening(id: String, pad: &Pad, side: Side, width: i32, bore: Option<Copper>) -> Opening {
     let land = pad.shape.as_ref().map(|shape| {
         let expansion = (width - pad.diameter) / 2;
         if shape.trapezoid_delta.is_some() || shape.polygon.is_some() {
@@ -280,19 +311,7 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32) -> Opening {
     });
     Opening {
         id,
-        bore: pad.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
-            pad.drill.map(|width| Copper {
-                land: None,
-                a: pad
-                    .drill_offset
-                    .map_or(pad.a, |offset| [pad.a[0] + offset[0], pad.a[1] + offset[1]]),
-                b: pad
-                    .drill_offset
-                    .map_or(pad.a, |offset| [pad.a[0] + offset[0], pad.a[1] + offset[1]]),
-                radius: f64::from(width) / 2.0,
-                layers: crate::geometry::LayerSet::All,
-            })
-        }),
+        bore,
         shape: Copper {
             land,
             a: pad.a,
@@ -424,8 +443,15 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
                     if settings.mask_enabled == Some(false) {
                         return None;
                     }
-                    let width = adjusted(pad.diameter, settings.mask_expansion)?;
-                    Some(opening(format!("{reference}.{pin}"), pad, side, width))
+                    let face = face_pad(pad, side);
+                    let width = adjusted(face.diameter, settings.mask_expansion)?;
+                    Some(opening(
+                        format!("{reference}.{pin}"),
+                        &face,
+                        side,
+                        width,
+                        crate::pad_geometry::plated_bore(pad),
+                    ))
                 })
         })
         .chain(board.holes.iter().map(|(id, hole)| Opening {
@@ -537,19 +563,20 @@ impl Stencil {
                         "unsupported solder-paste aperture for pad {id}; disable paste explicitly"
                     ));
                 } else {
-                    let aperture = if pad.shape.as_ref().is_some_and(|shape| {
+                    let face = face_pad(pad, pad.side);
+                    let aperture = if face.shape.as_ref().is_some_and(|shape| {
                         shape.trapezoid_delta.is_some() || shape.polygon.is_some()
                     }) {
                         adjusted_ratio(
-                            pad.diameter,
+                            face.diameter,
                             settings.paste_expansion,
                             settings.paste_margin_ratio_ppm,
                         )
-                        .map(|width| opening(id.clone(), pad, pad.side, width))
+                        .map(|width| opening(id.clone(), &face, pad.side, width, None))
                     } else {
-                        scale_pad(pad, settings.paste_margin_ratio_ppm).and_then(|scaled| {
+                        scale_pad(&face, settings.paste_margin_ratio_ppm).and_then(|scaled| {
                             adjusted(scaled.diameter, settings.paste_expansion)
-                                .map(|width| opening(id.clone(), &scaled, pad.side, width))
+                                .map(|width| opening(id.clone(), &scaled, pad.side, width, None))
                         })
                     };
                     if let Some(aperture) = aperture {
@@ -648,4 +675,77 @@ mod tests {
         assert!(inset.signed_distance([0, 0], [500, 500]) > 0.0);
         assert!(offset_land(&land, -2100).is_err());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn outer_pad_overrides_resolve_mask_and_paste_without_moving_the_bore() {
+    use crate::pad_geometry::{LayerLand, LayerLandOverride};
+    let mut board = Board::default();
+    for edit in [
+        serde_json::json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}),
+        serde_json::json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[20,10],"rotation":0,"side":"bottom"}),
+    ] {
+        crate::model::edit(
+            &mut board,
+            serde_json::from_value(edit).unwrap(),
+            crate::parts::get,
+        )
+        .unwrap();
+    }
+    let pad = board
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap();
+    let center = pad.a;
+    let original = pad.diameter;
+    let shifted = [center[0] + 100, center[1]];
+    pad.layer_overrides.insert(
+        "bottom".into(),
+        LayerLandOverride::Replace {
+            geometry: LayerLand {
+                a: shifted,
+                b: shifted,
+                diameter: original + 400,
+                shape: None,
+            },
+        },
+    );
+    let smd = board
+        .components
+        .get_mut("R1")
+        .unwrap()
+        .pads
+        .get_mut("1")
+        .unwrap();
+    let landing = smd.a;
+    smd.layer_overrides.insert(
+        "bottom".into(),
+        LayerLandOverride::Replace {
+            geometry: LayerLand {
+                a: landing,
+                b: landing,
+                diameter: 1300,
+                shape: None,
+            },
+        },
+    );
+    let top = mask(&board, Side::Top).find(|o| o.id == "J1.POS").unwrap();
+    let bottom = mask(&board, Side::Bottom)
+        .find(|o| o.id == "J1.POS")
+        .unwrap();
+    assert_eq!(top.shape.a, center);
+    assert_eq!(bottom.shape.a, shifted);
+    assert_eq!(bottom.shape.radius - top.shape.radius, 200.0);
+    assert_eq!(top.bore.unwrap().a, center);
+    assert_eq!(bottom.bore.unwrap().a, center);
+    let stencil = Stencil::build(&board, None).unwrap();
+    let paste = stencil.layers[&Side::Bottom]
+        .iter()
+        .find(|o| o.id == "R1.1")
+        .unwrap();
+    assert_eq!(paste.shape.radius, 650.0);
 }
