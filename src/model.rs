@@ -1769,6 +1769,7 @@ pub(crate) fn edit_with_report(
                     .flat_map(|fp| fp.pads.values().map(|pad| &pad.layer_overrides)),
             )?;
             board.check_track_layers(&inner)?;
+            board.check_keepout_layers(&inner)?;
             board.check_via_spans(&inner)?;
             board.check_routing_via_spans(&inner)?;
             for pour in board.pour.iter().chain(board.pours.values()) {

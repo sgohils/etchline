@@ -1001,3 +1001,32 @@ fn component_keepouts_require_at_least_one_outer_layer() {
         .unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn stack_changes_preserve_named_keepouts_and_reject_layer_removal() {
+    let mut sample = board(
+        r#"[
+            {"op":"set_copper_layers","inner":["signal","plane","spare"]},
+            {"op":"keepout","id":"cross","min":[1,1],"max":[3,3],"layers":["top","signal"]}
+        ]"#,
+    );
+    let original = sample.keepouts["cross"].clone();
+    let change = |inner| {
+        serde_json::from_value::<Edit>(json!({
+            "op":"set_copper_layers", "inner":inner
+        }))
+        .unwrap()
+    };
+    edit(&mut sample, change(vec!["plane", "signal"]), parts::get).unwrap();
+    assert_eq!(sample.keepouts["cross"], original);
+
+    let before = sample.clone();
+    let error = edit(&mut sample, change(vec!["plane"]), parts::get).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("keepout/cross: unknown keepout copper layer signal"),
+        "{error}"
+    );
+    assert_eq!(sample, before);
+}
