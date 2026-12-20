@@ -8,9 +8,10 @@ pub(crate) use templates::{
     project_templates,
 };
 pub use templates::{
-    DefineSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, SetSheetTemplateBindings,
-    SetSheetTemplateChildren, SetSheetTemplateNetClasses, SetSheetTemplateNets,
-    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    DefineSheetTemplate, DetachSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate,
+    SetSheetTemplateBindings, SetSheetTemplateChildren, SetSheetTemplateNetClasses,
+    SetSheetTemplateNets, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
+    TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};

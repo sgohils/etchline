@@ -2408,3 +2408,50 @@ fn template_edit_preview_reports_affected_parts_and_stale_projected_routes() {
     })
     .unwrap();
 }
+
+#[test]
+fn detached_template_sheet_keeps_board_references_and_routed_connectivity() {
+    let run = Run::new("detach-template", false);
+    let project = run.root.join("detached.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"}
+        ]),
+    );
+    engine
+        .call("apply", json!({"revision":2,"route":"route sheet-net-1"}))
+        .unwrap();
+    apply(
+        &engine,
+        3,
+        json!([{"op":"detach_sheet_template","path":"root/U"}]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let previous = project.board(3)?;
+        let current = project.board(4)?;
+        assert_eq!(current.components, previous.components);
+        assert_eq!(current.nets, previous.nets);
+        assert_eq!(current.tracks, previous.tracks);
+        assert!(current.schematic.expanded_template_symbols()?.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    let detached = report(
+        &engine
+            .call("inspect", json!({"view":"schematic","sheet":"U"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        detached["sheets"]["symbol_ownership"],
+        json!({"J1":"U","J2":"U"})
+    );
+    let ratsnest = engine
+        .call("inspect", json!({"view":"ratsnest","net":"sheet-net-1"}))
+        .unwrap();
+    assert_eq!(ratsnest["connections"], 0);
+}

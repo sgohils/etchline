@@ -1248,3 +1248,117 @@ pub(crate) fn preview_template_changes(
     }
     Ok(Some(json!({"affected_parts":parts,"stale_routes":stale})))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetachSheetTemplate {
+    path: QualifiedSheetPath,
+}
+
+impl DetachSheetTemplate {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if !board.schematic.template_instances.contains_key(&self.path) {
+            let path = String::from(self.path);
+            return Err(format!("no standalone template declaration at {path}").into());
+        }
+        let mut candidate = board.clone();
+        project_templates(&mut candidate)?;
+        let detached = candidate
+            .schematic
+            .expand_template_instances()?
+            .into_iter()
+            .filter(|(path, _)| path.0.starts_with(&self.path.0))
+            .map(|(path, id)| (path, candidate.schematic.templates[id].name.clone()))
+            .collect::<Vec<_>>();
+        let instance_paths = detached
+            .iter()
+            .map(|(path, _)| String::from(path.clone()))
+            .collect::<BTreeSet<_>>();
+        let owned = candidate
+            .schematic
+            .expanded_template_symbols()?
+            .into_iter()
+            .filter(|symbol| instance_paths.contains(&symbol.path))
+            .map(|symbol| {
+                let key = format!("{}/{}", symbol.path, symbol.local_ref);
+                let reference = candidate
+                    .schematic
+                    .template_references
+                    .get(&key)
+                    .expect("projected symbol reference")
+                    .clone();
+                (symbol.path, key, reference)
+            })
+            .collect::<Vec<_>>();
+        candidate.schematic.template_instances.remove(&self.path);
+
+        let mut names = BTreeMap::<QualifiedSheetPath, String>::new();
+        for (path, title) in detached {
+            let leaf = path.0.last().expect("nonempty path");
+            let available = |id: &str| {
+                id != "root"
+                    && !candidate.schematic.sheets.contains_key(id)
+                    && !candidate
+                        .schematic
+                        .sheets
+                        .values()
+                        .any(|name| name.eq_ignore_ascii_case(id))
+                    && !candidate
+                        .schematic
+                        .template_instances
+                        .keys()
+                        .any(|other| other.0[0] == id)
+            };
+            let id = if available(leaf) {
+                leaf.clone()
+            } else {
+                (1..)
+                    .map(|index| format!("detached-{index}"))
+                    .find(|id| available(id))
+                    .expect("finite sheet names")
+            };
+            let title = if title.eq_ignore_ascii_case("root")
+                || candidate
+                    .schematic
+                    .sheets
+                    .values()
+                    .any(|name| name.eq_ignore_ascii_case(&title))
+            {
+                id.clone()
+            } else {
+                title
+            };
+            super::add_sheet(&mut candidate, id.clone(), title)?;
+            if path.0.len() > self.path.0.len() {
+                let parent = QualifiedSheetPath(path.0[..path.0.len() - 1].to_vec());
+                super::set_sheet_parent(&mut candidate, &id, &names[&parent])?;
+            }
+            names.insert(path, id);
+        }
+        let mut released = BTreeSet::new();
+        for (path, key, reference) in owned {
+            let path = QualifiedSheetPath::try_from(path)?;
+            super::assign_symbol_sheet(&mut candidate, &reference, &names[&path])?;
+            candidate.schematic.template_references.remove(&key);
+            released.insert(reference);
+        }
+        let state = candidate
+            .schematic
+            .template_projection
+            .as_mut()
+            .expect("projected state");
+        state
+            .references
+            .retain(|reference| !released.contains(reference));
+        for net in state.nets.values_mut() {
+            net.pads.retain(|endpoint| {
+                endpoint
+                    .split_once('.')
+                    .is_none_or(|(reference, _)| !released.contains(reference))
+            });
+        }
+        state.nets.retain(|_, net| !net.pads.is_empty());
+        *board = candidate;
+        Ok(())
+    }
+}
