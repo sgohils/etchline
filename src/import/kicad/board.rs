@@ -1331,6 +1331,16 @@ fn component(
     let settings = Options {
         id: Some(part.clone()),
         pin_map: aliases,
+        source: models.enabled().then(|| {
+            let filename = path
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .unwrap_or("board");
+            format!(
+                "KiCad {} ({filename})",
+                atom(nodes, 1).unwrap_or("footprint")
+            )
+        }),
         ..Options::default()
     };
     let parsed = parse_footprint(

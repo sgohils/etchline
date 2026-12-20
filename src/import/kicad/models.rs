@@ -65,8 +65,12 @@ impl ModelRoots {
 }
 
 impl ModelRoots {
+    pub(super) fn enabled(&self) -> bool {
+        !self.directories.is_empty()
+    }
+
     pub(super) fn probe(&self, source: &str) -> Option<Result<crate::library::Model>> {
-        if self.directories.is_empty() {
+        if !self.enabled() {
             return None;
         }
         if remote(source) {

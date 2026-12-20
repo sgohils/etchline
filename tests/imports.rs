@@ -4237,3 +4237,31 @@ fn native_model_board_import_commits_identical_projects_over_cli_and_mcp() {
     mcp.close();
     assert_eq!(fs::read(cli_path).unwrap(), fs::read(mcp_path).unwrap());
 }
+
+#[test]
+fn imported_projects_with_embedded_assets_move_without_original_directories() {
+    let source = Workspace::new();
+    let mesh = include_str!("../fixtures/library/uart-wire-model.json");
+    source.asset("portable.json", mesh);
+    let fixture = board_with_models(&source, &["portable.json"]);
+    let engine = Engine::new(source.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":source.0}]});
+    engine.call("import", request).unwrap();
+    let bytes = fs::read(source.project()).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains(source.0.to_str().unwrap()));
+    let destination = Workspace::new();
+    fs::write(destination.project(), bytes).unwrap();
+    drop(engine);
+    drop(source);
+    let reopened = Engine::new(destination.project(), None);
+    assert_eq!(
+        reopened.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        1
+    );
+    let json: Value = serde_json::from_slice(&fs::read(destination.project()).unwrap()).unwrap();
+    let assets = json["revisions"][1]["board"]["imported_models"]["assets"]
+        .as_object()
+        .unwrap();
+    assert_eq!(assets.values().next().unwrap(), mesh);
+}
