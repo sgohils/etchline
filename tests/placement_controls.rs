@@ -2233,3 +2233,92 @@ fn pair_overlay_marks_the_tuned_interval_in_the_copper_view() {
     );
     session.close();
 }
+
+#[test]
+fn a_tuned_coupled_route_preserves_planar_lengths_through_fabrication_and_kicad() {
+    let demo = Demo::new("tuned-pair-fabrication", None);
+    let mut session = demo.connect();
+    let mut edits = coupled_terminal_board();
+    let batch = edits.as_array_mut().unwrap();
+    batch.insert(2,json!({
+        "op":"footprint","id":"SKEW","revision":1,"description":"Offset pair terminal","source":"test",
+        "pads":{"P":{"at":[0,0],"diameter":0.6},"N":{"at":[0.7,1],"diameter":0.6}}
+    }));
+    batch
+        .iter_mut()
+        .find(|edit| edit["op"] == "place" && edit["id"] == "J2")
+        .unwrap()["part"] = json!("SKEW");
+    apply(&mut session, 0, edits);
+    assert_eq!(
+        session
+            .tool(
+                "apply",
+                json!({
+                    "revision":1,"route":"route pair BUS --coupled"
+                })
+            )
+            .0["revision"],
+        2
+    );
+    let preview = session
+        .tool(
+            "inspect",
+            json!({
+                "view":"pair_tuning","pair_tuning":{"pair":"BUS","max_added_mm":0.4}
+            }),
+        )
+        .0;
+    let preview = if preview.get("report").is_some() {
+        report::read(preview)
+    } else {
+        preview
+    };
+    assert!(preview["baseline_skew_um"].as_u64().unwrap() > 0);
+    assert_eq!(preview["alternatives"][0]["residual_skew_um"], 0);
+    apply(&mut session, 2, json!([preview["alternatives"][0]["edit"]]));
+
+    let fab = session.tool("export", json!({"format":"fab"})).0;
+    assert_eq!(fab["check_status"], "pass", "{fab}");
+    let file = std::fs::File::open(fab["zip"].as_str().unwrap()).unwrap();
+    let mut bundle = zip::ZipArchive::new(file).unwrap();
+    assert!(bundle.by_name("copper-top.gbr").unwrap().size() > 0);
+    let pcb = session.tool("export", json!({"format":"kicad_pcb"})).0;
+    let imported = Demo::new("tuned-pair-reimport", None);
+    let mut reader = imported.connect();
+    let reply = reader
+        .tool(
+            "import",
+            json!({
+                "revision":0,"format":"kicad_pcb","path":pcb["kicad_pcb"]
+            }),
+        )
+        .0;
+    assert_eq!(reply["revision"], 1, "{reply}");
+    let lengths = |board: &Board| {
+        ["DP", "DM"].map(|net| {
+            board
+                .tracks
+                .values()
+                .filter(|track| track.net == net)
+                .map(|track| {
+                    let [x, y] =
+                        std::array::from_fn(|axis| f64::from(track.a[axis] - track.b[axis]));
+                    x.hypot(y)
+                })
+                .sum::<f64>()
+        })
+    };
+    let source = demo.read();
+    let reference = lengths(source.board(3).unwrap());
+    let untuned = lengths(source.board(2).unwrap());
+    assert!((reference[0] - reference[1]).abs() < (untuned[0] - untuned[1]).abs());
+    let reloaded = imported.read();
+    for (expected, actual) in reference
+        .into_iter()
+        .zip(lengths(reloaded.board(1).unwrap()))
+    {
+        assert!((actual - expected).abs() <= 1.0, "{actual} vs {expected}");
+    }
+    reader.close();
+    session.close();
+}
