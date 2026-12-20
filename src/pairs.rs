@@ -1,3 +1,7 @@
+mod terminals;
+
+pub use terminals::{PairEnd, PairTerminals};
+
 use crate::model::{Board, LIMIT, Result, id, size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
