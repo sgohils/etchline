@@ -1290,3 +1290,51 @@ fn previews_hide_keepouts_outside_the_selected_copper_layer() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn named_layers_raise_the_project_format_only_for_affected_history() {
+    let dir = temporary("layer-format");
+    let path = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(path.clone(), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"keepout","id":"class-only","min":[1,1],"max":[2,2],"restrictions":{"pads":false}}
+    ]})).unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"keepout","id":"scoped","min":[4,4],"max":[6,6],"layers":["top"]}
+            ]}),
+        )
+        .unwrap();
+    let report = engine.call("tx", json!({"action":"format"})).unwrap();
+    assert_eq!(report["minimum_format"], 13);
+    assert_eq!(
+        report["features"],
+        json!([
+            {"format":8,"feature":"scoped_keepouts","first_revision":1},
+            {"format":13,"feature":"layer_scoped_keepouts","first_revision":2}
+        ])
+    );
+    etchline::project::with_project(&path, false, |project| {
+        for (revision, format) in [(0, 1), (1, 8), (2, 13)] {
+            assert_eq!(
+                serde_json::to_value(project.selected(revision)?).unwrap()["format"],
+                format
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let mut json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    json["format"] = json!(12);
+    fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
+    let error = etchline::project::with_project(&path, false, |_| Ok(())).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("named keepout layer sets require Etchline project format 13")
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

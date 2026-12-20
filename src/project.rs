@@ -25,6 +25,7 @@ const PER_LAYER_PAD_FORMAT: u32 = 9;
 const FACE_MASK_FORMAT: u32 = 10;
 const FACE_PASTE_FORMAT: u32 = 11;
 const FACE_MASK_PRESENCE_FORMAT: u32 = 12;
+const LAYER_SCOPED_KEEPOUT_FORMAT: u32 = 13;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -58,7 +59,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 11] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 12] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -118,6 +119,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 11] {
             FACE_MASK_PRESENCE_FORMAT,
             "face_mask_presence",
             has_face_apertures(board, crate::apertures::Settings::has_face_mask_presence),
+        ),
+        (
+            LAYER_SCOPED_KEEPOUT_FORMAT,
+            "layer_scoped_keepouts",
+            board
+                .keepouts
+                .values()
+                .any(|keepout| keepout.layer_names().is_some()),
         ),
     ]
 }
@@ -426,6 +435,7 @@ impl Project {
                 | FACE_MASK_FORMAT
                 | FACE_PASTE_FORMAT
                 | FACE_MASK_PRESENCE_FORMAT
+                | LAYER_SCOPED_KEEPOUT_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -527,6 +537,17 @@ impl Project {
             return Err(
                 "face-specific mask layer presence requires Etchline project format 12".into(),
             );
+        }
+        if project.format < LAYER_SCOPED_KEEPOUT_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .keepouts
+                    .values()
+                    .any(|keepout| keepout.layer_names().is_some())
+            })
+        {
+            return Err("named keepout layer sets require Etchline project format 13".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
