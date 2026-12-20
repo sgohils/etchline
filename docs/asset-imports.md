@@ -67,3 +67,34 @@ Use `inspect PROJECT --help-topic board_profile` for native `apply` examples. Re
 
 - SVG supports rectangles with square corners, lines, polygons, polylines, and paths using M/L/H/V/A/Z and their relative forms. Root width and height must be explicit absolute lengths. Supported units are mm, cm, in, px or unitless CSS pixels at 96 dpi, pt, pc, and Q. Etchline applies the root `viewBox` mapping with `preserveAspectRatio`, then group and element affine transforms in SVG order. The viewport's upper-left is native zero. Profile coordinates outside the viewport, CSS geometry, clipping, nested viewports, and references to other elements are unsupported.
 - ASCII DXF supports LINE, ARC, closed LWPOLYLINE, and closed planar POLYLINE with VERTEX/SEQEND in the ENTITIES section. Set header `$INSUNITS` to 1 (in), 2 (ft), 4 (mm), 5 (cm), 6 (m), or 13 (µm). Etchline preserves the drawing's absolute coordinates while converting from Y-up to native Y-down. Wide polylines, off-plane entities, blocks and inserts, and nonstandard extrusion are unsupported.
+
+## Import local KiCad component models
+
+For board imports, configure named roots containing native Etchline mesh JSON files. Save these options in `model-roots.json`.
+
+```json
+{
+  "model_roots": [
+    {"alias":"PROJECT","path":"./models"},
+    {"alias":"KICAD9_3DMODEL_DIR","path":"./shared-models"}
+  ]
+}
+```
+
+Etchline resolves relative root directories from the current working directory. A bare model path such as `connector.json` uses the `PROJECT` root. A path such as `${KICAD9_3DMODEL_DIR}/resistors/0805.json` uses the named root. Etchline checks canonical containment and rejects parent components and remote references. A single asset may use up to 2 MiB. The import can use up to 128 source files and 16 MiB of unique validated mesh bytes.
+
+```sh
+etchline import receiver.etch 0 kicad-pcb receiver.kicad_pcb --options model-roots.json --preview
+etchline import receiver.etch 0 kicad-pcb receiver.kicad_pcb --options model-roots.json
+```
+
+For MCP, send the same options object with the model roots.
+
+```json
+{"revision":0,"format":"kicad_pcb","path":"receiver.kicad_pcb","preview":true,
+ "options":{"model_roots":[{"alias":"PROJECT","path":"./models"}]}}
+```
+
+Inspect `preview.component_models` for usable, missing, unsupported, or invalid assets. A usable entry includes the mesh digest and transform. STEP and WRL entries report `unsupported`. With no configured roots, the importer reports model omissions and skips asset lookup. Preview preserves project bytes. Apply embeds usable assets and records other model entries as omissions.
+
+The project stores mesh bytes by SHA-256 and retains local attachment transforms on each imported component. Move the project file to another machine to recover those embedded assets. KiCad's `offset` values use millimeters. Its legacy model `at` field uses inches. Etchline persists local offsets in micrometers, Euler rotations in millidegrees, and axis scales in parts per million. [KiCad model parser](https://docs.kicad.org/doxygen/pcb__io__kicad__sexpr__parser_8cpp_source.html#l00956) · [KiCad model transform](https://docs.kicad.org/doxygen/3d__math_8cpp_source.html#l00034)
