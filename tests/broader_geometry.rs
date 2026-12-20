@@ -960,3 +960,34 @@ fn inspect_reports_asymmetric_conductor_surfaces_from_the_board_midplane() {
         ])
     );
 }
+
+#[test]
+fn physical_layers_require_atomic_replacement_when_order_changes() {
+    let mut board = etchline::model::Board::default();
+    let apply = |board: &mut etchline::model::Board, edit| {
+        etchline::model::edit(
+            board,
+            serde_json::from_value(edit).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    let mut replace = serde_json::json!({"op":"set_physical_stackup","inner":["return"],"thickness_mm":1.2,
+        "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"return","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+        "dielectrics":[{"upper":"top","lower":"return","thickness_mm":0.12},{"upper":"return","lower":"bottom","thickness_mm":0.992}]
+    });
+    apply(&mut board, replace.clone()).unwrap();
+    let previous = board.clone();
+    assert!(
+        apply(
+            &mut board,
+            serde_json::json!({"op":"set_copper_layers","inner":[]})
+        )
+        .is_err()
+    );
+    replace["thickness_mm"] = serde_json::json!(1.3);
+    assert!(apply(&mut board, replace.clone()).is_err());
+    assert_eq!(board, previous);
+    replace["dielectrics"][1]["thickness_mm"] = serde_json::json!(1.092);
+    apply(&mut board, replace).unwrap();
+    assert_eq!(board.thickness_um(), 1300);
+}

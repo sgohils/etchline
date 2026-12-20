@@ -259,6 +259,43 @@ impl Board {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Replacement {
+    inner: Vec<String>,
+    copper: Vec<CopperInput>,
+    dielectrics: Vec<DielectricInput>,
+    thickness_mm: Option<f64>,
+}
+
+impl Replacement {
+    pub(crate) fn put(
+        self,
+        board: &mut Board,
+        catalog: fn(&str, u32) -> Option<crate::model::Footprint>,
+    ) -> Result<()> {
+        use crate::model::{Edit, edit};
+        let mut candidate = board.clone();
+        candidate.physical_stackup = None;
+        edit(
+            &mut candidate,
+            Edit::SetCopperLayers { inner: self.inner },
+            catalog,
+        )?;
+        if let Some(thickness_mm) = self.thickness_mm {
+            edit(
+                &mut candidate,
+                Edit::SetBoardThickness { thickness_mm },
+                catalog,
+            )?;
+        }
+        set_copper(&mut candidate, self.copper)?;
+        set_dielectrics(&mut candidate, self.dielectrics)?;
+        *board = candidate;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

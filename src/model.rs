@@ -1211,6 +1211,7 @@ pub enum Edit {
     SetDielectrics {
         intervals: Vec<crate::stackup::DielectricInput>,
     },
+    SetPhysicalStackup(crate::stackup::Replacement),
     SetCopperThicknesses {
         layers: Vec<crate::stackup::CopperInput>,
     },
@@ -1922,7 +1923,11 @@ pub(crate) fn edit_with_report(
         }
         Edit::SetDielectrics { intervals } => crate::stackup::set_dielectrics(board, intervals)?,
         Edit::SetCopperThicknesses { layers } => crate::stackup::set_copper(board, layers)?,
+        Edit::SetPhysicalStackup(replacement) => replacement.put(board, catalog)?,
         Edit::SetCopperLayers { inner } => {
+            if board.physical_stackup.is_some() && inner != board.inner_copper_layers {
+                return Err("layer changes with a physical stackup require set_physical_stackup with replacement data".into());
+            }
             Board::validate_copper_layers(&inner)?;
             crate::pad_geometry::validate_inner_layer_replacement(
                 &inner,
