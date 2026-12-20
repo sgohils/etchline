@@ -1348,3 +1348,31 @@ fn stencil_window_grid_clips_each_pane_to_a_concave_land() {
         .unwrap();
     assert!(fab["zip"].as_str().is_some());
 }
+
+#[test]
+fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[4,4]}}}},
+        {"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let exclude = |x| {
+        json!({"revision":1,"edits":[{"op":"set_paste_exclusions","pad":"P.1","exclusions":[
+            {"offset_mm":[x,0],"diameter_mm":1.0}
+        ]}]})
+    };
+    assert!(engine.call("apply", exclude(1.7)).is_err());
+    engine.call("apply", exclude(0.0)).unwrap();
+    let result = engine.call("inspect", json!({"view":"stencil"})).unwrap();
+    let pad = &result["stencil"]["lands"]["P.1"];
+    assert_eq!(pad["contours_um"][0].as_array().unwrap().len(), 2);
+    assert!((15_210_000.0..15_230_000.0).contains(&pad["paste_area_um2"].as_f64().unwrap()));
+    assert!(
+        engine
+            .call("export", json!({"format":"fab","stencil":true}))
+            .is_ok()
+    );
+}

@@ -45,6 +45,7 @@ const PHYSICAL_STACKUP_FORMAT: u32 = 29;
 const STACKUP_REFERENCES_FORMAT: u32 = 30;
 const FABRICATION_RULES_FORMAT: u32 = 31;
 const STENCIL_GRID_FORMAT: u32 = 32;
+const PASTE_EXCLUSIONS_FORMAT: u32 = 33;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -78,7 +79,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 31] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 32] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -266,6 +267,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 31] {
             STENCIL_GRID_FORMAT,
             "stencil_grids",
             !board.stencil_grids.is_empty(),
+        ),
+        (
+            PASTE_EXCLUSIONS_FORMAT,
+            "paste_exclusions",
+            !board.paste_exclusions.is_empty(),
         ),
     ]
 }
@@ -593,6 +599,7 @@ impl Project {
                 | STACKUP_REFERENCES_FORMAT
                 | FABRICATION_RULES_FORMAT
                 | STENCIL_GRID_FORMAT
+                | PASTE_EXCLUSIONS_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -890,6 +897,14 @@ impl Project {
                 .any(|entry| !entry.board.stencil_grids.is_empty())
         {
             return Err("stencil grids require Etchline project format 32".into());
+        }
+        if project.format < PASTE_EXCLUSIONS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.paste_exclusions.is_empty())
+        {
+            return Err("paste exclusions require Etchline project format 33".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

@@ -816,6 +816,24 @@ impl Stencil {
                             );
                             aperture.window_regions = Some(grid.clip(&aperture.shape, rotation)?);
                         }
+                        if let Some(exclusions) = board.paste_exclusions.get(&aperture.id) {
+                            let voids =
+                                stencil_grid::exclusion_paths(component, &face, exclusions)?;
+                            let regions = aperture.paste_regions();
+                            let shapes = crate::pour::polygon::boolean(
+                                regions.iter().flatten(),
+                                &voids,
+                                i_overlay::core::overlay_rule::OverlayRule::Difference,
+                            );
+                            if shapes.is_empty() {
+                                return Err(format!(
+                                    "paste exclusions remove every aperture for {}",
+                                    aperture.id
+                                )
+                                .into());
+                            }
+                            aperture.window_regions = Some(shapes);
+                        }
                         layers.entry(pad.side).or_default().push(aperture);
                     } else {
                         errors.push(format!("invalid solder-paste aperture dimensions for pad {id}; adjust margin or disable paste explicitly"));

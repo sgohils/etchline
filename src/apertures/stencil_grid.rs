@@ -62,6 +62,9 @@ pub(crate) fn validate_board(board: &Board) -> Result<()> {
         board.pad(pad)?;
         grid.validate()?;
     }
+    for (id, exclusions) in &board.paste_exclusions {
+        validate_exclusions(board, id, exclusions)?;
+    }
     Ok(())
 }
 
@@ -118,6 +121,102 @@ impl Grid {
         }
         Ok(output)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Exclusion {
+    offset_um: [i32; 2],
+    diameter_um: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExclusionInput {
+    offset_mm: [f64; 2],
+    diameter_mm: f64,
+}
+
+pub(super) fn exclusion_paths(
+    component: &crate::model::Component,
+    pad: &crate::model::Pad,
+    exclusions: &[Exclusion],
+) -> Result<Vec<crate::pour::polygon::Path>> {
+    let transform = crate::model::ComponentTransform::from_mdeg(
+        pad.a,
+        component.pose_rotation_mdeg(),
+        component.side,
+    );
+    exclusions
+        .iter()
+        .map(|exclusion| {
+            if !(1..=crate::model::LIMIT).contains(&exclusion.diameter_um)
+                || exclusion
+                    .offset_um
+                    .iter()
+                    .any(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(value))
+            {
+                return Err("paste exclusion has invalid dimensions or offset".into());
+            }
+            let center = transform.checked_point(exclusion.offset_um)?;
+            Ok(crate::geometry::Copper {
+                land: None,
+                a: center,
+                b: center,
+                radius: f64::from(exclusion.diameter_um) / 2.0,
+                layers: crate::geometry::LayerSet::on_face(pad.side),
+            }
+            .polygon_path())
+        })
+        .collect()
+}
+
+fn validate_exclusions(board: &Board, id: &str, exclusions: &[Exclusion]) -> Result<()> {
+    use crate::pour::polygon::boolean;
+    use i_overlay::core::overlay_rule::OverlayRule::Difference;
+    let pad = board.pad(id)?;
+    let (reference, pin) = id.split_once('.').ok_or("expected COMPONENT.PAD")?;
+    let component = &board.components[reference];
+    let (mounting, _) = super::classification(board, component);
+    if !super::paste_candidate(mounting, pad, component.mechanical_pads.contains(pin))
+        || pad.side != component.side
+        || exclusions.is_empty()
+        || exclusions.len() > 32
+    {
+        return Err("paste exclusions require 1 to 32 circles on a stencil-eligible pad".into());
+    }
+    let face = super::face_pad(pad, pad.side);
+    let land = crate::geometry::pad_copper(&face).polygon_path();
+    for circle in exclusion_paths(component, &face, exclusions)? {
+        if !boolean([&circle], [&land], Difference).is_empty() {
+            return Err(format!("paste exclusion extends outside pad {id}").into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn set_exclusions(
+    board: &mut Board,
+    id: String,
+    input: Vec<ExclusionInput>,
+) -> Result<()> {
+    if input.is_empty() {
+        board.pad(&id)?;
+        board.paste_exclusions.remove(&id);
+        return Ok(());
+    }
+    let next = input
+        .into_iter()
+        .map(|circle| {
+            Ok(Exclusion {
+                offset_um: crate::model::point(circle.offset_mm)?,
+                diameter_um: crate::model::size(circle.diameter_mm)?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    validate_exclusions(board, &id, &next)?;
+    board.paste_exclusions.insert(id, next);
+    Ok(())
 }
 
 #[cfg(test)]
