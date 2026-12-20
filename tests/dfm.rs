@@ -922,3 +922,30 @@ fn enlarged_pad_opening_can_expose_adjacent_foreign_copper_without_a_short() {
         ])
     );
 }
+
+#[test]
+fn tenting_eligibility_applies_only_to_the_faces_that_are_tented() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"N","pads":["R.1"]}),
+        json!({"op":"via","id":"V","net":"N","at":[8,7],"diameter":0.8,"drill":0.4}),
+        json!({"op":"via_tenting","id":"V","tenting":{"top":false,"bottom":true}}),
+        json!({"op":"dfm_rules","rules":{"maximum_tented_via_drill_mm":0.35}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(
+        report["via_tenting_eligibility"]["issues"],
+        json!([
+            {"via":"V","side":"bottom","drill_um":400}
+        ])
+    );
+}

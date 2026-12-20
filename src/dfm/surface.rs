@@ -155,3 +155,23 @@ pub(super) fn foreign_mask_copper(
     }
     json!({"issue_count":issues.len(),"issues":issues})
 }
+
+pub(super) fn tenting_eligibility(board: &Board, maximum: i32) -> serde_json::Value {
+    use serde_json::json;
+    let issues: Vec<_> = board
+        .vias
+        .iter()
+        .filter(|(_, via)| via.drill > maximum)
+        .flat_map(|(id, via)| {
+            faces()
+                .into_iter()
+                .map(|(side, _)| side)
+                .filter(|&side| {
+                    via.reaches(side) && crate::apertures::via_tented_on(board, via, side)
+                })
+                .map(|side| json!({"via":id,"side":side,"drill_um":via.drill}))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    json!({"maximum_drill_um":maximum,"issue_count":issues.len(),"issues":issues})
+}

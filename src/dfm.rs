@@ -116,6 +116,8 @@ pub struct RuleOverrides {
     pub maximum_mask_contraction_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_foreign_mask_copper: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_tented_via_drill_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -155,6 +157,7 @@ pub struct RuleOverridesInput {
     maximum_mask_expansion_mm: Option<f64>,
     maximum_mask_contraction_mm: Option<f64>,
     check_foreign_mask_copper: Option<bool>,
+    maximum_tented_via_drill_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -233,6 +236,7 @@ impl RuleOverridesInput {
             maximum_mask_expansion_um: self.maximum_mask_expansion_mm.map(size).transpose()?,
             maximum_mask_contraction_um: self.maximum_mask_contraction_mm.map(size).transpose()?,
             check_foreign_mask_copper: self.check_foreign_mask_copper,
+            maximum_tented_via_drill_um: self.maximum_tented_via_drill_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -256,6 +260,7 @@ impl RuleOverrides {
             || self.maximum_mask_expansion_um.is_some()
             || self.maximum_mask_contraction_um.is_some()
             || self.check_foreign_mask_copper.is_some()
+            || self.maximum_tented_via_drill_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -293,6 +298,7 @@ impl RuleOverrides {
             && self.maximum_mask_expansion_um.is_none()
             && self.maximum_mask_contraction_um.is_none()
             && self.check_foreign_mask_copper.is_none()
+            && self.maximum_tented_via_drill_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -357,6 +363,7 @@ impl RuleOverrides {
             self.minimum_via_to_smd_clearance_um,
             self.maximum_mask_expansion_um,
             self.maximum_mask_contraction_um,
+            self.maximum_tented_via_drill_um,
         ]
         .into_iter()
         .flatten()
@@ -931,6 +938,9 @@ impl Preset {
         }
         if board.dfm_rules.check_foreign_mask_copper == Some(true) {
             report["foreign_mask_copper"] = surface::foreign_mask_copper(board, items, fills);
+        }
+        if let Some(maximum) = board.dfm_rules.maximum_tented_via_drill_um {
+            report["via_tenting_eligibility"] = surface::tenting_eligibility(board, maximum);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

@@ -572,15 +572,18 @@ pub(crate) fn has_via_tenting(board: &Board) -> bool {
     !board.net_via_tenting.is_empty() || board.vias.values().any(|via| !via.tenting.is_empty())
 }
 
+pub(crate) fn via_tented_on(board: &Board, via: &crate::model::Via, side: Side) -> bool {
+    via.tenting.on(side).unwrap_or_else(|| {
+        board
+            .net_via_tenting
+            .get(&via.net)
+            .is_none_or(|policy| policy.on(side))
+    })
+}
+
 fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
     board.vias.iter().filter_map(move |(id, via)| {
-        let tented = via.tenting.on(side).unwrap_or_else(|| {
-            board
-                .net_via_tenting
-                .get(&via.net)
-                .is_none_or(|policy| policy.on(side))
-        });
-        if tented || !via.reaches(side) {
+        if via_tented_on(board, via, side) || !via.reaches(side) {
             return None;
         }
         let shape = Copper {
