@@ -1,10 +1,13 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Read;
 
 #[derive(Debug, Deserialize)]
 struct ProjectTopology {
     head: u64,
     revisions: Vec<RevisionLink>,
+    #[serde(default)]
+    checkpoints: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -18,22 +21,32 @@ pub enum AncestryIssue {
     OutOfRangeParent { revision: u64, parent: u64 },
     ForwardParent { revision: u64, parent: u64 },
     Cycle { revisions: Vec<u64> },
+    DanglingCheckpoint { name: String, revision: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AncestryAudit {
     pub head: u64,
     pub revision_count: usize,
+    pub checkpoints: BTreeMap<String, u64>,
     pub issues: Vec<AncestryIssue>,
 }
 
 /// Read only topology fields from any buffered or unbuffered reader.
 pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Error> {
     let project: ProjectTopology = serde_json::from_reader(reader)?;
-    Ok(audit_links(project.head, &project.revisions))
+    Ok(audit_links(
+        project.head,
+        &project.revisions,
+        project.checkpoints,
+    ))
 }
 
-fn audit_links(head: u64, revisions: &[RevisionLink]) -> AncestryAudit {
+fn audit_links(
+    head: u64,
+    revisions: &[RevisionLink],
+    checkpoints: BTreeMap<String, u64>,
+) -> AncestryAudit {
     let count = revisions.len();
     let mut issues = Vec::new();
     for (revision, entry) in revisions.iter().enumerate() {
@@ -49,6 +62,15 @@ fn audit_links(head: u64, revisions: &[RevisionLink]) -> AncestryAudit {
                     parent,
                 });
             }
+        }
+    }
+
+    for (name, revision) in &checkpoints {
+        if usize::try_from(*revision).map_or(true, |index| index >= count) {
+            issues.push(AncestryIssue::DanglingCheckpoint {
+                name: name.clone(),
+                revision: *revision,
+            });
         }
     }
 
@@ -102,6 +124,10 @@ fn audit_links(head: u64, revisions: &[RevisionLink]) -> AncestryAudit {
     AncestryAudit {
         head,
         revision_count: count,
+        checkpoints: checkpoints
+            .into_iter()
+            .filter(|(_, revision)| usize::try_from(*revision).is_ok_and(|index| index < count))
+            .collect(),
         issues,
     }
 }
@@ -115,7 +141,11 @@ mod tests {
             .iter()
             .map(|parent| RevisionLink { parent: *parent })
             .collect();
-        audit_links(parents.len().saturating_sub(1) as u64, &revisions)
+        audit_links(
+            parents.len().saturating_sub(1) as u64,
+            &revisions,
+            BTreeMap::new(),
+        )
     }
 
     #[test]
@@ -127,6 +157,7 @@ mod tests {
             AncestryAudit {
                 head: 2,
                 revision_count: 3,
+                checkpoints: BTreeMap::new(),
                 issues: vec![]
             }
         );
@@ -175,6 +206,46 @@ mod tests {
                     revision: 2,
                     parent: 99
                 }
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+
+    #[test]
+    fn reports_dangling_checkpoints_and_preserves_valid_targets() {
+        let json = br#"{"head":2,"revisions":[{"parent":null},{"parent":0},{"parent":1}],"checkpoints":{"kept":1,"lost":3}}"#;
+        let result = audit_reader(&json[..]).unwrap();
+        assert_eq!(result.checkpoints, BTreeMap::from([("kept".to_owned(), 1)]));
+        assert_eq!(
+            result.issues,
+            vec![AncestryIssue::DanglingCheckpoint {
+                name: "lost".to_owned(),
+                revision: 3
+            }]
+        );
+    }
+
+    #[test]
+    fn empty_history_reports_all_checkpoints_as_dangling() {
+        let json = br#"{"head":0,"revisions":[],"checkpoints":{"alpha":0,"beta":9}}"#;
+        let result = audit_reader(&json[..]).unwrap();
+        assert_eq!(result.revision_count, 0);
+        assert!(result.checkpoints.is_empty());
+        assert_eq!(
+            result.issues,
+            vec![
+                AncestryIssue::DanglingCheckpoint {
+                    name: "alpha".to_owned(),
+                    revision: 0
+                },
+                AncestryIssue::DanglingCheckpoint {
+                    name: "beta".to_owned(),
+                    revision: 9
+                },
             ]
         );
     }
