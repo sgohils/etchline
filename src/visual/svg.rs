@@ -254,16 +254,15 @@ pub(crate) fn save(
                 svg.push_str("\"/>\n");
             }
         }
-        for item in items.iter().filter(|item| {
-            if let Some(index) = inner {
-                item.copper
-                    .layers
-                    .includes(geometry::CopperLayer::Inner(index))
-            } else {
-                item.copper.layers.includes_face(side)
-            }
-        }) {
-            let c = &item.copper;
+        let layer = match (inner, side) {
+            (Some(index), _) => geometry::CopperLayer::Inner(index),
+            (None, Side::Top) => geometry::CopperLayer::Top,
+            (None, Side::Bottom) => geometry::CopperLayer::Bottom,
+        };
+        for (item, c) in items
+            .iter()
+            .filter_map(|item| item.copper_on_layer(layer).map(|copper| (item, copper)))
+        {
             let [x, y] = at(c.a);
             let radius = mm(c.radius);
             let id = escape(&item.id);

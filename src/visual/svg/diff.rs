@@ -31,11 +31,10 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
     let mut marks = BTreeMap::new();
     let items = geometry::items(board);
     let fills = crate::pour::FillSnapshot::evaluate(board, &items);
-    for item in items
-        .into_iter()
-        .filter(|item| item.copper.layers.includes(selected))
+    for (item, c) in items
+        .iter()
+        .filter_map(|item| item.copper_on_layer(selected).map(|copper| (item, copper)))
     {
-        let c = item.copper.clone();
         let [x, y] = at(c.a);
         let stable_id = if item.id.contains('/') {
             item.id.clone()

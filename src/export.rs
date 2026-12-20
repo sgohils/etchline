@@ -314,12 +314,11 @@ fn render_face(
                 canvas.region(&region.contours_um, preview::pour_color(Side::Top));
             }
         }
-        for item in items.iter().filter(|item| {
-            item.copper
-                .layers
-                .includes(geometry::CopperLayer::Inner(index))
+        for (item, copper) in items.iter().filter_map(|item| {
+            item.copper_on_layer(geometry::CopperLayer::Inner(index))
+                .map(|copper| (item, copper))
         }) {
-            canvas.shape(item.copper.clone(), preview::copper(item, Side::Top));
+            canvas.shape(copper.clone(), preview::copper(item, Side::Top));
         }
     }
     for (item, bore) in items.iter().filter_map(|item| {

@@ -173,6 +173,10 @@ fn item_keepout_class(item: &Item<'_>) -> KeepoutClass {
 }
 
 impl Item<'_> {
+    pub(crate) fn copper_on_layer(&self, layer: CopperLayer) -> Option<&Copper> {
+        self.copper.layers.includes(layer).then_some(&self.copper)
+    }
+
     pub(crate) fn bore(&self) -> Option<Copper> {
         self.slot.map(crate::pad_geometry::Slot::bore).or_else(|| {
             self.drill.map(|width| Copper {

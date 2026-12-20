@@ -80,8 +80,8 @@ pub(crate) fn copper_layer(
     let shapes = items
         .iter()
         .filter(|item| !arcs.iter().any(|(id, _)| item.id == format!("track/{id}")))
-        .map(|item| item.copper.clone())
-        .filter(|copper| copper.layers.includes(layer));
+        .filter_map(|item| item.copper_on_layer(layer))
+        .cloned();
     let role = match layer {
         CopperLayer::Top => "Top",
         CopperLayer::Bottom => "Bot",
