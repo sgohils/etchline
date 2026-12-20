@@ -830,3 +830,40 @@ fn drill_hit_limits_group_equal_tools_across_placed_references() {
     assert_eq!(tools["tools"][0]["count"], 4);
     assert_eq!(tools["tools"][1]["count"], 1);
 }
+
+#[test]
+fn via_near_exposed_smd_respects_only_explicit_same_net_allowances() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, change| {
+        edit(
+            board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    for change in [
+        json!({"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"N","pads":["R.1"]}),
+        json!({"op":"via","id":"via-on-pad","net":"N","at":[4.05,5],"diameter":0.6,"drill":0.3}),
+        json!({"op":"dfm_rules","rules":{"minimum_via_to_smd_clearance_mm":0.12}}),
+    ] {
+        apply(&mut board, change);
+    }
+    let has_finding = |board: &Board| {
+        etchline::dfm::evaluate(board, etchline::dfm::Preset::Etchline)
+            .iter()
+            .any(|issue| {
+                issue.code == "via_to_exposed_smd" && issue.items == ["via/via-on-pad", "pad/R.1"]
+            })
+    };
+    assert!(has_finding(&board));
+    apply(
+        &mut board,
+        json!({"op":"dfm_rules","rules":{
+            "minimum_via_to_smd_clearance_mm":0.12,"via_in_pad_allowances":{"via-on-pad":["R.1"]}
+        }}),
+    );
+    assert!(!has_finding(&board));
+}

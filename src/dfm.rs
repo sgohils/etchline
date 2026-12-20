@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 mod drilled;
 mod profile_rules;
+mod surface;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +105,11 @@ pub struct RuleOverrides {
     pub(crate) panel_limit: Option<profile_rules::PanelLimit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum_drill_hits_per_tool: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_via_to_smd_clearance_um: Option<i32>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub via_in_pad_allowances:
+        std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -138,6 +144,8 @@ pub struct RuleOverridesInput {
     minimum_board_ligament_mm: Option<f64>,
     panel_limit: Option<profile_rules::PanelLimitInput>,
     maximum_drill_hits_per_tool: Option<usize>,
+    minimum_via_to_smd_clearance_mm: Option<f64>,
+    via_in_pad_allowances: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
 impl RuleOverridesInput {
@@ -208,6 +216,11 @@ impl RuleOverridesInput {
                 .map(profile_rules::PanelLimitInput::native)
                 .transpose()?,
             maximum_drill_hits_per_tool: self.maximum_drill_hits_per_tool,
+            minimum_via_to_smd_clearance_um: self
+                .minimum_via_to_smd_clearance_mm
+                .map(size)
+                .transpose()?,
+            via_in_pad_allowances: self.via_in_pad_allowances,
         };
         rules.validate()?;
         Ok(rules)
@@ -226,6 +239,8 @@ impl RuleOverrides {
             || self.minimum_board_ligament_um.is_some()
             || self.panel_limit.is_some()
             || self.maximum_drill_hits_per_tool.is_some()
+            || self.minimum_via_to_smd_clearance_um.is_some()
+            || !self.via_in_pad_allowances.is_empty()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -258,6 +273,8 @@ impl RuleOverrides {
             && self.minimum_board_ligament_um.is_none()
             && self.panel_limit.is_none()
             && self.maximum_drill_hits_per_tool.is_none()
+            && self.minimum_via_to_smd_clearance_um.is_none()
+            && self.via_in_pad_allowances.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -269,6 +286,19 @@ impl RuleOverrides {
         }
         if let Some(limit) = &self.panel_limit {
             limit.validate()?;
+        }
+        for (via, pads) in &self.via_in_pad_allowances {
+            crate::model::id(via)?;
+            if pads.is_empty() {
+                return Err("via-in-pad allowance needs a pad reference".into());
+            }
+            for pad in pads {
+                let (component, pin) = pad
+                    .rsplit_once('.')
+                    .ok_or("expected COMPONENT.PAD in via-in-pad allowance")?;
+                crate::model::id(component)?;
+                crate::model::id(pin)?;
+            }
         }
         if self.maximum_drill_hits_per_tool == Some(0) {
             return Err("maximum drill hits per tool must be positive".into());
@@ -306,6 +336,7 @@ impl RuleOverrides {
             self.minimum_drill_profile_setback_um,
             self.minimum_inside_route_radius_um,
             self.minimum_board_ligament_um,
+            self.minimum_via_to_smd_clearance_um,
         ]
         .into_iter()
         .flatten()
@@ -610,6 +641,7 @@ fn evaluate_snapshot(
     }
     drilled::evaluate(board, items, &mut issues);
     profile_rules::evaluate(board, &mut issues);
+    surface::evaluate(board, items, &mut issues);
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues

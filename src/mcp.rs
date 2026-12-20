@@ -165,7 +165,7 @@ fn full_tools() -> Value {
         {"required":["min","max"],"not":{"required":["polygon"]}},
         {"required":["polygon"],"not":{"anyOf":[{"required":["min"]},{"required":["max"]}]}}
     ]);
-    let dfm_rule_properties = json!({
+    let mut dfm_rule_properties = json!({
         "minimum_trace_width_mm":dimension,
         "minimum_trace_spacing_mm":dimension,
         "minimum_drill_mm":dimension,
@@ -184,6 +184,8 @@ fn full_tools() -> Value {
         "microstrip_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
         "stripline_plane_separation_mm":dimension,
         "stripline_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
+    });
+    let fabrication_rule_properties = json!({
         "minimum_hole_web_mm":dimension,
         "minimum_slot_to_hole_web_mm":dimension,
         "minimum_slot_web_mm":dimension,
@@ -194,8 +196,20 @@ fn full_tools() -> Value {
         "minimum_board_ligament_mm":dimension,
         "panel_limit":object(json!({"width_mm":dimension,"height_mm":dimension,"allow_rotation":boolean}), &["width_mm","height_mm"]),
         "maximum_drill_hits_per_tool":{"type":"integer","minimum":1},
+        "minimum_via_to_smd_clearance_mm":dimension,
+        "via_in_pad_allowances":{"type":"object","additionalProperties":{
+            "type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}}},
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
+    dfm_rule_properties
+        .as_object_mut()
+        .expect("DFM rule schema properties")
+        .extend(
+            fabrication_rule_properties
+                .as_object()
+                .expect("fabrication rule schema properties")
+                .clone(),
+        );
     let layer_land = object(
         json!({"a":point,"b":point,"diameter":dimension,"shape":land}),
         &["a", "b", "diameter"],
