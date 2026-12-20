@@ -97,14 +97,18 @@ impl Grid {
                 "paste window grid leaves no room for the configured panes and webs".into(),
             );
         }
-        let width: [i32; 2] = std::array::from_fn(|i| available[i] / count[i]);
         let mut output = Vec::new();
         for y in 0..count[1] {
             for x in 0..count[0] {
                 let indices = [x, y];
-                let min =
-                    std::array::from_fn(|i| extent.min[i] + indices[i] * (width[i] + self.web_um));
-                let max = std::array::from_fn(|i| min[i] + width[i]);
+                let edge = |axis: usize, step: i32| {
+                    let free = i64::from(available[axis]);
+                    let panes = i64::from(count[axis]);
+                    let offset = ((i64::from(step) * free + panes / 2) / panes) as i32;
+                    extent.min[axis] + indices[axis] * self.web_um + offset
+                };
+                let min = std::array::from_fn(|i| edge(i, indices[i]));
+                let max = std::array::from_fn(|i| edge(i, indices[i] + 1));
                 let cell = corners(Rect { min, max }).map(world).to_vec();
                 output.extend(boolean([&land], [&cell], Intersect));
             }
@@ -113,5 +117,40 @@ impl Grid {
             return Err("paste window grid leaves no aperture on the selected land".into());
         }
         Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn residual_width_is_distributed_without_leaving_an_unequal_extra_edge_margin() {
+        let grid = super::Grid {
+            rows: 1,
+            columns: 3,
+            web_um: 4,
+        };
+        let shape = crate::geometry::Copper {
+            land: None,
+            a: [0, 0],
+            b: [101, 0],
+            radius: 25.0,
+            layers: crate::geometry::LayerSet::All,
+        };
+        let panes = grid.clip(&shape, 0).unwrap();
+        let widths: Vec<_> = panes
+            .iter()
+            .map(|pane| crate::pour::polygon::bounds(&pane[0]))
+            .collect();
+        assert_eq!(widths[0].min[0], -25);
+        assert_eq!(widths[2].max[0], 126);
+        assert_eq!(widths[1].min[0] - widths[0].max[0], 4);
+        assert_eq!(widths[2].min[0] - widths[1].max[0], 4);
+        let breadth: Vec<_> = widths
+            .iter()
+            .map(|pane| pane.max[0] - pane.min[0])
+            .collect();
+        let shortest = breadth.iter().min().unwrap();
+        let longest = breadth.iter().max().unwrap();
+        assert!(longest - shortest <= 1);
     }
 }
