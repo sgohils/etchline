@@ -26,6 +26,7 @@ const FACE_MASK_FORMAT: u32 = 10;
 const FACE_PASTE_FORMAT: u32 = 11;
 const FACE_MASK_PRESENCE_FORMAT: u32 = 12;
 const LAYER_SCOPED_KEEPOUT_FORMAT: u32 = 13;
+const CONNECTED_POUR_AREA_FORMAT: u32 = 14;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -59,7 +60,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 12] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 13] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -127,6 +128,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 12] {
                 .keepouts
                 .values()
                 .any(|keepout| keepout.layer_names().is_some()),
+        ),
+        (
+            CONNECTED_POUR_AREA_FORMAT,
+            "minimum_connected_pour_area",
+            board.dfm_rules.minimum_connected_pour_area_um2.is_some(),
         ),
     ]
 }
@@ -436,6 +442,7 @@ impl Project {
                 | FACE_PASTE_FORMAT
                 | FACE_MASK_PRESENCE_FORMAT
                 | LAYER_SCOPED_KEEPOUT_FORMAT
+                | CONNECTED_POUR_AREA_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -548,6 +555,17 @@ impl Project {
             })
         {
             return Err("named keepout layer sets require Etchline project format 13".into());
+        }
+        if project.format < CONNECTED_POUR_AREA_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .dfm_rules
+                    .minimum_connected_pour_area_um2
+                    .is_some()
+            })
+        {
+            return Err("minimum connected pour area requires Etchline project format 14".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

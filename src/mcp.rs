@@ -170,6 +170,7 @@ fn full_tools() -> Value {
         "minimum_copper_edge_clearance_mm":dimension,
         "minimum_mask_web_mm":dimension,
         "minimum_copper_web_mm":dimension,
+        "minimum_connected_pour_area_um2":{"type":"integer","minimum":1},
         "minimum_paste_web_mm":dimension,
         "stencil_thickness_mm":dimension,
         "minimum_paste_area_ratio":{"type":"number","exclusiveMinimum":0},

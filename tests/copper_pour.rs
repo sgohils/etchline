@@ -1810,3 +1810,48 @@ fn pour_area_preview_reports_the_small_connected_region_and_its_pin() {
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn dfm_area_policy_flags_connected_copper_without_changing_fill_or_reporting_islands() {
+    let run = Run::new("pour-area-policy");
+    let project = run.dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[3,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","min":[2,2],"max":[18,12],"connection":"solid"},
+        {"op":"keepout","id":"divider","min":[4,1],"max":[6,13]}
+    ]})).unwrap();
+    let inspect_fill = || {
+        let details = engine.call("inspect", json!({"view":"pour"})).unwrap();
+        report(&details)["fill"].clone()
+    };
+    let before = inspect_fill();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"dfm_rules","rules":{"minimum_connected_pour_area_um2":200_000_000}}
+            ]}),
+        )
+        .unwrap();
+    let after = inspect_fill();
+    assert_eq!(after, before);
+    assert_eq!(after["removed_islands"].as_array().unwrap().len(), 1);
+    let details = engine.call("inspect", json!({"view":"dfm"})).unwrap();
+    assert_eq!(
+        details["connected_pour_region_area"],
+        json!({
+            "minimum_um2":200_000_000,
+            "issue_count":1,
+            "undersized_regions":[
+                {"region":"pour/fill/region/1","area_um2":18_500_000.0,"pins":["A.1"]}
+            ]
+        })
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
+    assert_eq!(saved["format"], 14);
+}
