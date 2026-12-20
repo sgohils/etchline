@@ -27,3 +27,33 @@ fn built_in_catalog_names_pin_and_land_evidence_for_each_entry() {
         }
     }
 }
+
+#[test]
+fn reviewed_package_fixtures_fix_pin_one_and_body_origin() {
+    use etchline::model::Point;
+    use serde::Deserialize;
+    use std::collections::BTreeMap;
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        part: String,
+        source: String,
+        body_um: [Point; 2],
+        pad_centers_um: BTreeMap<String, Point>,
+    }
+    let fixtures: Vec<Fixture> =
+        serde_json::from_str(include_str!("../fixtures/library/verified-origins.json")).unwrap();
+    for item in fixtures {
+        let footprint = parts::get(&item.part, 1).unwrap();
+        let body = footprint.geometry.body.unwrap();
+        assert_eq!(
+            [body.profile.min, body.profile.max],
+            item.body_um,
+            "{}",
+            item.source
+        );
+        for (pin, center) in item.pad_centers_um {
+            assert_eq!(footprint.pads[&pin].a, center, "{} pin {pin}", item.source);
+        }
+    }
+}

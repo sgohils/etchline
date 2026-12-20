@@ -1,0 +1,20 @@
+[
+  {
+    "part": "R-0805",
+    "source": "Etchline nominal 0805 land pattern",
+    "body_um": [[-1000, -625], [1000, 625]],
+    "pad_centers_um": {"1": [-950, 0], "2": [950, 0]}
+  },
+  {
+    "part": "C-0805",
+    "source": "Etchline nominal 0805 land pattern",
+    "body_um": [[-1000, -625], [1000, 625]],
+    "pad_centers_um": {"1": [-950, 0], "2": [950, 0]}
+  },
+  {
+    "part": "LED-5MM",
+    "source": "Kingbright WP7113ID component drawing, Etchline origin at the anode",
+    "body_um": [[-1230, -2500], [3770, 2500]],
+    "pad_centers_um": {"A": [0, 0], "K": [2540, 0]}
+  }
+]
