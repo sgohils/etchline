@@ -1431,12 +1431,30 @@ mod tests {
                 crate::model::edit(&mut board, edit, crate::parts::get).unwrap();
             }
             let locked = board.tracks["manual-left"].clone();
+            let saved_locks = board.locked_copper.clone();
+            let mut repeat = board.clone();
             let start = Instant::now();
             let (open, _, stats) = run(&mut board, "route", options).unwrap();
             let elapsed = start.elapsed();
             let expanded = stats.search_stats()["expanded_states"].as_u64().unwrap();
             let links = open.iter().map(|net| net.connections.len()).sum::<usize>();
-            assert!(expanded > 0);
+            assert!(
+                (1..=6_000).contains(&expanded),
+                "{extra} blockers expanded {expanded}"
+            );
+            assert_eq!(links, 1, "{extra} blockers affected a routable connection");
+            assert_eq!(open[0].net, "CROSS");
+            assert_eq!(board.locked_copper, saved_locks);
+            let (repeat_open, _, repeat_stats) = run(&mut repeat, "route", options).unwrap();
+            assert_eq!(
+                repeat_open
+                    .iter()
+                    .map(|link| link.connections.len())
+                    .sum::<usize>(),
+                links
+            );
+            assert_eq!(repeat_stats.search_stats()["expanded_states"], expanded);
+            assert_eq!(repeat, board);
             assert_eq!(board.tracks["manual-left"], locked);
             println!(
                 "{}",
