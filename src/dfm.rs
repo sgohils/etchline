@@ -591,6 +591,47 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
     evaluate_snapshot(board, rules, &items, fills.as_ref())
 }
 
+pub(crate) fn compare_presets(revision: u64, board: &Board) -> Value {
+    use std::collections::BTreeSet;
+    let items = geometry::items(board);
+    let fills = board
+        .dfm_rules
+        .minimum_copper_web_um
+        .map(|_| crate::pour::FillSnapshot::evaluate(board, &items));
+    let evaluate = |preset: Preset| {
+        let rules = board.dfm_rules.apply(preset.rules());
+        (
+            rules,
+            evaluate_snapshot(board, rules, &items, fills.as_ref()),
+        )
+    };
+    let (reference_rules, reference_issues) = evaluate(board.dfm_preset);
+    let reference = serde_json::to_value(reference_rules).expect("DFM rules serialize");
+    let identity = |issues: &[Issue]| {
+        issues
+            .iter()
+            .map(|issue| (issue.code, issue.items.clone()))
+            .collect::<BTreeSet<_>>()
+    };
+    let reference_ids = identity(&reference_issues);
+    let results:Vec<_>=[Preset::Etchline,Preset::JlcpcbStandard,Preset::PcbwayStandard,Preset::OshparkTwoLayer]
+        .into_iter().map(|preset| {
+            let (rules,issues)=evaluate(preset);
+            let ids=identity(&issues);
+            let rules=serde_json::to_value(rules).expect("DFM rules serialize");
+            let thresholds=rules.as_object().expect("object rules").iter()
+                .filter(|(name,value)|reference[*name]!=**value)
+                .map(|(name,value)|(name.clone(),json!({"selected":reference[name],"comparison":value})))
+                .collect::<serde_json::Map<_,_>>();
+            json!({"preset":preset,"issue_count":issues.len(),"issues":issues,"threshold_changes":thresholds,
+                "added_findings":ids.difference(&reference_ids).collect::<Vec<_>>(),
+                "removed_findings":reference_ids.difference(&ids).collect::<Vec<_>>()})
+        }).collect();
+    json!({"revision":revision,"selected_preset":board.dfm_preset,
+        "geometry":{"components":board.components.len(),"tracks":board.tracks.len(),"vias":board.vias.len(),"holes":board.holes.len()},
+        "presets":results})
+}
+
 fn evaluate_snapshot(
     board: &Board,
     rules: Rules,

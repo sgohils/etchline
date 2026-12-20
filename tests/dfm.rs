@@ -1095,3 +1095,37 @@ fn copper_density_gradient_localizes_adjacent_windows_by_layer() {
         ])
     );
 }
+
+#[test]
+fn preset_comparison_displays_threshold_changes_without_editing_the_revision() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[10,10]},
+                {"op":"hole","id":"small","at":[5,5],"diameter":0.2}
+            ]}),
+        )
+        .unwrap();
+    let bytes = fs::read(&project).unwrap();
+    let result = engine
+        .call("inspect", json!({"view":"dfm_compare"}))
+        .unwrap();
+    assert_eq!(
+        result,
+        cli(&["inspect", project.to_str().unwrap(), "--dfm-compare"])
+    );
+    assert_eq!(result["geometry"]["holes"], 1);
+    assert_eq!(
+        result["presets"][1]["threshold_changes"]["minimum_drill_um"],
+        json!({"selected":250,"comparison":150})
+    );
+    assert_eq!(
+        result["presets"][1]["removed_findings"],
+        json!([["drill_size", ["hole/small"]]])
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+}

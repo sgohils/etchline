@@ -161,6 +161,8 @@ enum InspectView {
     Mechanical,
     Assembly,
     Dfm,
+    #[serde(rename = "dfm_compare")]
+    DfmCompare,
 }
 
 #[derive(Deserialize)]
@@ -765,6 +767,9 @@ impl Engine {
                                 report["components"] = json!(components);
                             }
                             return Ok(report);
+                        }
+                        Some(InspectView::DfmCompare) => {
+                            return Ok(crate::dfm::compare_presets(revision, board));
                         }
                         Some(InspectView::Dfm) => {
                             return Ok(board.dfm_preset.report(revision, board));
