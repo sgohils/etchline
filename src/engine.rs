@@ -1435,6 +1435,10 @@ impl Engine {
                     cause.downcast_ref::<crate::schematic::IncompatibleTemplateDrivers>()
                 {
                     error.details = Some(json!({"template_drivers":drivers}));
+                } else if let Some(rules) =
+                    cause.downcast_ref::<crate::schematic::ConflictingTemplateRules>()
+                {
+                    error.details = Some(json!({"template_rules":rules}));
                 } else if dry_run
                     && let Some(blocked) =
                         cause.downcast_ref::<crate::route_edit::RoutingEditBlocked>()

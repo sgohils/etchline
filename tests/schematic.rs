@@ -2224,3 +2224,33 @@ fn repeated_connector_pins_expand_to_separate_parent_nets_and_references() {
     })
     .unwrap();
 }
+
+#[test]
+fn conflicting_template_net_classes_name_both_instance_nets_before_mutation() {
+    let run = Run::new("template-rule-conflict", false);
+    let project = run.root.join("rules.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"net_class","name":"wide","revision":1,"trace_width":0.35,"clearance":0.2,"via_land":0.6,"via_drill":0.3},
+            {"op":"define_sheet_template","id":"cell","name":"Cell","ports":[{"name":"IN","net":"VCC","direction":"input"}]},
+            {"op":"define_sheet_template","id":"parent","name":"Parent"},
+            {"op":"set_sheet_template_nets","id":"parent","nets":["BUS"]},
+            {"op":"set_sheet_template_children","id":"parent","children":[{"name":"child","template":"cell"}]},
+            {"op":"set_sheet_template_net_classes","id":"cell","rules":[{"net":"VCC","class":"wide"}]},
+            {"op":"set_sheet_template_net_classes","id":"parent","rules":[{"net":"BUS","class":"default"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"parent"}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    let error=engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"set_sheet_template_bindings","id":"parent","bindings":[{"child":"child","port":"IN","parent_net":"BUS"}]}
+    ]})).unwrap_err();
+    let parsed: Value = serde_json::from_str(&error.to_string()).unwrap();
+    let origins = &parsed["details"]["template_rules"];
+    assert_eq!(origins["first"], "root/U/BUS");
+    assert_eq!(origins["second"], "root/U/child/VCC");
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

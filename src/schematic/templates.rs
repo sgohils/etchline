@@ -19,6 +19,8 @@ pub(super) struct SheetTemplate {
     child_port_bindings: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pin_nets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    net_classes: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -116,6 +118,7 @@ impl DefineSheetTemplate {
             local_nets: BTreeSet::new(),
             child_port_bindings: BTreeMap::new(),
             pin_nets: BTreeMap::new(),
+            net_classes: BTreeMap::new(),
         };
         template.validate(&self.id)?;
         templates.insert(self.id, template);
@@ -290,11 +293,18 @@ impl InstantiateSheetTemplate {
         schematic
             .template_instances
             .insert(self.path.clone(), self.template);
-        if let Err(error) = schematic
+        if let Err(error) = board
+            .schematic
             .validate_template_symbol_count()
-            .and_then(|()| schematic.validate_template_directions())
+            .and_then(|()| board.schematic.validate_template_directions())
+            .and_then(|()| {
+                board
+                    .schematic
+                    .expanded_template_net_classes(board)
+                    .map(|_| ())
+            })
         {
-            schematic.template_instances.remove(&self.path);
+            board.schematic.template_instances.remove(&self.path);
             return Err(error);
         }
         refresh_template_references(board)
@@ -560,6 +570,12 @@ impl SetSheetTemplateNets {
             .schematic
             .validate_template_bindings()
             .and_then(|()| board.schematic.validate_template_pins(board))
+            .and_then(|()| {
+                board
+                    .schematic
+                    .expanded_template_net_classes(board)
+                    .map(|_| ())
+            })
         {
             board
                 .schematic
@@ -634,6 +650,12 @@ impl SetSheetTemplateBindings {
             .schematic
             .validate_template_bindings()
             .and_then(|()| board.schematic.validate_template_directions())
+            .and_then(|()| {
+                board
+                    .schematic
+                    .expanded_template_net_classes(board)
+                    .map(|_| ())
+            })
         {
             board
                 .schematic
@@ -880,5 +902,114 @@ impl super::Schematic {
             }
         }
         Ok(found)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateNetClasses {
+    id: String,
+    rules: Vec<TemplateRuleDeclaration>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TemplateRuleDeclaration {
+    net: String,
+    class: String,
+}
+
+impl SetSheetTemplateNetClasses {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let mut rules = BTreeMap::new();
+        for rule in self.rules {
+            if rules.insert(rule.net.clone(), rule.class).is_some() {
+                return Err(format!("duplicate template rule on {}", rule.net).into());
+            }
+        }
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        let previous = std::mem::replace(&mut template.net_classes, rules);
+        if let Err(error) = board.schematic.expanded_template_net_classes(board) {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .net_classes = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct ConflictingTemplateRules {
+    first: String,
+    first_class: String,
+    second: String,
+    second_class: String,
+}
+
+impl std::fmt::Display for ConflictingTemplateRules {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "conflicting net classes {} on {} and {} on {}",
+            self.first_class, self.first, self.second_class, self.second
+        )
+    }
+}
+
+impl std::error::Error for ConflictingTemplateRules {}
+
+impl super::Schematic {
+    pub fn expanded_template_net_classes(&self, board: &Board) -> Result<BTreeMap<String, String>> {
+        use crate::rules::{DEFAULT, DEFAULT_CLASS};
+        let mut used = BTreeMap::new();
+        let get = |class: &str| {
+            if class == DEFAULT {
+                Some(DEFAULT_CLASS)
+            } else {
+                board.net_classes.get(class).copied()
+            }
+        };
+        for (id, template) in &self.templates {
+            let locals = template.local_net_names();
+            for (local, class) in &template.net_classes {
+                if !locals.contains(local.as_str()) || get(class).is_none() {
+                    return Err(
+                        format!("invalid template net class {class} on {id}/{local}").into(),
+                    );
+                }
+            }
+        }
+        let resolved = self.resolved_template_nets()?;
+        for (path, template) in self.expand_template_instances()? {
+            let path = String::from(path);
+            for (net, class) in &self.templates[template].net_classes {
+                let source = format!("{path}/{net}");
+                let root = &resolved[&source];
+                let rule = get(class).expect("validated template net class");
+                let item = (source.clone(), class.clone(), rule);
+                let (before, previous_class, previous) = used.entry(root.clone()).or_insert(item);
+                if *previous != rule {
+                    return Err(ConflictingTemplateRules {
+                        first: before.clone(),
+                        first_class: previous_class.clone(),
+                        second: source,
+                        second_class: class.clone(),
+                    }
+                    .into());
+                }
+            }
+        }
+        Ok(used
+            .into_iter()
+            .map(|(net, (_, class, _))| (net, class))
+            .collect())
     }
 }

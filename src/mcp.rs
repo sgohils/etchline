@@ -307,6 +307,9 @@ fn full_tools() -> Value {
         edit("set_sheet_template_pins",json!({
             "id":name,"connections":{"type":"array","items":object(json!({"pin":text,"net":name}), &["pin","net"])}
         }), &["id","connections"]),
+        edit("set_sheet_template_net_classes",json!({
+            "id":name,"rules":{"type":"array","items":object(json!({"net":name,"class":name}), &["net","class"])}
+        }), &["id","rules"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),
