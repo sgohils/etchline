@@ -1980,4 +1980,20 @@ fn thermal_spoke_diagnostics_identify_the_clipping_foreign_track() {
     assert_eq!(clipped.len(), 1, "{clipped:?}");
     assert_eq!(clipped[0]["pad"], "A.1");
     assert_eq!(clipped[0]["blockers"], json!(["track/block"]));
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"dfm_rules","rules":{"minimum_thermal_spokes":4}}
+            ]}),
+        )
+        .unwrap();
+    let details = engine.call("inspect", json!({"view":"dfm"})).unwrap();
+    assert_eq!(
+        details["thermal_spokes"],
+        json!({
+            "minimum":4,"issue_count":1,
+            "issues":[{"pour":"ground","pad":"A.1","actual":3}]
+        })
+    );
 }

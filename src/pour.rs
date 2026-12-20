@@ -494,6 +494,26 @@ impl FillSnapshot {
             })
     }
 
+    pub(crate) fn thermal_spoke_findings(&self, minimum: u8) -> Vec<Value> {
+        let mut findings = Vec::new();
+        for (id, _, _, _, _, fill) in &self.layers {
+            if fill.failure.is_some() {
+                continue;
+            }
+            let mut actual = BTreeMap::<&str, usize>::new();
+            for spoke in &fill.thermal_spoke_geometry {
+                *actual.entry(&spoke.pad).or_default() += 1;
+            }
+            for pad in fill.thermal_spokes.keys() {
+                let count = actual.get(pad.as_str()).copied().unwrap_or(0);
+                if count < usize::from(minimum) {
+                    findings.push(json!({"pour":id,"pad":pad,"actual":count}));
+                }
+            }
+        }
+        findings
+    }
+
     pub(crate) fn named_fills(&self) -> BTreeMap<String, &Fill> {
         self.layers
             .iter()

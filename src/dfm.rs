@@ -26,6 +26,8 @@ pub struct Rules {
     pub minimum_copper_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_connected_pour_area_um2: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_thermal_spokes: Option<u8>,
     pub minimum_paste_web_um: Option<i32>,
     pub stencil_thickness_um: Option<i32>,
     pub minimum_paste_area_ratio_milli: Option<i32>,
@@ -57,6 +59,8 @@ pub struct RuleOverrides {
     pub minimum_copper_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_connected_pour_area_um2: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_thermal_spokes: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_paste_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -90,6 +94,7 @@ pub struct RuleOverridesInput {
     minimum_mask_web_mm: Option<f64>,
     minimum_copper_web_mm: Option<f64>,
     minimum_connected_pour_area_um2: Option<u64>,
+    minimum_thermal_spokes: Option<u8>,
     minimum_paste_web_mm: Option<f64>,
     stencil_thickness_mm: Option<f64>,
     minimum_paste_area_ratio: Option<f64>,
@@ -116,6 +121,7 @@ impl RuleOverridesInput {
             minimum_mask_web_um: self.minimum_mask_web_mm.map(size).transpose()?,
             minimum_copper_web_um: self.minimum_copper_web_mm.map(size).transpose()?,
             minimum_connected_pour_area_um2: self.minimum_connected_pour_area_um2,
+            minimum_thermal_spokes: self.minimum_thermal_spokes,
             minimum_paste_web_um: self.minimum_paste_web_mm.map(size).transpose()?,
             stencil_thickness_um: self.stencil_thickness_mm.map(size).transpose()?,
             minimum_paste_area_ratio_milli: self
@@ -166,6 +172,7 @@ impl RuleOverrides {
             && self.minimum_mask_web_um.is_none()
             && self.minimum_copper_web_um.is_none()
             && self.minimum_connected_pour_area_um2.is_none()
+            && self.minimum_thermal_spokes.is_none()
             && self.minimum_paste_web_um.is_none()
             && self.stencil_thickness_um.is_none()
             && self.minimum_paste_area_ratio_milli.is_none()
@@ -179,6 +186,12 @@ impl RuleOverrides {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        if self
+            .minimum_thermal_spokes
+            .is_some_and(|minimum| !(1..=8).contains(&minimum))
+        {
+            return Err("minimum thermal spokes must be between one and eight".into());
+        }
         if self.minimum_connected_pour_area_um2 == Some(0) {
             return Err("minimum connected pour area must be positive".into());
         }
@@ -273,6 +286,9 @@ impl RuleOverrides {
         }
         if let Some(web) = self.minimum_mask_web_um {
             rules.minimum_mask_web_um = Some(web);
+        }
+        if let Some(minimum) = self.minimum_thermal_spokes {
+            rules.minimum_thermal_spokes = Some(minimum);
         }
         if let Some(area) = self.minimum_connected_pour_area_um2 {
             rules.minimum_connected_pour_area_um2 = Some(area);
@@ -562,6 +578,7 @@ impl Preset {
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
                 minimum_connected_pour_area_um2: None,
+                minimum_thermal_spokes: None,
                 minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
@@ -582,6 +599,7 @@ impl Preset {
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
                 minimum_connected_pour_area_um2: None,
+                minimum_thermal_spokes: None,
                 minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
@@ -602,6 +620,7 @@ impl Preset {
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
                 minimum_connected_pour_area_um2: None,
+                minimum_thermal_spokes: None,
                 minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
@@ -622,6 +641,7 @@ impl Preset {
                 minimum_mask_web_um: None,
                 minimum_copper_web_um: None,
                 minimum_connected_pour_area_um2: None,
+                minimum_thermal_spokes: None,
                 minimum_paste_web_um: None,
                 stencil_thickness_um: None,
                 minimum_paste_area_ratio_milli: None,
@@ -654,15 +674,24 @@ impl Preset {
             ]
         });
         let rules = board.dfm_rules.apply(self.rules());
-        if let Some(minimum) = rules.minimum_connected_pour_area_um2 {
+        if rules.minimum_connected_pour_area_um2.is_some() || rules.minimum_thermal_spokes.is_some()
+        {
             let items = geometry::items(board);
             let snapshot = crate::pour::FillSnapshot::evaluate(board, &items);
-            let findings = crate::pour::small_regions(&items, snapshot.primary(), minimum);
-            report["connected_pour_region_area"] = json!({
-                "minimum_um2":minimum,
-                "issue_count":findings.len(),
-                "undersized_regions":findings
-            });
+            if let Some(minimum) = rules.minimum_connected_pour_area_um2 {
+                let findings = crate::pour::small_regions(&items, snapshot.primary(), minimum);
+                report["connected_pour_region_area"] = json!({
+                    "minimum_um2":minimum,
+                    "issue_count":findings.len(),
+                    "undersized_regions":findings
+                });
+            }
+            if let Some(minimum) = rules.minimum_thermal_spokes {
+                let findings = snapshot.thermal_spoke_findings(minimum);
+                report["thermal_spokes"] = json!({
+                    "minimum":minimum, "issue_count":findings.len(), "issues":findings
+                });
+            }
         }
         if let (Some(thickness_um), Some(minimum_ratio_milli)) = (
             rules.stencil_thickness_um,
