@@ -1919,3 +1919,33 @@ fn coupled_mode_replays_through_cli_and_mcp_with_atomic_previews() {
     assert_eq!(cli.read().board(2).unwrap(), mcp.read().board(2).unwrap());
     session.close();
 }
+
+#[test]
+fn blocked_coupled_corridor_reports_an_object_and_rejected_mate() {
+    let demo = Demo::new("coupled-blocker", None);
+    let mut session = demo.connect();
+    let mut edits = coupled_terminal_board();
+    edits.as_array_mut().unwrap().push(json!({
+        "op":"keepout","id":"wall","min":[9,0],"max":[10,16]
+    }));
+    apply(&mut session, 0, edits);
+    let before = demo.bytes();
+    let request = json!({"revision":1,"route":"route pair BUS --coupled --search-nodes 2000"});
+    let result = session
+        .request("tools/call", json!({"name":"apply","arguments":request}))
+        .0;
+    assert_eq!(result["isError"], true, "{result}");
+    let error: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    let details = &error["details"]["coupled"];
+    assert_eq!(details["pair"], "BUS");
+    let blocker = &details["blocker"];
+    assert_eq!(blocker["object"], "keepout/wall", "{details}");
+    assert!(matches!(
+        blocker["obstructed_leg"].as_str(),
+        Some("positive" | "negative")
+    ));
+    assert_eq!(blocker["mate_at_um"].as_array().unwrap().len(), 2);
+    assert_eq!(demo.bytes(), before);
+    session.close();
+}

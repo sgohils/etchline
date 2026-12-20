@@ -12,13 +12,13 @@ mod plan;
 mod trace;
 
 pub use coupled::{
-    CoupledPlan, PairBreakout, PairMoveBlock, PairPadAccess, PairSearch, PairSearchStop,
-    PairStation, PairTurn, RankedPairAccess, apply_coupled_plan, check_pair_straight,
-    check_pair_turn, pair_breakouts, pair_center_clearance_um, pair_pad_accesses,
-    plan_coupled_pair, rank_pair_accesses, search_coupled_pair,
+    CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock, PairPadAccess, PairSearch,
+    PairSearchStop, PairStation, PairTurn, RankedPairAccess, apply_coupled_plan,
+    check_pair_straight, check_pair_turn, pair_breakouts, pair_center_clearance_um,
+    pair_pad_accesses, plan_coupled_pair, rank_pair_accesses, search_coupled_pair,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
-pub(crate) use plan::{Options, RetryStats, run};
+pub(crate) use plan::{CoupledRouteBlocked, Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroU32;

@@ -371,6 +371,29 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     Ok((failures, cleared, stats))
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct CoupledRouteBlocked {
+    pair: String,
+    stop: super::PairSearchStop,
+    expanded_states: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nearest_remaining_um: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    blocker: Option<super::PairBlocker>,
+}
+
+impl std::fmt::Display for CoupledRouteBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "coupled pair {} stopped after {} expansions ({:?})",
+            self.pair, self.expanded_states, self.stop
+        )
+    }
+}
+
+impl std::error::Error for CoupledRouteBlocked {}
+
 fn route_coupled_pair(board: &mut Board, id: &str, options: Options) -> Result<Run> {
     let pair = board
         .differential_pairs
@@ -383,13 +406,15 @@ fn route_coupled_pair(board: &mut Board, id: &str, options: Options) -> Result<R
     }
     let search = super::search_coupled_pair(board, pair, options.nodes)?;
     let Some(plan) = search.plan else {
-        let stop = search
-            .stop
-            .expect("failed coupled search has a stop reason");
-        return Err(format!(
-            "coupled pair {id}: {stop:?} after {} expansions",
-            search.expanded_states
-        )
+        return Err(CoupledRouteBlocked {
+            pair: id.to_owned(),
+            stop: search
+                .stop
+                .expect("failed coupled search has a stop reason"),
+            expanded_states: search.expanded_states,
+            nearest_remaining_um: search.nearest_remaining_um,
+            blocker: search.blocker,
+        }
         .into());
     };
     super::apply_coupled_plan(board, id, &plan)?;

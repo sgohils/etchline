@@ -1,7 +1,8 @@
 use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};
-use crate::geometry::CopperLayer;
+use crate::geometry::{Copper, CopperLayer, KeepoutClass, LayerSet};
 use crate::model::{Board, LIMIT, Point, Result};
 use crate::pairs::{DifferentialPair, PairEnd};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +128,8 @@ impl PairTurn {
 struct CoupledSpace<'a> {
     legs: [Space<'a>; 2],
     min_clearance_um: f64,
+    board: &'a Board,
+    blocker: RefCell<Option<PairBlocker>>,
 }
 
 impl<'a> CoupledSpace<'a> {
@@ -155,6 +158,8 @@ impl<'a> CoupledSpace<'a> {
         Ok(Self {
             legs,
             min_clearance_um: pair_center_clearance_um(board, pair),
+            board,
+            blocker: RefCell::new(None),
         })
     }
 
@@ -196,14 +201,71 @@ impl<'a> CoupledSpace<'a> {
             }
         }
         for (leg, space) in self.legs.iter().enumerate() {
-            if paths[leg]
-                .windows(2)
-                .any(|segment| !space.trace(segment[0], segment[1], layer))
-            {
-                return Err(PairMoveBlock::ObstructedLeg(leg));
+            for segment in paths[leg].windows(2) {
+                if !space.trace(segment[0], segment[1], layer) {
+                    self.record_blocker(
+                        leg,
+                        [segment[0], segment[1]],
+                        layer,
+                        paths[1 - leg][paths[1 - leg].len() - 1],
+                    );
+                    return Err(PairMoveBlock::ObstructedLeg(leg));
+                }
             }
         }
         Ok(())
+    }
+
+    fn record_blocker(
+        &self,
+        leg: usize,
+        [a, b]: [Point; 2],
+        layer: CopperLayer,
+        mate_at_um: Point,
+    ) {
+        if self.blocker.borrow().is_some() {
+            return;
+        }
+        let space = &self.legs[leg];
+        let trace = Copper {
+            land: None,
+            a,
+            b,
+            layers: LayerSet::Single(layer),
+            radius: f64::from(space.trace_width) / 2.0,
+        };
+        let object = self
+            .board
+            .keepouts
+            .iter()
+            .find_map(|(id, keepout)| {
+                crate::geometry::intersects_keepout_on_layers(
+                    &trace,
+                    keepout,
+                    KeepoutClass::Track,
+                    &self.board.inner_copper_layers,
+                )
+                .then(|| format!("keepout/{id}"))
+            })
+            .or_else(|| {
+                space
+                    .items
+                    .iter()
+                    .enumerate()
+                    .find_map(|(index, (item, _))| {
+                        space
+                            .item_rejection(&trace, None, index)
+                            .map(|_| item.id.clone())
+                    })
+            });
+        if let Some(object) = object {
+            self.blocker.replace(Some(PairBlocker {
+                object,
+                obstructed_leg: ["positive", "negative"][leg],
+                rejected_at_um: b,
+                mate_at_um,
+            }));
+        }
     }
 }
 
@@ -397,12 +459,21 @@ pub enum PairSearchStop {
     NoPath,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PairBlocker {
+    pub object: String,
+    pub obstructed_leg: &'static str,
+    pub rejected_at_um: Point,
+    pub mate_at_um: Point,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairSearch {
     pub plan: Option<CoupledPlan>,
     pub expanded_states: usize,
     pub stop: Option<PairSearchStop>,
     pub nearest_remaining_um: Option<u64>,
+    pub blocker: Option<PairBlocker>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -541,15 +612,18 @@ impl CoupledSpace<'_> {
             expanded_states: 0,
             stop: Some(PairSearchStop::NoPath),
             nearest_remaining_um: None,
+            blocker: None,
         };
         if starts.is_empty() || targets.is_empty() {
             search.stop = Some(PairSearchStop::BreakoutUnavailable);
+            search.blocker = self.blocker.take();
             return search;
         }
         if frontier.is_empty() {
             search.stop = Some(PairSearchStop::NoCommonLayer);
             return search;
         }
+        self.blocker.take();
         while let Some((score, cost, at)) = frontier.pop_first() {
             if labels[&at].cost != cost {
                 continue;
@@ -593,6 +667,7 @@ impl CoupledSpace<'_> {
                 }
             }
         }
+        search.blocker = self.blocker.take();
         search
     }
 }

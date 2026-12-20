@@ -1416,7 +1416,13 @@ impl Engine {
             .as_deref()
             .map(&mut run)
             .transpose()
-            .map_err(|error| route_error(&error))?;
+            .map_err(|cause| {
+                let mut error = route_error(&cause);
+                if let Some(blocked) = cause.downcast_ref::<router::CoupledRouteBlocked>() {
+                    error.details = Some(json!({"coupled":blocked}));
+                }
+                error
+            })?;
         board.schematic.validate(board)?;
         Ok(ApplyOutcome {
             unresolved,
