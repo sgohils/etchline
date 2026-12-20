@@ -65,6 +65,20 @@ pub(super) struct Boundary {
     pub(super) ports: Vec<(String, super::Port)>,
 }
 
+fn ordered_ports(ports: &BTreeMap<String, super::Port>) -> Vec<(String, super::Port)> {
+    let mut ports = ports
+        .iter()
+        .map(|(name, port)| (name.clone(), port.clone()))
+        .collect::<Vec<_>>();
+    let rank = |port: &super::Port| match port.direction {
+        super::PortDirection::Input => 0,
+        super::PortDirection::Bidirectional => 1,
+        super::PortDirection::Output => 2,
+    };
+    ports.sort_by(|(a_name, a), (b_name, b)| (rank(a), a_name).cmp(&(rank(b), b_name)));
+    ports
+}
+
 pub(super) fn child_boundaries(board: &Board, path: &str) -> Result<Vec<Boundary>> {
     if !board.schematic.has_template_instances() {
         return Ok(Vec::new());
@@ -83,11 +97,7 @@ pub(super) fn child_boundaries(board: &Board, path: &str) -> Result<Vec<Boundary
             Boundary {
                 path: child.clone(),
                 title: selected.title.clone(),
-                ports: template
-                    .ports
-                    .iter()
-                    .map(|(name, port)| (name.clone(), port.clone()))
-                    .collect(),
+                ports: ordered_ports(&template.ports),
             }
         })
         .collect())

@@ -2786,3 +2786,38 @@ fn template_instance_boxes_contain_long_labels_and_separate_port_rows() {
     assert_eq!(rows.len(), 2);
     assert!(rows[0].abs_diff(rows[1]) >= 24);
 }
+
+#[test]
+fn boundary_pins_use_direction_then_name_order_on_repeated_exports() {
+    let run = Run::new("instance-port-order", false);
+    let project = run.root.join("port-order.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"module","name":"Module","ports":[
+                {"name":"A_OUTPUT","net":"O","direction":"output"},
+                {"name":"Z_INPUT","net":"I2","direction":"input"},
+                {"name":"M_BIDIRECTIONAL","net":"BI","direction":"bidirectional"},
+                {"name":"B_INPUT","net":"I1","direction":"input"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"module"}
+        ]),
+    );
+    let export = || {
+        let out = engine
+            .call("export", json!({"format":"schematic","sheet":"root"}))
+            .unwrap();
+        fs::read_to_string(out["svg"].as_str().unwrap()).unwrap()
+    };
+    let first = export();
+    assert_eq!(first, export());
+    let svg = roxmltree::Document::parse(&first).unwrap();
+    assert_eq!(
+        svg.descendants()
+            .filter_map(|node| node.attribute("data-port"))
+            .collect::<Vec<_>>(),
+        ["B_INPUT", "Z_INPUT", "M_BIDIRECTIONAL", "A_OUTPUT"]
+    );
+}
