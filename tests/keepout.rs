@@ -1056,3 +1056,39 @@ fn track_keepouts_apply_only_on_selected_copper_layers() {
         BTreeSet::from(["track/signal".to_owned(), "track/top".to_owned()])
     );
 }
+#[test]
+fn scoped_via_keepout_uses_via_span_intersection() {
+    let mut sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Keepout test land","source":"test",
+             "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,2],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[18,18],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+            {"op":"via","id":"signal-span","net":"GND","at":[6,6],"diameter":0.6,"drill":0.3,"span":{"from":"top","to":"signal"}},
+            {"op":"via","id":"plane-span","net":"GND","at":[10,10],"diameter":0.6,"drill":0.3,"span":{"from":"plane","to":"bottom"}},
+            {"op":"via","id":"through","net":"GND","at":[14,14],"diameter":0.6,"drill":0.3}
+        ]"#,
+    );
+    sample.keepouts.insert(
+        "signal-only".into(),
+        serde_json::from_value(json!({
+            "min":[4000,4000], "max":[16000,16000],
+            "layers":["signal"],
+            "restrictions":{"tracks":false,"vias":true,"pads":false,"pours":false,"components":false}
+        }))
+        .unwrap(),
+    );
+
+    let keepout_ids: BTreeSet<String> = geometry::check(&sample)
+        .into_iter()
+        .filter(|issue| issue.code == "keepout" && issue.items.iter().any(|id| id == "signal-only"))
+        .flat_map(|issue| issue.items.into_iter().filter(|id| id.starts_with("via/")))
+        .collect();
+    assert_eq!(
+        keepout_ids,
+        BTreeSet::from(["via/signal-span".to_owned(), "via/through".to_owned()])
+    );
+}

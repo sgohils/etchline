@@ -846,7 +846,7 @@ pub(crate) fn check_snapshot(
         }
         let keepout_class = item_keepout_class(first);
         for (name, keepout) in &board.keepouts {
-            let blocked = if keepout_class == KeepoutClass::Track {
+            let blocked = if matches!(keepout_class, KeepoutClass::Track | KeepoutClass::Via) {
                 intersects_keepout_on_layers(
                     copper,
                     keepout,
