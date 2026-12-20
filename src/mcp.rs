@@ -286,6 +286,7 @@ fn full_tools() -> Value {
             &["id","net","layer","from","mid","to","width"]),
         edit("arc_track",json!({"id":name,"net":name,"side":side,"from":point,"mid":point,"to":point,"width":dimension}),
             &["id","net","side","from","mid","to","width"]),
+        edit("split_track",json!({"track":name,"new_id":name,"at":point}), &["track","new_id","at"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
         edit("silk_line",json!({"id":text,"side":side,"from":point,"to":point,"width":dimension,

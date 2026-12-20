@@ -609,3 +609,68 @@ fn arc_pick_uses_the_signed_sweep_and_rejects_the_complementary_circle() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn split_straight_track_preserves_net_width_layer_and_manual_ownership() {
+    use serde_json::{Value, json};
+
+    let dir = std::env::temp_dir().join(format!("etchline-split-track-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"main","net":"N","side":"top","from":[2,7],"to":[12,7],"width":0.25}
+    ]})).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let split = json!({"op":"split_track","track":"main","new_id":"tail","at":[6.2,7.1]});
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[split],"dry_run":true}),
+        )
+        .unwrap();
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"split_track","track":"main","new_id":"main","at":[6,7]}
+                ]})
+            )
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    engine
+        .call("apply", json!({"revision":1,"edits":[split]}))
+        .unwrap();
+
+    let project_state: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    let updated = project_state.board(2).unwrap();
+    let main = &updated.tracks["main"];
+    let tail = &updated.tracks["tail"];
+    assert_eq!(main.a, [2000, 7000]);
+    assert_eq!(main.b, [6200, 7000]);
+    assert_eq!(tail.a, main.b);
+    assert_eq!(tail.b, [12000, 7000]);
+    for track in [main, tail] {
+        assert_eq!(track.net, "N");
+        assert_eq!(track.width, 250);
+        assert_eq!(track.layer.face(), Some(Side::Top));
+    }
+    assert!(updated.automatic_copper.is_empty());
+    let undo = engine
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    assert_eq!(undo["revision"], 3);
+    let saved: Value = serde_json::from_slice(&std::fs::read(project).unwrap()).unwrap();
+    assert_eq!(
+        saved["revisions"][3]["board"]["tracks"],
+        saved["revisions"][1]["board"]["tracks"]
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -1244,6 +1244,7 @@ pub enum Edit {
     DeleteDifferentialPair {
         id: String,
     },
+    SplitTrack(crate::route_edit::SplitTrack),
     CopperPour(crate::pour::PourEdit),
     SetPourPriorities {
         priorities: Vec<crate::pour::PriorityChange>,
@@ -1701,6 +1702,7 @@ pub(crate) fn edit_with_report(
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::DifferentialPair(pair) => pair.put(board)?,
         Edit::DeleteDifferentialPair { id } => crate::pairs::remove(board, &id)?,
+        Edit::SplitTrack(split) => split.put(board)?,
         Edit::CopperPour(pour) => pour.put(board)?,
         Edit::SetPourPriorities { priorities } => crate::pour::set_priorities(board, priorities)?,
         Edit::DeleteCopperPour { id: None } => {

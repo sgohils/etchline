@@ -157,3 +157,52 @@ pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Va
         }),
     )
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplitTrack {
+    track: String,
+    new_id: String,
+    at: [f64; 2],
+}
+
+impl SplitTrack {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        crate::model::id(&self.new_id)?;
+        let original = board
+            .tracks
+            .get(&self.track)
+            .ok_or_else(|| format!("unknown track {}", self.track))?;
+        if board.tracks.contains_key(&self.new_id) {
+            return Err(format!("duplicate track {}", self.new_id).into());
+        }
+        let object = format!("track/{}", self.track);
+        if board.locked_copper.contains(&object) {
+            return Err(format!("unlock {object} before splitting it").into());
+        }
+        if original.arc.is_some() {
+            return Err("split_track currently requires a straight track".into());
+        }
+        let projected = project_segment(original, selection_mm_to_um(self.at)?)?;
+        if projected.distance_um > f64::from(original.width) / 2.0 {
+            return Err("split selection is outside the track copper".into());
+        }
+        let split = projected.split_at_um;
+        if split == original.a || split == original.b {
+            return Err("split requires an interior track grid point".into());
+        }
+        let first = Track {
+            b: split,
+            ..original.clone()
+        };
+        let second = Track {
+            a: split,
+            ..original.clone()
+        };
+        board.tracks.insert(self.track, first);
+        board.tracks.insert(self.new_id, second);
+        // An explicit copper edit is manual from this revision onward.
+        board.automatic_copper.remove(&object);
+        Ok(())
+    }
+}
