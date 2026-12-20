@@ -413,7 +413,12 @@ pub fn resolve_pad_layer(
         None if inherits_land => Some(LayerLand::from(pad)),
         None => None,
     };
-    let bore = pad.slot.map(Slot::bore).or_else(|| {
+    let bore = plated_bore(pad);
+    Ok(LayerPadGeometry { land, bore })
+}
+
+fn plated_bore(pad: &crate::model::Pad) -> Option<Copper> {
+    pad.slot.map(Slot::bore).or_else(|| {
         pad.drill.map(|width| {
             let offset = pad.drill_offset.unwrap_or_default();
             let center = [pad.a[0] + offset[0], pad.a[1] + offset[1]];
@@ -425,8 +430,61 @@ pub fn resolve_pad_layer(
                 layers: crate::geometry::LayerSet::All,
             }
         })
-    });
-    Ok(LayerPadGeometry { land, bore })
+    })
+}
+
+/// Check the physical annular ring in each resolved land without requiring rings where
+/// an inner land is explicitly suppressed.
+pub fn validate_pad_layer_rings(
+    board: &crate::model::Board,
+    pad: &crate::model::Pad,
+    overrides: &BTreeMap<String, LayerLandOverride>,
+) -> Result<()> {
+    let Some(bore) = plated_bore(pad) else {
+        return Ok(());
+    };
+    let margin = bore.radius + f64::from(ANNULUS);
+    for layer in board.copper_layer_names() {
+        let Some(geometry) = resolve_pad_layer(board, pad, layer, overrides)?.land else {
+            continue;
+        };
+        let land = Copper {
+            radius: geometry
+                .shape
+                .as_ref()
+                .map_or(f64::from(geometry.diameter) / 2.0, |shape| {
+                    f64::from(shape.corner_radius)
+                }),
+            land: geometry.shape,
+            a: geometry.a,
+            b: geometry.b,
+            layers: crate::geometry::LayerSet::All,
+        };
+        let endpoints_clear = [bore.a, bore.b]
+            .into_iter()
+            .all(|end| -land.signed_distance(end) + 1e-7 >= margin);
+        let slot_clear = bore.a == bore.b
+            || land
+                .land
+                .as_ref()
+                .filter(|shape| shape.polygon.is_some())
+                .is_none_or(|shape| {
+                    let polygon = shape.core(land.a);
+                    let centerline = [bore.a.map(f64::from), bore.b.map(f64::from)];
+                    polygon
+                        .iter()
+                        .zip(polygon.iter().cycle().skip(1))
+                        .all(|(&a, &b)| {
+                            crate::land::core_gap(&centerline, &[a, b]) + 1e-7 >= margin
+                        })
+                });
+        if !endpoints_clear || !slot_clear {
+            return Err(
+                format!("pad annular ring below {ANNULUS} µm on copper layer {layer}").into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -445,6 +503,76 @@ mod layer_override_tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn pad_ring_reports_undersized_land_at_offset_drill() {
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into(), "in2".into()],
+            ..Default::default()
+        };
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[0,0], "b":[0,0], "diameter":1600, "drill":600, "drill_offset":[350,0], "side":"top"
+        }))
+        .unwrap();
+        let mut overrides = BTreeMap::from([
+            ("in1".into(), LayerLandOverride::Suppress),
+            ("in2".into(), LayerLandOverride::Suppress),
+        ]);
+        validate_pad_layer_rings(&board, &pad, &overrides).unwrap();
+        let geometry = LayerLand {
+            diameter: 900,
+            ..LayerLand::from(&pad)
+        };
+        overrides.insert("in1".into(), LayerLandOverride::Replace { geometry });
+        assert!(
+            validate_pad_layer_rings(&board, &pad, &overrides)
+                .unwrap_err()
+                .to_string()
+                .contains("layer in1")
+        );
+    }
+
+    #[test]
+    fn pad_ring_detects_concave_notch_between_slot_ends() {
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into()],
+            ..Default::default()
+        };
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[0,0], "b":[0,0], "diameter":5000, "drill":null, "side":"top",
+            "slot":{"center":[0,0],"width":400,"length":2400,"rotation_mdeg":0}
+        }))
+        .unwrap();
+        let contour = crate::profile::validate(vec![
+            [-2000, -1000],
+            [2000, -1000],
+            [2000, 1000],
+            [30, 1000],
+            [30, -400],
+            [-30, -400],
+            [-30, 1000],
+            [-2000, 1000],
+            [-2000, -1000],
+        ])
+        .unwrap();
+        let geometry = LayerLand {
+            shape: Some(crate::land::Land {
+                size: [4000, 2000],
+                corner_radius: 0,
+                rotation_mdeg: 0,
+                trapezoid_delta: None,
+                polygon: Some(contour),
+            }),
+            ..LayerLand::from(&pad)
+        };
+        let overrides = BTreeMap::from([("in1".into(), LayerLandOverride::Replace { geometry })]);
+        assert!(
+            validate_pad_layer_rings(&board, &pad, &overrides)
+                .unwrap_err()
+                .to_string()
+                .contains("layer in1")
+        );
     }
 
     #[test]
