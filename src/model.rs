@@ -1151,6 +1151,8 @@ pub enum Edit {
         restrictions: KeepoutRestrictions,
         #[serde(default, deserialize_with = "deserialize_keepout_layer_names")]
         layers: Option<Vec<String>>,
+        #[serde(default)]
+        replace: bool,
     },
     Footprint {
         id: String,
@@ -1923,6 +1925,7 @@ pub(crate) fn edit_with_report(
             polygon,
             restrictions,
             layers,
+            replace,
         } => {
             if let Some(layers) = &layers {
                 Keepout::validate_layers(layers, &board.inner_copper_layers, &restrictions)?;
@@ -1962,7 +1965,15 @@ pub(crate) fn edit_with_report(
                     );
                 }
             };
-            unique(&mut board.keepouts, id, keepout)?
+            if replace {
+                let existing = board
+                    .keepouts
+                    .get_mut(&id)
+                    .ok_or_else(|| format!("unknown keepout {id}"))?;
+                *existing = keepout;
+            } else {
+                unique(&mut board.keepouts, id, keepout)?;
+            }
         }
         Edit::Footprint {
             id: name,

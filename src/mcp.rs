@@ -137,7 +137,9 @@ fn full_tools() -> Value {
     let mut keepout = edit(
         "keepout",
         json!({"id":name,"min":point,"max":point,"polygon":polygon,
-            "restrictions":keepout_restrictions}),
+            "restrictions":keepout_restrictions,"replace":boolean,
+            "layers":{"type":"array","minItems":1,"items":name,
+                "description":"Selected copper layer names. Omit to apply on the entire stack. Component rules require top or bottom."}}),
         &["id"],
     );
     keepout["oneOf"] = json!([
@@ -627,7 +629,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "rectangle":{"revision":1,"edits":[{"op":"keepout","id":"wall","min":[4,4],"max":[6,6]}]},
             "polygon":{"revision":1,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]},
             "scoped":{"revision":2,"edits":[{"op":"keepout","id":"tracks-only","min":[4,4],"max":[6,6],"restrictions":{"tracks":true,"vias":false,"pads":false}}]},
-            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range. restrictions defaults every class to true. Set tracks, vias, pads, pours, or components false to exempt that class.",
+            "layers":{"revision":2,"edits":[{"op":"keepout","id":"plane-only","min":[4,4],"max":[6,6],"layers":["plane"],"restrictions":{"components":false}}]},
+            "edit":"Set id with either min and max for a rectangle or polygon for a simple contour. Repeat the first point or omit it to close. Polygons reject zero-length, overlapping, and self-intersecting edges and coordinates outside the native range. restrictions defaults every class to true. Set tracks, vias, pads, pours, or components false to exempt that class. Use replace:true to replace the shape, layer selection and restrictions of an existing keepout.",
             "geometry":"Track, via, and pad restrictions apply in DRC and routing with the 0.15 mm copper clearance. Via stitching respects via restrictions. Pour fill and full-courtyard placement checks honor their matching restrictions. Concave openings remain usable; the bounding box is not substituted. PNG and SVG previews hatch keepouts.",
             "example":{"revision":2,"edits":[{"op":"keepout","id":"notch","polygon":[[4,2],[8,2],[8,4],[6,4],[6,8],[4,8]]}]}
         }),

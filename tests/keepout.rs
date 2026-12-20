@@ -531,6 +531,7 @@ fn keepout_help_discovery_and_failed_cli_or_mcp_apply_roll_back() {
         .find(|schema| schema["properties"]["op"]["const"] == "keepout")
         .unwrap();
     assert_eq!(schema["properties"]["polygon"]["type"], "array");
+    assert_eq!(schema["properties"]["layers"]["minItems"], 1);
     assert_eq!(
         schema["properties"]["restrictions"]["additionalProperties"],
         false
@@ -1337,5 +1338,71 @@ fn named_layers_raise_the_project_format_only_for_affected_history() {
             .to_string()
             .contains("named keepout layer sets require Etchline project format 13")
     );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn scoped_keepout_replacements_are_atomic_via_cli_and_mcp() {
+    let dir = temporary("layer-edit");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    fs::create_dir(&artifacts).unwrap();
+    let engine = etchline::engine::Engine::new(project.clone(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"set_copper_layers","inner":["signal"]},
+                {"op":"keepout","id":"wall","min":[1,1],"max":[4,4],"layers":["top"]}
+            ]}),
+        )
+        .unwrap();
+    let before = fs::read(&project).unwrap();
+    let update = json!({"op":"keepout","id":"wall","min":[1,1],"max":[4,4],"layers":["bottom","signal"],"replace":true});
+    let invalid =
+        json!({"op":"keepout","id":"invalid","min":[6,6],"max":[8,8],"layers":["unknown"]});
+    let batch = json!([update, invalid]);
+    let edit_file = dir.join("batch.json");
+    fs::write(&edit_file, serde_json::to_vec(&batch).unwrap()).unwrap();
+    let cli = || {
+        Command::new(BIN)
+            .arg("apply")
+            .arg(&project)
+            .arg("1")
+            .arg(&edit_file)
+            .output()
+            .unwrap()
+    };
+    let rejected = cli();
+    assert!(!rejected.status.success());
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("unknown keepout copper layer unknown")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+
+    let mut session = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (rejected, _) = session.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":batch}}),
+    );
+    assert_eq!(rejected["isError"], true);
+    assert_eq!(fs::read(&project).unwrap(), before);
+    session.close();
+
+    fs::write(&edit_file, serde_json::to_vec(&json!([update])).unwrap()).unwrap();
+    let updated = cli();
+    assert!(
+        updated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&updated.stderr)
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let keepout = &project.board(2)?.keepouts["wall"];
+        assert!(keepout.includes_layer("bottom"));
+        assert!(keepout.includes_layer("signal"));
+        assert!(!keepout.includes_layer("top"));
+        Ok(())
+    })
+    .unwrap();
     fs::remove_dir_all(dir).unwrap();
 }
