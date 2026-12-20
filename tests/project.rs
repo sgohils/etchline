@@ -138,3 +138,110 @@ fn concurrent_revision_writers_with_same_head_only_save_the_winner() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_backup_verify_restore_round_trip_and_refuses_locked_occupied_destination() {
+    use std::fs::{self, OpenOptions};
+    use std::process::Command;
+
+    let dir = std::env::temp_dir().join(format!(
+        "etchline-cli-backup-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&dir).unwrap();
+    let source = dir.join("基板 Ω.etch");
+    let artifacts = dir.join("出力");
+    let backup = artifacts.join("backup-r1.zip");
+    let restored = dir.join("restored.etch");
+    let occupied = dir.join("occupied.etch");
+
+    with_project(&source, true, |project| {
+        project.apply(0, |board| {
+            board.thickness_um = Some(1400);
+            Ok(())
+        })?;
+        project.checkpoint(1, "unicode".into())?;
+        Ok(())
+    })
+    .unwrap();
+    let source_bytes = fs::read(&source).unwrap();
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let output = run(&[
+        "tx",
+        source.to_str().unwrap(),
+        "backup",
+        artifacts.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(backup.exists());
+    assert_eq!(fs::read(&source).unwrap(), source_bytes);
+
+    let output = run(&[
+        "tx",
+        source.to_str().unwrap(),
+        "verify-backup",
+        backup.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("\"verified\":true"));
+
+    let output = run(&[
+        "tx",
+        restored.to_str().unwrap(),
+        "restore-backup",
+        backup.to_str().unwrap(),
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    with_project(&source, false, |original| {
+        with_project(&restored, false, |copy| {
+            assert_eq!(copy.head(), original.head());
+            assert_eq!(copy.checkpoints(), original.checkpoints());
+            assert_eq!(copy.board(copy.head())?, original.board(original.head())?);
+            assert_eq!(copy.board(copy.head())?.thickness_um(), 1400);
+            Ok(())
+        })
+    })
+    .unwrap();
+    assert_eq!(fs::read(&source).unwrap(), source_bytes);
+
+    fs::write(&occupied, b"preserve me").unwrap();
+    let lock_file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&occupied)
+        .unwrap();
+    // Hold an advisory exclusive lock during the refusal check.
+    lock_file.lock().unwrap();
+    let output = run(&[
+        "tx",
+        occupied.to_str().unwrap(),
+        "restore-backup",
+        backup.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    drop(lock_file);
+    assert_eq!(fs::read(&occupied).unwrap(), b"preserve me");
+    fs::remove_dir_all(dir).unwrap();
+}
