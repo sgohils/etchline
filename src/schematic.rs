@@ -166,6 +166,7 @@ struct Sheet<'a> {
     data: &'a Schematic,
     nets: BTreeMap<String, Vec<&'a str>>,
     boundaries: Vec<navigation::Boundary>,
+    parent_address: Option<String>,
 }
 
 impl<'a> Sheet<'a> {
@@ -220,6 +221,7 @@ impl<'a> Sheet<'a> {
             no_connects,
             data: &board.schematic,
             boundaries: Vec::new(),
+            parent_address: None,
             nets,
         };
         svg::arrange(&mut sheet);
@@ -865,6 +867,9 @@ pub(crate) fn save(board: &Board, path: &Path, selected: Option<&str>) -> Result
         let mut sheet = Sheet::new(&scene);
         sheet.id = address.to_owned();
         sheet.boundaries = navigation::child_boundaries(board, address)?;
+        sheet.parent_address = navigation::instance_targets(&board.schematic)?
+            .get(address)
+            .and_then(|entry| entry.parent.clone());
         return svg::save(&sheet, path);
     }
     let mut sheet = Sheet::selected(board, Some(address))?;

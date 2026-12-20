@@ -845,6 +845,12 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
         MUTED,
         "legend",
     );
+    if let Some(parent) = &sheet.parent_address {
+        let parent = escape(parent);
+        writeln!(legend.xml,r#"<a class="instance-parent" href="schematic.svg?sheet={parent}" aria-label="Open parent sheet">"#).unwrap();
+        legend.text([x, y - 63], "Parent sheet", 11, 1, NET, "ancestor-link");
+        legend.xml.push_str("</a>\n");
+    }
     let [left, top] = [x - 28, y - 83];
     let width = right.max(legend.bounds.max[0]) - left + 28;
     let height = bottom - top + 28;

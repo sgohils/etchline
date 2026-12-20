@@ -2863,3 +2863,34 @@ fn instance_port_links_name_the_exact_child_sheet_and_its_port_anchor() {
         );
     }
 }
+
+#[test]
+fn nested_ports_return_to_their_exact_parent_with_prefix_sharing_siblings() {
+    let run = Run::new("instance-parent-links", false);
+    let project = run.root.join("parents.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"define_sheet_template","id":"leaf","name":"Leaf"},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"leaf","template":"leaf"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"wrapper"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"wrapper"}
+        ]),
+    );
+    for (path, parent) in [("root/U/leaf", "root/U"), ("root/U10/leaf", "root/U10")] {
+        let svg = engine
+            .call("export", json!({"format":"schematic","sheet":path}))
+            .unwrap();
+        let text = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+        let tree = roxmltree::Document::parse(&text).unwrap();
+        let link = tree
+            .descendants()
+            .find(|node| node.attribute("class") == Some("instance-parent"))
+            .unwrap();
+        let href = format!("schematic.svg?sheet={parent}");
+        assert_eq!(link.attribute("href"), Some(href.as_str()));
+    }
+}
