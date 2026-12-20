@@ -296,7 +296,7 @@ fn cross(a: Position, b: Position, c: Position) -> f64 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
 
-fn point_gap(p: Position, a: Position, b: Position) -> f64 {
+pub(crate) fn point_gap(p: Position, a: Position, b: Position) -> f64 {
     let [x, y] = [b[0] - a[0], b[1] - a[1]];
     let [u, v] = [p[0] - a[0], p[1] - a[1]];
     let length_squared = x * x + y * y;

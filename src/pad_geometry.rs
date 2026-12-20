@@ -1,4 +1,4 @@
-use crate::geometry::Copper;
+use crate::geometry::{Copper, CopperLayer};
 use crate::model::{ANNULUS, LIMIT, MIN_DRILL, PadSpec, Point, Result, Side, point, size};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -297,6 +297,42 @@ pub enum LayerLandOverride {
 pub struct LayerPadGeometry {
     pub land: Option<LayerLand>,
     pub bore: Option<Copper>,
+    layer: CopperLayer,
+    plated: bool,
+}
+
+impl LayerPadGeometry {
+    pub fn for_mechanical_hole(hole: &crate::model::MechanicalHole, layer: CopperLayer) -> Self {
+        Self {
+            land: None,
+            bore: Some(crate::geometry::hole_extent(hole)),
+            layer,
+            plated: false,
+        }
+    }
+
+    /// A plated wall still provides a contact on a layer with no land.
+    pub fn plated_barrel(&self) -> Option<&Copper> {
+        self.bore.as_ref().filter(|_| self.plated)
+    }
+
+    /// Geometric contact with the plated wall on this layer. Callers still check net identity.
+    pub fn touches_barrel(&self, copper: &Copper) -> bool {
+        const TOUCH: f64 = 1e-7;
+        let Some(bore) = self.plated_barrel() else {
+            return false;
+        };
+        if !copper.layers.includes(self.layer) || bore.gap(copper) > TOUCH {
+            return false;
+        }
+        // Copper entirely inside the drilled void never touches its wall.
+        copper.core().into_iter().any(|point| {
+            crate::land::point_gap(point, bore.a.map(f64::from), bore.b.map(f64::from))
+                + copper.radius
+                + TOUCH
+                >= bore.radius
+        })
+    }
 }
 
 /// Editable list deliberately preserves duplicate names until validation.
@@ -396,9 +432,11 @@ pub fn resolve_pad_layer(
     layer: &str,
     overrides: &BTreeMap<String, LayerLandOverride>,
 ) -> Result<LayerPadGeometry> {
-    if !board.copper_layer_names().any(|name| name == layer) {
-        return Err(format!("unknown copper layer {layer}").into());
-    }
+    let layer_index = board
+        .copper_layer_names()
+        .position(|name| name == layer)
+        .ok_or_else(|| format!("unknown copper layer {layer}"))?;
+    let resolved_layer = CopperLayer::at(layer_index, board.inner_copper_layers.len() + 2);
     let plated = pad.drill.is_some() || pad.slot.is_some();
     let inherits_land = pad_inherits_land(pad, layer);
     let land = match overrides.get(layer) {
@@ -414,7 +452,12 @@ pub fn resolve_pad_layer(
         None => None,
     };
     let bore = plated_bore(pad);
-    Ok(LayerPadGeometry { land, bore })
+    Ok(LayerPadGeometry {
+        land,
+        bore,
+        layer: resolved_layer,
+        plated,
+    })
 }
 
 fn plated_bore(pad: &crate::model::Pad) -> Option<Copper> {
@@ -522,6 +565,50 @@ mod layer_override_tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn only_plated_bores_contact_copper_at_the_wall() {
+        use crate::geometry::LayerSet;
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into()],
+            ..Default::default()
+        };
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[1000,1000], "b":[1000,1000], "diameter":1500, "drill":800, "side":"top"
+        }))
+        .unwrap();
+        let overrides = BTreeMap::from([("in1".into(), LayerLandOverride::Suppress)]);
+        let plated = resolve_pad_layer(&board, &pad, "in1", &overrides).unwrap();
+        let hole = crate::model::MechanicalHole {
+            at: [1000, 1000],
+            diameter: 800,
+            drill_offset: None,
+            slot: None,
+        };
+        let nonplated = LayerPadGeometry::for_mechanical_hole(&hole, CopperLayer::Inner(0));
+        let trace = Copper {
+            a: [1450, 1000],
+            b: [2000, 1000],
+            radius: 50.0,
+            land: None,
+            layers: LayerSet::Single(CopperLayer::Inner(0)),
+        };
+        assert!(plated.land.is_none());
+        assert!(plated.touches_barrel(&trace));
+        assert!(nonplated.bore.is_some());
+        assert!(!nonplated.touches_barrel(&trace));
+        let inside_void = Copper {
+            a: pad.a,
+            b: pad.a,
+            ..trace.clone()
+        };
+        assert!(!plated.touches_barrel(&inside_void));
+        let other_layer = Copper {
+            layers: LayerSet::Single(CopperLayer::Top),
+            ..trace
+        };
+        assert!(!plated.touches_barrel(&other_layer));
     }
 
     #[test]
