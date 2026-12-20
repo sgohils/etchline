@@ -3388,3 +3388,49 @@ fn kicad_single_face_mask_aperture_uses_pad_margin_over_footprint_default() {
     );
     assert_eq!(fs::read_to_string(path).unwrap(), text);
 }
+
+#[test]
+fn kicad_pad_functions_distinguish_fabrication_loss_from_metadata() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    for (property, ready) in [
+        ("pad_prop_fiducial_loc", true),
+        ("pad_prop_testpoint", true),
+        ("pad_prop_bga", true),
+        ("pad_prop_castellated", false),
+        ("pad_prop_mechanical", false),
+        ("pad_prop_heatsink", false),
+        ("pad_prop_future", false),
+    ] {
+        let input = dir.asset(
+            &format!("{property}.kicad_mod"),
+            &format!(
+                r#"(footprint "FUNC" (pad "1" smd circle (at 0 0) (size 1.8 1.8)
+                (layers "F.Cu" "F.Mask") (property {property})))"#
+            ),
+        );
+        let report = report::read(
+            engine
+                .call("import", asset(0, "kicad", &input, true))
+                .unwrap(),
+        );
+        assert_eq!(report["ready"], ready, "{report}");
+        let bucket = if ready {
+            "omissions"
+        } else {
+            "unsupported_geometry"
+        };
+        assert!(
+            report["preview"][bucket].to_string().contains(property),
+            "{report}"
+        );
+        if !ready {
+            assert!(
+                engine
+                    .call("import", asset(0, "kicad", &input, false))
+                    .is_err()
+            );
+        }
+        assert!(!dir.project().exists());
+    }
+}

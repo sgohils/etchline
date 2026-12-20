@@ -623,6 +623,27 @@ pub(super) fn parse(
     parse_footprint(&root, path, options, 0.0, None, None)
 }
 
+fn pad_property(node: &Expr) -> Result<Option<&str>> {
+    let Some(property) = node.field("property") else {
+        return Ok(None);
+    };
+    if property.len() != 2 {
+        return Err("expected exactly one KiCad pad property".into());
+    }
+    let name = atom(property, 1)?;
+    match name {
+        "none" => Ok(None),
+        "pad_prop_bga"
+        | "pad_prop_fiducial_glob"
+        | "pad_prop_fiducial_loc"
+        | "pad_prop_testpoint" => Ok(Some(name)),
+        "pad_prop_castellated" | "pad_prop_heatsink" | "pad_prop_mechanical" => {
+            Err(format!("unsupported fabrication or electrical pad function {name}").into())
+        }
+        _ => Err(format!("unknown KiCad pad function {name}").into()),
+    }
+}
+
 fn parse_footprint(
     root: &Expr,
     path: &std::path::Path,
@@ -692,6 +713,18 @@ fn parse_footprint(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
+        match pad_property(node) {
+            Ok(Some(name)) => preview.omissions.push(format!(
+                "pad {selector} {number:?}: pad function metadata {name} omitted"
+            )),
+            Ok(None) => {}
+            Err(error) => {
+                preview
+                    .unsupported_geometry
+                    .push(format!("pad {selector} {number:?}: {error}"));
+                continue;
+            }
+        }
         let (mut spec, mechanical) = match pad(node, placement_angle, copper_stack) {
             Ok(value) => value,
             Err(error) => {
