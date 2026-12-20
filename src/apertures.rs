@@ -495,12 +495,16 @@ pub(crate) struct Opening {
     pub id: String,
     pub shape: Copper,
     pub bore: Option<Copper>,
+    pub(crate) window_regions: Option<Vec<crate::pour::polygon::Shape>>,
 }
 
 impl Opening {
     pub(crate) fn paste_regions(&self) -> Vec<crate::pour::polygon::Shape> {
         use crate::pour::polygon::boolean;
         use i_overlay::core::overlay_rule::OverlayRule::Difference;
+        if let Some(regions) = &self.window_regions {
+            return regions.clone();
+        }
         let outline = self.shape.polygon_path();
         match &self.bore {
             Some(bore) => boolean([&outline], [&bore.polygon_path()], Difference),
@@ -525,6 +529,7 @@ fn opening(id: String, pad: &Pad, side: Side, width: i32, bore: Option<Copper>) 
     Opening {
         id,
         bore,
+        window_regions: None,
         shape: Copper {
             land,
             a: pad.a,
@@ -608,6 +613,7 @@ fn via_mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             layers: LayerSet::on_face(side),
         };
         Some(Opening {
+            window_regions: None,
             id: format!("via/{id}"),
             shape: shape.clone(),
             bore: Some(Copper {
@@ -674,6 +680,7 @@ pub(crate) fn mask(board: &Board, side: Side) -> impl Iterator<Item = Opening> {
             id: format!("hole/{id}"),
             shape: hole_extent(hole),
             bore: None,
+            window_regions: None,
         }))
         .chain(via_mask(board, side))
 }
@@ -798,7 +805,17 @@ impl Stencil {
                                 .map(|width| opening(id.clone(), &scaled, pad.side, width, None))
                         })
                     };
-                    if let Some(aperture) = aperture {
+                    if let Some(mut aperture) = aperture {
+                        if let Some(grid) = board.stencil_grids.get(&aperture.id) {
+                            let rotation = face.shape.as_ref().map_or_else(
+                                || {
+                                    crate::model::ComponentTransform::from_component(component)
+                                        .placed_angle(0)
+                                },
+                                |land| land.rotation_mdeg,
+                            );
+                            aperture.window_regions = Some(grid.clip(&aperture.shape, rotation)?);
+                        }
                         layers.entry(pad.side).or_default().push(aperture);
                     } else {
                         errors.push(format!("invalid solder-paste aperture dimensions for pad {id}; adjust margin or disable paste explicitly"));

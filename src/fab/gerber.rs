@@ -221,18 +221,33 @@ pub fn mask(board: &Board, frame: Frame, side: Side) -> String {
     write_shapes(frame, function, "Negative", openings, [])
 }
 
-pub(super) fn paste(openings: &[Opening], frame: Frame, side: Side) -> String {
+pub(super) fn paste(
+    openings: &[Opening],
+    frame: Frame,
+    side: Side,
+) -> crate::model::Result<String> {
     let function = match side {
         Side::Top => "Paste,Top",
         Side::Bottom => "Paste,Bot",
     };
-    write_shapes(
+    let mut plotted = Vec::new();
+    for shape in openings
+        .iter()
+        .filter_map(|opening| opening.window_regions.as_ref())
+        .flatten()
+    {
+        plotted.extend(crate::pour::polygon::gerber_regions(shape)?);
+    }
+    Ok(write_shapes(
         frame,
         function,
         "Positive",
-        openings.iter().map(|opening| opening.shape.clone()),
-        [],
-    )
+        openings
+            .iter()
+            .filter(|opening| opening.window_regions.is_none())
+            .map(|opening| opening.shape.clone()),
+        plotted.iter().map(Vec::as_slice),
+    ))
 }
 
 fn write_shapes<'a>(

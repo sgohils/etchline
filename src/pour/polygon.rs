@@ -175,7 +175,7 @@ pub(super) fn edges(path: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_
         .zip(path.iter().copied().cycle().skip(1))
 }
 
-pub(super) fn gerber_regions(shape: &Shape) -> Result<Vec<Path>, &'static str> {
+pub(crate) fn gerber_regions(shape: &Shape) -> Result<Vec<Path>, &'static str> {
     if shape.len() == 1 {
         return Ok(shape.clone());
     }

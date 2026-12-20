@@ -1327,3 +1327,24 @@ fn stencil_grid_rejects_invalid_dimensions_and_persists_valid_configuration() {
         json!({"rows":2,"columns":2,"web_um":200})
     );
 }
+
+#[test]
+fn stencil_window_grid_clips_each_pane_to_a_concave_land() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,2],[0,2],[0,0],[-2,0]]}}}},
+        {"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"set_paste_window_grid","pad":"P.1","grid":{"rows":2,"columns":2,"web_mm":0.2}}
+    ]})).unwrap();
+    let inspected = engine.call("inspect", json!({"view":"stencil"})).unwrap();
+    let land = &inspected["stencil"]["lands"]["P.1"];
+    assert_eq!(land["contours_um"].as_array().unwrap().len(), 3);
+    assert_eq!(land["paste_area_um2"], 10_830_000.0);
+    let fab = engine
+        .call("export", json!({"format":"fab","stencil":true}))
+        .unwrap();
+    assert!(fab["zip"].as_str().is_some());
+}

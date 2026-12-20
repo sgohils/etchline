@@ -64,3 +64,54 @@ pub(crate) fn validate_board(board: &Board) -> Result<()> {
     }
     Ok(())
 }
+
+impl Grid {
+    pub(super) fn clip(
+        &self,
+        shape: &crate::geometry::Copper,
+        rotation: i32,
+    ) -> Result<Vec<crate::pour::polygon::Shape>> {
+        use crate::model::Rect;
+        use crate::pour::polygon::{boolean, bounds, corners};
+        use i_overlay::core::overlay_rule::OverlayRule::Intersect;
+        let anchor = shape.a;
+        let local = |point: [i32; 2]| {
+            crate::pad_geometry::rotated(
+                std::array::from_fn(|i| f64::from(point[i] - anchor[i])),
+                -rotation,
+            )
+            .map(|value| value.round() as i32)
+        };
+        let world = |point: [i32; 2]| {
+            let rotated = crate::pad_geometry::rotated(point.map(f64::from), rotation);
+            std::array::from_fn(|i| anchor[i] + rotated[i].round() as i32)
+        };
+        let land = shape.polygon_path();
+        let local_land = land.iter().copied().map(local).collect::<Vec<_>>();
+        let extent = bounds(&local_land);
+        let count = [i32::from(self.columns), i32::from(self.rows)];
+        let available: [i32; 2] =
+            std::array::from_fn(|i| extent.max[i] - extent.min[i] - self.web_um * (count[i] - 1));
+        if (0..2).any(|i| available[i] < count[i]) {
+            return Err(
+                "paste window grid leaves no room for the configured panes and webs".into(),
+            );
+        }
+        let width: [i32; 2] = std::array::from_fn(|i| available[i] / count[i]);
+        let mut output = Vec::new();
+        for y in 0..count[1] {
+            for x in 0..count[0] {
+                let indices = [x, y];
+                let min =
+                    std::array::from_fn(|i| extent.min[i] + indices[i] * (width[i] + self.web_um));
+                let max = std::array::from_fn(|i| min[i] + width[i]);
+                let cell = corners(Rect { min, max }).map(world).to_vec();
+                output.extend(boolean([&land], [&cell], Intersect));
+            }
+        }
+        if output.is_empty() {
+            return Err("paste window grid leaves no aperture on the selected land".into());
+        }
+        Ok(output)
+    }
+}

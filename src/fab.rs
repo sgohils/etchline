@@ -181,7 +181,8 @@ impl Bundle {
                 let layer = stencil
                     .layers
                     .get(&side)
-                    .map(|openings| gerber::paste(openings, frame, side));
+                    .map(|openings| gerber::paste(openings, frame, side))
+                    .transpose()?;
                 if layer.is_some() {
                     stencil_layers.push(name);
                 }
