@@ -161,6 +161,59 @@ fn verify_land_outline(path: &[Point], pad: &Pad) {
     });
 }
 
+#[test]
+fn uniform_plated_lands_plot_on_every_layer_of_a_six_layer_board() {
+    let workspace = Workspace::new();
+    let project = workspace.path.join("uniform-lands.etch");
+    let engine = Engine::new(&project, Some(workspace.path.join("artifacts")));
+    engine
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad","path":CONNECTOR}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"outline","min":[0,0],"max":[30,24]},
+                {"op":"set_copper_layers","inner":["in1","in2","in3","in4"]},
+                {"op":"place","id":"J1","part":"BROADER-CONNECTOR","library_revision":1,
+                 "at":[8,13],"rotation":90,"side":"bottom"}
+            ]}),
+        )
+        .unwrap();
+    let bundle = engine
+        .call("export", json!({"revision":2,"format":"fab"}))
+        .unwrap();
+    let members = readers::zip(&artifact(&bundle, "zip"));
+    with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let pads = &board.components["J1"].pads;
+        assert_eq!(pads.len(), 2);
+        assert!(pads.values().all(|pad| pad.slot.is_some()));
+        for layer in ["top", "L2", "L3", "L4", "L5", "bottom"] {
+            let (strokes, regions) =
+                readers::gerber(&members[&format!("copper-{layer}.gbr")], board);
+            assert!(strokes.is_empty(), "{layer}");
+            assert_eq!(regions.len(), pads.len(), "{layer}");
+            for pad in pads.values() {
+                let land = regions
+                    .iter()
+                    .find(|region| readers::contains(region, pad.a))
+                    .unwrap();
+                verify_land_outline(land, pad);
+            }
+        }
+        let drill = std::str::from_utf8(&members["plated.drl"])?;
+        assert!(drill.contains("TF.FileFunction,Plated,1,6,PTH"));
+        assert_eq!(drill.matches("G85").count(), pads.len());
+        assert!(!members.contains_key("non-plated.drl"));
+        Ok(())
+    })
+    .unwrap();
+}
+
 fn verify_previews(board: &Board, svg: &Value, preview: &Value, glb: &Value) {
     let svg = String::from_utf8(artifact(svg, "svg")).unwrap();
     let doc = roxmltree::Document::parse(&svg).unwrap();
