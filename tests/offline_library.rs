@@ -1827,3 +1827,105 @@ fn clean_directory_replays_pinned_part_and_model_from_project_pack() {
     let report = json_at(&read_reply_path(&glb, "report"));
     assert_eq!(report["exact_component_models"], json!(["J2"]));
 }
+
+#[test]
+fn verified_catalog_only_board_reopens_without_its_source_parts_or_catalog() {
+    use etchline::library::{Key, Metadata};
+    use etchline::model::{Board, Edit, edit};
+
+    let workshop = Workspace::new(None);
+    let catalog = workshop.path("verified-kit.json");
+    let ids = [
+        "R-0603",
+        "TPS73633DBVR",
+        "B2B-PH-K-S",
+        "USB4125-GF-A",
+        "TPS7A4901DGNR",
+    ];
+    let mut warehouse = Board::default();
+    let mut arrival = vec![json!({"op":"outline","min":[0,0],"max":[65,25]})];
+    for (index, id) in ids.into_iter().enumerate() {
+        let reference = format!("P{}", index + 1);
+        edit(
+            &mut warehouse,
+            serde_json::from_value::<Edit>(json!({
+                "op":"add_component","id":reference,"part":id,"library_revision":1,
+            }))
+            .unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+        let part = etchline::parts::get(id, 1).unwrap();
+        warehouse
+            .custom
+            .entry(id.into())
+            .or_default()
+            .insert(1, part);
+        let key = Key {
+            namespace: "kit".into(),
+            part: id.into(),
+            revision: 1,
+        };
+        let captured =
+            Catalog::capture(&warehouse, &reference, key, Metadata::default(), None).unwrap();
+        Catalog::commit(&catalog, captured).unwrap();
+        let qualified = format!("kit:{id}");
+        arrival.push(json!({"op":"use_part","part":qualified,"library_revision":1}));
+        arrival.push(
+            json!({"op":"place","id":reference,"part":qualified,"library_revision":1,
+            "at":[8+index*11,10],"side":"top","rotation":0}),
+        );
+    }
+    arrival.extend([
+        json!({"op":"connect","net":"VBUS","pads":["P2.1","P3.1","P4.A9","P4.B9","P5.7"]}),
+        json!({"op":"connect","net":"GND","pads":["P1.2","P2.2","P3.2","P4.A12","P4.B12","P4.SH1","P4.SH2",
+            "P4.SH3","P4.SH4","P5.4","P5.9"]}),
+        json!({"op":"connect","net":"3V3","pads":["P1.1","P2.5"]}),
+        json!({"op":"schematic_power_flag","net":"VBUS","enabled":true}),
+        json!({"op":"schematic_power_flag","net":"GND","enabled":true}),
+    ]);
+    let machine = Workspace::new(None);
+    let pack = machine.path("kit.zip");
+    let first_path = workshop.path("initial-board.etch");
+    let first = engine(&first_path, &[&catalog]);
+    first
+        .call("apply", json!({"revision":0,"edits":arrival}))
+        .unwrap();
+    let original = board_at(&first_path);
+    let erc = |design: &Engine| {
+        let inspection = design.call("inspect", json!({"view":"erc"})).unwrap();
+        json_at(&read_reply_path(&inspection, "report"))["issues"].clone()
+    };
+    let warnings = erc(&first);
+    assert_eq!(warnings, json!([]));
+    first
+        .call(
+            "library",
+            json!({"action":"export_project_pack","path":pack}),
+        )
+        .unwrap();
+    drop(first);
+    drop(workshop);
+
+    let restored = machine.path("restored.json");
+    let second_path = machine.path("rebuilt.etch");
+    let second = engine(&second_path, &[&restored]);
+    assert_eq!(
+        second
+            .call(
+                "library",
+                json!({"action":"import_pack","catalog":0,"path":pack})
+            )
+            .unwrap()["added"],
+        5
+    );
+    second
+        .call("apply", json!({"revision":0,"edits":arrival}))
+        .unwrap();
+    assert_eq!(erc(&second), warnings);
+    let replay = board_at(&second_path);
+    assert_eq!(
+        (replay.components, replay.nets),
+        (original.components, original.nets)
+    );
+}
