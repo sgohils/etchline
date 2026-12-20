@@ -4453,3 +4453,76 @@ fn step_retains_the_board_when_an_imported_model_shell_is_open() {
     assert!(contents.contains("MANIFOLD_SOLID_BREP('Board'"));
     assert!(!contents.contains("MANIFOLD_SOLID_BREP('Model R1'"));
 }
+
+#[test]
+fn mirrored_model_extents_match_between_glb_and_step_frames() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mirror.json",
+        r#"{"units":"um","triangles":[
+        [[0,0,0],[0,600,0],[500,0,0]],[[0,0,0],[500,0,0],[0,0,700]],
+        [[500,0,0],[0,600,0],[0,0,700]],[[0,600,0],[0,0,0],[0,0,700]]
+    ]}"#,
+    );
+    let original = board_with_model_transforms(
+        &dir,
+        r#"(model "mirror.json" (offset (xyz .25 -.15 .4)) (rotate (xyz 0 0 30)))"#,
+    );
+    let text = fs::read_to_string(&original).unwrap();
+    let start = text.find("(footprint \"Fixture:Resistor\"").unwrap();
+    let next = text[start + 1..]
+        .find("(footprint ")
+        .map_or(text.len(), |index| start + 1 + index);
+    let tail = text[start..next]
+        .replace("F.Cu", "B.Cu")
+        .replace("F.Paste", "B.Paste")
+        .replace("F.Mask", "B.Mask");
+    let mut mirrored = text;
+    mirrored.replace_range(start..next, &tail);
+    let source = dir.asset("mirrored.kicad_pcb", &mirrored);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &source, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+
+    let glb = engine.call("export", json!({"format":"glb"})).unwrap();
+    let doc = gltf::Gltf::open(glb["glb"].as_str().unwrap()).unwrap();
+    let node = doc
+        .nodes()
+        .find(|node| node.name() == Some("bottom/body/R1"))
+        .unwrap();
+    let matrix = node.transform().matrix();
+    let primitive = node.mesh().unwrap().primitives().next().unwrap();
+    let read = primitive.reader(|_| doc.blob.as_deref());
+    let mut low = [f64::INFINITY; 3];
+    let mut high = [f64::NEG_INFINITY; 3];
+    for vertex in read.read_positions().unwrap() {
+        let world: [f64; 3] = std::array::from_fn(|axis| {
+            f64::from(matrix[3][axis])
+                + (0..3)
+                    .map(|n| f64::from(matrix[n][axis]) * f64::from(vertex[n]))
+                    .sum::<f64>()
+        });
+        // The fixture spans 25 mm on Y and its substrate is 1.6 mm thick.
+        let step = [
+            1000.0 * world[0],
+            25.0 - 1000.0 * world[2],
+            0.8 + 1000.0 * world[1],
+        ];
+        for axis in 0..3 {
+            low[axis] = low[axis].min(step[axis]);
+            high[axis] = high[axis].max(step[axis]);
+        }
+    }
+    assert!(high[2] < 0.0);
+    let exported = engine
+        .call("export", json!({"format":"step","experimental":true}))
+        .unwrap();
+    let bounds = &exported["step_model_bounds_mm"]["Model R1"];
+    for (index, values) in [low, high].into_iter().enumerate() {
+        for (axis, expect) in values.into_iter().enumerate() {
+            let actual = bounds[index][axis].as_f64().unwrap();
+            assert!((actual - expect).abs() < 0.002, "{actual} vs {expect}");
+        }
+    }
+}

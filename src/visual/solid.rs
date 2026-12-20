@@ -168,6 +168,14 @@ impl Format {
                         }
                     }
                 }
+                if !models.is_empty() {
+                    reply["step_model_bounds_mm"] = json!(
+                        models
+                            .iter()
+                            .map(|model| (&model.name, model.bounds()))
+                            .collect::<std::collections::BTreeMap<_, _>>()
+                    );
+                }
                 let data = if !contours.is_empty() {
                     if board.profile.is_none() {
                         contours.insert(
