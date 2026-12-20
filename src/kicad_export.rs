@@ -1,4 +1,5 @@
 mod footprint;
+mod padstack;
 
 use crate::model::{Assembly, Board, Footprint, PadSpec, Result, Side, SilkLine, TrackLayer};
 use crate::parts;
@@ -251,7 +252,22 @@ fn reject_stack_loss(board: &Board) -> Result<()> {
 }
 
 pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
-    reject_stack_loss(board)?;
+    let mut stacks = BTreeMap::new();
+    for (reference, component) in &board.components {
+        for (pin, pad) in &component.pads {
+            let id = format!("{reference}.{pin}");
+            if let Some(stack) = padstack::grouped(board, pad).map_err(|error| {
+                format!("KiCad export cannot preserve per-layer pad stacks: {id}: {error}")
+            })? {
+                stacks.insert(id, stack);
+            }
+        }
+    }
+    let version = if stacks.is_empty() {
+        20240108
+    } else {
+        20241229
+    };
     if crate::apertures::has_via_tenting(board) {
         return Err("KiCad export cannot preserve Etchline via tenting settings".into());
     }
@@ -281,7 +297,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
     }
     layer_definitions.push_str(" (31 \"B.Cu\" signal)");
     let mut out = format!(
-        "(kicad_pcb (version 20240108) (generator \"etchline\")
+        "(kicad_pcb (version {version}) (generator \"etchline\")
   (general (thickness {thickness}))
   (paper \"A4\")
   (layers {layer_definitions}
@@ -386,7 +402,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         footprint::courtyards(&mut out, &source, component.side)?;
         for (pin, pad) in &component.pads {
             let label = source.geometry.pad_numbers.get(pin).unwrap_or(pin);
-            let spec = PadSpec {
+            let mut spec = PadSpec {
                 a: pad.a,
                 b: pad.b,
                 diameter: pad.diameter,
@@ -399,6 +415,13 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 apertures: pad.aperture_overrides.over(pad.aperture_defaults),
             };
             let endpoint = format!("{reference}.{pin}");
+            let stack = stacks.get(&endpoint);
+            if let Some(stack) = stack {
+                spec.a = stack.front.a;
+                spec.b = stack.front.b;
+                spec.diameter = stack.front.diameter;
+                spec.shape = stack.front.shape.clone();
+            }
             let to_paste =
                 assembly == Some(Assembly::Smd) && !component.mechanical_pads.contains(pin);
             footprint::pad(
@@ -408,7 +431,10 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 frame,
                 pad.side,
                 to_paste,
-                endpoints.get(endpoint.as_str()).copied(),
+                footprint::PadOutput {
+                    net: endpoints.get(endpoint.as_str()).copied(),
+                    stack: stack.map(|stack| stack.sexpr.as_str()),
+                },
             )
             .map_err(|error| format!("{endpoint}: {error}"))?;
         }

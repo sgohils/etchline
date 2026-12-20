@@ -3207,3 +3207,45 @@ fn kicad_uniform_polygon_round_trips_with_a_contained_circular_anchor() {
         assert_eq!(before[field], after[field], "{field}");
     }
 }
+
+#[test]
+fn kicad_grouped_stack_exports_and_reimports_named_lands() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), Some(dir.0.join("artifacts")));
+    let replace = |layer: &str, diameter| {
+        json!({
+            "layer":layer,"land":{"mode":"replace","geometry":{"a":[10,10],"b":[10,10],"diameter":diameter}}
+        })
+    };
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,20]},
+        {"op":"set_copper_layers","inner":["near","far"]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+        {"op":"set_pad_stack","pad":"J1.POS","overrides":[
+            replace("near",2.1),replace("far",2.1),replace("bottom",2.4)
+        ]}
+    ]})).unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let source = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let text = fs::read_to_string(source).unwrap();
+    assert!(text.contains("(version 20241229)"));
+    assert!(text.contains(
+        r#"(padstack (mode front_inner_back) (layer "Inner" (shape circle) (size 2.1 2.1))"#
+    ));
+    let replay = dir.0.join("replayed.etch");
+    Engine::new(&replay, None)
+        .call("import", asset(0, "kicad_pcb", source, false))
+        .unwrap();
+    let saved =
+        |path: &Path| -> Value { serde_json::from_slice(&fs::read(path).unwrap()).unwrap() };
+    let source_json = saved(&dir.project());
+    let destination = saved(&replay);
+    let pad = |project: &Value| {
+        project["revisions"][1]["board"]["components"]["J1"]["pads"]["POS"].clone()
+    };
+    for key in ["a", "b", "shape", "diameter", "drill", "layer_overrides"] {
+        assert_eq!(pad(&source_json)[key], pad(&destination)[key], "{key}");
+    }
+}

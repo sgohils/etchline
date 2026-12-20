@@ -135,6 +135,12 @@ pub(super) fn artwork(out: &mut String, tag: &str, layer: &str, line: &SilkLine)
     Ok(())
 }
 
+#[derive(Default)]
+pub(super) struct PadOutput<'a> {
+    pub net: Option<(usize, &'a str)>,
+    pub stack: Option<&'a str>,
+}
+
 pub(super) fn pad(
     out: &mut String,
     label: &str,
@@ -142,7 +148,7 @@ pub(super) fn pad(
     frame: Frame,
     side: Side,
     paste_default: bool,
-    net: Option<(usize, &str)>,
+    extra: PadOutput<'_>,
 ) -> Result<()> {
     let polygon = spec
         .shape
@@ -272,8 +278,11 @@ pub(super) fn pad(
     if let Some(value) = spec.apertures.paste_expansion {
         write!(out, " (solder_paste_margin {})", mm(value))?;
     }
-    if let Some((number, name)) = net {
+    if let Some((number, name)) = extra.net {
         write!(out, " (net {number} {})", quoted(name))?;
+    }
+    if let Some(stack) = extra.stack {
+        write!(out, " {stack}")?;
     }
     writeln!(out, ")")?;
     Ok(())
@@ -343,7 +352,15 @@ pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
             Side::Top
         };
         let paste = footprint.assembly == Some(Assembly::Smd);
-        pad(&mut out, label, spec, Frame::default(), side, paste, None)?;
+        pad(
+            &mut out,
+            label,
+            spec,
+            Frame::default(),
+            side,
+            paste,
+            PadOutput::default(),
+        )?;
     }
     for opening in &footprint.geometry.holes {
         hole(&mut out, opening, Frame::default())?;
@@ -391,7 +408,7 @@ mod tests {
             Frame::default(),
             Side::Top,
             true,
-            None,
+            PadOutput::default(),
         )
         .unwrap_err();
         assert!(error.to_string().contains("custom polygon pad lands"));
