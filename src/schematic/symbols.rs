@@ -63,26 +63,30 @@ pub(super) fn get<'a>(board: &'a Board, reference: &str) -> Result<Symbol<'a>> {
     })
 }
 
-pub(super) fn template_pin(
-    board: &Board,
-    part: &str,
-    revision: u32,
-    number: &str,
-) -> Result<String> {
+fn template_symbol<'a>(board: &Board, part: &'a str, revision: u32) -> Result<Symbol<'a>> {
     let footprint = board.footprint(part, revision, crate::parts::get)?;
     let pads = electrical(footprint.pads.keys(), &footprint.geometry.mechanical_pads);
     let definition = board.library_part(part, revision).map_or_else(
         || builtin(part, revision, &pads),
         |part| part.symbol.clone(),
     );
-    let symbol = Symbol {
+    Ok(Symbol {
         reference: "",
         part,
         library_revision: revision,
         placed: false,
         electrical_pads: pads,
         definition,
-    };
+    })
+}
+
+pub(super) fn template_pin(
+    board: &Board,
+    part: &str,
+    revision: u32,
+    number: &str,
+) -> Result<String> {
+    let symbol = template_symbol(board, part, revision)?;
     let pin = symbol
         .definition
         .pins
@@ -93,6 +97,26 @@ pub(super) fn template_pin(
         .mapped_pad(pin)
         .map(str::to_owned)
         .ok_or_else(|| format!("template pin {part}.{number} has no unique electrical pad").into())
+}
+
+pub(super) fn template_pin_choices(
+    board: &Board,
+    part: &str,
+    revision: u32,
+) -> Result<Vec<(String, String, Option<String>)>> {
+    let symbol = template_symbol(board, part, revision)?;
+    Ok(symbol
+        .definition
+        .pins
+        .iter()
+        .map(|pin| {
+            (
+                pin.number.clone(),
+                pin.label.clone(),
+                symbol.mapped_pad(pin).map(str::to_owned),
+            )
+        })
+        .collect())
 }
 
 fn electrical<'a>(

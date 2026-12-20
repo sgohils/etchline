@@ -186,15 +186,26 @@ pub(crate) fn save_apertures(
     publish(path, svg.as_bytes())
 }
 
+#[derive(Default)]
+pub(crate) struct Overlays<'a> {
+    pub(crate) courtyards: Option<&'a crate::placement::Courtyards<'a>>,
+    pub(crate) pair: Option<&'a str>,
+    pub(crate) probe: Option<&'a str>,
+}
+
 pub(crate) fn save(
     board: &Board,
     path: &Path,
     side: Option<Side>,
     inner: Option<usize>,
     ratsnest: bool,
-    courtyards: Option<&crate::placement::Courtyards<'_>>,
-    pair: Option<&str>,
+    overlays: Overlays<'_>,
 ) -> Result<()> {
+    let Overlays {
+        courtyards,
+        pair,
+        probe,
+    } = overlays;
     let frame = Frame::new(board)?;
     let view = preview::View {
         outline: frame.outline,
@@ -406,6 +417,34 @@ pub(crate) fn save(
         }
         svg.push_str("</g>\n");
     }
+    if let Some(endpoint) = probe {
+        let pad = board.pad(endpoint)?;
+        let item = items
+            .iter()
+            .find(|item| item.id == endpoint)
+            .expect("placed pad has copper");
+        let layer = inner.map_or_else(
+            || {
+                if side.unwrap_or(pad.side) == Side::Top {
+                    geometry::CopperLayer::Top
+                } else {
+                    geometry::CopperLayer::Bottom
+                }
+            },
+            geometry::CopperLayer::Inner,
+        );
+        if let Some(copper) = item.copper_on_layer(layer) {
+            let [x, y] = at(std::array::from_fn(|axis| {
+                (copper.a[axis] + copper.b[axis]) / 2
+            }));
+            let radius = mm(copper.radius.max(180.0) + 135.0);
+            let id = escape(endpoint);
+            writeln!(
+                svg,
+                r##"<circle data-probed-pad="{id}" cx="{x}" cy="{y}" r="{radius}" fill="none" stroke="#ff468c" stroke-width="0.16"><title>{id}</title></circle>"##
+            )?;
+        }
+    }
     if let Some(id) = pair {
         let pair = board
             .differential_pairs
@@ -499,7 +538,7 @@ fn selected_copper_svg_matches_stack_lands_plotted_to_gerber() {
         .insert("signal".into(), LayerLandOverride::Suppress);
     let path = std::env::temp_dir().join(format!("etchline-stack-svg-{}.svg", std::process::id()));
     let render = |side, inner| {
-        save(&board, &path, side, inner, false, None, None).unwrap();
+        save(&board, &path, side, inner, false, Overlays::default()).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         output

@@ -202,6 +202,7 @@ struct Export {
     #[serde(default)]
     stencil: bool,
     uncoupled_pair: Option<String>,
+    probe_pad: Option<String>,
     render: Option<crate::visual::glb::studio::Settings>,
 }
 
@@ -893,8 +894,12 @@ impl Engine {
                     stencil,
                     sheet,
                     uncoupled_pair,
+                    probe_pad,
                     render,
                 } = args(input)?;
+                if probe_pad.is_some() && !matches!(format, Some(ExportFormat::Svg)) {
+                    return Err("probe_pad requires an SVG copper preview".into());
+                }
                 if let Some(pair) = &uncoupled_pair {
                     crate::model::id(pair)?;
                     if !matches!(format, Some(ExportFormat::Svg)) {
@@ -1046,16 +1051,26 @@ impl Engine {
                         let pair_suffix = uncoupled_pair
                             .as_ref()
                             .map_or(String::new(), |pair| format!("-pair-{pair}"));
-                        let path = self
-                            .output_path(&format!("board-r{revision}{suffix}{pair_suffix}.svg"))?;
+                        let probe_suffix = if let Some(pad) = &probe_pad {
+                            board.pad(pad)?;
+                            format!("-probe-{:x}", Sha256::digest(pad.as_bytes()))
+                        } else {
+                            String::new()
+                        };
+                        let path = self.output_path(&format!(
+                            "board-r{revision}{suffix}{pair_suffix}{probe_suffix}.svg"
+                        ))?;
                         crate::visual::svg::save(
                             board,
                             &path,
                             side,
                             inner,
                             ratsnest,
-                            None,
-                            uncoupled_pair.as_deref(),
+                            crate::visual::svg::Overlays {
+                                courtyards: None,
+                                pair: uncoupled_pair.as_deref(),
+                                probe: probe_pad.as_deref(),
+                            },
                         )?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
@@ -1202,7 +1217,17 @@ impl Engine {
                 .expect("report has a filename")
                 .to_string_lossy();
             let svg = self.output_path(&format!("{name}.svg"))?;
-            crate::visual::svg::save(&after, &svg, None, None, true, Some(&courtyards), None)?;
+            crate::visual::svg::save(
+                &after,
+                &svg,
+                None,
+                None,
+                true,
+                crate::visual::svg::Overlays {
+                    courtyards: Some(&courtyards),
+                    ..Default::default()
+                },
+            )?;
             summary["svg"] = json!(svg);
         }
         Ok(summary)

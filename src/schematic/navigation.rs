@@ -154,3 +154,36 @@ pub(super) fn instance_board(board: &Board, path: &str) -> Result<Board> {
     );
     Ok(scene)
 }
+
+pub(crate) fn cross_probe_pins(
+    board: &Board,
+    qualified: &str,
+    revision: u64,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let (path, local) = qualified
+        .rsplit_once('/')
+        .ok_or("a qualified reference is required")?;
+    let symbol = board
+        .schematic
+        .expanded_template_symbols()?
+        .into_iter()
+        .find(|symbol| symbol.path == path && symbol.local_ref == local)
+        .ok_or_else(|| format!("unknown template reference {qualified}"))?;
+    let reference = board
+        .schematic
+        .template_reference(path, local)
+        .ok_or("no board reference has been allocated")?;
+    let pins = super::symbols::template_pin_choices(board, &symbol.part, symbol.library_revision)?
+        .into_iter()
+        .map(|(pin, label, pad)| {
+            let board_pad = pad
+                .map(|pad| format!("{reference}.{pad}"))
+                .filter(|endpoint| board.pad(endpoint).is_ok());
+            json!({"pin":pin,"label":label,"board_pad":board_pad})
+        })
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"revision":revision,"qualified_reference":qualified,"reference":reference,"pins":pins}),
+    )
+}

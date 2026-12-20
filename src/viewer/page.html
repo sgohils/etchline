@@ -37,6 +37,11 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
   <section id="reference-finder" aria-label="Find schematic reference" hidden>
     <label>Find reference <input id="reference-query" type="search" autocomplete="off"></label>
     <ul id="reference-results" aria-label="Matching references"></ul>
+    <div id="pin-picker" hidden>
+      <label>Pin <select id="probe-pin"></select></label>
+      <button id="show-pad" type="button">Show board pad</button>
+      <p id="probe-status" role="status"></p>
+    </div>
   </section>
   <div id="viewport-tools" hidden>
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
@@ -70,10 +75,49 @@ const referenceResults = document.getElementById("reference-results");
 let cachedReferences = null;
 let selectedReference = null;
 
-function selectReference(reference) {
+const pinPicker = document.getElementById("pin-picker");
+const probePin = document.getElementById("probe-pin");
+const probeStatus = document.getElementById("probe-status");
+let probePad = null;
+
+async function selectReference(reference) {
   selectedReference = reference;
   selectSheet(reference.path);
+  const revision = head;
+  try {
+    const response = await fetch("/symbol-pins.json?revision=" + revision + "&reference=" + reference.qualified_reference);
+    if (!response.ok || revision !== head || selectedReference !== reference) return;
+    const data = await response.json();
+    probePin.replaceChildren();
+    for (const pin of data.pins) {
+      const option = document.createElement("option");
+      option.value = pin.board_pad || "";
+      option.textContent = pin.pin + " · " + pin.label;
+      probePin.append(option);
+    }
+    pinPicker.hidden = !data.pins.length;
+    probeStatus.textContent = "";
+    probePin.focus();
+  } catch {
+    probeStatus.textContent = "Pin details unavailable.";
+  }
 }
+
+document.getElementById("show-pad").addEventListener("click", () => {
+  if (!probePin.value) {
+    probeStatus.textContent = "This pin has no placed board pad.";
+    return;
+  }
+  probePad = {endpoint:probePin.value, revision:head};
+  mode = "probe";
+  render();
+});
+addEventListener("keydown", event => {
+  if (event.key === "Escape" && mode === "probe") {
+    probePad = null;
+    selectSheet(sheet.value,false);
+  }
+});
 
 function showReferenceMatches() {
   const query = referenceQuery.value.trim().toLowerCase();
@@ -276,6 +320,19 @@ async function showHierarchy(path, revision) {
 function render() {
   hierarchy.hidden = true;
   referenceFinder.hidden = true;
+  if (mode === "probe") {
+    if (probePad?.revision === head) {
+      viewportAddress = null;
+      viewportTools.hidden = true;
+      paintViewport(false);
+      referenceFinder.hidden = false;
+      view.src = "/pad.svg?revision=" + head + "&pad=" + probePad.endpoint;
+      probeStatus.textContent = "Board pad " + probePad.endpoint;
+      return;
+    }
+    mode = "schematic";
+    probePad = null;
+  }
   const schematic = mode === "schematic";
   viewport.toggleAttribute("data-schematic",schematic);
   viewportTools.hidden = !schematic;

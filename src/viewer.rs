@@ -223,6 +223,22 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             ),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some((revision, reference)) =
+        revision_selection(path, "/symbol-pins.json?revision=", "&reference=")
+    {
+        match crate::project::with_project(engine.project_path(), false, |project| {
+            let data =
+                crate::schematic::cross_probe_pins(project.board(revision)?, reference, revision)?;
+            Ok(serde_json::to_vec(&data)?)
+        }) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"symbol pins unavailable"),
+        }
+    } else if let Some((revision, pad)) = revision_selection(path, "/pad.svg?revision=", "&pad=") {
+        match pad_svg(engine, revision, pad) {
+            Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"board pad unavailable"),
+        }
     } else if let Some(revision) = path
         .strip_prefix("/references.json?revision=")
         .and_then(|revision| revision.parse::<u64>().ok())
@@ -293,6 +309,24 @@ fn board_svg(engine: &Engine, side: &str) -> Result<Vec<u8>> {
     )?;
     let path = output["svg"].as_str().ok_or("SVG export has no path")?;
     Ok(std::fs::read(path)?)
+}
+
+fn revision_selection<'a>(path: &'a str, prefix: &str, field: &str) -> Option<(u64, &'a str)> {
+    let (revision, value) = path.strip_prefix(prefix)?.split_once(field)?;
+    (!value.is_empty() && !value.contains('&')).then_some((revision.parse().ok()?, value))
+}
+
+fn pad_svg(engine: &Engine, revision: u64, endpoint: &str) -> Result<Vec<u8>> {
+    let side = crate::project::with_project(engine.project_path(), false, |project| {
+        Ok(project.board(revision)?.pad(endpoint)?.side)
+    })?;
+    let reply = engine.call(
+        "export",
+        json!({"revision":revision,"format":"svg","side":side,"probe_pad":endpoint}),
+    )?;
+    Ok(std::fs::read(
+        reply["svg"].as_str().ok_or("no selected pad preview")?,
+    )?)
 }
 
 fn valid_sheet_address(sheet: &str) -> bool {

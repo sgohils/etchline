@@ -398,3 +398,55 @@ fn repeated_symbols_are_searchable_by_distinct_qualified_references() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn repeated_template_pins_cross_probe_their_own_placed_pads() {
+    let work = Workspace::new();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("probe"), None);
+    client.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[26,20]},
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/A","template":"cell"},
+            {"op":"instantiate_sheet_template","path":"root/B","template":"cell"},
+            {"op":"project_sheet_templates"},
+            {"op":"place_component","id":"J1","at":[13,15],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[18,15],"rotation":0,"side":"top"}
+        ]}),
+    );
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let get = |path: &str| {
+        request(
+            url,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+                url.trim_start_matches("http://")
+            ),
+        )
+    };
+    for (instance, pad) in [("A", "J1.POS"), ("B", "J2.POS")] {
+        let response = get(&format!(
+            "/symbol-pins.json?revision=1&reference=root/{instance}/J1"
+        ));
+        let result: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let pins = result["pins"].as_array().unwrap();
+        assert!(
+            pins.iter()
+                .any(|pin| pin["pin"] == "POS" && pin["board_pad"] == pad)
+        );
+        let view = get(&format!("/pad.svg?revision=1&pad={pad}"));
+        assert!(
+            view.contains(&format!("data-probed-pad=\"{pad}\"")),
+            "{view}"
+        );
+        assert_eq!(view.matches("data-probed-pad=").count(), 1);
+    }
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}

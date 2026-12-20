@@ -1,5 +1,6 @@
 mod erc;
 mod navigation;
+pub(crate) use navigation::cross_probe_pins;
 mod svg;
 mod symbols;
 mod templates;
