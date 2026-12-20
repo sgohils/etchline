@@ -926,10 +926,33 @@ fn named_keepout_layers_validate_before_saving() {
         let keepout = &reopened.board(2)?.keepouts["area"];
         assert_eq!(
             keepout.layer_names(),
-            Some(["top".to_owned(), "signal".to_owned()].as_slice())
+            Some(["signal".to_owned(), "top".to_owned()].as_slice())
         );
         Ok(())
     })
     .unwrap();
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn keepout_layer_selections_serialize_in_canonical_order() {
+    let first = board(
+        r#"[{"op":"set_copper_layers","inner":["signal"]},{"op":"keepout","id":"scope","min":[1,1],"max":[9,9],"layers":["top","signal","bottom"]}]"#,
+    );
+    let permuted_with_duplicate = board(
+        r#"[{"op":"set_copper_layers","inner":["signal"]},{"op":"keepout","id":"scope","min":[1,1],"max":[9,9],"layers":["bottom","top","signal","top"]}]"#,
+    );
+
+    let first_saved = serde_json::to_value(&first).unwrap();
+    let second_saved = serde_json::to_value(&permuted_with_duplicate).unwrap();
+    let expected = json!(["bottom", "signal", "top"]);
+
+    assert_eq!(first_saved["keepouts"]["scope"]["layers"], expected);
+    assert_eq!(second_saved["keepouts"]["scope"]["layers"], expected);
+    assert_eq!(first_saved, second_saved);
+
+    let mut unordered = first_saved.clone();
+    unordered["keepouts"]["scope"]["layers"] = json!(["top", "bottom", "signal", "top"]);
+    let reopened: Board = serde_json::from_value(unordered).unwrap();
+    assert_eq!(serde_json::to_value(reopened).unwrap(), first_saved);
 }

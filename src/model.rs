@@ -216,7 +216,7 @@ impl<'de> Deserialize<'de> for Keepout {
             layers: KeepoutField<Vec<String>>,
         }
         let raw = Raw::deserialize(deserializer)?;
-        let layers = raw.layers.0;
+        let layers = canonical_keepout_layers(raw.layers.0);
         if layers.as_ref().is_some_and(Vec::is_empty) {
             return Err(serde::de::Error::custom("keepout layers must be nonempty"));
         }
@@ -264,10 +264,18 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for KeepoutField<T> {
     }
 }
 
+fn canonical_keepout_layers(mut layers: Option<Vec<String>>) -> Option<Vec<String>> {
+    if let Some(layers) = &mut layers {
+        layers.sort_unstable();
+        layers.dedup();
+    }
+    layers
+}
+
 fn deserialize_keepout_layer_names<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<Option<Vec<String>>, D::Error> {
-    KeepoutField::deserialize(deserializer).map(|field| field.0)
+    KeepoutField::deserialize(deserializer).map(|field| canonical_keepout_layers(field.0))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
