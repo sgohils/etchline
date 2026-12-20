@@ -112,7 +112,11 @@ impl SetSheetTemplateChildren {
             .get_mut(&self.id)
             .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
         let previous = std::mem::replace(&mut template.children, children);
-        if let Err(error) = board.schematic.validate_template_dependencies() {
+        if let Err(error) = board
+            .schematic
+            .validate_template_dependencies()
+            .and_then(|()| board.schematic.expand_template_instances().map(|_| ()))
+        {
             board
                 .schematic
                 .templates
@@ -231,16 +235,18 @@ impl InstantiateSheetTemplate {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         let schematic = &mut board.schematic;
         schematic.validate_template_instance(&self.path, &self.template)?;
-        match schematic.template_instances.entry(self.path) {
-            std::collections::btree_map::Entry::Vacant(vacant) => {
-                vacant.insert(self.template);
-                Ok(())
-            }
-            std::collections::btree_map::Entry::Occupied(occupied) => {
-                let path = String::from(occupied.key().clone());
-                Err(format!("sheet instance path {path} already exists").into())
-            }
+        if schematic.template_instances.contains_key(&self.path) {
+            let path = String::from(self.path);
+            return Err(format!("sheet instance path {path} already exists").into());
         }
+        schematic
+            .template_instances
+            .insert(self.path.clone(), self.template);
+        if let Err(error) = schematic.expand_template_instances() {
+            schematic.template_instances.remove(&self.path);
+            return Err(error);
+        }
+        Ok(())
     }
 }
 
@@ -260,5 +266,50 @@ impl super::Schematic {
             return Err(format!("sheet instance name {name} is already used or reserved").into());
         }
         Ok(())
+    }
+}
+
+const MAX_INSTANCE_DEPTH: usize = 16;
+const MAX_EXPANDED_INSTANCES: usize = 512;
+
+impl super::Schematic {
+    pub(super) fn expand_template_instances(&self) -> Result<Vec<(QualifiedSheetPath, &str)>> {
+        let too_many = || format!("schematic expansion exceeds {MAX_EXPANDED_INSTANCES} instances");
+        if self.template_instances.len() > MAX_EXPANDED_INSTANCES {
+            return Err(too_many().into());
+        }
+        let mut pending: Vec<_> = self
+            .template_instances
+            .iter()
+            .rev()
+            .map(|(path, id)| (path.clone(), id.as_str()))
+            .collect();
+        let mut expanded = Vec::new();
+        while let Some((path, id)) = pending.pop() {
+            let template = &self.templates[id];
+            if !template.children.is_empty() && path.0.len() == MAX_INSTANCE_DEPTH {
+                let path = String::from(path);
+                return Err(format!(
+                    "schematic expansion exceeds depth {MAX_INSTANCE_DEPTH} below {path}"
+                )
+                .into());
+            }
+            if expanded
+                .len()
+                .saturating_add(1)
+                .saturating_add(pending.len())
+                .saturating_add(template.children.len())
+                > MAX_EXPANDED_INSTANCES
+            {
+                return Err(too_many().into());
+            }
+            for (name, child) in template.children.iter().rev() {
+                let mut child_path = path.clone();
+                child_path.0.push(name.clone());
+                pending.push((child_path, child));
+            }
+            expanded.push((path, id));
+        }
+        Ok(expanded)
     }
 }

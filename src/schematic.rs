@@ -272,6 +272,7 @@ impl Schematic {
         for (path, template) in &self.template_instances {
             self.validate_template_instance(path, template)?;
         }
+        self.expand_template_instances()?;
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
             check_sheet(sheet, name)?;

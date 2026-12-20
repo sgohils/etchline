@@ -1885,3 +1885,59 @@ fn instance_paths_round_trip_without_conflating_sibling_prefixes() {
         assert_eq!(fs::read(&path).unwrap(), before);
     }
 }
+
+#[test]
+fn schematic_expansion_checks_depth_and_total_instances_before_saving() {
+    let templates = (0..=16).map(|level| json!({
+        "op":"define_sheet_template","id":format!("level-{level}"),"name":format!("Level {level}")
+    })).collect::<Vec<_>>();
+    for (case, depth, width, extra) in [("count", 8, 2, true), ("depth", 15, 1, false)] {
+        let run = Run::new(case, false);
+        let project = run.root.join("limits.etch");
+        let engine = Engine::new(&project, None);
+        let mut edits = templates.clone();
+        for level in 0..depth {
+            let children = (0..width)
+                .map(|child| {
+                    json!({
+                        "name":format!("unit-{child}"),"template":format!("level-{}",level+1)
+                    })
+                })
+                .collect::<Vec<_>>();
+            edits.push(json!({
+                "op":"set_sheet_template_children","id":format!("level-{level}"),"children":children
+            }));
+        }
+        edits.push(
+            json!({"op":"instantiate_sheet_template","path":"root/first","template":"level-0"}),
+        );
+        if extra {
+            edits.push(json!({"op":"instantiate_sheet_template","path":"root/single","template":"level-16"}));
+        }
+        apply(&engine, 0, json!(edits));
+        let before = fs::read(&project).unwrap();
+        let (attempt, expected) = if extra {
+            (
+                json!({"op":"instantiate_sheet_template","path":"root/one-too-many","template":"level-16"}),
+                "exceeds 512 instances",
+            )
+        } else {
+            (
+                json!({"op":"set_sheet_template_children","id":"level-15","children":[
+                    {"name":"too-deep","template":"level-16"}
+                ]}),
+                "exceeds depth 16",
+            )
+        };
+        for dry_run in [true, false] {
+            let error = engine
+                .call(
+                    "apply",
+                    json!({"revision":1,"dry_run":dry_run,"edits":[attempt]}),
+                )
+                .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+            assert_eq!(fs::read(&project).unwrap(), before);
+        }
+    }
+}
