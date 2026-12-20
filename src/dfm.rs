@@ -1194,12 +1194,20 @@ fn stencil_area_ratio_report(board: &Board, thickness_um: i32, minimum_ratio_mil
                 .layers
                 .iter()
                 .flat_map(|(side, openings)| {
-                    openings.iter().filter_map(move |opening| {
-                        let actual = paste_area_ratio_milli(&opening.shape, thickness_um);
-                        (actual < minimum_ratio_milli).then(|| {
-                            json!({"code":"paste_area_ratio","items":[opening.id],"side":side,
-                                "actual_ratio_milli":actual,"minimum_ratio_milli":minimum_ratio_milli})
-                        })
+                    openings.iter().flat_map(move |opening| {
+                        let ratio=|area:f64,perimeter:f64|(1000.0*area/(perimeter*f64::from(thickness_um))).round() as i32;
+                        if let Some(regions)=&opening.window_regions {
+                            regions.iter().enumerate().filter_map(|(index,region)|{
+                                let (area,perimeter)=crate::apertures::paste_region_metrics(region);
+                                let actual=ratio(area,perimeter);
+                                (actual<minimum_ratio_milli).then(||json!({"code":"paste_area_ratio","items":[opening.id],
+                                    "side":side,"aperture":index+1,"actual_ratio_milli":actual,"minimum_ratio_milli":minimum_ratio_milli}))
+                            }).collect::<Vec<_>>()
+                        } else {
+                            let actual=paste_area_ratio_milli(&opening.shape,thickness_um);
+                            (actual<minimum_ratio_milli).then(||json!({"code":"paste_area_ratio","items":[opening.id],
+                                "side":side,"actual_ratio_milli":actual,"minimum_ratio_milli":minimum_ratio_milli})).into_iter().collect()
+                        }
                     })
                 })
                 .collect();

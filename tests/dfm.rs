@@ -1376,3 +1376,35 @@ fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area()
             .is_ok()
     );
 }
+
+#[test]
+fn stencil_ratio_flags_only_the_window_weakened_by_an_exclusion() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[4,2]}}}}),
+        json!({"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"}),
+        json!({"op":"set_paste_window_grid","pad":"P.1","grid":{"rows":1,"columns":2,"web_mm":0.2}}),
+        json!({"op":"set_paste_exclusions","pad":"P.1","exclusions":[{"offset_mm":[-1,0],"diameter_mm":1.2}]}),
+        json!({"op":"dfm_rules","rules":{"stencil_thickness_mm":0.2,"minimum_paste_area_ratio":1.8}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(report["stencil_area_ratio"]["issue_count"], 1);
+    assert_eq!(
+        report["stencil_area_ratio"]["issues"][0]["items"],
+        json!(["P.1"])
+    );
+    assert!(
+        report["stencil_area_ratio"]["issues"][0]["aperture"]
+            .as_u64()
+            .is_some()
+    );
+}

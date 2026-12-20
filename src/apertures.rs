@@ -513,6 +513,16 @@ impl Opening {
     }
 }
 
+pub(crate) fn paste_region_metrics(region: &crate::pour::polygon::Shape) -> (f64, f64) {
+    let area = crate::pour::polygon::shape_area2(region) as f64 / 2.0;
+    let perimeter = region
+        .iter()
+        .flat_map(|contour| crate::profile::edges(contour))
+        .map(|(a, b)| f64::from(b[0] - a[0]).hypot(f64::from(b[1] - a[1])))
+        .sum();
+    (area, perimeter)
+}
+
 fn opening(id: String, pad: &Pad, side: Side, width: i32, bore: Option<Copper>) -> Opening {
     let land = pad.shape.as_ref().map(|shape| {
         let expansion = (width - pad.diameter) / 2;
