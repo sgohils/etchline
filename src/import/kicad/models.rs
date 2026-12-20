@@ -187,3 +187,41 @@ fn checked_text(path: &std::path::Path) -> Result<String> {
     }
     crate::library::read_model_text(path)
 }
+
+pub(super) fn attachment_transform(node: &super::Expr) -> Result<crate::library::ModelTransform> {
+    let mut offset = None;
+    for child in node.list()? {
+        let scale = match child.tag() {
+            Some("offset") => 1000.0,
+            Some("at") => 25_400.0,
+            _ => continue,
+        };
+        if offset.is_some() {
+            return Err("model has duplicate offset or at entries".into());
+        }
+        let [x, y, z] = triple(child)?;
+        let native = [x, -y, z].map(|coordinate| (coordinate * scale).round());
+        if native
+            .into_iter()
+            .any(|value| value.abs() > f64::from(crate::model::LIMIT) || !value.is_finite())
+        {
+            return Err("model offset is outside the native micrometer range".into());
+        }
+        offset = Some(native.map(|value| value as i32));
+    }
+    Ok(crate::library::ModelTransform {
+        offset_um: offset.unwrap_or_default(),
+    })
+}
+
+fn triple(node: &super::Expr) -> Result<[f64; 3]> {
+    let values = super::field(node, "xyz")?;
+    if values.len() != 4 || node.list()?.len() != 2 {
+        return Err("model transform requires exactly three xyz coordinates".into());
+    }
+    Ok([
+        super::number(values, 1)?,
+        super::number(values, 2)?,
+        super::number(values, 3)?,
+    ])
+}

@@ -1225,14 +1225,17 @@ fn component(
             .and_then(|value| value.atom().ok())
             .unwrap_or("<missing path>");
         if let Some(result) = models.probe(source) {
-            match result {
-                Ok(asset) => {
+            match result.and_then(|asset| Ok((asset, super::models::attachment_transform(model)?)))
+            {
+                Ok((asset, transform)) => {
                     let text = models.text(&asset.sha256);
                     preview
                         .objects
                         .push(json!({"kind":"component_model","reference":reference,
-                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes}));
-                    board.imported_models.attach(&reference, asset, text);
+                        "source":source,"sha256":asset.sha256,"bytes":asset.bytes,"transform":transform}));
+                    board
+                        .imported_models
+                        .attach(&reference, asset, text, transform);
                 }
                 Err(error) => {
                     let reason = if error.to_string().starts_with("remote model reference") {

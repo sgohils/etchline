@@ -15,7 +15,7 @@ pub(crate) use model::read_model_text;
 pub use model::{Model, ModelFormat};
 mod pack;
 mod project_models;
-pub(crate) use project_models::ImportedModels;
+pub(crate) use project_models::{ImportedModels, ModelTransform};
 mod project;
 mod upgrade;
 pub(crate) mod validate;

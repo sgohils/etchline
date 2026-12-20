@@ -4097,3 +4097,41 @@ fn publishing_imported_mesh_preserves_embedded_and_packed_content_identity() {
         *embedded
     );
 }
+
+fn board_with_model_transforms(dir: &Workspace, entries: &str) -> std::path::PathBuf {
+    let source = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    dir.asset(
+        "board-model-transforms.kicad_pcb",
+        &source.replacen(
+            "(footprint \"Fixture:Resistor\"",
+            &format!("(footprint \"Fixture:Resistor\" {entries}"),
+            1,
+        ),
+    )
+}
+
+#[test]
+fn kicad_model_offsets_support_millimeters_and_legacy_inches() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_model_transforms(
+        &dir,
+        r#"(model "mesh.json" (offset (xyz .125 -0.2 .05)))
+        (model "mesh.json" (at (xyz 0.01 -0.02 0.03)))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let offsets = result["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "component_model")
+        .map(|item| item["transform"]["offset_um"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(offsets, vec![json!([125, 200, 50]), json!([254, 508, 762])]);
+}
