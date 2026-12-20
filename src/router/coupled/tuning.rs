@@ -520,6 +520,67 @@ impl ApplyPairTuning {
     }
 }
 
+pub(crate) struct UncoupledInterval {
+    pub(crate) track: String,
+    pub(crate) layer: crate::model::TrackLayer,
+    pub(crate) endpoints_um: [Point; 2],
+}
+
+pub(crate) fn uncoupled_intervals(
+    board: &Board,
+    pair: &DifferentialPair,
+) -> Vec<UncoupledInterval> {
+    let gap = board
+        .copper_clearance(Some(&pair.nets[0]), Some(&pair.nets[1]))
+        .max(f64::from(pair.spacing_um));
+    let legs = pair.nets.each_ref().map(|net| {
+        board
+            .tracks
+            .iter()
+            .filter(|(_, track)| {
+                board.same_electrical_net(&track.net, net)
+                    && track.arc.is_none()
+                    && track.taper_end_width_um.is_none()
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut features = Vec::new();
+    for (leg, tracks) in legs.iter().enumerate() {
+        for &(id, track) in tracks {
+            let axis = usize::from(track.a[0] == track.b[0]);
+            let mut covered = legs[1 - leg]
+                .iter()
+                .filter_map(|(_, mate)| {
+                    let ([a, b], _) = parallel_window(track, mate, gap)?;
+                    Some((a[axis], b[axis]))
+                })
+                .collect::<Vec<_>>();
+            let mut cursor = track.a[axis].min(track.b[axis]);
+            let end = track.a[axis].max(track.b[axis]);
+            covered.sort_unstable();
+            covered.push((end, end));
+            let at = |coordinate: i32| {
+                let n = i64::from(coordinate - track.a[axis]);
+                let d = i64::from(track.b[axis] - track.a[axis]);
+                std::array::from_fn(|i| {
+                    track.a[i] + (i64::from(track.b[i] - track.a[i]) * n / d) as i32
+                })
+            };
+            for (start, stop) in covered {
+                if start > cursor {
+                    features.push(UncoupledInterval {
+                        track: id.clone(),
+                        layer: track.layer.clone(),
+                        endpoints_um: [at(cursor), at(start)],
+                    });
+                }
+                cursor = cursor.max(stop);
+            }
+        }
+    }
+    features
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

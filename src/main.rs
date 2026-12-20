@@ -25,7 +25,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step [--board-only] | --blend [--board-only])\n\
@@ -155,6 +155,7 @@ fn run() -> Result<()> {
     }
     let mut inner_layer = None;
     let mut sheet = None;
+    let mut uncoupled_pair = None;
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
         .as_slice()
     {
@@ -216,6 +217,9 @@ fn run() -> Result<()> {
                     "--board-only" if !board_only => board_only = true,
                     "--experimental" if !experimental => experimental = true,
                     "--ratsnest" if !ratsnest => ratsnest = true,
+                    "--pair" if uncoupled_pair.is_none() => {
+                        uncoupled_pair = Some(options.next().ok_or(USAGE)?);
+                    }
                     "--stencil" if !stencil => stencil = true,
                     "--variant" if variant.is_none() => {
                         variant = Some(options.next().ok_or(USAGE)?);
@@ -407,7 +411,7 @@ fn run() -> Result<()> {
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
                     json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
-                        "variant":variant,"stencil":stencil,"sheet":sheet})
+                        "variant":variant,"stencil":stencil,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
                 } else {
                     json!({"revision":rev,"view":option,"sheet":sheet})
                 },

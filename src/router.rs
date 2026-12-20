@@ -12,6 +12,7 @@ mod plan;
 mod trace;
 
 pub(crate) use coupled::PairTuningQuery;
+pub(crate) use coupled::uncoupled_intervals;
 pub use coupled::{
     ApplyPairTuning, CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock,
     PairPadAccess, PairSearch, PairSearchStop, PairStation, PairTurn, PairViaFanout,

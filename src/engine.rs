@@ -199,6 +199,7 @@ struct Export {
     sheet: Option<String>,
     #[serde(default)]
     stencil: bool,
+    uncoupled_pair: Option<String>,
     render: Option<crate::visual::glb::studio::Settings>,
 }
 
@@ -869,8 +870,15 @@ impl Engine {
                     variant,
                     stencil,
                     sheet,
+                    uncoupled_pair,
                     render,
                 } = args(input)?;
+                if let Some(pair) = &uncoupled_pair {
+                    crate::model::id(pair)?;
+                    if !matches!(format, Some(ExportFormat::Svg)) {
+                        return Err("uncoupled_pair requires an SVG copper preview".into());
+                    }
+                }
                 if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
                     return Err("render settings require GLB output".into());
                 }
@@ -1006,8 +1014,20 @@ impl Engine {
                     };
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
-                        let path = self.output_path(&format!("board-r{revision}{suffix}.svg"))?;
-                        crate::visual::svg::save(board, &path, side, inner, ratsnest, None)?;
+                        let pair_suffix = uncoupled_pair
+                            .as_ref()
+                            .map_or(String::new(), |pair| format!("-pair-{pair}"));
+                        let path = self
+                            .output_path(&format!("board-r{revision}{suffix}{pair_suffix}.svg"))?;
+                        crate::visual::svg::save(
+                            board,
+                            &path,
+                            side,
+                            inner,
+                            ratsnest,
+                            None,
+                            uncoupled_pair.as_deref(),
+                        )?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if matches!(format, Some(ExportFormat::Glb)) {
@@ -1153,7 +1173,7 @@ impl Engine {
                 .expect("report has a filename")
                 .to_string_lossy();
             let svg = self.output_path(&format!("{name}.svg"))?;
-            crate::visual::svg::save(&after, &svg, None, None, true, Some(&courtyards))?;
+            crate::visual::svg::save(&after, &svg, None, None, true, Some(&courtyards), None)?;
             summary["svg"] = json!(svg);
         }
         Ok(summary)

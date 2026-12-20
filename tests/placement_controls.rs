@@ -2186,3 +2186,50 @@ fn selected_timing_plan_rechecks_the_preview_geometry_and_retains_copper_locks()
     assert_eq!(demo.read().board(3).unwrap(), earlier);
     session.close();
 }
+
+#[test]
+fn pair_overlay_marks_the_tuned_interval_in_the_copper_view() {
+    let demo = Demo::new("pair-interval-svg", None);
+    let mut session = demo.connect();
+    apply(&mut session, 0, skewed_pair_tracks());
+    let preview = session
+        .tool(
+            "inspect",
+            json!({
+                "view":"pair_tuning","pair_tuning":{"pair":"BUS","max_added_mm":0.4}
+            }),
+        )
+        .0;
+    apply(&mut session, 1, json!([preview["alternatives"][0]["edit"]]));
+    let options = json!({"format":"svg","side":"top","uncoupled_pair":"BUS"});
+    let response = session.tool("export", options).0;
+    let overlay = fs::read_to_string(response["svg"].as_str().unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(&overlay).unwrap();
+    let group = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("pair-uncoupled"))
+        .unwrap();
+    assert_eq!(group.attribute("data-pair"), Some("BUS"));
+    assert!(
+        group
+            .children()
+            .any(|node| node.attribute("data-track") == Some("p"))
+    );
+    let output = Command::new(BIN)
+        .arg("export")
+        .arg(demo.project())
+        .args(["2", "--svg", "--side", "top", "--pair", "BUS"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        fs::read_to_string(cli["svg"].as_str().unwrap()).unwrap(),
+        overlay
+    );
+    session.close();
+}

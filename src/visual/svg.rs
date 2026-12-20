@@ -193,6 +193,7 @@ pub(crate) fn save(
     inner: Option<usize>,
     ratsnest: bool,
     courtyards: Option<&crate::placement::Courtyards<'_>>,
+    pair: Option<&str>,
 ) -> Result<()> {
     let frame = Frame::new(board)?;
     let view = preview::View {
@@ -405,6 +406,35 @@ pub(crate) fn save(
         }
         svg.push_str("</g>\n");
     }
+    if let Some(id) = pair {
+        let pair = board
+            .differential_pairs
+            .get(id)
+            .ok_or_else(|| format!("unknown differential pair {id}"))?;
+        writeln!(
+            svg,
+            r##"<g id="pair-uncoupled" data-pair="{}" fill="none" stroke="#f08aff"
+            stroke-width="0.13" stroke-dasharray="0.28 0.16">"##,
+            escape(id)
+        )?;
+        for interval in crate::router::uncoupled_intervals(board, pair) {
+            let shown = match interval.layer {
+                crate::model::TrackLayer::Outer { side } => view.includes(side),
+                crate::model::TrackLayer::Inner { ref layer } => {
+                    inner.is_some_and(|index| board.inner_copper_layers[index] == *layer)
+                }
+            };
+            if shown {
+                let [[x1, y1], [x2, y2]] = interval.endpoints_um.map(at);
+                let id = escape(&interval.track);
+                writeln!(
+                    svg,
+                    r#"<line data-track="{id}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}"><title>Uncoupled interval on {id}</title></line>"#
+                )?;
+            }
+        }
+        svg.push_str("</g>\n");
+    }
     if ratsnest {
         svg.push_str("<g id=\"ratsnest\" stroke=\"#f0a9ff\" stroke-width=\"0.12\" stroke-dasharray=\"0.5 0.3\" pointer-events=\"none\">\n");
         for (net, detail) in crate::ratsnest::Ratsnest::new(board).nets() {
@@ -469,7 +499,7 @@ fn selected_copper_svg_matches_stack_lands_plotted_to_gerber() {
         .insert("signal".into(), LayerLandOverride::Suppress);
     let path = std::env::temp_dir().join(format!("etchline-stack-svg-{}.svg", std::process::id()));
     let render = |side, inner| {
-        save(&board, &path, side, inner, false, None).unwrap();
+        save(&board, &path, side, inner, false, None, None).unwrap();
         let output = std::fs::read_to_string(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
         output
