@@ -585,3 +585,74 @@ impl DragTrackCorner {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetourTrack {
+    track: String,
+    new_ids: [String; 2],
+    bends: [[f64; 2]; 2],
+}
+
+fn require_new_track(board: &Board, id: &str) -> Result<()> {
+    crate::model::id(id)?;
+    if board.tracks.contains_key(id) {
+        return Err(format!("duplicate track {id}").into());
+    }
+    Ok(())
+}
+
+impl DetourTrack {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let track = editable_track(board, &self.track)?;
+        if track.arc.is_some() {
+            return Err("detour_track requires a straight source track".into());
+        }
+        if self.new_ids[0] == self.new_ids[1] {
+            return Err("detour track ids must be different".into());
+        }
+        for id in &self.new_ids {
+            require_new_track(board, id)?;
+        }
+        let [first, second] = self.bends;
+        let bends = [point(first)?, point(second)?];
+        let direction = std::array::from_fn::<_, 2, _>(|i| i64::from(track.b[i] - track.a[i]));
+        let progresses = |a: Point, b: Point| {
+            (0..2)
+                .map(|i| i64::from(b[i] - a[i]) * direction[i])
+                .sum::<i64>()
+                > 0
+        };
+        let points = [track.a, bends[0], bends[1], track.b];
+        let legs = points.windows(2).map(|pair| [pair[0], pair[1]]);
+        if !legs
+            .clone()
+            .all(|[a, b]| octilinear(a, b) && progresses(a, b))
+        {
+            return Err("detour legs must follow 45 degree or orthogonal directions and advance along the original track".into());
+        }
+        let direction = |a: Point, b: Point| [b[0] - a[0], b[1] - a[1]].map(i32::signum);
+        if points
+            .windows(3)
+            .any(|leg| direction(leg[0], leg[1]) == direction(leg[1], leg[2]))
+        {
+            return Err("detour requires two distinct bends".into());
+        }
+        let [second, third] = self.new_ids;
+        let mut candidate = board.clone();
+        for (id, [a, b]) in [self.track, second, third].into_iter().zip(legs) {
+            store_manual(
+                &mut candidate,
+                id,
+                Track {
+                    a,
+                    b,
+                    ..track.clone()
+                },
+            );
+        }
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

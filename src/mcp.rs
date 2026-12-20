@@ -290,6 +290,10 @@ fn full_tools() -> Value {
         edit("drag_track_corner",json!({
             "tracks":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},"at":point
         }), &["tracks","at"]),
+        edit("detour_track",json!({"track":name,
+            "new_ids":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},
+            "bends":{"type":"array","minItems":2,"maxItems":2,"items":point}
+        }), &["track","new_ids","bends"]),
         edit("slide_track",json!({"track":name,"offset_mm":{"type":"number"}}), &["track","offset_mm"]),
         edit("split_track",json!({"track":name,"new_id":name,"at":point}), &["track","new_id","at"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),

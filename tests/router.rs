@@ -919,3 +919,55 @@ fn corner_drag_checks_direction_and_rolls_back_when_a_leg_hits_a_keepout() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn two_bend_detour_retains_original_terminal_coordinates() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("etchline-detour-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"first","net":"N","side":"top","from":[3,6],"to":[15,6],"width":0.25},
+        {"op":"keepout","id":"repair","min":[8,5],"max":[10,7]},
+        {"op":"keepout","id":"lower","min":[7,2],"max":[11,4]}
+    ]})).unwrap();
+    let detour = |bends| {
+        engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"detour_track","track":"first","new_ids":["bridge","tail"],"bends":bends}
+            ]}),
+        )
+    };
+    let before = std::fs::read(&project).unwrap();
+    assert!(
+        detour([[6, 3], [12, 3]])
+            .unwrap_err()
+            .to_string()
+            .contains("keepout")
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    detour([[6, 9], [12, 9]]).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let first = &board.tracks["first"];
+        let bridge = &board.tracks["bridge"];
+        let tail = &board.tracks["tail"];
+        assert_eq!(first.a, [3000, 6000]);
+        assert_eq!(first.b, bridge.a);
+        assert_eq!(bridge.b, tail.a);
+        assert_eq!(tail.b, [15000, 6000]);
+        assert!(
+            geometry::check(board)
+                .iter()
+                .all(|issue| issue.code != "keepout")
+        );
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
