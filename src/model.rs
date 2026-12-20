@@ -1208,6 +1208,9 @@ pub enum Edit {
         min: [f64; 2],
         max: [f64; 2],
     },
+    SetDielectrics {
+        intervals: Vec<crate::stackup::DielectricInput>,
+    },
     SetCopperThicknesses {
         layers: Vec<crate::stackup::CopperInput>,
     },
@@ -1917,6 +1920,7 @@ pub(crate) fn edit_with_report(
             board.outline = Some(Rect::from_mm(min, max)?);
             board.profile = None;
         }
+        Edit::SetDielectrics { intervals } => crate::stackup::set_dielectrics(board, intervals)?,
         Edit::SetCopperThicknesses { layers } => crate::stackup::set_copper(board, layers)?,
         Edit::SetCopperLayers { inner } => {
             Board::validate_copper_layers(&inner)?;

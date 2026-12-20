@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Stackup {
     pub(crate) copper_um: BTreeMap<String, i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) dielectrics: Vec<Dielectric>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -29,6 +31,10 @@ fn native_copper(layers: Vec<CopperInput>) -> Result<BTreeMap<String, i32>> {
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let next = Stackup {
         copper_um: native_copper(layers)?,
+        dielectrics: board
+            .physical_stackup
+            .as_ref()
+            .map_or_else(Vec::new, |stack| stack.dielectrics.clone()),
     };
     next.validate(board)?;
     board.physical_stackup = Some(next);
@@ -54,6 +60,78 @@ impl Stackup {
         {
             return Err(format!("unknown copper thickness layer {name}").into());
         }
+        if !self.dielectrics.is_empty() {
+            validate_intervals(&expected, &self.dielectrics)?;
+        }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Dielectric {
+    pub(crate) upper: String,
+    pub(crate) lower: String,
+    pub(crate) thickness_um: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DielectricInput {
+    upper: String,
+    lower: String,
+    thickness_mm: f64,
+}
+
+fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> {
+    intervals
+        .into_iter()
+        .map(|input| {
+            Ok(Dielectric {
+                upper: input.upper,
+                lower: input.lower,
+                thickness_um: size(input.thickness_mm)?,
+            })
+        })
+        .collect()
+}
+
+fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()> {
+    if dielectrics.len() + 1 != layers.len() {
+        return Err(format!(
+            "stackup needs exactly {} dielectric intervals",
+            layers.len() - 1
+        )
+        .into());
+    }
+    for (adjacent, interval) in layers.windows(2).zip(dielectrics) {
+        if (interval.upper.as_str(), interval.lower.as_str()) != (adjacent[0], adjacent[1]) {
+            return Err(format!(
+                "expected dielectric interval from {} to {}",
+                adjacent[0], adjacent[1]
+            )
+            .into());
+        }
+        if !(1..=crate::model::LIMIT).contains(&interval.thickness_um) {
+            return Err(format!(
+                "invalid dielectric thickness from {} to {}",
+                interval.upper, interval.lower
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn set_dielectrics(board: &mut Board, intervals: Vec<DielectricInput>) -> Result<()> {
+    let mut next = board
+        .physical_stackup
+        .clone()
+        .ok_or("define copper thicknesses before dielectric intervals")?;
+    next.dielectrics = native_intervals(intervals)?;
+    let layers: Vec<_> = board.copper_layer_names().collect();
+    validate_intervals(&layers, &next.dielectrics)?;
+    next.validate(board)?;
+    board.physical_stackup = Some(next);
+    Ok(())
 }

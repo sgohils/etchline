@@ -790,3 +790,43 @@ fn explicit_copper_thicknesses_cover_each_active_conductor_once() {
         serde_json::json!({"bottom":18,"top":35})
     );
 }
+
+#[test]
+fn physical_dielectrics_cover_adjacent_conductors_in_top_to_bottom_order() {
+    let mut board = etchline::model::Board::default();
+    let apply = |board: &mut etchline::model::Board, edit| {
+        etchline::model::edit(
+            board,
+            serde_json::from_value(edit).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    apply(
+        &mut board,
+        serde_json::json!({"op":"set_copper_thicknesses","layers":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}
+        ]}),
+    )
+    .unwrap();
+    let mut edit = serde_json::json!({"op":"set_dielectrics","intervals":[]});
+    assert!(
+        apply(&mut board, edit.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("exactly 1")
+    );
+    edit["intervals"] = serde_json::json!([{"upper":"bottom","lower":"top","thickness_mm":1.53}]);
+    assert!(
+        apply(&mut board, edit.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("from top to bottom")
+    );
+    edit["intervals"] = serde_json::json!([{"upper":"top","lower":"bottom","thickness_mm":1.53}]);
+    apply(&mut board, edit).unwrap();
+    let value = serde_json::to_value(board).unwrap();
+    assert_eq!(
+        value["physical_stackup"]["dielectrics"][0]["thickness_um"],
+        1530
+    );
+}
