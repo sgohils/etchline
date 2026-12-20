@@ -69,6 +69,7 @@ pub enum PairMoveBlock {
     PolarityInversion,
     ObstructedLeg(usize),
     ObstructedVia(usize),
+    IncompatibleViaReuse,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -902,6 +903,11 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
             if &expected != fanout {
                 return Err("coupled plan contains an invalid via transition".into());
             }
+            if reuse_locked_pair_vias(board, pair, *fanout)
+                .map_err(|_| "incompatible or incomplete locked via pair")?
+            {
+                continue;
+            }
             let exact = match fanout.transition.scope {
                 LayerSet::All => ViaTransitions {
                     through: true,
@@ -1072,6 +1078,44 @@ fn pair_via_fanout_for_pitch(
     })
 }
 
+fn reuse_locked_pair_vias(
+    board: &Board,
+    pair: &DifferentialPair,
+    fanout: PairViaFanout,
+) -> std::result::Result<bool, PairMoveBlock> {
+    let mut matched = [false; 2];
+    for (leg, net) in pair.nets.iter().enumerate() {
+        for (id, via) in &board.vias {
+            if via.at != fanout.via_centers_um[leg]
+                || !board.same_electrical_net(&via.net, net)
+                || !board.locked_copper.contains(&format!("via/{id}"))
+            {
+                continue;
+            }
+            let compatible = match (&via.span, fanout.transition.scope) {
+                (None, LayerSet::All) => true,
+                (Some(span), LayerSet::Span { from, to }) => {
+                    let count = board.inner_copper_layers.len() + 2;
+                    span.indices(&board.inner_copper_layers)
+                        .is_ok_and(|(lo, hi)| {
+                            (CopperLayer::at(lo, count), CopperLayer::at(hi, count)) == (from, to)
+                        })
+                }
+                _ => false,
+            };
+            if !compatible || [via.diameter, via.drill] != board.routing_via(net) || matched[leg] {
+                return Err(PairMoveBlock::IncompatibleViaReuse);
+            }
+            matched[leg] = true;
+        }
+    }
+    match matched {
+        [true, true] => Ok(true),
+        [false, false] => Ok(false),
+        _ => Err(PairMoveBlock::IncompatibleViaReuse),
+    }
+}
+
 impl CoupledSpace<'_> {
     fn legal_via_fanout(
         &self,
@@ -1100,9 +1144,11 @@ impl CoupledSpace<'_> {
         {
             return Err(PairMoveBlock::InsufficientGap);
         }
-        for (leg, space) in self.legs.iter().enumerate() {
-            if !space.via(fanout.via_centers_um[leg], fanout.transition.scope) {
-                return Err(PairMoveBlock::ObstructedVia(leg));
+        if !reuse_locked_pair_vias(self.board, pair, fanout)? {
+            for (leg, space) in self.legs.iter().enumerate() {
+                if !space.via(fanout.via_centers_um[leg], fanout.transition.scope) {
+                    return Err(PairMoveBlock::ObstructedVia(leg));
+                }
             }
         }
         for station in [fanout.entry, fanout.exit] {
@@ -1681,6 +1727,56 @@ mod tests {
         );
         apply_coupled_plan(&mut board, "BUS", &plan).unwrap();
         assert_eq!(board.vias.len(), 4);
+        assert!(crate::geometry::check(&board).is_empty());
+    }
+
+    #[test]
+    fn reuse_requires_both_locked_vias_and_keeps_their_existing_ids() {
+        let mut board = board();
+        let add = |board: &mut Board, change| {
+            edit(
+                board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap()
+        };
+        add(
+            &mut board,
+            json!({"op":"keepout","id":"wall","min":[10,0],"max":[13,20],"layers":["top"]}),
+        );
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        for (number, fanout) in plan.via_moves.iter().enumerate() {
+            for (leg, net) in ["DP", "DM"].into_iter().enumerate() {
+                let id = format!("locked-{number}-{leg}");
+                let at = fanout.via_centers_um[leg].map(|value| f64::from(value) / 1000.0);
+                add(
+                    &mut board,
+                    json!({"op":"via","id":id,"net":net,"at":at,"diameter":0.6,"drill":0.3}),
+                );
+                add(
+                    &mut board,
+                    json!({"op":"lock_copper","objects":[format!("via/{id}")]}),
+                );
+                let expected = if leg == 0 {
+                    Err(PairMoveBlock::IncompatibleViaReuse)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(
+                    check_pair_via_fanout(&board, &board.differential_pairs["BUS"], *fanout)
+                        .unwrap(),
+                    expected
+                );
+            }
+        }
+        let vias = board.vias.clone();
+        let locks = board.locked_copper.clone();
+        apply_coupled_plan(&mut board, "BUS", &plan).unwrap();
+        assert_eq!(board.vias, vias);
+        assert_eq!(board.locked_copper, locks);
         assert!(crate::geometry::check(&board).is_empty());
     }
 }
