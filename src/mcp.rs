@@ -326,7 +326,7 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -502,7 +502,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }),
         "route" => json!({
             "neighbors":{"view":"route_neighbors","track_point":{"track":"trace-id","at":[5,8]}},
-            "pick":{"view":"route_pick","track_point":{"track":"trace-id","at":[5.1,8.2]}},"schema":schema("apply")["properties"]["route"],
+            "pick":{"view":"route_pick","track_point":{"track":"trace-id","at":[5.1,8.2]}},
+            "chain":{"view":"route_chain","track_point":{"track":"trace-id","at":[5,8]}},"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
             "paired":{"revision":3,"route":"route pair USB"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"},

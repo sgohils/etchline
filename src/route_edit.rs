@@ -1030,3 +1030,114 @@ impl TrimTrackTail {
         Ok(())
     }
 }
+
+fn walk_chain(
+    board: &Board,
+    items: &[crate::geometry::Item<'_>],
+    start: &str,
+    from: Point,
+    seen: &mut std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    let mut chain = Vec::new();
+    let mut name = start;
+    let mut at = from;
+    loop {
+        let track = &board.tracks[name];
+        let layer = physical_layer(board, &track.layer);
+        if interior_attachment(board, items, name, track) {
+            break;
+        }
+        let touches_pad = items.iter().any(|item| {
+            !item.id.contains('/')
+                && item
+                    .net
+                    .is_some_and(|net| board.same_electrical_net(net, &track.net))
+                && item
+                    .copper_on_layer(layer)
+                    .is_some_and(|land| land.signed_distance(at) <= 1e-7)
+        });
+        if touches_pad {
+            break;
+        }
+        let neighbors: Vec<_> = adjacent_tracks(board, name, track, at).collect();
+        let vias: Vec<_> = board
+            .vias
+            .iter()
+            .filter(|(_, via)| {
+                via.at == at
+                    && board.same_electrical_net(&via.net, &track.net)
+                    && via.span.as_ref().is_none_or(|span| {
+                        let index = match layer {
+                            crate::geometry::CopperLayer::Top => 0,
+                            crate::geometry::CopperLayer::Bottom => {
+                                board.inner_copper_layers.len() + 1
+                            }
+                            crate::geometry::CopperLayer::Inner(index) => index + 1,
+                        };
+                        span.indices(&board.inner_copper_layers)
+                            .is_ok_and(|(a, b)| (a..=b).contains(&index))
+                    })
+            })
+            .map(|(id, _)| id)
+            .collect();
+        let next = match (neighbors.as_slice(), vias.as_slice()) {
+            ([(neighbor, _)], []) => Some(*neighbor),
+            ([], [via]) => {
+                let other_contacts: Vec<_> = via_contacts(board, via)
+                    .into_iter()
+                    .filter(|object| object != &format!("track/{name}"))
+                    .collect();
+                let next = match other_contacts.as_slice() {
+                    [] => None,
+                    [only] if only.starts_with("track/") => {
+                        let id = only.strip_prefix("track/").expect("track id prefix");
+                        board.tracks.get_key_value(id).map(|(id, _)| id.as_str())
+                    }
+                    _ => break,
+                };
+                let key = format!("via/{via}");
+                if !seen.insert(key.clone()) {
+                    break;
+                }
+                chain.push(key);
+                next
+            }
+            _ => break,
+        };
+        let Some(next) = next else {
+            break;
+        };
+        let track = &board.tracks[next];
+        if ![track.a, track.b].contains(&at) {
+            break;
+        }
+        let key = format!("track/{next}");
+        if !seen.insert(key.clone()) {
+            break;
+        }
+        chain.push(key);
+        name = next;
+        at = if track.a == at { track.b } else { track.a };
+    }
+    chain
+}
+
+fn chain_objects(board: &Board, query: &TrackPoint) -> Result<Vec<String>> {
+    let track = board
+        .tracks
+        .get(&query.track)
+        .ok_or_else(|| format!("unknown track {}", query.track))?;
+    if !track_on_point(track, point(query.at)?) {
+        return Err("selection does not lie on the track centerline".into());
+    }
+    let key = format!("track/{}", query.track);
+    let mut seen = std::collections::BTreeSet::from([key.clone()]);
+    let items = crate::geometry::items(board);
+    let first = walk_chain(board, &items, &query.track, track.a, &mut seen);
+    let second = walk_chain(board, &items, &query.track, track.b, &mut seen);
+    Ok(first.into_iter().rev().chain([key]).chain(second).collect())
+}
+
+pub(crate) fn chain(board: &Board, revision: u64, query: TrackPoint) -> Result<Value> {
+    Ok(json!({"revision":revision,"track":query.track,"objects":chain_objects(board,&query)?}))
+}

@@ -1220,3 +1220,30 @@ fn trim_dangling_tail_stops_at_the_branch_and_keeps_locked_copper() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn route_chain_follows_a_blind_via_and_stops_at_the_inner_fork() {
+    use serde_json::{Value, json};
+    let dir = std::env::temp_dir().join(format!("etchline-route-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    let mut edits: Vec<Value> = serde_json::from_str(VIA_EDIT_BOARD).unwrap();
+    edits.extend([
+        json!({"op":"inner_track","id":"fork-up","net":"N","layer":"signal","from":[12,8],"to":[12,11],"width":0.25}),
+        json!({"op":"inner_track","id":"fork-right","net":"N","layer":"signal","from":[12,8],"to":[15,8],"width":0.25}),
+    ]);
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let query = json!({"view":"route_chain","track_point":{"track":"top","at":[6,8]}});
+    let actual = engine.call("inspect", query.clone()).unwrap();
+    assert_eq!(
+        actual["objects"],
+        json!(["track/top", "via/blind", "track/signal"])
+    );
+    assert_eq!(engine.call("inspect", query).unwrap(), actual);
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
