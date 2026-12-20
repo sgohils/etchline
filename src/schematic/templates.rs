@@ -1,7 +1,7 @@
 use super::{Port, check_sheet};
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +13,8 @@ pub(super) struct SheetTemplate {
     children: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     symbols: BTreeMap<String, TemplateSymbol>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    local_nets: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,6 +33,14 @@ pub struct TemplateSymbolIdentity {
 }
 
 impl SheetTemplate {
+    fn local_net_names(&self) -> BTreeSet<&str> {
+        self.local_nets
+            .iter()
+            .map(String::as_str)
+            .chain(self.ports.values().map(|port| port.net.as_str()))
+            .collect()
+    }
+
     pub(super) fn validate_symbols(&self, board: &Board) -> Result<()> {
         for (local_ref, symbol) in &self.symbols {
             id(local_ref)?;
@@ -41,6 +51,9 @@ impl SheetTemplate {
 
     pub(super) fn validate(&self, template_id: &str) -> Result<()> {
         check_sheet(template_id, &self.name)?;
+        for name in &self.local_nets {
+            id(name)?;
+        }
         for (name, port) in &self.ports {
             id(name)?;
             id(&port.net)?;
@@ -96,6 +109,7 @@ impl DefineSheetTemplate {
             ports,
             children: BTreeMap::new(),
             symbols: BTreeMap::new(),
+            local_nets: BTreeSet::new(),
         };
         template.validate(&self.id)?;
         templates.insert(self.id, template);
@@ -496,5 +510,56 @@ impl super::Schematic {
             );
         }
         Ok(symbols)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct TemplateNetIdentity {
+    pub path: String,
+    pub local_net: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateNets {
+    id: String,
+    nets: Vec<String>,
+}
+
+impl SetSheetTemplateNets {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let mut nets = BTreeSet::new();
+        for name in self.nets {
+            id(&name)?;
+            if !nets.insert(name.clone()) {
+                return Err(format!("duplicate template net {name}").into());
+            }
+        }
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        template.local_nets = nets;
+        Ok(())
+    }
+}
+
+impl super::Schematic {
+    pub fn expanded_template_nets(&self) -> Result<Vec<TemplateNetIdentity>> {
+        let mut found = Vec::new();
+        for (path, template) in self.expand_template_instances()? {
+            let path = String::from(path);
+            found.extend(
+                self.templates[template]
+                    .local_net_names()
+                    .into_iter()
+                    .map(|net| TemplateNetIdentity {
+                        path: path.clone(),
+                        local_net: net.to_owned(),
+                    }),
+            );
+        }
+        Ok(found)
     }
 }

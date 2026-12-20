@@ -5,8 +5,8 @@ mod templates;
 
 pub(crate) use templates::TemplateCycle;
 pub use templates::{
-    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren,
-    SetSheetTemplateSymbols, TemplateSymbolIdentity,
+    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateChildren, SetSheetTemplateNets,
+    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};

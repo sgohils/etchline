@@ -296,6 +296,9 @@ fn full_tools() -> Value {
                 "local_ref":name,"part":part,"library_revision":library_rev
             }), &["local_ref","part","library_revision"])}
         }), &["id","symbols"]),
+        edit("set_sheet_template_nets",json!({
+            "id":name,"nets":{"type":"array","uniqueItems":true,"items":name}
+        }), &["id","nets"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

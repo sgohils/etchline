@@ -1343,6 +1343,7 @@ pub enum Edit {
     SetSheetTemplateChildren(crate::schematic::SetSheetTemplateChildren),
     InstantiateSheetTemplate(crate::schematic::InstantiateSheetTemplate),
     SetSheetTemplateSymbols(crate::schematic::SetSheetTemplateSymbols),
+    SetSheetTemplateNets(crate::schematic::SetSheetTemplateNets),
     AddSchematicSheet {
         id: String,
         name: String,
@@ -1820,6 +1821,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSheetTemplateChildren(children) => children.put(board)?,
         Edit::InstantiateSheetTemplate(instance) => instance.put(board)?,
         Edit::SetSheetTemplateSymbols(symbols) => symbols.put(board)?,
+        Edit::SetSheetTemplateNets(nets) => nets.put(board)?,
         Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
         Edit::RenameSchematicSheet { id, name } => {
             crate::schematic::rename_sheet(board, &id, name)?

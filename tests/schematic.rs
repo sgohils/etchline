@@ -2047,3 +2047,47 @@ fn inserting_a_sibling_does_not_renumber_existing_template_references() {
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn equal_local_net_names_remain_distinct_in_sibling_instances() {
+    let run = Run::new("template-net-identity", false);
+    let project = run.root.join("net-scope.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"cell","name":"Cell","ports":[
+                {"name":"SUPPLY","net":"VCC","direction":"input"}
+            ]},
+            {"op":"set_sheet_template_nets","id":"cell","nets":["DATA","VCC"]},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"cell"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"instantiate_sheet_template","path":"root/U1","template":"cell"}]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let prior = project.board(1)?.schematic.expanded_template_nets()?;
+        let board = project.board(2)?;
+        let all = board.schematic.expanded_template_nets()?;
+        let data = all
+            .iter()
+            .filter(|entry| entry.local_net == "DATA")
+            .collect::<Vec<_>>();
+        assert_eq!(
+            data.iter()
+                .map(|entry| entry.path.as_str())
+                .collect::<Vec<_>>(),
+            ["root/U1", "root/U10"]
+        );
+        assert_ne!(data[0], data[1]);
+        assert!(prior.iter().all(|net| all.contains(net)));
+        assert_eq!(all.len(), 4);
+        assert!(board.nets.is_empty());
+        Ok(())
+    })
+    .unwrap();
+}
