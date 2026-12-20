@@ -114,3 +114,9 @@ cargo test --locked --test mcp_size measure_release_and_mcp_wire_bytes -- --igno
 The existing status, lookup, edit, route, board inspect, import preview, and export replies kept their measured sizes. New schematic replies took 91 bytes for generation, 275 for schematic inspection, 269 for ERC, and 217 for SVG export. Wire measurements include the JSON-RPC envelope and newline. Paths are absolute, so results depend on the run directory. USB and synthetic fixture fabrication ZIPs were byte-identical across the two executables for the same PCB-only revisions.
 
 The current scope is one label-based sheet. It has basic ERC and no physical electrical sign-off. A graphical editor, hierarchical sheets, simulation, and KiCad schematic interchange are deferred. KiCad is optional.
+
+## Project format for reusable sheets
+
+Etchline selects the minimum format required by the project's saved revisions. Template definitions require format 22. Instance declarations require format 23, saved board references require format 24, and materialized template nets and components require format 25.
+
+Run `etchline tx PROJECT format` to see which features require a newer format and the first revision that uses each one. A snapshot of a flat revision can keep its original format even when the full history contains reusable sheets.

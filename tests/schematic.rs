@@ -2502,3 +2502,60 @@ fn projected_instance_deletion_refuses_a_locked_route_without_writing() {
     })
     .unwrap();
 }
+
+#[test]
+fn template_histories_keep_legacy_snapshots_at_their_original_format() {
+    let run = Run::new("template-formats", false);
+    let project = run.root.join("versioned.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"OLD","pins":["C1.1"]}
+        ]),
+    );
+    let legacy = fs::read(&project).unwrap();
+    let original: etchline::project::Project = serde_json::from_slice(&legacy).unwrap();
+    apply(&engine, 1, two_template_terminals());
+    let format = engine.call("tx", json!({"action":"format"})).unwrap();
+    assert_eq!(format["minimum_format"], 25);
+    assert!(format["features"].as_array().unwrap().contains(&json!({
+        "format":25,"feature":"schematic_template_projection","first_revision":2
+    })));
+    let snapshot = engine
+        .call("tx", json!({"action":"snapshot","revision":1}))
+        .unwrap();
+    let native = std::path::Path::new(snapshot["native"].as_str().unwrap());
+    etchline::project::with_project(native, false, |snapshot| {
+        assert_eq!(snapshot.board(0)?, original.board(1)?);
+        assert!(
+            snapshot
+                .board(0)?
+                .schematic
+                .expanded_template_symbols()?
+                .is_empty()
+        );
+        Ok(())
+    })
+    .unwrap();
+    let snapshot_data: Value = serde_json::from_slice(&fs::read(native).unwrap()).unwrap();
+    assert_eq!(snapshot_data["format"], 1);
+
+    let incompatible = run.root.join("incorrect-format.etch");
+    let current = fs::read(&project).unwrap();
+    let mut downgraded: Value = serde_json::from_slice(&current).unwrap();
+    downgraded["format"] = json!(24);
+    fs::write(&incompatible, serde_json::to_vec(&downgraded).unwrap()).unwrap();
+    let error = Engine::new(incompatible, None)
+        .call("tx", json!({"action":"status"}))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("projected templates require Etchline project format 25"),
+        "{error}"
+    );
+    assert_eq!(fs::read(&project).unwrap(), current);
+}
