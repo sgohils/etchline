@@ -138,10 +138,18 @@ pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Va
         .tracks
         .get(&query.track)
         .ok_or_else(|| format!("unknown track {}", query.track))?;
-    if track.arc.is_some() {
-        return Err("route_pick currently requires a straight track".into());
-    }
-    let projected = project_segment(track, at)?;
+    let projected = if let Some(arc) = &track.arc {
+        let (projected, fraction) =
+            crate::profile::circular_arc(track.a, arc.mid, track.b)?.project(at)?;
+        Projection {
+            at_um: projected,
+            split_at_um: projected.map(|v| v.round() as i32),
+            fraction,
+            distance_um: (projected[0] - at[0]).hypot(projected[1] - at[1]),
+        }
+    } else {
+        project_segment(track, at)?
+    };
     Ok(
         json!({"revision":revision,"track":query.track,"layer":layer_name(&track.layer),
             "projected_um":projected.at_um,"split_at_um":projected.split_at_um,

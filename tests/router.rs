@@ -563,3 +563,49 @@ fn track_pick_clamps_endpoints_and_preserves_the_lattice_split_point() {
     assert!((inside["projected_um"][1].as_f64().unwrap() - 3600.4).abs() < 1e-7);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn arc_pick_uses_the_signed_sweep_and_rejects_the_complementary_circle() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-arc-pick-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"arc_track","id":"polar","net":"N","side":"top","from":[15,10],"mid":[13,14],"to":[10,15],"width":0.25},
+        {"op":"arc_track","id":"reversed","net":"N","side":"bottom","from":[10,15],"mid":[13,14],"to":[15,10],"width":0.25}
+    ]})).unwrap();
+    let pick = |track, at| {
+        engine.call(
+            "inspect",
+            json!({"view":"route_pick","track_point":{"track":track,"at":at}}),
+        )
+    };
+    let forward = pick("polar", [16, 18]).unwrap();
+    let reversed = pick("reversed", [16, 18]).unwrap();
+    assert_eq!(forward["split_at_um"], json!([13000, 14000]));
+    assert_eq!(reversed["split_at_um"], forward["split_at_um"]);
+    assert!(
+        (forward["fraction"].as_f64().unwrap() + reversed["fraction"].as_f64().unwrap() - 1.0)
+            .abs()
+            < 1e-9
+    );
+    assert_eq!(pick("polar", [15, 10]).unwrap()["fraction"], 0.0);
+    assert_eq!(pick("polar", [10, 15]).unwrap()["fraction"], 1.0);
+    assert!(
+        pick("polar", [7, 6])
+            .unwrap_err()
+            .to_string()
+            .contains("outside the track arc sweep")
+    );
+    assert!(
+        pick("polar", [10, 10])
+            .unwrap_err()
+            .to_string()
+            .contains("undefined at the center")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

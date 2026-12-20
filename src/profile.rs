@@ -425,6 +425,32 @@ pub(crate) struct CircularArc {
 }
 
 impl CircularArc {
+    pub(crate) fn sample(&self, fraction: f64) -> [f64; 2] {
+        let angle = self.start_angle + self.sweep * fraction;
+        let (sin, cos) = angle.sin_cos();
+        [
+            self.center[0] + self.radius * cos,
+            self.center[1] + self.radius * sin,
+        ]
+    }
+
+    pub(crate) fn project(&self, at: [f64; 2]) -> Result<([f64; 2], f64)> {
+        let [x, y] = std::array::from_fn(|i| at[i] - self.center[i]);
+        if x.hypot(y) < 1e-9 {
+            return Err("arc projection is undefined at the center".into());
+        }
+        use std::f64::consts::TAU;
+        let mut delta = ((y.atan2(x) - self.start_angle) * self.sweep.signum()).rem_euclid(TAU);
+        if TAU - delta < 1e-9 {
+            delta = 0.0;
+        }
+        if delta > self.sweep.abs() + 1e-9 {
+            return Err("selection projects outside the track arc sweep".into());
+        }
+        let fraction = (delta / self.sweep.abs()).clamp(0.0, 1.0);
+        Ok((self.sample(fraction), fraction))
+    }
+
     pub(crate) fn contains_interior_point(&self, point: Point) -> bool {
         let dx = f64::from(point[0]) - self.center[0];
         let dy = f64::from(point[1]) - self.center[1];
