@@ -1316,6 +1316,7 @@ pub enum Edit {
     MoveVia(crate::route_edit::MoveVia),
     SetViaSpan(crate::route_edit::SetViaSpan),
     TaperTrack(crate::route_edit::TaperTrack),
+    TrimTrackTail(crate::route_edit::TrimTrackTail),
     CopperPour(crate::pour::PourEdit),
     SetPourPriorities {
         priorities: Vec<crate::pour::PriorityChange>,
@@ -1782,6 +1783,7 @@ pub(crate) fn edit_with_report(
         Edit::MoveVia(via) => via.put(board)?,
         Edit::SetViaSpan(span) => span.put(board)?,
         Edit::TaperTrack(taper) => taper.put(board)?,
+        Edit::TrimTrackTail(trim) => trim.put(board)?,
         Edit::CopperPour(pour) => pour.put(board)?,
         Edit::SetPourPriorities { priorities } => crate::pour::set_priorities(board, priorities)?,
         Edit::DeleteCopperPour { id: None } => {

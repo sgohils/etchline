@@ -917,3 +917,116 @@ impl TaperTrack {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrimTrackTail {
+    track: String,
+    from: [f64; 2],
+}
+
+fn adjacent_tracks<'a>(
+    board: &'a Board,
+    id: &str,
+    track: &Track,
+    at: Point,
+) -> impl Iterator<Item = (&'a str, &'a Track)> {
+    board
+        .tracks
+        .iter()
+        .filter(move |(name, other)| {
+            name.as_str() != id
+                && other.layer == track.layer
+                && board.same_electrical_net(&track.net, &other.net)
+                && track_on_point(other, at)
+        })
+        .map(|(name, track)| (name.as_str(), track))
+}
+
+fn interior_attachment(
+    board: &Board,
+    items: &[crate::geometry::Item<'_>],
+    id: &str,
+    track: &Track,
+) -> bool {
+    let object = format!("track/{id}");
+    let layer = physical_layer(board, &track.layer);
+    items.iter().filter(|item| item.id == object).any(|piece| {
+        items
+            .iter()
+            .filter(|other| other.id != object && other.net_identity == piece.net_identity)
+            .any(|other| {
+                piece.touches(other) && {
+                    if let Some(other_id) = other.id.strip_prefix("track/") {
+                        let geometry = &board.tracks[other_id];
+                        ![track.a, track.b]
+                            .into_iter()
+                            .any(|endpoint| track_on_point(geometry, endpoint))
+                    } else {
+                        other.copper_on_layer(layer).is_none_or(|land| {
+                            ![track.a, track.b].into_iter().any(|endpoint| {
+                                land.signed_distance(endpoint)
+                                    <= f64::from(track.minimum_width()) / 2.0
+                            })
+                        })
+                    }
+                }
+            })
+    })
+}
+
+impl TrimTrackTail {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let from = point(self.from)?;
+        let first = editable_track(board, &self.track)?;
+        if ![first.a, first.b].contains(&from) {
+            return Err("trim_track_tail starts at a track endpoint".into());
+        }
+        if pad_or_via_at(board, first, from)
+            || adjacent_tracks(board, &self.track, first, from)
+                .next()
+                .is_some()
+        {
+            return Err("selected endpoint is attached to other copper".into());
+        }
+        let items = crate::geometry::items(board);
+        let mut removed = Vec::new();
+        let mut id = self.track.as_str();
+        let mut from = from;
+        loop {
+            let track = &board.tracks[id];
+            let object = format!("track/{id}");
+            if board.locked_copper.contains(&object)
+                || track.taper_end_width_um.is_some()
+                || removed.contains(&object)
+                || interior_attachment(board, &items, id, track)
+            {
+                break;
+            }
+            removed.push(object);
+            let at = if track.a == from { track.b } else { track.a };
+            if pad_or_via_at(board, track, at) {
+                break;
+            }
+            let mut neighbors = adjacent_tracks(board, id, track, at);
+            let Some((next, neighbor)) = neighbors.next() else {
+                break;
+            };
+            if neighbors.next().is_some() || ![neighbor.a, neighbor.b].contains(&at) {
+                break;
+            }
+            id = next;
+            from = at;
+        }
+        if removed.is_empty() {
+            return Err("no dangling track can be trimmed from this endpoint".into());
+        }
+        let mut candidate = board.clone();
+        for id in removed {
+            crate::copper_lock::delete(&mut candidate, &id)?;
+        }
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

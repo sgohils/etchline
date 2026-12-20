@@ -1178,3 +1178,45 @@ fn tapered_track_clearance_checks_both_sloping_edges_and_renders_as_copper() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn trim_dangling_tail_stops_at_the_branch_and_keeps_locked_copper() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("etchline-trim-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[14,13],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"tail","net":"N","side":"top","from":[3,6],"to":[6,6],"width":0.25},
+        {"op":"track","id":"link","net":"N","side":"top","from":[6,6],"to":[9,6],"width":0.25},
+        {"op":"track","id":"locked","net":"N","side":"top","from":[9,6],"to":[9,12],"width":0.25},
+        {"op":"track","id":"continue","net":"N","side":"top","from":[9,6],"to":[15,6],"width":0.25},
+        {"op":"lock_copper","objects":["track/locked"]}
+    ]})).unwrap();
+    let trim = |from| {
+        engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"trim_track_tail","track":"tail","from":from}
+            ]}),
+        )
+    };
+    let before = std::fs::read(&project).unwrap();
+    assert!(trim([6, 6]).is_err());
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    trim([3, 6]).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        assert_eq!(
+            board.tracks.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["continue", "locked"]
+        );
+        assert!(board.locked_copper.contains("track/locked"));
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

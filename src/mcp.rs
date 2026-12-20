@@ -300,6 +300,7 @@ fn full_tools() -> Value {
         }), &["tracks","new_id","radius_mm"]),
         edit("slide_track",json!({"track":name,"offset_mm":{"type":"number"}}), &["track","offset_mm"]),
         edit("taper_track",json!({"track":name,"end_width_mm":dimension}), &["track","end_width_mm"]),
+        edit("trim_track_tail",json!({"track":name,"from":point}), &["track","from"]),
         edit("split_track",json!({"track":name,"new_id":name,"at":point}), &["track","new_id","at"]),
         edit("track",json!({"id":name,"net":name,"side":side,"from":point,"to":point,"width":dimension}),
             &["id","net","side","from","to","width"]),
