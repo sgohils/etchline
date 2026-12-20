@@ -59,3 +59,82 @@ fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn concurrent_revision_writers_with_same_head_only_save_the_winner() {
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    let dir = std::env::temp_dir().join(format!(
+        "etchline-race-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let file = Arc::new(dir.join("board.etch"));
+    with_project(&file, true, |_| Ok(())).unwrap();
+
+    let barrier = Arc::new(Barrier::new(3));
+    let writers: Vec<_> = ["winner-a", "winner-b"]
+        .into_iter()
+        .map(|label| {
+            let file = Arc::clone(&file);
+            let barrier = Arc::clone(&barrier);
+            thread::spawn(move || {
+                barrier.wait();
+                let result = with_project(&file, true, |project| {
+                    project.checkpoint(0, label.to_string())?;
+                    project.apply(0, |board| {
+                        board.thickness_um = if label == "winner-a" {
+                            Some(1300)
+                        } else {
+                            Some(1700)
+                        };
+                        Ok(())
+                    })?;
+                    Ok(project.board(1)?.thickness_um())
+                });
+                (label, result.map_err(|error| error.to_string()))
+            })
+        })
+        .collect();
+    barrier.wait();
+    let results: Vec<_> = writers
+        .into_iter()
+        .map(|writer| writer.join().unwrap())
+        .collect();
+
+    let winners: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_ok())
+        .collect();
+    let losers: Vec<_> = results
+        .iter()
+        .filter(|(_, result)| result.is_err())
+        .collect();
+    assert_eq!(winners.len(), 1);
+    assert_eq!(losers.len(), 1);
+    assert!(
+        losers[0]
+            .1
+            .as_ref()
+            .unwrap_err()
+            .to_string()
+            .contains("stale_revision")
+    );
+    let winner = winners[0].0;
+    with_project(&file, false, |project| {
+        assert_eq!(project.head(), 1);
+        assert_eq!(project.checkpoints().get(winner), Some(&0));
+        assert_eq!(
+            project.board(1)?.thickness_um(),
+            if winner == "winner-a" { 1300 } else { 1700 }
+        );
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
