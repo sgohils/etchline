@@ -425,7 +425,11 @@ fn full_tools() -> Value {
         {"name":"import", "description":"Import assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
-                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_pcb","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
+                object(json!({"revision":revision,"format":{"const":"kicad_pcb"},"path":text,"preview":boolean,
+                    "options":object(json!({"model_roots":{"type":"array","maxItems":16,
+                        "items":object(json!({"alias":name,"path":{"type":"string","minLength":1}}),&["alias","path"])}}),&[])}),
+                    &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
                     "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},

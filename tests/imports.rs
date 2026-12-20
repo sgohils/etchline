@@ -4199,3 +4199,41 @@ fn opted_in_model_preview_distinguishes_usable_missing_and_unsupported_assets() 
     assert_eq!(states, ["usable", "missing", "unsupported"]);
     assert!(!dir.project().exists());
 }
+
+#[test]
+fn native_model_board_import_commits_identical_projects_over_cli_and_mcp() {
+    let dir = Workspace::new();
+    dir.asset(
+        "asset.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_models(&dir, &["asset.json"]);
+    let roots = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let options = dir.asset("models.json", &serde_json::to_string(&roots).unwrap());
+    let cli_path = dir.0.join("cli.etch");
+    let mcp_path = dir.0.join("mcp.etch");
+    let cli = Command::new(BIN)
+        .args([
+            "import",
+            cli_path.to_str().unwrap(),
+            "0",
+            "kicad-pcb",
+            fixture.to_str().unwrap(),
+            "--options",
+            options.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let mut mcp = mcp::Session::spawn(BIN, &mcp_path, &dir.0.join("model-mcp"), None);
+    mcp.tool(
+        "import",
+        json!({"revision":0,"format":"kicad_pcb","path":fixture,"options":roots}),
+    );
+    mcp.close();
+    assert_eq!(fs::read(cli_path).unwrap(), fs::read(mcp_path).unwrap());
+}

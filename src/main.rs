@@ -327,7 +327,7 @@ fn run() -> Result<()> {
             "import",
             path,
             rev,
-            format @ ("netlist" | "dxf" | "svg" | "kicad-pcb" | "kicad-netlist"),
+            format @ ("netlist" | "dxf" | "svg" | "kicad-netlist"),
             file,
             tail @ ..,
         ] if matches!(tail, [] | ["--preview"]) => (
@@ -336,13 +336,19 @@ fn run() -> Result<()> {
             None,
             json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":!tail.is_empty()}),
         ),
-        ["import", path, rev, "kicad", file, tail @ ..] => {
+        [
+            "import",
+            path,
+            rev,
+            format @ ("kicad" | "kicad-pcb"),
+            file,
+            tail @ ..,
+        ] => {
             let (preview, tail) = match tail.strip_suffix(&["--preview"]) {
                 Some(rest) => (true, rest),
                 None => (false, tail),
             };
-            let mut args =
-                json!({"revision":revision(rev)?,"format":"kicad","path":file,"preview":preview});
+            let mut args = json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":preview});
             match tail {
                 [] => {}
                 ["--options", options] => args["options"] = read_json(options)?,

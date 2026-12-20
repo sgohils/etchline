@@ -376,7 +376,13 @@ fn compact_client_discovers_help_and_recovers_from_rejected_batches() {
     let import = session.tool("inspect", json!({"topic":"import:kicad"})).0;
     assert_eq!(
         import["help"]["schema"],
-        full_tools["tools"][2]["inputSchema"]["oneOf"][2]
+        full_tools["tools"][2]["inputSchema"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|shape| shape["properties"]["format"]["const"] == "kicad")
+            .unwrap()
+            .clone()
     );
 
     let mut rejected = |index, expected_code, edits: Value| {
