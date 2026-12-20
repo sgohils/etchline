@@ -143,6 +143,8 @@ fn builtin(part: &str, revision: u32, pads: &BTreeSet<String>) -> Definition {
     let (name, artwork, pins) = match (part, revision) {
         ("FT232RL", 1) => ("FT232RL", Artwork::Box, ft232rl()),
         ("C-0805", 1) => ("0805 capacitor", Artwork::Capacitor, passive("1", "2")),
+        ("C-0603", 1) => ("0603 capacitor", Artwork::Capacitor, passive("1", "2")),
+        ("R-0603", 1) => ("0603 resistor", Artwork::Resistor, passive("1", "2")),
         ("R-0805", 1) => ("0805 resistor", Artwork::Resistor, passive("1", "2")),
         ("LED-5MM", 1) => ("5 mm LED", Artwork::Led, passive("A", "K")),
         ("USB-CABLE", 1) => (

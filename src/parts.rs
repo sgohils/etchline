@@ -9,10 +9,12 @@ pub(crate) const FTDI_PINS: [&str; 28] = [
     "CBUS2", "CBUS3", "USBDP", "USBDM", "3V3OUT", "GND", "RESET#", "VCC", "GND", "CBUS1", "CBUS0",
     "NC", "AGND", "TEST", "OSCI", "OSCO",
 ];
-const BUILTINS: [&str; 6] = [
+const BUILTINS: [&str; 8] = [
     "LED-5MM",
     "R-0805",
     "C-0805",
+    "R-0603",
+    "C-0603",
     "POWER-2",
     "FT232RL",
     "USB-CABLE",
@@ -39,6 +41,7 @@ pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static st
     }
     match id {
         "R-0805" | "C-0805" => Some((Assembly::Smd, "0805")),
+        "R-0603" | "C-0603" => Some((Assembly::Smd, "0603")),
         "FT232RL" => Some((Assembly::Smd, "SSOP-28")),
         "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
         "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
@@ -72,6 +75,20 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
             [
                 ("1".into(), pad([-950, 0], 1100, None)),
                 ("2".into(), pad([950, 0], 1100, None)),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        "R-0603" | "C-0603" => (
+            if id == "R-0603" {
+                "Generic 0603 resistor"
+            } else {
+                "Generic 0603 capacitor"
+            },
+            "Etchline generic nominal 1.6 × 0.8 mm passive land pattern",
+            [
+                ("1".into(), pad([-800, 0], 900, None)),
+                ("2".into(), pad([800, 0], 900, None)),
             ]
             .into_iter()
             .collect(),
@@ -148,6 +165,7 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
     let (min, max, height) = match id {
         "FT232RL" => ([-2650, -5100], [2650, 5100], 2000),
         "R-0805" => ([-1000, -625], [1000, 625], 550),
+        "R-0603" | "C-0603" => ([-800, -400], [800, 400], 500),
         "C-0805" => ([-1000, -625], [1000, 625], 800),
         "LED-5MM" => ([-1230, -2500], [3770, 2500], 8600),
         _ => return None,

@@ -57,3 +57,39 @@ fn reviewed_package_fixtures_fix_pin_one_and_body_origin() {
         }
     }
 }
+
+#[test]
+fn generic_0603_passives_share_pitch_and_keep_distinct_symbols() {
+    use serde_json::json;
+    let path = std::env::temp_dir().join(format!("etchline-0603-{}.etch", std::process::id()));
+    let engine = etchline::engine::Engine::new(&path, None);
+    let mut edits = Vec::new();
+    for (reference, part) in [("R1", "R-0603"), ("C1", "C-0603")] {
+        let footprint = parts::get(part, 1).unwrap();
+        assert_eq!(footprint.pads["1"].a, [-800, 0]);
+        assert_eq!(footprint.pads["2"].a, [800, 0]);
+        edits.push(json!({"op":"add_component","id":reference,"part":part,"library_revision":1}));
+    }
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let inspection = engine.call("inspect", json!({"view":"schematic"})).unwrap();
+    let report: serde_json::Value = serde_json::from_reader(
+        std::fs::File::open(inspection["report"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    std::fs::remove_file(path).unwrap();
+    let artwork = report["symbols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|symbol| {
+            (
+                symbol["reference"].as_str().unwrap(),
+                symbol["definition"]["artwork"].as_str().unwrap(),
+            )
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(artwork["R1"], "resistor");
+    assert_eq!(artwork["C1"], "capacitor");
+}
