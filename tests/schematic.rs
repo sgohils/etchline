@@ -2254,3 +2254,49 @@ fn conflicting_template_net_classes_name_both_instance_nets_before_mutation() {
     assert_eq!(origins["second"], "root/U/child/VCC");
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn expanded_erc_attributes_the_open_input_to_the_unwired_sibling() {
+    let run = Run::new("template-open-pin", false);
+    let project = run.root.join("inputs.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"channel","name":"Channel","ports":[
+                {"name":"IN","net":"SIGNAL","direction":"input"}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"channel","symbols":[
+                {"local_ref":"U1","part":"FT232RL","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_pins","id":"channel","connections":[{"pin":"U1.26","net":"SIGNAL"}]},
+            {"op":"define_sheet_template","id":"parent","name":"Parent"},
+            {"op":"set_sheet_template_nets","id":"parent","nets":["DRIVE"]},
+            {"op":"set_sheet_template_symbols","id":"parent","symbols":[
+                {"local_ref":"R1","part":"R-0805","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_pins","id":"parent","connections":[{"pin":"R1.1","net":"DRIVE"}]},
+            {"op":"set_sheet_template_children","id":"parent","children":[
+                {"name":"wired","template":"channel"},{"name":"open","template":"channel"}
+            ]},
+            {"op":"set_sheet_template_bindings","id":"parent","bindings":[
+                {"child":"wired","port":"IN","parent_net":"DRIVE"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"parent"}
+        ]),
+    );
+    let data = report(&engine.call("inspect", json!({"view":"erc"})).unwrap());
+    let issues = data["issues"].as_array().unwrap();
+    assert!(
+        issues.contains(&json!({
+            "code":"floating_input","instance":"root/U/open","endpoint":"root/U/open/U1.26"
+        })),
+        "{issues:?}"
+    );
+    assert!(
+        issues
+            .iter()
+            .all(|issue| issue["endpoint"] != "root/U/wired/U1.26")
+    );
+}

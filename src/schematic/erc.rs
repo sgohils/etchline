@@ -234,11 +234,70 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             }
         }
     }
+    if sheet.id == "all" && sheet.data.has_template_instances() {
+        match expanded_issues(board) {
+            Ok(expanded) => issues.extend(expanded),
+            Err(error) => {
+                issues.push(json!({"code":"template_expansion","message":error.to_string()}))
+            }
+        }
+    }
     Checks {
         issues,
         unknown,
         pins,
     }
+}
+
+fn expanded_issues(board: &Board) -> Result<Vec<Value>> {
+    use crate::model::PartRef;
+    let mut virtual_board = board.clone();
+    virtual_board.schematic = super::Schematic::default();
+    virtual_board.components.clear();
+    virtual_board.unplaced.clear();
+    virtual_board.nets.clear();
+    let mut origins = BTreeMap::new();
+    for symbol in board.schematic.expanded_template_symbols()? {
+        let reference = board
+            .schematic
+            .template_reference(&symbol.path, &symbol.local_ref)
+            .ok_or_else(|| format!("no reference for {}/{}", symbol.path, symbol.local_ref))?;
+        origins.insert(reference.to_owned(), (symbol.path, symbol.local_ref));
+        virtual_board.unplaced.insert(
+            reference.to_owned(),
+            PartRef {
+                part: symbol.part,
+                library_revision: symbol.library_revision,
+            },
+        );
+    }
+    for pin in board.schematic.expanded_template_pins(board)? {
+        virtual_board
+            .nets
+            .entry(pin.net)
+            .or_default()
+            .insert(format!("{}.{}", pin.reference, pin.pad));
+    }
+    let mut issues = collect(&virtual_board, &Sheet::new(&virtual_board)).issues;
+    let qualified = |endpoint: &str| {
+        let (reference, pin) = endpoint.split_once('.')?;
+        let (path, local) = origins.get(reference)?;
+        Some((path.clone(), format!("{path}/{local}.{pin}")))
+    };
+    for issue in &mut issues {
+        if let Some((path, endpoint)) = issue["endpoint"].as_str().and_then(qualified) {
+            issue["instance"] = json!(path);
+            issue["endpoint"] = json!(endpoint);
+        }
+        if let Some(pins) = issue.get_mut("pins").and_then(Value::as_array_mut) {
+            for pin in pins {
+                if let Some((_, endpoint)) = pin.as_str().and_then(qualified) {
+                    *pin = json!(endpoint);
+                }
+            }
+        }
+    }
+    Ok(issues)
 }
 
 pub(super) fn report(
