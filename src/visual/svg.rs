@@ -425,3 +425,110 @@ pub(crate) fn save(
     svg.push_str("</svg>\n");
     publish(path, svg.as_bytes())
 }
+
+#[cfg(test)]
+#[test]
+fn selected_copper_svg_matches_stack_lands_plotted_to_gerber() {
+    use crate::geometry::CopperLayer;
+    use crate::pad_geometry::{LayerLand, LayerLandOverride};
+    use gerber_parser::gerber_types::Aperture;
+    let mut board = Board {
+        inner_copper_layers: vec!["plane".into(), "signal".into()],
+        ..Default::default()
+    };
+    for edit in [
+        serde_json::json!({"op":"outline","min":[0,0],"max":[25,20]}),
+        serde_json::json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+                           "at":[10,10],"rotation":0,"side":"top"}),
+    ] {
+        crate::model::edit(
+            &mut board,
+            serde_json::from_value(edit).unwrap(),
+            crate::parts::get,
+        )
+        .unwrap();
+    }
+    let pad = board
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap();
+    pad.layer_overrides.insert(
+        "plane".into(),
+        LayerLandOverride::Replace {
+            geometry: LayerLand {
+                diameter: 2600,
+                ..LayerLand::from(&*pad)
+            },
+        },
+    );
+    pad.layer_overrides
+        .insert("signal".into(), LayerLandOverride::Suppress);
+    let path = std::env::temp_dir().join(format!("etchline-stack-svg-{}.svg", std::process::id()));
+    let render = |side, inner| {
+        save(&board, &path, side, inner, false, None).unwrap();
+        let output = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        output
+    };
+    let plane = render(None, Some(0));
+    let doc = roxmltree::Document::parse(&plane).unwrap();
+    let land = doc
+        .descendants()
+        .find(|node| node.attribute("data-item") == Some("J1.POS"))
+        .unwrap();
+    let radius: f64 = land.attribute("r").unwrap().parse().unwrap();
+    let plot = crate::fab::gerber::copper_layer(
+        &board,
+        &geometry::items(&board),
+        crate::fab::Frame::new(board.outline),
+        CopperLayer::Inner(0),
+        2,
+        None,
+    )
+    .unwrap();
+    let parsed = gerber_parser::parse(std::io::BufReader::new(plot.as_bytes())).unwrap();
+    let largest = parsed
+        .apertures
+        .values()
+        .filter_map(|shape| match shape {
+            Aperture::Circle(circle) => Some(circle.diameter),
+            _ => None,
+        })
+        .fold(0.0, f64::max);
+    assert_eq!(largest, 2.6);
+    assert_eq!(radius * 2.0, largest);
+    let signal = render(None, Some(1));
+    let doc = roxmltree::Document::parse(&signal).unwrap();
+    let copper = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("copper-signal"))
+        .unwrap();
+    assert!(
+        !copper
+            .descendants()
+            .any(|node| node.attribute("data-item") == Some("J1.POS"))
+    );
+    let drills = doc
+        .descendants()
+        .find(|node| node.attribute("id") == Some("drills"))
+        .unwrap();
+    assert!(
+        drills
+            .descendants()
+            .any(|node| node.attribute("data-item") == Some("J1.POS"))
+    );
+    let top = render(Some(Side::Top), None);
+    let doc = roxmltree::Document::parse(&top).unwrap();
+    let radius: f64 = doc
+        .descendants()
+        .find(|node| node.attribute("data-item") == Some("J1.POS"))
+        .unwrap()
+        .attribute("r")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(radius, 0.8);
+}

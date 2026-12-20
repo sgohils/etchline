@@ -305,7 +305,14 @@ fn render_face(
             .iter()
             .filter(|item| item.copper.layers.face() == Some(side))
         {
-            canvas.shape(item.copper.clone(), preview::copper(item, side));
+            let layer = if side == Side::Top {
+                geometry::CopperLayer::Top
+            } else {
+                geometry::CopperLayer::Bottom
+            };
+            if let Some(copper) = item.copper_on_layer(layer) {
+                canvas.shape(copper.clone(), preview::copper(item, side));
+            }
         }
     }
     if let Some(index) = inner {
@@ -327,7 +334,20 @@ fn render_face(
             .map(|hole| (item, hole))
     }) {
         if inner.is_none() {
-            canvas.shape(item.copper.clone(), preview::copper(item, Side::Top));
+            if item.has_layer_overrides() {
+                for (side, layer) in [
+                    (Side::Bottom, geometry::CopperLayer::Bottom),
+                    (Side::Top, geometry::CopperLayer::Top),
+                ] {
+                    if view.includes(side)
+                        && let Some(copper) = item.copper_on_layer(layer)
+                    {
+                        canvas.shape(copper.clone(), preview::copper(item, side));
+                    }
+                }
+            } else {
+                canvas.shape(item.copper.clone(), preview::copper(item, Side::Top));
+            }
         }
         canvas.shape(bore, preview::DRILL);
     }
