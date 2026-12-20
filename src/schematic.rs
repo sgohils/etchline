@@ -169,6 +169,7 @@ struct Sheet<'a> {
     boundaries: Vec<navigation::Boundary>,
     parent_address: Option<String>,
     focus_net: Option<String>,
+    focus_pin: Option<String>,
 }
 
 impl<'a> Sheet<'a> {
@@ -225,6 +226,7 @@ impl<'a> Sheet<'a> {
             boundaries: Vec::new(),
             parent_address: None,
             focus_net: None,
+            focus_pin: None,
             nets,
         };
         svg::arrange(&mut sheet);
@@ -868,6 +870,7 @@ pub(crate) fn save(
     path: &Path,
     selected: Option<&str>,
     focus: Option<&str>,
+    erc_pin: Option<&str>,
 ) -> Result<()> {
     let focus = focus
         .map(|net| -> Result<String> {
@@ -880,11 +883,16 @@ pub(crate) fn save(
         })
         .transpose()?;
     let address = selected.unwrap_or("root");
+    let focus_pin = erc_pin
+        .map(|pin| navigation::internal_pin(board, address, pin))
+        .transpose()?;
+
     if address.starts_with("root/") {
         let scene = navigation::instance_board(board, address)?;
         let mut sheet = Sheet::new(&scene);
         sheet.id = address.to_owned();
         sheet.focus_net = focus;
+        sheet.focus_pin = focus_pin;
         sheet.boundaries = navigation::child_boundaries(board, address)?;
         sheet.parent_address = navigation::instance_targets(&board.schematic)?
             .get(address)

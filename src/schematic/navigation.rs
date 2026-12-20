@@ -231,3 +231,29 @@ pub(crate) fn net_members(
         .collect::<Vec<_>>();
     Ok(json!({"revision":revision,"net":root,"aliases":aliases,"members":pins}))
 }
+
+pub(super) fn internal_pin(board: &Board, path: &str, qualified: &str) -> Result<String> {
+    let (owner, pin) = qualified
+        .rsplit_once('/')
+        .ok_or("expected a qualified instance pin")?;
+    let (local, number) = pin.split_once('.').ok_or("expected REFERENCE.PIN")?;
+    if owner != path {
+        return Err("the ERC pin is on a different sheet".into());
+    }
+    let symbol = board
+        .schematic
+        .expanded_template_symbols()?
+        .into_iter()
+        .find(|item| item.path == path && item.local_ref == local)
+        .ok_or("unknown template symbol")?;
+    let available =
+        super::symbols::template_pin_choices(board, &symbol.part, symbol.library_revision)?;
+    if !available.iter().any(|entry| entry.0 == number) {
+        return Err("unknown template pin".into());
+    }
+    let reference = board
+        .schematic
+        .template_reference(path, local)
+        .ok_or("missing board reference")?;
+    Ok(format!("{reference}.{number}"))
+}

@@ -34,6 +34,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <ol id="breadcrumbs"></ol>
     <ul id="child-sheets" aria-label="Child sheets"></ul>
   </nav>
+  <details id="erc-navigation" hidden>
+    <summary>Electrical rule findings</summary>
+    <ul id="erc-findings"></ul>
+  </details>
   <section id="reference-finder" aria-label="Find schematic reference" hidden>
     <label>Find reference <input id="reference-query" type="search" autocomplete="off"></label>
     <ul id="reference-results" aria-label="Matching references"></ul>
@@ -359,8 +363,35 @@ async function showHierarchy(path, revision) {
   }
 }
 
+const ercNavigation = document.getElementById("erc-navigation");
+const ercFindings = document.getElementById("erc-findings");
+let activeIssue = null;
+
+async function showErc(revision) {
+  const response = await fetch("/erc-navigation.json?revision=" + revision);
+  if (!response.ok || mode !== "schematic" || revision !== head) return;
+  const model = await response.json();
+  ercNavigation.hidden = !model.issues.length;
+  ercFindings.replaceChildren();
+  for (const issue of model.issues) {
+    const item = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = "/?sheet=" + issue.instance;
+    link.textContent = issue.code.replaceAll("_"," ") + " · " + issue.endpoint;
+    link.addEventListener("click",event => {
+      event.preventDefault();
+      activeIssue = {endpoint:issue.endpoint, path:issue.instance, revision};
+      selectSheet(issue.instance);
+      viewport.focus();
+    });
+    item.append(link);
+    ercFindings.append(item);
+  }
+}
+
 function render() {
   hierarchy.hidden = true;
+  ercNavigation.hidden = true;
   referenceFinder.hidden = true;
   if (mode === "probe") {
     if (probePad?.revision === head) {
@@ -391,11 +422,13 @@ function render() {
     const path = sheet.value;
     if (head === null || !sheetAddress.test(path)) return;
     const net = activeNet?.revision === head ? "&net=" + activeNet.net : "";
-    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head + net;
+    const pin = activeIssue?.revision === head && activeIssue.path === path ? "&pin=" + activeIssue.endpoint : "";
+    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head + net + pin;
     restoreViewport(head,path);
     paintViewport(false);
     showHierarchy(path, head);
     loadReferences(head).catch(() => {});
+    showErc(head).catch(() => {});
     return;
   }
   const kind = document.getElementById("kind").value;

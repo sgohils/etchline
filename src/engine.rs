@@ -204,6 +204,7 @@ struct Export {
     uncoupled_pair: Option<String>,
     probe_pad: Option<String>,
     schematic_net: Option<String>,
+    erc_pin: Option<String>,
     render: Option<crate::visual::glb::studio::Settings>,
 }
 
@@ -897,9 +898,12 @@ impl Engine {
                     uncoupled_pair,
                     probe_pad,
                     schematic_net,
+                    erc_pin,
                     render,
                 } = args(input)?;
-                if schematic_net.is_some() && !matches!(format, Some(ExportFormat::Schematic)) {
+                if (schematic_net.is_some() || erc_pin.is_some())
+                    && !matches!(format, Some(ExportFormat::Schematic))
+                {
                     return Err("schematic_net requires schematic SVG output".into());
                 }
                 if probe_pad.is_some() && !matches!(format, Some(ExportFormat::Svg)) {
@@ -1026,12 +1030,17 @@ impl Engine {
                             let digest = Sha256::digest(net.as_bytes());
                             format!("{}-net-{digest:x}.svg", name.trim_end_matches(".svg"))
                         });
+                        let name = erc_pin.as_ref().map_or(name.clone(), |pin| {
+                            let digest = Sha256::digest(pin.as_bytes());
+                            format!("{}-erc-{digest:x}.svg", name.trim_end_matches(".svg"))
+                        });
                         let path = self.output_path(&name)?;
                         crate::schematic::save(
                             project.board(revision)?,
                             &path,
                             sheet.as_deref(),
                             schematic_net.as_deref(),
+                            erc_pin.as_deref(),
                         )?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }

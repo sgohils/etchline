@@ -223,6 +223,19 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             ),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some(revision) = path
+        .strip_prefix("/erc-navigation.json?revision=")
+        .and_then(|revision| revision.parse::<u64>().ok())
+    {
+        match erc_navigation(engine, revision) {
+            Ok(document) => respond(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &document,
+            ),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"schematic ERC unavailable"),
+        }
     } else if let Some((revision, net)) =
         revision_selection(path, "/net-members.json?revision=", "&net=")
     {
@@ -293,8 +306,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
-    } else if let Some((sheet, revision, net)) = schematic_sheet(path) {
-        match schematic_svg(engine, sheet, revision, net) {
+    } else if let Some(selection) = schematic_sheet(path) {
+        match schematic_svg(engine, selection) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,
@@ -351,12 +364,22 @@ fn valid_sheet_address(sheet: &str) -> bool {
             .all(|segment| crate::model::id(segment).is_ok())
 }
 
-fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>, Option<&str>)> {
+struct SchematicSelection<'a> {
+    sheet: &'a str,
+    revision: Option<u64>,
+    net: Option<&'a str>,
+    pin: Option<&'a str>,
+}
+
+fn schematic_sheet(path: &str) -> Option<SchematicSelection<'_>> {
     let query = if path == "/schematic.svg" {
         "root"
     } else {
         path.strip_prefix("/schematic.svg?sheet=")?
     };
+    let (query, pin) = query
+        .split_once("&pin=")
+        .map_or((query, None), |(rest, pin)| (rest, Some(pin)));
     let (query, net) = query
         .split_once("&net=")
         .map_or((query, None), |(rest, net)| (rest, Some(net)));
@@ -365,7 +388,12 @@ fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>, Option<&str>)> {
     } else {
         (query, None)
     };
-    valid_sheet_address(sheet).then_some((sheet, revision, net))
+    valid_sheet_address(sheet).then_some(SchematicSelection {
+        sheet,
+        revision,
+        net,
+        pin,
+    })
 }
 
 fn template_details(engine: &Engine, revision: u64) -> Result<Value> {
@@ -406,15 +434,31 @@ fn references(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     )?)
 }
 
-fn schematic_svg(
-    engine: &Engine,
-    sheet: &str,
-    revision: Option<u64>,
-    net: Option<&str>,
-) -> Result<Vec<u8>> {
+fn erc_navigation(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    let reply = engine.call("inspect", json!({"revision":revision,"view":"erc"}))?;
+    let file = std::fs::File::open(reply["report"].as_str().ok_or("no ERC report")?)?;
+    let detail: Value = serde_json::from_reader(file)?;
+    let issues = detail["issues"]
+        .as_array()
+        .ok_or("no ERC findings")?
+        .iter()
+        .filter(|issue| issue["instance"].is_string() && issue["endpoint"].is_string())
+        .collect::<Vec<_>>();
+    Ok(serde_json::to_vec(
+        &json!({"revision":revision,"issues":issues}),
+    )?)
+}
+
+fn schematic_svg(engine: &Engine, selection: SchematicSelection<'_>) -> Result<Vec<u8>> {
+    let SchematicSelection {
+        sheet,
+        revision,
+        net,
+        pin,
+    } = selection;
     let output = engine.call(
         "export",
-        json!({"revision":revision,"format":"schematic","sheet":sheet,"schematic_net":net}),
+        json!({"revision":revision,"format":"schematic","sheet":sheet,"schematic_net":net,"erc_pin":pin}),
     )?;
     let path = output["svg"]
         .as_str()

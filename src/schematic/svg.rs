@@ -312,6 +312,12 @@ fn draw_symbol(
             .unwrap();
         }
 
+        if !measure && sheet.focus_pin.as_deref() == Some(&endpoint) {
+            let [cx, cy] = tip;
+            writeln!(draw.xml,r##"<circle class="erc-pin-focus" cx="{cx}" cy="{cy}" r="9" stroke="#b51b47" stroke-width="2.5" fill="none"/>"##).unwrap();
+            draw.bounds.include([cx - 10, cy - 10]);
+            draw.bounds.include([cx + 10, cy + 10]);
+        }
         let highlighted = sheet
             .focus_net
             .as_deref()
