@@ -1,5 +1,5 @@
 use super::{Engine, file_and_lock, overlaps, resolve_destination, resolve_suffix};
-use crate::library::{Catalog, Key, Metadata};
+use crate::library::{Catalog, Key, Metadata, Part, UpgradePreview};
 use crate::model::{Board, Result};
 use crate::project::read_snapshot;
 use serde::Deserialize;
@@ -23,6 +23,12 @@ pub(super) enum Request {
     Consumers {
         revision: Option<u64>,
         key: Key,
+    },
+    PreviewUpgrade {
+        revision: Option<u64>,
+        reference: String,
+        target: Key,
+        catalog: Option<usize>,
     },
     Compare {
         catalog: usize,
@@ -107,6 +113,19 @@ impl Engine {
                 let consumers = project.board(revision)?.library_consumers(&key)?;
                 Ok(json!({"revision":revision,"key":key,"consumers":consumers}))
             }
+            Request::PreviewUpgrade {
+                revision,
+                reference,
+                target,
+                catalog,
+            } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let board = project.board(revision)?;
+                let after = self.upgrade_target(board, &target, catalog)?;
+                let preview = UpgradePreview::new(board, &reference, &after)?;
+                Ok(json!({"revision":revision,"upgrade":preview}))
+            }
             Request::Compare { catalog, from, to } => {
                 let local = Catalog::open(self.catalog_path(catalog)?)?;
                 Ok(serde_json::to_value(local.compare(&from, &to)?)?)
@@ -142,6 +161,29 @@ impl Engine {
                 Ok(json!({"pack":path,"count":parts.len(),"bytes":bytes,"preview":preview}))
             }
         }
+    }
+
+    fn upgrade_target(&self, board: &Board, key: &Key, catalog: Option<usize>) -> Result<Part> {
+        key.validate()?;
+        let embedded = board.library_part(&key.qualified(), key.revision);
+        if catalog.is_none()
+            && let Some(part) = embedded
+        {
+            return Ok(part.clone());
+        }
+        let catalogs = if let Some(index) = catalog {
+            vec![(index, Catalog::open(self.catalog_path(index)?)?)]
+        } else {
+            self.open_catalogs()?
+        };
+        let part = Catalog::resolve(
+            catalogs.iter().map(|(index, catalog)| (*index, catalog)),
+            key,
+        )?;
+        if embedded.is_some_and(|existing| existing != part) {
+            return Err(format!("project revision conflict for {key}").into());
+        }
+        Ok(part.clone())
     }
 
     fn catalog_path(&self, index: usize) -> Result<&Path> {

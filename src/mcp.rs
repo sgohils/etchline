@@ -452,6 +452,8 @@ fn full_tools() -> Value {
                     &["action","catalog","revision","component","key"]),
                 object(json!({"action":{"const":"consumers"},"revision":revision,"key":key}),
                     &["action","key"]),
+                object(json!({"action":{"const":"preview_upgrade"},"revision":revision,"reference":name,"target":key,"catalog":catalog}),
+                    &["action","reference","target"]),
                 object(json!({"action":{"const":"compare"},"catalog":catalog,"from":key,"to":key}),
                     &["action","catalog","from","to"]),
                 object(json!({"action":{"const":"import_pack"},"catalog":catalog,"path":text,"preview":boolean}),
@@ -475,7 +477,12 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
         library["inputSchema"]["oneOf"]
             .as_array_mut()
             .expect("library action array")
-            .retain(|action| action["properties"]["action"]["const"] == "consumers");
+            .retain(|action| {
+                matches!(
+                    action["properties"]["action"]["const"].as_str(),
+                    Some("consumers" | "preview_upgrade")
+                )
+            });
     }
     if !full_schema {
         let tools = discovery["tools"].as_array_mut().expect("tools array");
@@ -529,7 +536,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                             "export_pack"
                         ])
                     } else {
-                        json!(["consumers"])
+                        json!(["consumers", "preview_upgrade"])
                     };
                     tool["inputSchema"] = object(
                         json!({"action":{"enum":actions},
@@ -537,6 +544,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                             "component":{"type":"string"},"key":{"type":"object"},
                             "metadata":{"type":"object"},"model":{"type":"string"},
                             "from":{"type":"object"},"to":{"type":"object"},
+                            "reference":{"type":"string"},"target":{"type":"object"},
                             "path":{"type":"string"},"parts":{"type":"array","items":{"type":"object"}},
                             "preview":{"type":"boolean"}}),
                         &["action"],

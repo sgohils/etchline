@@ -72,3 +72,133 @@ impl Board {
         Ok(consumers.into_values().collect())
     }
 }
+
+#[derive(Debug, Serialize)]
+pub struct UpgradePreview {
+    pub reference: String,
+    pub state: ConsumerState,
+    pub component_locked: bool,
+    pub comparison: super::RevisionComparison,
+    pub pad_movements: Vec<PadMovement>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PadMovement {
+    pub pad: String,
+    pub before_um: Option<crate::model::Point>,
+    pub after_um: Option<crate::model::Point>,
+    pub copper: Vec<CopperImpact>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CopperImpact {
+    pub object: String,
+    pub net: String,
+    pub locked: bool,
+}
+
+fn source_part<'a>(board: &'a Board, reference: &str) -> Result<(&'a super::Part, ConsumerState)> {
+    let (part, revision, state) = if let Some(component) = board.components.get(reference) {
+        (
+            &component.part,
+            component.library_revision,
+            ConsumerState::Placed,
+        )
+    } else if let Some(component) = board.unplaced.get(reference) {
+        (
+            &component.part,
+            component.library_revision,
+            ConsumerState::Unplaced,
+        )
+    } else {
+        let symbol = board
+            .schematic
+            .expanded_template_symbols()?
+            .into_iter()
+            .find(|symbol| {
+                board
+                    .schematic
+                    .template_reference(&symbol.path, &symbol.local_ref)
+                    == Some(reference)
+            })
+            .ok_or_else(|| format!("unknown component {reference}"))?;
+        let part = board
+            .library_part(&symbol.part, symbol.library_revision)
+            .ok_or_else(|| {
+                format!("component {reference} has no pinned external library revision")
+            })?;
+        return Ok((part, ConsumerState::SchematicOnly));
+    };
+    let part = board
+        .library_part(part, revision)
+        .ok_or_else(|| format!("component {reference} has no pinned external library revision"))?;
+    Ok((part, state))
+}
+
+impl UpgradePreview {
+    pub(crate) fn new(board: &Board, reference: &str, target: &super::Part) -> Result<Self> {
+        let (source, state) = source_part(board, reference)?;
+        if source.key.namespace != target.key.namespace || source.key.part != target.key.part {
+            return Err(format!(
+                "upgrade target {} differs from the pinned part {}",
+                target.key, source.key
+            )
+            .into());
+        }
+        let comparison = super::RevisionComparison::between(source, target);
+        let mut pad_movements = Vec::new();
+        if let Some(component) = board.components.get(reference) {
+            let transform = crate::model::ComponentTransform::from_component(component);
+            let items = crate::geometry::items(board);
+            let mut affected = std::collections::BTreeSet::new();
+            affected.extend(comparison.pads.iter().map(|pad| pad.name.as_str()));
+            affected.extend(
+                comparison
+                    .pins
+                    .iter()
+                    .filter(|pin| pin.mapping_changed)
+                    .filter_map(|pin| pin.before.as_ref()?.pad.as_deref()),
+            );
+            for pad in affected {
+                let before_um = component.pads.get(pad).map(|pad| pad.a);
+                let after_um = target
+                    .footprint
+                    .pads
+                    .get(pad)
+                    .map(|pad| transform.checked_point(pad.a))
+                    .transpose()?;
+                let endpoint = format!("{reference}.{pad}");
+                let mut copper = BTreeMap::new();
+                if let Some(land) = items.iter().find(|item| item.id == endpoint) {
+                    for item in &items {
+                        if let Some(net) = item.net
+                            && land.net_identity.is_some()
+                            && item.net_identity == land.net_identity
+                            && (item.id.starts_with("track/") || item.id.starts_with("via/"))
+                            && land.touches(item)
+                        {
+                            copper.entry(&item.id).or_insert(CopperImpact {
+                                object: item.id.clone(),
+                                net: net.into(),
+                                locked: board.locked_copper.contains(&item.id),
+                            });
+                        }
+                    }
+                }
+                pad_movements.push(PadMovement {
+                    pad: pad.into(),
+                    before_um,
+                    after_um,
+                    copper: copper.into_values().collect(),
+                });
+            }
+        }
+        Ok(Self {
+            reference: reference.into(),
+            state,
+            component_locked: board.locked_components.contains(reference),
+            comparison,
+            pad_movements,
+        })
+    }
+}

@@ -14,7 +14,7 @@ mod pack;
 mod project;
 mod upgrade;
 pub(crate) mod validate;
-pub use upgrade::{Consumer, ConsumerState};
+pub use upgrade::{Consumer, ConsumerState, UpgradePreview};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

@@ -1220,3 +1220,40 @@ fn exact_consumer_lookup_includes_unplaced_and_schematic_only_symbols_offline() 
         ])
     );
 }
+
+#[test]
+fn part_upgrade_preview_reports_displaced_pads_and_locked_tracks_without_writing() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["pads"]["TX"]["at"] = json!([0, 0.25]);
+    uart_revision(&root, &catalog, 2, edits, None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+        {"op":"connect","net":"TXD","pads":["J2.TX"]},
+        {"op":"track","id":"tx","net":"TXD","side":"top","from":[5,8],"to":[9,8],"width":0.25},
+        {"op":"lock_copper","objects":["track/tx"]}
+    ]})).unwrap();
+    let before = fs::read(&path).unwrap();
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let report = design
+        .call(
+            "library",
+            json!({"action":"preview_upgrade","reference":"J2","target":target}),
+        )
+        .unwrap();
+    assert_eq!(
+        report["upgrade"]["pad_movements"],
+        json!([
+            {"pad":"TX","before_um":[5000,8000],"after_um":[5000,8250],
+                "copper":[{"object":"track/tx","net":"TXD","locked":true}]}
+        ])
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
