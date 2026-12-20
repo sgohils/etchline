@@ -883,3 +883,53 @@ fn legacy_global_keepouts_block_each_class_with_a_named_inner_layer() {
         }
     }
 }
+
+#[test]
+fn named_keepout_layers_validate_before_saving() {
+    let dir = temporary("layer-names");
+    let path = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(path.clone(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"set_copper_layers","inner":["signal","plane"]}
+            ]}),
+        )
+        .unwrap();
+    let original = fs::read(&path).unwrap();
+    for (layers, expected) in [
+        (json!([]), "nonempty"),
+        (json!(["missing"]), "unknown keepout copper layer missing"),
+    ] {
+        let error = engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"keepout","id":"area","min":[1,1],"max":[3,3],"layers":layers}
+                ]}),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+        assert_eq!(fs::read(&path).unwrap(), original);
+    }
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"keepout","id":"area","min":[1,1],"max":[3,3],"layers":["top","signal"]}
+            ]}),
+        )
+        .unwrap();
+    etchline::project::with_project(&path, false, |reopened| {
+        let keepout = &reopened.board(2)?.keepouts["area"];
+        assert_eq!(
+            keepout.layer_names(),
+            Some(["top".to_owned(), "signal".to_owned()].as_slice())
+        );
+        Ok(())
+    })
+    .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}

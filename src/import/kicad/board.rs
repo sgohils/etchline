@@ -694,6 +694,7 @@ fn finalize_keepouts(board: &mut Board, preview: &mut Preview, imported: Vec<Imp
             crate::model::Keepout::RestrictedPolygon {
                 polygon: polygon.clone(),
                 restrictions: restrictions.clone(),
+                layers: None,
             },
         );
         preview.objects.push(json!({

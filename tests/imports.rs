@@ -1788,6 +1788,7 @@ fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
             etchline::model::Keepout::RestrictedPolygon {
                 polygon,
                 restrictions,
+                layers: None,
             } => {
                 assert_eq!(
                     polygon.points(),

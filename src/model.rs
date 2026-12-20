@@ -105,10 +105,12 @@ pub enum Keepout {
     RestrictedRectangle {
         rect: Rect,
         restrictions: KeepoutRestrictions,
+        layers: Option<Vec<String>>,
     },
     RestrictedPolygon {
         polygon: Polygon,
         restrictions: KeepoutRestrictions,
+        layers: Option<Vec<String>>,
     },
 }
 
@@ -188,6 +190,9 @@ impl Serialize for Keepout {
         if let Some(restrictions) = self.restrictions_override() {
             map.serialize_entry("restrictions", restrictions)?;
         }
+        if let Some(layers) = self.layer_names() {
+            map.serialize_entry("layers", layers)?;
+        }
         map.end()
     }
 }
@@ -207,9 +212,15 @@ impl<'de> Deserialize<'de> for Keepout {
             polygon: KeepoutField<Vec<Point>>,
             #[serde(default)]
             restrictions: KeepoutRestrictions,
+            #[serde(default)]
+            layers: KeepoutField<Vec<String>>,
         }
         let raw = Raw::deserialize(deserializer)?;
-        let is_default = raw.restrictions.is_default();
+        let layers = raw.layers.0;
+        if layers.as_ref().is_some_and(Vec::is_empty) {
+            return Err(serde::de::Error::custom("keepout layers must be nonempty"));
+        }
+        let is_default = raw.restrictions.is_default() && layers.is_none();
         match (raw.min.0, raw.max.0, raw.polygon.0) {
             (Some(min), Some(max), None) => {
                 let rect = Rect { min, max };
@@ -219,6 +230,7 @@ impl<'de> Deserialize<'de> for Keepout {
                     Ok(Self::RestrictedRectangle {
                         rect,
                         restrictions: raw.restrictions,
+                        layers,
                     })
                 }
             }
@@ -230,6 +242,7 @@ impl<'de> Deserialize<'de> for Keepout {
                     Ok(Self::RestrictedPolygon {
                         polygon,
                         restrictions: raw.restrictions,
+                        layers,
                     })
                 }
             }
@@ -249,6 +262,12 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for KeepoutField<T> {
     ) -> std::result::Result<Self, D::Error> {
         T::deserialize(deserializer).map(|value| Self(Some(value)))
     }
+}
+
+fn deserialize_keepout_layer_names<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Vec<String>>, D::Error> {
+    KeepoutField::deserialize(deserializer).map(|field| field.0)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -322,6 +341,27 @@ impl Keepout {
             Self::RestrictedRectangle { restrictions, .. }
             | Self::RestrictedPolygon { restrictions, .. } => Some(restrictions),
         }
+    }
+
+    pub fn layer_names(&self) -> Option<&[String]> {
+        match self {
+            Self::Rectangle(_) | Self::Polygon(_) => None,
+            Self::RestrictedRectangle { layers, .. } | Self::RestrictedPolygon { layers, .. } => {
+                layers.as_deref()
+            }
+        }
+    }
+
+    fn validate_layers(layers: &[String], inner: &[String]) -> Result<()> {
+        if layers.is_empty() {
+            return Err("keepout layers must be nonempty".into());
+        }
+        for layer in layers {
+            if !matches!(layer.as_str(), "top" | "bottom") && !inner.contains(layer) {
+                return Err(format!("unknown keepout copper layer {layer}").into());
+            }
+        }
+        Ok(())
     }
 
     pub fn is_rectangle(&self) -> bool {
@@ -894,6 +934,16 @@ impl Board {
         Ok(())
     }
 
+    pub(crate) fn check_keepout_layers(&self, inner: &[String]) -> Result<()> {
+        for (id, keepout) in &self.keepouts {
+            if let Some(layers) = keepout.layer_names() {
+                Keepout::validate_layers(layers, inner)
+                    .map_err(|error| format!("keepout/{id}: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_track_layers(&self, inner: &[String]) -> Result<()> {
         for (track, geometry) in &self.tracks {
             if let TrackLayer::Inner { layer } = &geometry.layer
@@ -1075,6 +1125,8 @@ pub enum Edit {
         polygon: Option<Vec<[f64; 2]>>,
         #[serde(default)]
         restrictions: KeepoutRestrictions,
+        #[serde(default, deserialize_with = "deserialize_keepout_layer_names")]
+        layers: Option<Vec<String>>,
     },
     Footprint {
         id: String,
@@ -1845,24 +1897,34 @@ pub(crate) fn edit_with_report(
             max,
             polygon,
             restrictions,
+            layers,
         } => {
+            if let Some(layers) = &layers {
+                Keepout::validate_layers(layers, &board.inner_copper_layers)?;
+            }
+            let is_global_default = restrictions.is_default() && layers.is_none();
             let keepout = match (min, max, polygon) {
                 (Some(min), Some(max), None) => {
                     let rect = Rect::from_mm(min, max)?;
-                    if restrictions.is_default() {
+                    if is_global_default {
                         Keepout::Rectangle(rect)
                     } else {
-                        Keepout::RestrictedRectangle { rect, restrictions }
+                        Keepout::RestrictedRectangle {
+                            rect,
+                            restrictions,
+                            layers,
+                        }
                     }
                 }
                 (None, None, Some(points)) => {
                     let polygon = Polygon::from_mm(points)?;
-                    if restrictions.is_default() {
+                    if is_global_default {
                         Keepout::Polygon(polygon)
                     } else {
                         Keepout::RestrictedPolygon {
                             polygon,
                             restrictions,
+                            layers,
                         }
                     }
                 }

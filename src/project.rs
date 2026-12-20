@@ -570,6 +570,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
+    board.check_keepout_layers(&board.inner_copper_layers)?;
     board.check_via_spans(&board.inner_copper_layers)?;
     board.check_routing_via_spans(&board.inner_copper_layers)?;
     for footprint in board.saved_footprints() {
@@ -1112,6 +1113,7 @@ mod tests {
         scoped_board.keepouts.insert(
             "tracks_only".into(),
             Keepout::RestrictedRectangle {
+                layers: None,
                 rect: Rect {
                     min: [5000, 5000],
                     max: [7000, 7000],
@@ -1231,6 +1233,7 @@ mod tests {
         gated.keepouts.insert(
             "scoped".into(),
             Keepout::RestrictedRectangle {
+                layers: None,
                 rect: Rect {
                     min: [1000, 1000],
                     max: [3000, 3000],
