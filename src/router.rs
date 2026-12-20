@@ -1141,6 +1141,41 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "portable routing density benchmark"]
+    fn benchmark_route_density() {
+        use serde_json::{Value, json};
+        use std::time::Instant;
+
+        let fixture: Vec<Value> =
+            serde_json::from_str(include_str!("../fixtures/congested-routing.json")).unwrap();
+        let (_, options) = Options::parse("route --no-retry --search-nodes 12000").unwrap();
+        let blockers = [5, 8, 14, 17];
+        for extra in [0, 2, 4] {
+            let mut board = Board::default();
+            let additional = blockers[..extra].iter().map(|&x| {
+                json!({"op":"keepout","id":format!("density-{x}"),"min":[x,11],"max":[x+1,15]})
+            });
+            for edit in fixture.iter().cloned().chain(additional) {
+                let edit = serde_json::from_value(edit).unwrap();
+                crate::model::edit(&mut board, edit, crate::parts::get).unwrap();
+            }
+            let locked = board.tracks["manual-left"].clone();
+            let start = Instant::now();
+            let (open, _, stats) = run(&mut board, "route", options).unwrap();
+            let elapsed = start.elapsed();
+            let expanded = stats.search_stats()["expanded_states"].as_u64().unwrap();
+            let links = open.iter().map(|net| net.connections.len()).sum::<usize>();
+            assert!(expanded > 0);
+            assert_eq!(board.tracks["manual-left"], locked);
+            println!(
+                "{}",
+                json!({"extra_blockers":extra,"expanded_states":expanded,
+                "open_links":links,"elapsed_ms":elapsed.as_secs_f64()*1000.0})
+            );
+        }
+    }
+
+    #[test]
     fn drill_spacing_respects_the_intersection_of_spans() {
         use CopperLayer::{Bottom, Inner, Top};
         let transitions = ViaTransitions {
