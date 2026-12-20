@@ -4326,3 +4326,38 @@ fn repeated_native_models_share_one_glb_mesh_and_keep_distinct_node_transforms()
     let delta = b.transform().matrix()[3][1] - a.transform().matrix()[3][1];
     assert!((delta - 0.0003).abs() < 1e-7, "{delta}");
 }
+
+#[test]
+fn v2_model_normals_and_nonuniform_scale_remain_in_the_glb() {
+    let dir = Workspace::new();
+    let n = std::f64::consts::FRAC_1_SQRT_2;
+    let mesh = json!({"version":2,"units":"um","source":"Etchline normal fixture","license":"CC0-1.0",
+        "origin_um":[0,0,0],"rotation_deg":[0,0,0],
+        "materials":[{"name":"fixture material","color":[0.4,0.4,0.4,1],"metallic":0,"roughness":0.5}],
+        "faces":[{"points":[[0,0,0],[1000,0,0],[0,1000,1000]],"material":0,"normals":[[0,-n,n],[0,-n,n],[0,-n,n]]}]});
+    dir.asset("normal.json", &mesh.to_string());
+    let fixture =
+        board_with_model_transforms(&dir, r#"(model "normal.json" (scale (xyz 2 1 .5)))"#);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let exported = engine.call("export", json!({"format":"glb"})).unwrap();
+    let gltf = gltf::Gltf::open(exported["glb"].as_str().unwrap()).unwrap();
+    let node = gltf
+        .nodes()
+        .find(|node| node.name() == Some("top/body/R1"))
+        .unwrap();
+    let primitive = node.mesh().unwrap().primitives().next().unwrap();
+    let read = primitive.reader(|_| gltf.blob.as_deref());
+    let normal = read.read_normals().unwrap().next().unwrap();
+    assert!((normal[1] - n as f32).abs() < 1e-6);
+    assert!((normal[2] + n as f32).abs() < 1e-6);
+    let matrix = node.transform().matrix();
+    assert_eq!(matrix[1][1], 0.5);
+    let scaled = [
+        f64::from(normal[1] / matrix[1][1]),
+        f64::from(normal[2] / matrix[2][2]),
+    ];
+    assert!((scaled[0] / scaled[0].hypot(scaled[1]) - 2.0 / 5.0_f64.sqrt()).abs() < 1e-6);
+}

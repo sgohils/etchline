@@ -138,7 +138,7 @@ impl Model {
         }
     }
 
-    pub(super) fn render_model(&self, text: &str) -> Result<RenderModel> {
+    pub(crate) fn render_model(&self, text: &str) -> Result<RenderModel> {
         if self.format != ModelFormat::EtchlineMeshV2
             || text.len() != self.bytes
             || digest(text.as_bytes()) != self.sha256

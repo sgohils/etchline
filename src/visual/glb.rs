@@ -82,7 +82,7 @@ pub(crate) fn save(
                     let id = if let Some(id) = model_meshes.get(&model.sha256) {
                         *id
                     } else {
-                        let parts = vec![(package, imported::geometry(model, text)?)];
+                        let parts = imported::parts(&mut scene, package, model, text)?;
                         let id = scene
                             .indexed_mesh(&model.sha256, parts)?
                             .ok_or("imported model has no mesh")?;

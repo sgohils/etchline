@@ -3,16 +3,48 @@ use crate::library::{Model, ModelTransform};
 use crate::model::{Component, Result};
 use crate::visual::{Frame, scene::metres};
 
-pub(super) fn geometry(model: &Model, text: &str) -> Result<Vec<ShadedTriangle>> {
-    Ok(model
+pub(super) fn parts(
+    scene: &mut super::container::Scene,
+    default_material: usize,
+    model: &Model,
+    text: &str,
+) -> Result<Vec<(usize, Vec<ShadedTriangle>)>> {
+    let position = |[x, y, z]: [i32; 3]| [x, z, y].map(|value| metres(f64::from(value)) as f32);
+    if model.format == crate::library::ModelFormat::EtchlineMeshV2 {
+        let mesh = model.render_model(text)?;
+        let mut parts: Vec<_> = mesh
+            .materials
+            .iter()
+            .map(|material| {
+                (
+                    scene.material(
+                        &material.name,
+                        material.color,
+                        material.metallic,
+                        material.roughness,
+                    ),
+                    Vec::new(),
+                )
+            })
+            .collect();
+        for face in mesh.faces {
+            let [a, b, c] = face.points;
+            let points = [a, c, b].map(position);
+            let normals = face
+                .normals
+                .map(|[a, b, c]| [a, c, b].map(|[x, y, z]| [x, z, y]));
+            parts[face.material]
+                .1
+                .push(ShadedTriangle { points, normals });
+        }
+        return Ok(parts);
+    }
+    let triangles = model
         .decode(text)?
         .into_iter()
-        .map(|[a, b, c]| {
-            [a, c, b]
-                .map(|[x, y, z]| [x, z, y].map(|axis| metres(f64::from(axis)) as f32))
-                .into()
-        })
-        .collect())
+        .map(|[a, b, c]| [a, c, b].map(position).into())
+        .collect();
+    Ok(vec![(default_material, triangles)])
 }
 
 pub(super) fn matrix(

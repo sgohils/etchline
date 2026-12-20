@@ -138,7 +138,7 @@ pub(super) fn add(
             let mesh = if let Some(mesh) = model_meshes.get(&model.sha256) {
                 *mesh
             } else {
-                let parts = vec![(m.epoxy, super::super::imported::geometry(model, text)?)];
+                let parts = super::super::imported::parts(&mut scene.gltf, m.epoxy, model, text)?;
                 let id = scene
                     .define(&model.sha256, parts)?
                     .ok_or("imported model has no mesh")?;
