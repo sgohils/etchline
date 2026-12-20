@@ -40,6 +40,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <div id="pin-picker" hidden>
       <label>Pin <select id="probe-pin"></select></label>
       <button id="show-pad" type="button">Show board pad</button>
+      <button id="highlight-net" type="button">Highlight net</button>
+      <ul id="net-members" aria-label="Highlighted net members"></ul>
       <p id="probe-status" role="status"></p>
     </div>
   </section>
@@ -79,6 +81,9 @@ const pinPicker = document.getElementById("pin-picker");
 const probePin = document.getElementById("probe-pin");
 const probeStatus = document.getElementById("probe-status");
 let probePad = null;
+let activeNet = null;
+const netMembers = document.getElementById("net-members");
+
 
 async function selectReference(reference) {
   selectedReference = reference;
@@ -92,6 +97,7 @@ async function selectReference(reference) {
     for (const pin of data.pins) {
       const option = document.createElement("option");
       option.value = pin.board_pad || "";
+      option.dataset.net = pin.net || "";
       option.textContent = pin.pin + " · " + pin.label;
       probePin.append(option);
     }
@@ -102,6 +108,42 @@ async function selectReference(reference) {
     probeStatus.textContent = "Pin details unavailable.";
   }
 }
+
+document.getElementById("highlight-net").addEventListener("click", async () => {
+  const net = probePin.selectedOptions[0]?.dataset.net;
+  if (!net) {
+    probeStatus.textContent = "This pin has no resolved net.";
+    return;
+  }
+  const revision = head;
+  const response = await fetch("/net-members.json?revision=" + revision + "&net=" + net);
+  if (!response.ok || revision !== head) return;
+  const value = await response.json();
+  activeNet = {net:value.net, revision};
+  netMembers.replaceChildren();
+  for (const pin of value.members) {
+    const row = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = "/?sheet=" + pin.path;
+    link.textContent = pin.path + "/" + pin.pin;
+    link.addEventListener("click", event => {
+      event.preventDefault();
+      selectSheet(pin.path);
+    });
+    row.append(link);
+    netMembers.append(row);
+  }
+  probeStatus.textContent = "Highlighted net " + value.net;
+  selectSheet(sheet.value, false);
+});
+addEventListener("keydown", event => {
+  if (event.key === "Escape" && activeNet) {
+    activeNet = null;
+    netMembers.replaceChildren();
+    probeStatus.textContent = "";
+    if (mode === "schematic") render();
+  }
+});
 
 document.getElementById("show-pad").addEventListener("click", () => {
   if (!probePin.value) {
@@ -348,7 +390,8 @@ function render() {
   if (mode === "schematic") {
     const path = sheet.value;
     if (head === null || !sheetAddress.test(path)) return;
-    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head;
+    const net = activeNet?.revision === head ? "&net=" + activeNet.net : "";
+    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head + net;
     restoreViewport(head,path);
     paintViewport(false);
     showHierarchy(path, head);

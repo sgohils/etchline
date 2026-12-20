@@ -63,6 +63,7 @@ pub(super) struct Boundary {
     pub(super) path: String,
     pub(super) title: String,
     pub(super) ports: Vec<(String, super::Port)>,
+    pub(super) resolved_ports: BTreeMap<String, String>,
 }
 
 fn ordered_ports(ports: &BTreeMap<String, super::Port>) -> Vec<(String, super::Port)> {
@@ -87,6 +88,7 @@ pub(super) fn child_boundaries(board: &Board, path: &str) -> Result<Vec<Boundary
     let Some(target) = index.get(path) else {
         return Ok(Vec::new());
     };
+    let resolved = board.schematic.resolved_template_nets()?;
     Ok(target
         .children
         .iter()
@@ -98,6 +100,15 @@ pub(super) fn child_boundaries(board: &Board, path: &str) -> Result<Vec<Boundary
                 path: child.clone(),
                 title: selected.title.clone(),
                 ports: ordered_ports(&template.ports),
+                resolved_ports: template
+                    .ports
+                    .iter()
+                    .filter_map(|(name, port)| {
+                        resolved
+                            .get(&format!("{child}/{}", port.net))
+                            .map(|net| (name.clone(), net.clone()))
+                    })
+                    .collect(),
             }
         })
         .collect())
@@ -174,16 +185,49 @@ pub(crate) fn cross_probe_pins(
         .schematic
         .template_reference(path, local)
         .ok_or("no board reference has been allocated")?;
+    let nets = board
+        .schematic
+        .expanded_template_pins(board)?
+        .into_iter()
+        .filter(|pin| pin.path == path && pin.reference == reference)
+        .map(|pin| {
+            (
+                pin.pin.split_once('.').expect("qualified pin").1.to_owned(),
+                pin.net,
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
     let pins = super::symbols::template_pin_choices(board, &symbol.part, symbol.library_revision)?
         .into_iter()
         .map(|(pin, label, pad)| {
             let board_pad = pad
                 .map(|pad| format!("{reference}.{pad}"))
                 .filter(|endpoint| board.pad(endpoint).is_ok());
-            json!({"pin":pin,"label":label,"board_pad":board_pad})
+            json!({"pin":pin,"label":label,"board_pad":board_pad,"net":nets.get(&pin)})
         })
         .collect::<Vec<_>>();
     Ok(
         json!({"revision":revision,"qualified_reference":qualified,"reference":reference,"pins":pins}),
     )
+}
+
+pub(crate) fn net_members(
+    board: &Board,
+    selector: &str,
+    revision: u64,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let resolved = board.schematic.resolved_template_nets()?;
+    let root = resolved.get(selector).ok_or("unknown template net")?;
+    let aliases = resolved
+        .iter()
+        .filter_map(|(name, net)| (net == root).then_some(name))
+        .collect::<Vec<_>>();
+    let pins = board
+        .schematic
+        .expanded_template_pins(board)?
+        .into_iter()
+        .filter(|pin| &pin.net == root)
+        .collect::<Vec<_>>();
+    Ok(json!({"revision":revision,"net":root,"aliases":aliases,"members":pins}))
 }

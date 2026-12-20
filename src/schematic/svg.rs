@@ -12,6 +12,7 @@ const INK: &str = "#172637";
 const NET: &str = "#006652";
 const MUTED: &str = "#40596b";
 const PAPER: &str = "#fcfdfc";
+const ACTIVE: &str = "#a34300";
 
 fn text_width(value: &str, size: i32) -> i32 {
     // Reserve a full em for glyphs that can use a fallback font.
@@ -311,7 +312,25 @@ fn draw_symbol(
             .unwrap();
         }
 
-        draw.line(inside, tip, if nets.is_empty() { INK } else { NET });
+        let highlighted = sheet
+            .focus_net
+            .as_deref()
+            .is_some_and(|net| nets.contains(&net));
+        if highlighted && !measure {
+            let [cx, cy] = tip;
+            writeln!(draw.xml,r#"<circle class="resolved-net-highlight" cx="{cx}" cy="{cy}" r="6" stroke="{ACTIVE}" fill="none"/>"#).unwrap();
+        }
+        draw.line(
+            inside,
+            tip,
+            if highlighted {
+                ACTIVE
+            } else if nets.is_empty() {
+                INK
+            } else {
+                NET
+            },
+        );
         if artwork == Artwork::Connector && !measure {
             let [cx, cy] = inside;
             writeln!(
@@ -779,6 +798,13 @@ fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: 
                 r#"<a class="instance-link boundary-pin" href="schematic.svg?sheet={path}#port-{}" data-port="{}" data-direction="{}" aria-label="Open {} port {}">"#,
                 escape(name), escape(name), direction_name(port.direction), escape(&title), escape(name)
             ).unwrap();
+            let highlighted = sheet
+                .focus_net
+                .as_ref()
+                .is_some_and(|net| child.resolved_ports.get(name) == Some(net));
+            if highlighted {
+                writeln!(drawing.xml,r#"<circle class="resolved-net-highlight" cx="{}" cy="{py}" r="4" fill="{ACTIVE}"/>"#,x+6).unwrap();
+            }
             drawing.line([x, py], [x + 8, py], NET);
             drawing.text([x + 14, py + 4], name, 12, 1, NET, "sheet-port");
             drawing.xml.push_str("</a>\n");

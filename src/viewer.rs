@@ -223,6 +223,19 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             ),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some((revision, net)) =
+        revision_selection(path, "/net-members.json?revision=", "&net=")
+    {
+        match crate::project::with_project(engine.project_path(), false, |project| {
+            Ok(serde_json::to_vec(&crate::schematic::net_members(
+                project.board(revision)?,
+                net,
+                revision,
+            )?)?)
+        }) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"schematic net unavailable"),
+        }
     } else if let Some((revision, reference)) =
         revision_selection(path, "/symbol-pins.json?revision=", "&reference=")
     {
@@ -280,8 +293,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
-    } else if let Some((sheet, revision)) = schematic_sheet(path) {
-        match schematic_svg(engine, sheet, revision) {
+    } else if let Some((sheet, revision, net)) = schematic_sheet(path) {
+        match schematic_svg(engine, sheet, revision, net) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,
@@ -338,18 +351,21 @@ fn valid_sheet_address(sheet: &str) -> bool {
             .all(|segment| crate::model::id(segment).is_ok())
 }
 
-fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>)> {
+fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>, Option<&str>)> {
     let query = if path == "/schematic.svg" {
         "root"
     } else {
         path.strip_prefix("/schematic.svg?sheet=")?
     };
+    let (query, net) = query
+        .split_once("&net=")
+        .map_or((query, None), |(rest, net)| (rest, Some(net)));
     let (sheet, revision) = if let Some((sheet, revision)) = query.split_once("&revision=") {
         (sheet, Some(revision.parse().ok()?))
     } else {
         (query, None)
     };
-    valid_sheet_address(sheet).then_some((sheet, revision))
+    valid_sheet_address(sheet).then_some((sheet, revision, net))
 }
 
 fn template_details(engine: &Engine, revision: u64) -> Result<Value> {
@@ -390,10 +406,15 @@ fn references(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     )?)
 }
 
-fn schematic_svg(engine: &Engine, sheet: &str, revision: Option<u64>) -> Result<Vec<u8>> {
+fn schematic_svg(
+    engine: &Engine,
+    sheet: &str,
+    revision: Option<u64>,
+    net: Option<&str>,
+) -> Result<Vec<u8>> {
     let output = engine.call(
         "export",
-        json!({"revision":revision,"format":"schematic","sheet":sheet}),
+        json!({"revision":revision,"format":"schematic","sheet":sheet,"schematic_net":net}),
     )?;
     let path = output["svg"]
         .as_str()

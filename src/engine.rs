@@ -203,6 +203,7 @@ struct Export {
     stencil: bool,
     uncoupled_pair: Option<String>,
     probe_pad: Option<String>,
+    schematic_net: Option<String>,
     render: Option<crate::visual::glb::studio::Settings>,
 }
 
@@ -895,8 +896,12 @@ impl Engine {
                     sheet,
                     uncoupled_pair,
                     probe_pad,
+                    schematic_net,
                     render,
                 } = args(input)?;
+                if schematic_net.is_some() && !matches!(format, Some(ExportFormat::Schematic)) {
+                    return Err("schematic_net requires schematic SVG output".into());
+                }
                 if probe_pad.is_some() && !matches!(format, Some(ExportFormat::Svg)) {
                     return Err("probe_pad requires an SVG copper preview".into());
                 }
@@ -1017,8 +1022,17 @@ impl Engine {
                                 }
                             },
                         );
+                        let name = schematic_net.as_ref().map_or(name.clone(), |net| {
+                            let digest = Sha256::digest(net.as_bytes());
+                            format!("{}-net-{digest:x}.svg", name.trim_end_matches(".svg"))
+                        });
                         let path = self.output_path(&name)?;
-                        crate::schematic::save(project.board(revision)?, &path, sheet.as_deref())?;
+                        crate::schematic::save(
+                            project.board(revision)?,
+                            &path,
+                            sheet.as_deref(),
+                            schematic_net.as_deref(),
+                        )?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
                     if let Some(solid) = solid {

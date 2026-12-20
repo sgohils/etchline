@@ -1,6 +1,6 @@
 mod erc;
 mod navigation;
-pub(crate) use navigation::cross_probe_pins;
+pub(crate) use navigation::{cross_probe_pins, net_members};
 mod svg;
 mod symbols;
 mod templates;
@@ -168,6 +168,7 @@ struct Sheet<'a> {
     nets: BTreeMap<String, Vec<&'a str>>,
     boundaries: Vec<navigation::Boundary>,
     parent_address: Option<String>,
+    focus_net: Option<String>,
 }
 
 impl<'a> Sheet<'a> {
@@ -223,6 +224,7 @@ impl<'a> Sheet<'a> {
             data: &board.schematic,
             boundaries: Vec::new(),
             parent_address: None,
+            focus_net: None,
             nets,
         };
         svg::arrange(&mut sheet);
@@ -861,12 +863,28 @@ pub(crate) fn no_connect(board: &mut Board, pin: String, marked: bool) -> Result
     Ok(())
 }
 
-pub(crate) fn save(board: &Board, path: &Path, selected: Option<&str>) -> Result<()> {
+pub(crate) fn save(
+    board: &Board,
+    path: &Path,
+    selected: Option<&str>,
+    focus: Option<&str>,
+) -> Result<()> {
+    let focus = focus
+        .map(|net| -> Result<String> {
+            Ok(board
+                .schematic
+                .resolved_template_nets()?
+                .get(net)
+                .cloned()
+                .ok_or_else(|| format!("unknown template net {net}"))?)
+        })
+        .transpose()?;
     let address = selected.unwrap_or("root");
     if address.starts_with("root/") {
         let scene = navigation::instance_board(board, address)?;
         let mut sheet = Sheet::new(&scene);
         sheet.id = address.to_owned();
+        sheet.focus_net = focus;
         sheet.boundaries = navigation::child_boundaries(board, address)?;
         sheet.parent_address = navigation::instance_targets(&board.schematic)?
             .get(address)
@@ -874,6 +892,7 @@ pub(crate) fn save(board: &Board, path: &Path, selected: Option<&str>) -> Result
         return svg::save(&sheet, path);
     }
     let mut sheet = Sheet::selected(board, Some(address))?;
+    sheet.focus_net = focus;
     sheet.boundaries = navigation::child_boundaries(board, address)?;
     svg::save(&sheet, path)
 }

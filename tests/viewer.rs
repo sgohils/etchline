@@ -450,3 +450,55 @@ fn repeated_template_pins_cross_probe_their_own_placed_pads() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn a_template_net_highlight_follows_bindings_and_excludes_an_unbound_sibling() {
+    let work = Workspace::new();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("resolved"), None);
+    client.tool("apply",json!({"revision":0,"edits":[
+        {"op":"define_sheet_template","id":"cell","name":"Cell","ports":[{"name":"IN","net":"LOCAL","direction":"input"}]},
+        {"op":"set_sheet_template_symbols","id":"cell","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
+        {"op":"set_sheet_template_pins","id":"cell","connections":[{"pin":"J1.POS","net":"LOCAL"}]},
+        {"op":"define_sheet_template","id":"parent","name":"Parent"},
+        {"op":"set_sheet_template_nets","id":"parent","nets":["POWER"]},
+        {"op":"set_sheet_template_children","id":"parent","children":[
+            {"name":"A","template":"cell"},{"name":"B","template":"cell"},{"name":"C","template":"cell"}
+        ]},
+        {"op":"set_sheet_template_bindings","id":"parent","bindings":[
+            {"child":"A","port":"IN","parent_net":"POWER"},{"child":"B","port":"IN","parent_net":"POWER"}
+        ]},
+        {"op":"instantiate_sheet_template","path":"root/U","template":"parent"}
+    ]}));
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let get = |path: &str| {
+        request(
+            url,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+                url.trim_start_matches("http://")
+            ),
+        )
+    };
+    let reply = get("/net-members.json?revision=1&net=root/U/A/LOCAL");
+    let result: Value = serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let paths = result["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pin| pin["path"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["root/U/A", "root/U/B"]);
+    for (instance, expected) in [("A", 1), ("B", 1), ("C", 0)] {
+        let svg = get(&format!(
+            "/schematic.svg?sheet=root/U/{instance}&revision=1&net=root/U/A/LOCAL"
+        ));
+        assert!(svg.starts_with("HTTP/1.1 200"), "{svg}");
+        assert_eq!(
+            svg.matches("class=\"resolved-net-highlight\"").count(),
+            expected
+        );
+    }
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}
