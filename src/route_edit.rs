@@ -988,7 +988,7 @@ pub struct TrimTrackTail {
     from: [f64; 2],
 }
 
-fn adjacent_tracks<'a>(
+pub(crate) fn adjacent_tracks<'a>(
     board: &'a Board,
     id: &str,
     track: &Track,
@@ -1006,7 +1006,7 @@ fn adjacent_tracks<'a>(
         .map(|(name, track)| (name.as_str(), track))
 }
 
-fn interior_attachment(
+pub(crate) fn interior_attachment(
     board: &Board,
     items: &[crate::geometry::Item<'_>],
     id: &str,
