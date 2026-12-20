@@ -119,6 +119,87 @@ fn parallel_window(track: &Track, mate: &Track, gap: f64) -> Option<([Point; 2],
     Some(([point_at(low), point_at(high)], normal))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TuningAmplitude {
+    pub normal_steps_um: i32,
+    pub offset_um: Point,
+}
+
+pub fn pair_tuning_amplitude(
+    board: &Board,
+    pair: &DifferentialPair,
+    window: &TuningWindow,
+    max_radius_um: i32,
+) -> Result<TuningAmplitude> {
+    if !(0..=crate::model::LIMIT).contains(&max_radius_um) {
+        return Err("tuning amplitude must be in the native dimension range".into());
+    }
+    if !pair_tuning_windows(board, pair)?.contains(window) {
+        return Err("tuning window is no longer available".into());
+    }
+    let budgets = std::array::from_fn(|_| super::Budget::new(0, 0, false));
+    let transitions = super::ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    let space = super::CoupledSpace::new(board, pair, &budgets, &transitions)?;
+    let normal_length =
+        f64::from(window.outward[0] * window.outward[0] + window.outward[1] * window.outward[1])
+            .sqrt();
+    let mut low = 0;
+    let mut high = (f64::from(max_radius_um) / normal_length).floor() as i32;
+    while low < high {
+        let steps = low + (high - low + 1) / 2;
+        if swept_window_clear(board, &space.legs[window.leg], window, steps) {
+            low = steps;
+        } else {
+            high = steps - 1;
+        }
+    }
+    Ok(TuningAmplitude {
+        normal_steps_um: low,
+        offset_um: window.outward.map(|axis| axis * low),
+    })
+}
+
+fn swept_window_clear(
+    board: &Board,
+    space: &super::Space<'_>,
+    window: &TuningWindow,
+    steps: i32,
+) -> bool {
+    let track = &board.tracks[&window.track];
+    let [a, b] = window.endpoints_um;
+    let translation = window.outward.map(|axis| axis * steps);
+    let tip = [a, b].map(|point| std::array::from_fn(|axis| point[axis] + translation[axis]));
+    if !super::native_points(tip) {
+        return false;
+    }
+    let points =
+        [a, b, tip[1], tip[0]].map(|point| std::array::from_fn(|axis| point[axis] - a[axis]));
+    let size = std::array::from_fn(|axis| {
+        points.iter().map(|point| point[axis]).max().unwrap()
+            - points.iter().map(|point| point[axis]).min().unwrap()
+    });
+    let layer = crate::route_edit::physical_layer(board, &track.layer);
+    space.allowed(
+        crate::geometry::Copper {
+            land: Some(crate::land::Land {
+                size,
+                corner_radius: 0,
+                rotation_mdeg: 0,
+                trapezoid_delta: None,
+                polygon: Some(points.to_vec()),
+            }),
+            a,
+            b,
+            radius: f64::from(track.width) / 2.0,
+            layers: crate::geometry::LayerSet::Single(layer),
+        },
+        None,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +253,26 @@ mod tests {
             json!({"op":"track","id":"branch","net":"DP","side":"top","from":[7,9],"to":[6,9],"width":0.25}),
         );
         assert!(windows(&board).is_empty());
+    }
+
+    #[test]
+    fn maximum_amplitude_clips_against_the_edge_and_a_nearby_keepout() {
+        let mut board = two_parallel_tracks();
+        let first = |board: &Board| {
+            let pair = &board.differential_pairs["BUS"];
+            let window = pair_tuning_windows(board, pair)
+                .unwrap()
+                .into_iter()
+                .find(|window| window.track == "p")
+                .unwrap();
+            pair_tuning_amplitude(board, pair, &window, 10000).unwrap()
+        };
+        let edge = first(&board);
+        assert_eq!(edge.offset_um, [0, -8625]);
+        add(
+            &mut board,
+            json!({"op":"keepout","id":"neighbor","min":[8,7],"max":[16,7.4]}),
+        );
+        assert_eq!(first(&board).offset_um, [0, -1325]);
     }
 }

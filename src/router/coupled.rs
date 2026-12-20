@@ -1,6 +1,6 @@
 mod tuning;
 
-pub use tuning::{TuningWindow, pair_tuning_windows};
+pub use tuning::{TuningAmplitude, TuningWindow, pair_tuning_amplitude, pair_tuning_windows};
 
 use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};
 use crate::geometry::{Copper, CopperLayer, KeepoutClass, LayerSet};

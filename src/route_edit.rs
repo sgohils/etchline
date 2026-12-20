@@ -267,7 +267,7 @@ pub struct JoinTracks {
     tracks: [String; 2],
 }
 
-fn physical_layer(board: &Board, layer: &TrackLayer) -> crate::geometry::CopperLayer {
+pub(crate) fn physical_layer(board: &Board, layer: &TrackLayer) -> crate::geometry::CopperLayer {
     use crate::geometry::CopperLayer;
     match layer {
         TrackLayer::Outer { side: Side::Top } => CopperLayer::Top,
