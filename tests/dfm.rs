@@ -1408,3 +1408,30 @@ fn stencil_ratio_flags_only_the_window_weakened_by_an_exclusion() {
             .is_some()
     );
 }
+
+#[test]
+fn windowed_stencil_preview_uses_the_resolved_region_count_and_board_coordinates() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[4,2]}}}},
+        {"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"set_paste_window_grid","pad":"P.1","grid":{"rows":1,"columns":2,"web_mm":0.2}}
+    ]})).unwrap();
+    let inspection = engine.call("inspect", json!({"view":"stencil"})).unwrap();
+    let regions = inspection["stencil"]["lands"]["P.1"]["contours_um"]
+        .as_array()
+        .unwrap();
+    let response = engine
+        .call("export", json!({"format":"paste","side":"top"}))
+        .unwrap();
+    let svg = fs::read_to_string(response["svg"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        svg.matches("data-item=\"P.1\" data-aperture=").count(),
+        regions.len()
+    );
+    assert!(svg.contains("5.9"));
+    assert!(svg.contains("6.1"));
+}

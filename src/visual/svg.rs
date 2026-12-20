@@ -157,6 +157,20 @@ pub(crate) fn save_apertures(
     )?;
     for opening in openings {
         let id = escape(&opening.id);
+        if let Some(windows) = opening.window_regions {
+            for (index, region) in windows.iter().enumerate() {
+                let mut path = String::new();
+                for contour in region {
+                    contour_path(&mut path, contour, at)?;
+                }
+                writeln!(
+                    svg,
+                    r#"<path data-item="{id}" data-aperture="{}" fill-rule="evenodd" d="{path}"/>"#,
+                    index + 1
+                )?;
+            }
+            continue;
+        }
         let shape = opening.shape;
         let [x, y] = at(shape.a);
         let radius = mm(shape.radius);
