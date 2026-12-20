@@ -4635,3 +4635,47 @@ fn mechanical_overlap_candidates_exclude_disjoint_height_intervals() {
     );
     assert_eq!(detail["body_overlap_candidates"], json!([["A", "B"]]));
 }
+
+fn two_local_model_bodies(dir: &Workspace, first: &str, second: &str) -> std::path::PathBuf {
+    let board = format!(
+        r#"(kicad_pcb (version 20240108) (generator test)
+        (general (thickness 1.6))
+        (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
+        (footprint "Test:One" (layer "F.Cu") (at 8 8)
+          (property "Reference" "A" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)) (justify top)))
+          (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu" "F.Paste" "F.Mask"))
+          {first})
+        (footprint "Test:Two" (layer "F.Cu") (at 9 8)
+          (property "Reference" "B" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15)) (justify top)))
+          (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu" "F.Paste" "F.Mask"))
+          {second})
+        (gr_rect (start 0 0) (end 20 20) (stroke (width 0.05) (type solid)) (fill none) (layer "Edge.Cuts"))
+    )"#
+    );
+    dir.asset("fit.kicad_pcb", &board)
+}
+
+#[test]
+fn mechanical_interference_filters_overlapping_boxes_with_separated_triangles() {
+    let dir = Workspace::new();
+    dir.asset(
+        "slanted.json",
+        r#"{"units":"um","triangles":[[[0,0,0],[1000,0,0],[0,1000,1000]]]}"#,
+    );
+    let fixture = two_local_model_bodies(
+        &dir,
+        r#"(model "slanted.json")"#,
+        r#"(model "slanted.json" (offset (xyz -1 0 .2)))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["body_overlap_candidates"], json!([["A", "B"]]));
+    assert_eq!(detail["issues"], json!([]));
+}

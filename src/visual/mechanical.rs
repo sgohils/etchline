@@ -34,36 +34,59 @@ pub(super) struct ComponentEnvelope {
     pub height_above_face_um: Option<f64>,
 }
 
-pub(super) fn component_envelopes(
-    board: &Board,
-    catalogs: &[Catalog],
-) -> Result<BTreeMap<String, ComponentEnvelope>> {
+type Triangle = [[f64; 3]; 3];
+
+#[derive(Debug)]
+struct BodyTriangle {
+    points: Triangle,
+    bounds: Bounds,
+}
+
+#[derive(Default)]
+struct Assembly {
+    components: BTreeMap<String, ComponentEnvelope>,
+    triangles: BTreeMap<String, Vec<BodyTriangle>>,
+}
+
+fn assembly(board: &Board, catalogs: &[Catalog]) -> Result<Assembly> {
     if board.components.is_empty() {
-        return Ok(BTreeMap::new());
+        return Ok(Assembly::default());
     }
     let (scene, frame) = super::scene::build(board, false, true, catalogs)?;
     let mut bounds = BTreeMap::<_, Bounds>::new();
+    let mut triangles = BTreeMap::<String, Vec<BodyTriangle>>::new();
+    let origin = frame.outline.min;
     for mesh in scene.meshes {
         let Some((_, part)) = mesh.name.split_once("/body/") else {
             continue;
         };
         let reference = part.split('/').next().expect("body reference");
-        for [x, height, y] in mesh.triangles.into_iter().flatten() {
-            let origin = frame.outline.min;
-            let point = [
-                f64::from(x) * 1e6 + f64::from(origin[0]),
-                f64::from(y) * 1e6 + f64::from(origin[1]),
-                f64::from(height) * 1e6,
-            ]
-            .map(|value| (value * 1000.0).round() / 1000.0);
-            bounds
-                .entry(reference.to_owned())
-                .or_insert_with(|| Bounds::at(point))
-                .include(point);
+        let entries = triangles.entry(reference.to_owned()).or_default();
+        for triangle in mesh.triangles {
+            let points = triangle.map(|[x, height, y]| {
+                [
+                    f64::from(x) * 1e6 + f64::from(origin[0]),
+                    f64::from(y) * 1e6 + f64::from(origin[1]),
+                    f64::from(height) * 1e6,
+                ]
+                .map(|value| (value * 1000.0).round() / 1000.0)
+            });
+            let mut local = Bounds::at(points[0]);
+            for point in points {
+                local.include(point);
+                bounds
+                    .entry(reference.to_owned())
+                    .or_insert_with(|| Bounds::at(point))
+                    .include(point);
+            }
+            entries.push(BodyTriangle {
+                points,
+                bounds: local,
+            });
         }
     }
     let half = f64::from(board.thickness_um()) / 2.0;
-    Ok(board
+    let components = board
         .components
         .iter()
         .map(|(reference, component)| {
@@ -89,7 +112,11 @@ pub(super) fn component_envelopes(
                 },
             )
         })
-        .collect())
+        .collect();
+    Ok(Assembly {
+        components,
+        triangles,
+    })
 }
 
 fn height_issues(board: &Board, components: &BTreeMap<String, ComponentEnvelope>) -> Vec<Value> {
@@ -152,15 +179,99 @@ fn body_candidates(components: &BTreeMap<String, ComponentEnvelope>) -> Result<V
     Ok(pairs)
 }
 
+fn subtract(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|axis| a[axis] - b[axis])
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|axis| {
+        let j = (axis + 1) % 3;
+        let k = (axis + 2) % 3;
+        a[j] * b[k] - a[k] * b[j]
+    })
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.into_iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn triangles_intersect(a: Triangle, b: Triangle) -> bool {
+    let edges = |[a, b, c]: Triangle| [subtract(b, a), subtract(c, b), subtract(a, c)];
+    let a_edges = edges(a);
+    let b_edges = edges(b);
+    let normals = [cross(a_edges[0], a_edges[1]), cross(b_edges[0], b_edges[1])];
+    let separates = |axis| {
+        let length = dot(axis, axis).sqrt();
+        if length < 1e-12 {
+            return false;
+        }
+        let range = |triangle: Triangle| {
+            let projections = triangle.map(|point| dot(subtract(point, a[0]), axis) / length);
+            [
+                projections.into_iter().fold(f64::INFINITY, f64::min),
+                projections.into_iter().fold(f64::NEG_INFINITY, f64::max),
+            ]
+        };
+        let [a_min, a_max] = range(a);
+        let [b_min, b_max] = range(b);
+        a_max + 1e-6 < b_min || b_max + 1e-6 < a_min
+    };
+    !normals.into_iter().any(separates)
+        && !a_edges.into_iter().any(|first| {
+            b_edges
+                .into_iter()
+                .any(|second| separates(cross(first, second)))
+        })
+        && !a_edges
+            .into_iter()
+            .any(|edge| separates(cross(normals[0], edge)))
+        && !b_edges
+            .into_iter()
+            .any(|edge| separates(cross(normals[1], edge)))
+}
+
+fn surfaces_intersect(a: &[BodyTriangle], b: &[BodyTriangle], budget: &mut usize) -> Result<bool> {
+    for first in a {
+        for second in b {
+            *budget = budget
+                .checked_sub(1)
+                .ok_or("mechanical review exceeds the triangle comparison budget")?;
+            if (0..3).all(|axis| {
+                first.bounds.min_um[axis] <= second.bounds.max_um[axis]
+                    && first.bounds.max_um[axis] >= second.bounds.min_um[axis]
+            }) && triangles_intersect(first.points, second.points)
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn body_issues(assembly: &Assembly, candidates: &[(&str, &str)]) -> Result<Vec<Value>> {
+    let mut issues = Vec::new();
+    let mut budget = 2_000_000;
+    for &(a, b) in candidates {
+        if surfaces_intersect(&assembly.triangles[a], &assembly.triangles[b], &mut budget)? {
+            issues.push(json!({"id":format!("body_intersection/{a}/{b}"),
+                "code":"body_intersection","components":[a,b],"mode":"surface"}));
+        }
+    }
+    Ok(issues)
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
-    let components = component_envelopes(board, catalogs)?;
-    let candidates = body_candidates(&components)?;
+    let assembly = assembly(board, catalogs)?;
+    let components = &assembly.components;
+    let candidates = body_candidates(components)?;
+    let mut issues = height_issues(board, components);
+    issues.extend(body_issues(&assembly, &candidates)?);
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
         "components":components,
-        "issues":height_issues(board,&components),
+        "issues":issues,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
     }))
