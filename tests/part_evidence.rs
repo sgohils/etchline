@@ -214,3 +214,21 @@ fn bidirectional_tvs_accepts_either_pin_on_the_protected_net() {
     assert_eq!(erc["issue_count"], 0);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn usb_protection_array_preserves_pair_order_and_outer_ground_contacts() {
+    use serde_json::json;
+    let footprint = parts::get("TPD4EUSB30", 1).unwrap();
+    assert_eq!(footprint.pads.len(), 10);
+    assert_eq!(footprint.pads["1"].a, [-418, -1000]);
+    assert_eq!(footprint.pads["10"].a, [418, -1000]);
+    assert_eq!(footprint.pads["3"].shape.as_ref().unwrap().size, [565, 400]);
+    assert_eq!(footprint.pads["8"].shape.as_ref().unwrap().size, [565, 400]);
+    let report = parts::find(&Board::default(), "TPD4EUSB30");
+    assert_eq!(
+        report[0]["pins"],
+        json!([
+            "1:D1+", "2:D1−", "3:GND", "4:D2+", "5:D2−", "6:NC", "7:NC", "8:GND", "9:NC", "10:NC"
+        ])
+    );
+}

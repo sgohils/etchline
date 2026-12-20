@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -67,6 +67,30 @@ const PESD5V: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[],
+};
+
+const TPD4: Spec = Spec {
+    id: "TPD4EUSB30",
+    package: "DQA0010A",
+    description: "TI four-channel ESD array for two USB differential pairs",
+    source: "Texas Instruments TPD4EUSB30 data sheet and DQA0010A drawing https://www.ti.com/lit/ds/symlink/tpd4eusb30.pdf",
+    land_reference: "Texas Instruments DQA0010A example board layout https://www.ti.com/lit/ds/symlink/tpd4eusb30.pdf",
+    body: [1000, 2500, 550],
+    courtyard: [1900, 3000],
+    terminals: &[
+        ("D1+", Kind::Bidirectional, [-418, -1000], [565, 200]),
+        ("D1−", Kind::Bidirectional, [-418, -500], [565, 200]),
+        ("GND", Kind::PowerIn, [-418, 0], [565, 400]),
+        ("D2+", Kind::Bidirectional, [-418, 500], [565, 200]),
+        ("D2−", Kind::Bidirectional, [-418, 1000], [565, 200]),
+        ("NC", Kind::NoConnect, [418, 1000], [565, 200]),
+        ("NC", Kind::NoConnect, [418, 500], [565, 200]),
+        ("GND", Kind::PowerIn, [418, 0], [565, 400]),
+        ("NC", Kind::NoConnect, [418, -500], [565, 200]),
+        ("NC", Kind::NoConnect, [418, -1000], [565, 200]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-600, -1330], [-350, -1330])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
