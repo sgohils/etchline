@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -125,6 +125,25 @@ const BSS138N: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[([-1050, -1510], [-750, -1510])],
+};
+
+const TPS736: Spec = Spec {
+    id: "TPS73633DBVR",
+    package: "SOT-23-5",
+    description: "TI 3.3 V fixed linear regulator, active-high enable and noise-reduction bypass",
+    source: "Texas Instruments TPS736 data sheet, fixed DBV pin table https://www.ti.com/lit/ds/symlink/tps736.pdf",
+    land_reference: "Etchline nominal DBV SOT-23-5 footprint with 0.95 mm pitch",
+    body: [1600, 2900, 1200],
+    courtyard: [3700, 3400],
+    terminals: &[
+        ("IN", Kind::PowerIn, [-1100, -950], [1150, 600]),
+        ("GND", Kind::PowerIn, [-1100, 0], [1150, 600]),
+        ("EN", Kind::Input, [-1100, 950], [1150, 600]),
+        ("NR", Kind::Passive, [1100, 950], [1150, 600]),
+        ("OUT", Kind::PowerOut, [1100, -950], [1150, 600]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1400, -1490], [-1150, -1490])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {

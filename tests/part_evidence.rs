@@ -252,3 +252,39 @@ fn logic_mosfet_has_gate_source_drain_mapping_at_the_package_pins() {
     assert_eq!(footprint.pads["2"].a, [-1050, 950]);
     assert_eq!(footprint.pads["3"].a, [1050, 0]);
 }
+
+fn sourced_symbol(id: &str) -> serde_json::Value {
+    use serde_json::json;
+    let path = std::env::temp_dir().join(format!("etchline-sym-{id}-{}.etch", std::process::id()));
+    let engine = etchline::engine::Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"add_component","id":"U1","part":id,"library_revision":1}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine.call("inspect", json!({"view":"schematic"})).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_reader(std::fs::File::open(reply["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    std::fs::remove_file(path).unwrap();
+    report["symbols"][0]["definition"].clone()
+}
+
+#[test]
+fn fixed_regulator_has_active_high_enable_and_passive_noise_bypass() {
+    let definition = sourced_symbol("TPS73633DBVR");
+    assert_eq!(definition["pins"][2]["label"], "EN");
+    assert_eq!(definition["pins"][2]["kind"], "input");
+    assert_eq!(definition["pins"][3]["label"], "NR");
+    assert_eq!(definition["pins"][3]["kind"], "passive");
+    assert_eq!(definition["pins"][4]["kind"], "power_out");
+    assert!(
+        parts::get("TPS73633DBVR", 1)
+            .unwrap()
+            .description
+            .contains("active-high")
+    );
+}
