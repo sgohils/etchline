@@ -1843,3 +1843,28 @@ fn fabrication_inspection_limits_repeated_expansion_before_reading_members() {
             || failure.to_string().contains("invalid Zip")
     );
 }
+
+#[test]
+fn fabrication_inventory_reports_both_missing_and_unexpected_members() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let bundle = dir.path("inventory.zip");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&bundle).unwrap());
+    zip.start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(
+        br#"{"status":"draft","files":["manifest.json","copper-top.gbr","outline.gbr"]}"#,
+    )
+    .unwrap();
+    zip.start_file("extra.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(b"unexpected").unwrap();
+    zip.finish().unwrap();
+    let report = cli(&["fab-inspect", bundle.to_str().unwrap()]);
+    assert_eq!(
+        report["inventory"]["missing"],
+        json!(["copper-top.gbr", "outline.gbr"])
+    );
+    assert_eq!(report["inventory"]["unexpected"], json!(["extra.txt"]));
+    assert_eq!(report["inventory"]["matches"], false);
+}

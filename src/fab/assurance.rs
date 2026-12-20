@@ -68,6 +68,29 @@ impl BundleContents {
         Ok(Self { entries, manifest })
     }
 
+    fn inventory(&self) -> Result<Value> {
+        let declared = self.manifest["files"]
+            .as_array()
+            .ok_or("fabrication manifest has no member inventory")?;
+        let mut expected = BTreeSet::new();
+        let mut duplicates = BTreeSet::new();
+        for filename in declared {
+            let name = filename
+                .as_str()
+                .ok_or("fabrication manifest contains a non-string member name")?;
+            if !expected.insert(name) {
+                duplicates.insert(name);
+            }
+        }
+        let present: BTreeSet<_> = self.entries.keys().map(String::as_str).collect();
+        let missing: Vec<_> = expected.difference(&present).copied().collect();
+        let unexpected: Vec<_> = present.difference(&expected).copied().collect();
+        Ok(
+            json!({"matches":missing.is_empty() && unexpected.is_empty() && duplicates.is_empty(),
+            "missing":missing,"unexpected":unexpected,"duplicate_declarations":duplicates}),
+        )
+    }
+
     fn report(&self) -> Result<Value> {
         let mut layers = Vec::new();
         let mut drills = Vec::new();
@@ -90,7 +113,7 @@ impl BundleContents {
         }
         Ok(
             json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],
-            "checks":self.manifest["checks"],"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
+            "checks":self.manifest["checks"],"inventory":self.inventory()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
 }
