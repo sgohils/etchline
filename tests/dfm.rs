@@ -2009,3 +2009,39 @@ fn fabrication_comparison_locates_a_shifted_mask_frame() {
     assert_eq!(issue["code"], "shifted_origin");
     assert_eq!(issue["offset_plot_units"], json!([100000, 0]));
 }
+
+#[test]
+fn fabrication_comparison_reports_missing_restricted_via_hits_by_drill_program() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[18,12]},
+        {"op":"set_copper_layers","inner":["plane"]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"G","pads":["R.1"]},
+        {"op":"via","id":"A","net":"G","at":[6,7],"diameter":0.6,"drill":0.3,"span":{"from":"top","to":"plane"}}
+    ]})).unwrap();
+    let result = engine.call("export", json!({"format":"fab"})).unwrap();
+    let modified = dir.path("missing-hit.zip");
+    mutate_fabrication_zip(
+        result["zip"].as_str().unwrap(),
+        &modified,
+        "plated-L1-L2.drl",
+        |text| {
+            text.lines()
+                .filter(|line| !line.starts_with('X'))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":modified,"revision":1}),
+        )
+        .unwrap();
+    let issue = &report["plated_drill_counts"]["issues"][0];
+    assert_eq!(issue["file"], "plated-L1-L2.drl");
+    assert_eq!(issue["expected"]["300"], 1);
+    assert_eq!(issue["actual"]["300"], 0);
+}

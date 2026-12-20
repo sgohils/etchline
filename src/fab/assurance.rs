@@ -243,6 +243,7 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
     let expected = super::Bundle::build_with_options(snapshot, options)?;
     let mut report = archive.report()?;
     report["project_revision"] = json!(revision);
+    report["plated_drill_counts"] = compare_plated_drills(&archive, expected.files())?;
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
     Ok(report)
 }
@@ -292,4 +293,53 @@ fn compare_coordinate_frames(
             "offset_plot_units":translation,"expected_points":a.len(),"actual_points":b.len()}));
     }
     Ok(json!({"matches":issues.is_empty(),"units":"gerber_4_6_mm","issues":issues}))
+}
+
+fn drill_counts(text: &str) -> Result<BTreeMap<i32, usize>> {
+    let mut tools = BTreeMap::new();
+    let mut counts = BTreeMap::new();
+    let mut active = None;
+    for line in text.lines() {
+        if let Some(tool) = line.strip_prefix('T') {
+            if let Some((number, diameter)) = tool.split_once('C') {
+                let diameter = crate::model::size(diameter.parse()?)?;
+                tools.insert(number, diameter);
+                counts.entry(diameter).or_default();
+            } else {
+                active = Some(
+                    *tools
+                        .get(tool)
+                        .ok_or("drill data selects an undefined tool")?,
+                );
+            }
+        } else if line.starts_with('X') {
+            let diameter = active.ok_or("drill hit precedes tool selection")?;
+            *counts.entry(diameter).or_default() += 1;
+        }
+    }
+    Ok(counts)
+}
+
+fn compare_plated_drills(
+    archive: &BundleContents,
+    expected: &BTreeMap<String, String>,
+) -> Result<Value> {
+    let mut issues = Vec::new();
+    for (file, source) in expected
+        .iter()
+        .filter(|(file, _)| file.starts_with("plated") && file.ends_with(".drl"))
+    {
+        let counts = drill_counts(source)?;
+        let found = archive
+            .entries
+            .get(file)
+            .map(|bytes| drill_counts(std::str::from_utf8(bytes)?))
+            .transpose()?;
+        if found.as_ref() != Some(&counts) {
+            issues.push(
+                json!({"file":file,"code":"plated_drill_count","expected":counts,"actual":found}),
+            );
+        }
+    }
+    Ok(json!({"matches":issues.is_empty(),"issues":issues}))
 }
