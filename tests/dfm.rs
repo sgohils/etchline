@@ -805,3 +805,28 @@ fn panel_limits_consider_rotation_only_when_enabled() {
     assert_eq!(fitted["panel_fit"]["board_um"], json!([10000, 20000]));
     assert_eq!(fitted["panel_fit"]["rotation_deg"], 90);
 }
+
+#[test]
+fn drill_hit_limits_group_equal_tools_across_placed_references() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+        json!({"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[8,4],"rotation":0,"side":"top"}),
+        json!({"op":"hole","id":"drill","at":[1,1],"diameter":0.9}),
+        json!({"op":"dfm_rules","rules":{"maximum_drill_hits_per_tool":3}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    let tools = &report["drill_hits_per_tool"];
+    assert_eq!(tools["issue_count"], 1);
+    assert_eq!(tools["tools"][0]["kind"], "plated");
+    assert_eq!(tools["tools"][0]["count"], 4);
+    assert_eq!(tools["tools"][1]["count"], 1);
+}

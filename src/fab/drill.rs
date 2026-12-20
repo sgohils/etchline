@@ -65,6 +65,40 @@ impl Drills {
         drills
     }
 
+    pub(crate) fn tool_hit_report(
+        &self,
+        maximum: usize,
+        copper_layers: usize,
+    ) -> serde_json::Value {
+        use serde_json::json;
+        let through = [1, copper_layers];
+        let programs = [
+            ("plated", through, &self.plated),
+            ("mechanical", through, &self.non_plated),
+        ];
+        let partial = self
+            .partial
+            .iter()
+            .map(|(&(from, to), hits)| ("restricted", [from, to], hits));
+        let tools: Vec<_> = programs
+            .into_iter()
+            .chain(partial)
+            .flat_map(|(kind, layers, tools)| {
+                tools.iter().map(move |(&diameter, hits)| {
+                    json!({
+                        "kind":kind,"layers":layers,"diameter_um":diameter,
+                        "count":hits.len(),"exceeds_maximum":hits.len()>maximum
+                    })
+                })
+            })
+            .collect();
+        let issue_count = tools
+            .iter()
+            .filter(|row| row["exceeds_maximum"] == true)
+            .count();
+        json!({"maximum":maximum,"issue_count":issue_count,"tools":tools})
+    }
+
     pub fn files(
         &self,
         frame: Frame,

@@ -102,6 +102,8 @@ pub struct RuleOverrides {
     pub minimum_board_ligament_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) panel_limit: Option<profile_rules::PanelLimit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_drill_hits_per_tool: Option<usize>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -135,6 +137,7 @@ pub struct RuleOverridesInput {
     minimum_inside_route_radius_mm: Option<f64>,
     minimum_board_ligament_mm: Option<f64>,
     panel_limit: Option<profile_rules::PanelLimitInput>,
+    maximum_drill_hits_per_tool: Option<usize>,
 }
 
 impl RuleOverridesInput {
@@ -204,6 +207,7 @@ impl RuleOverridesInput {
                 .panel_limit
                 .map(profile_rules::PanelLimitInput::native)
                 .transpose()?,
+            maximum_drill_hits_per_tool: self.maximum_drill_hits_per_tool,
         };
         rules.validate()?;
         Ok(rules)
@@ -221,6 +225,7 @@ impl RuleOverrides {
             || self.minimum_inside_route_radius_um.is_some()
             || self.minimum_board_ligament_um.is_some()
             || self.panel_limit.is_some()
+            || self.maximum_drill_hits_per_tool.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -252,6 +257,7 @@ impl RuleOverrides {
             && self.minimum_inside_route_radius_um.is_none()
             && self.minimum_board_ligament_um.is_none()
             && self.panel_limit.is_none()
+            && self.maximum_drill_hits_per_tool.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -263,6 +269,9 @@ impl RuleOverrides {
         }
         if let Some(limit) = &self.panel_limit {
             limit.validate()?;
+        }
+        if self.maximum_drill_hits_per_tool == Some(0) {
+            return Err("maximum drill hits per tool must be positive".into());
         }
         if self
             .minimum_thermal_spokes
@@ -858,6 +867,11 @@ impl Preset {
         }
         if let Some(limit) = &board.dfm_rules.panel_limit {
             report["panel_fit"] = limit.report(board);
+        }
+        if let Some(maximum) = board.dfm_rules.maximum_drill_hits_per_tool {
+            let drills = crate::fab::drill::Drills::from_board(board);
+            report["drill_hits_per_tool"] =
+                drills.tool_hit_report(maximum, board.inner_copper_layers.len() + 2);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

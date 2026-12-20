@@ -1237,7 +1237,7 @@ pub enum Edit {
         preset: crate::dfm::Preset,
     },
     DfmRules {
-        rules: crate::dfm::RuleOverridesInput,
+        rules: Box<crate::dfm::RuleOverridesInput>,
     },
     BoardProfile {
         #[serde(default)]
