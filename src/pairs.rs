@@ -193,6 +193,9 @@ pub(crate) fn drc_issues(
     }
     let mut issues = Vec::new();
     for (id, pair) in &board.differential_pairs {
+        if let Some(terminals) = &pair.terminals {
+            issues.extend(terminals.stale_issues(board, id, &pair.nets));
+        }
         for net in &pair.nets {
             for (track_id, track) in board
                 .tracks

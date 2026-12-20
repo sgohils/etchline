@@ -16,6 +16,47 @@ pub struct PairTerminals {
 }
 
 impl PairTerminals {
+    pub(super) fn stale_issues(
+        &self,
+        board: &Board,
+        id: &str,
+        nets: &[String; 2],
+    ) -> Vec<crate::geometry::Issue> {
+        let issue = |net: Option<String>, pad: Option<&str>, reason| crate::geometry::Issue {
+            code: "differential_pair_terminal_stale",
+            net,
+            items: std::iter::once(format!("pair/{id}"))
+                .chain(pad.map(str::to_owned))
+                .collect(),
+            at_um: None,
+            side: None,
+            layer: None,
+            reason: Some(reason),
+            actual_um: None,
+            limit_um: None,
+        };
+        if board.same_electrical_net(&nets[0], &nets[1]) {
+            return vec![issue(None, None, "resolved_nets_merge")];
+        }
+        let members = nets.each_ref().map(|net| board.resolved_net_endpoints(net));
+        let mut issues = Vec::new();
+        for pair in [&self.start, &self.goal] {
+            for (leg, pad) in [&pair.positive, &pair.negative].into_iter().enumerate() {
+                let reason = if board.require_endpoint(pad, crate::parts::get).is_err() {
+                    "missing_pad"
+                } else if members[leg].contains(pad) {
+                    continue;
+                } else if board.nets.values().any(|endpoints| endpoints.contains(pad)) {
+                    "reassigned_pad"
+                } else {
+                    "unassigned_pad"
+                };
+                issues.push(issue(Some(nets[leg].clone()), Some(pad), reason));
+            }
+        }
+        issues
+    }
+
     pub fn validate_membership(&self, board: &Board, nets: &[String; 2]) -> Result<()> {
         for net in nets {
             board.require_net(net)?;
@@ -159,5 +200,27 @@ mod tests {
             error.to_string().contains("unmatched pads [C3.1]"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn stale_diagnostics_distinguish_missing_pads_from_alias_changes() {
+        let mut board = board();
+        let nets = ["DP".into(), "DM".into()];
+        assert!(terminals().stale_issues(&board, "USB", &nets).is_empty());
+        let change = serde_json::from_value(json!({
+            "op":"unbind_schematic_port","child_sheet":"child","port_name":"DATA"
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        let issues = terminals().stale_issues(&board, "USB", &nets);
+        assert_eq!(issues[0].items, ["pair/USB", "C2.1"]);
+        assert_eq!(issues[0].reason, Some("reassigned_pad"));
+        board.unplaced.remove("C2");
+        let issues = terminals().stale_issues(&board, "USB", &nets);
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues[0].items, ["pair/USB", "C2.1"]);
+        assert_eq!(issues[0].reason, Some("missing_pad"));
+        assert_eq!(issues[1].items, ["pair/USB", "C2.2"]);
+        assert_eq!(issues[1].reason, Some("missing_pad"));
     }
 }

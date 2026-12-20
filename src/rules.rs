@@ -193,6 +193,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
                     | "differential_pair_skew"
                     | "differential_pair_width"
                     | "differential_pair_route_ambiguous"
+                    | "differential_pair_terminal_stale"
             )
         })
         .collect();

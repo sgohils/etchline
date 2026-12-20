@@ -1815,3 +1815,53 @@ fn mapped_pair_persists_terminal_order_and_breakout_through_reopen_and_undo() {
     );
     session.close();
 }
+
+#[test]
+fn stale_pair_finding_names_the_reassigned_terminal_and_preserves_the_mapping() {
+    let demo = Demo::new("stale-pair", None);
+    let mut session = demo.connect();
+    apply(
+        &mut session,
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[20,16]},
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"DP","pins":["C1.1","C2.1"]},
+            {"op":"connect_pins","net":"DM","pins":["C1.2","C2.2"]},
+            {"op":"differential_pair","id":"USB","nets":["DP","DM"],"spacing_mm":0.2,"width_mm":0.25,
+                "terminals":{"start":{"positive":"C1.1","negative":"C1.2"},
+                             "goal":{"positive":"C2.1","negative":"C2.2"}}}
+        ]),
+    );
+    let reassign = json!([
+        {"op":"disconnect_pins","net":"DP","pins":["C2.1"]},
+        {"op":"connect_pins","net":"OTHER","pins":["C2.1"]}
+    ]);
+    let before = demo.bytes();
+    let preview = session
+        .tool(
+            "apply",
+            json!({"revision":1,"dry_run":true,"edits":reassign}),
+        )
+        .0;
+    let expected = json!({"code":"differential_pair_terminal_stale","net":"DP",
+        "items":["pair/USB","C2.1"],"reason":"reassigned_pad"});
+    assert!(
+        preview["drc"]["added"]
+            .as_array()
+            .unwrap()
+            .contains(&expected)
+    );
+    assert_eq!(demo.bytes(), before);
+    apply(&mut session, 1, reassign);
+    let rules = cli_inspect_report(&demo, &json!({"view":"rules"}));
+    assert!(rules["issues"].as_array().unwrap().contains(&expected));
+    assert_eq!(
+        rules["differential_pairs"]["USB"]["terminals"]["goal"]["positive"],
+        "C2.1"
+    );
+    session.tool("tx", json!({"revision":2,"action":"undo"}));
+    assert_eq!(demo.read().board(1).unwrap(), demo.read().board(3).unwrap());
+    session.close();
+}
