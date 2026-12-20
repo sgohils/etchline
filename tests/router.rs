@@ -1302,3 +1302,91 @@ fn route_chain_follows_a_blind_via_and_stops_at_the_inner_fork() {
 
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn recovery_replays_a_manual_split_of_previously_automatic_copper() {
+    use serde_json::{Value, json};
+
+    let root = std::env::temp_dir().join(format!("etchline-mixed-replay-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let mut edits: Vec<Value> = serde_json::from_str(CROSSING).unwrap();
+    edits.extend([
+        json!({"op":"place","id":"X1","part":"SM","library_revision":1,"at":[14,8],"rotation":0,"side":"top"}),
+        json!({"op":"place","id":"X2","part":"SM","library_revision":1,"at":[17,8],"rotation":0,"side":"top"}),
+        json!({"op":"connect","net":"AUX","pads":["X1.1","X2.1"]}),
+    ]);
+    let mut boards = Vec::new();
+    for pass in ["first", "second"] {
+        let path = root.join(format!("{pass}.etch"));
+        let engine = etchline::engine::Engine::new(&path, Some(root.join(pass)));
+        let board_at = |revision| {
+            etchline::project::with_project(&path, false, |project| {
+                Ok(project.board(revision)?.clone())
+            })
+            .unwrap()
+        };
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":edits,"route":"route A --no-retry"}),
+            )
+            .unwrap();
+        let initial = board_at(1);
+        let (id, track) = initial
+            .tracks
+            .iter()
+            .find(|(id, track)| {
+                initial.automatic_copper.contains(&format!("track/{id}"))
+                    && track.net == "A"
+                    && track.arc.is_none()
+                    && track.a[0] == track.b[0]
+            })
+            .expect("vertical automatic track joining A");
+        let midpoint = [track.a[0], (track.a[1] + track.b[1]) / 2].map(|um| f64::from(um) / 1000.0);
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+            {"op":"split_track","track":id,"new_id":"manual-split","at":midpoint}
+        ],"route":"route AUX --no-retry"}),
+            )
+            .unwrap();
+        let edited = board_at(2);
+        assert!(edited.tracks.iter().any(|(id, track)| {
+            track.net == "AUX" && edited.automatic_copper.contains(&format!("track/{id}"))
+        }));
+        let result = engine
+            .call(
+                "apply",
+                json!({"revision":2,
+                    "route":"reroute A B --search-nodes 80"
+                }),
+            )
+            .unwrap();
+        assert_eq!(result["search_budget"]["nodes_per_search"], 80);
+        assert_eq!(result["retry"]["attempted"], 1);
+        assert_eq!(result["retry"]["accepted"], 0);
+        assert_eq!(result["unresolved_count"], 1);
+        assert_eq!(result["unresolved"][0]["net"], "B");
+        let after = board_at(3);
+        for id in [id.as_str(), "manual-split"] {
+            assert_eq!(
+                after.tracks.get(id),
+                edited.tracks.get(id),
+                "manual section {id}"
+            );
+            assert!(!after.automatic_copper.contains(&format!("track/{id}")));
+        }
+        assert_eq!(after.tracks, edited.tracks);
+        assert_eq!(after.vias, edited.vias);
+        assert_eq!(after.locked_copper, initial.locked_copper);
+        assert!(
+            geometry::check(&after)
+                .iter()
+                .all(|issue| issue.code == "unconnected")
+        );
+        boards.push(after);
+    }
+    assert_eq!(boards[0], boards[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
