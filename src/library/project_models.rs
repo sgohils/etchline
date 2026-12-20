@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub(crate) struct ImportedModels {
     attachments: BTreeMap<String, Vec<Attachment>>,
     assets: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) omissions: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -86,7 +88,14 @@ fn rotate([a, b]: [f64; 2], radians: f64) -> [f64; 2] {
 
 impl ImportedModels {
     pub(crate) fn is_empty(&self) -> bool {
-        self.attachments.is_empty() && self.assets.is_empty()
+        self.attachments.is_empty() && self.assets.is_empty() && self.omissions.is_empty()
+    }
+
+    pub(crate) fn omit(&mut self, reference: &str, status: &str) {
+        self.omissions
+            .entry(reference.into())
+            .or_default()
+            .push(status.into());
     }
 
     pub(crate) fn attach(
@@ -117,6 +126,16 @@ impl ImportedModels {
                 .is_none()
         {
             return Err("saved imported models exceed the project model asset budget".into());
+        }
+        for (reference, reasons) in &self.omissions {
+            if !board.components.contains_key(reference)
+                || reasons.is_empty()
+                || reasons
+                    .iter()
+                    .any(|reason| !matches!(reason.as_str(), "missing" | "unsupported" | "invalid"))
+            {
+                return Err(format!("invalid imported model omission for {reference}").into());
+            }
         }
         let mut verified = BTreeMap::new();
         for (reference, attachments) in &self.attachments {

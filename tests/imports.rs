@@ -4361,3 +4361,21 @@ fn v2_model_normals_and_nonuniform_scale_remain_in_the_glb() {
     ];
     assert!((scaled[0] / scaled[0].hypot(scaled[1]) - 2.0 / 5.0_f64.sqrt()).abs() < 1e-6);
 }
+
+#[test]
+fn assembly_export_reports_missing_imported_assets_by_component_reference() {
+    let dir = Workspace::new();
+    let fixture = board_with_models(&dir, &["missing.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let result = report::read(engine.call("export", json!({"format":"glb"})).unwrap());
+    assert_eq!(result["imported_model_omissions"]["R1"], json!(["missing"]));
+    assert!(
+        result["missing_component_models"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("R1"))
+    );
+}

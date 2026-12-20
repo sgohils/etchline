@@ -55,6 +55,9 @@ pub(super) fn add(
             scene.imported_models.insert(reference.clone(), digests);
             continue;
         }
+        if board.imported_models.omissions.contains_key(reference) {
+            scene.missing.push(reference.clone());
+        }
         let saved = board.library_part(&component.part, component.library_revision);
         if let Some(part) = saved.filter(|part| part.model.is_some()) {
             let mesh = catalogs.iter().find_map(|catalog| {
@@ -80,7 +83,7 @@ pub(super) fn add(
             .and_then(|footprint| footprint.geometry.body.clone())
             .or_else(|| parts::body(&component.part, component.library_revision));
         let Some(body) = model else {
-            if saved.is_none_or(|part| part.model.is_none()) {
+            if saved.is_none_or(|part| part.model.is_none()) && !scene.missing.contains(reference) {
                 scene.missing.push(reference.clone());
             }
             continue;

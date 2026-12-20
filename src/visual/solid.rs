@@ -79,6 +79,9 @@ impl Format {
                 reply[key] = json!(entries);
             }
         }
+        if !board_only && !board.imported_models.omissions.is_empty() {
+            reply["imported_model_omissions"] = json!(board.imported_models.omissions);
+        }
         if !scene.imported_models.is_empty() {
             reply["imported_component_models"] = json!(scene.imported_models);
         }

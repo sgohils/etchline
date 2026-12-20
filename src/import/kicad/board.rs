@@ -1261,6 +1261,7 @@ fn component(
                         .component_models
                         .push(json!({"reference":reference,"source":source,
                         "status":status,"reason":error.to_string()}));
+                    board.imported_models.omit(&reference, status);
                     let reason = if error.to_string().starts_with("remote model reference") {
                         format!("remote model reference {source:?} is not supported")
                     } else {

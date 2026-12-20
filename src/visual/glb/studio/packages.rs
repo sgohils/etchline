@@ -21,6 +21,8 @@ pub(super) struct Coverage {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     imported_digests: BTreeMap<String, Vec<String>>,
     imported_provenance: BTreeMap<String, Value>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    imported_omissions: BTreeMap<String, Vec<String>>,
     parametric: BTreeMap<String, String>,
     envelope: Vec<String>,
     missing: Vec<String>,
@@ -117,7 +119,10 @@ pub(super) fn add(
     detail: Detail,
     m: &Materials,
 ) -> Result<Coverage> {
-    let mut coverage = Coverage::default();
+    let mut coverage = Coverage {
+        imported_omissions: board.imported_models.omissions.clone(),
+        ..Coverage::default()
+    };
     let mut cache = BTreeMap::<(&str, u32), (MeshId, &str, String)>::new();
     let mut model_meshes = BTreeMap::new();
     for (reference, component) in &board.components {

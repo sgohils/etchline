@@ -163,6 +163,9 @@ pub(crate) fn save(
         report_json["approximations"].as_array_mut().expect("approximation list")
             .push(json!("blind and buried bores terminate at the outer edges of their nominal endpoint copper foils"));
     }
+    if !board.imported_models.omissions.is_empty() {
+        report_json["imported_model_omissions"] = json!(board.imported_models.omissions);
+    }
     if !geometry.imported_models.is_empty() {
         report_json["imported_component_models"] = json!(geometry.imported_models);
     }
