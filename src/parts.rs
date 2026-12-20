@@ -52,7 +52,7 @@ pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static st
         "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
         "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
         "POWER-2" => Some((Assembly::WireTermination, "POWER-2")),
-        _ => sourced::spec(id).map(|part| (Assembly::Smd, part.package)),
+        _ => sourced::spec(id).map(|part| (part.mounting(), part.package)),
     }
 }
 

@@ -334,3 +334,17 @@ fn rs485_assigns_bus_polarity_and_both_enable_pins() {
     assert_eq!(pins[6]["label"], "B");
     assert_eq!(pins[6]["kind"], "bidirectional");
 }
+
+#[test]
+fn keyed_jst_ph_header_keeps_pin_one_and_two_millimeter_plated_hole_pitch() {
+    let part = parts::get("B2B-PH-K-S", 1).unwrap();
+    assert_eq!(part.pads["1"].drill, Some(700));
+    assert_eq!(part.pads["2"].drill, Some(700));
+    assert_eq!(part.pads["2"].a[0] - part.pads["1"].a[0], 2000);
+    assert!(
+        part.geometry
+            .silk
+            .iter()
+            .all(|mark| mark.a[0] < 0 && mark.b[0] < 0)
+    );
+}

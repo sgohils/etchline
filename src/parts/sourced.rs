@@ -3,12 +3,13 @@ use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Si
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
 pub(super) const ALL: &[Spec] = &[
-    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306, SN65,
+    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306, SN65, JST_PH2,
 ];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
     pub(super) id: &'static str,
+    drill: Option<i32>,
     pub(super) package: &'static str,
     description: &'static str,
     pub(super) source: &'static str,
@@ -22,6 +23,7 @@ pub(crate) struct Spec {
 
 const T491B: Spec = Spec {
     id: "T491B106M025AT",
+    drill: None,
     package: "3528-21",
     description: "KEMET polarized tantalum capacitor, 10 µF 25 V",
     source: "KEMET T2005 T491 polarity and case B https://content.kemet.com/datasheets/KEM_T2005_T491.pdf",
@@ -41,6 +43,7 @@ const T491B: Spec = Spec {
 
 const MBR0520: Spec = Spec {
     id: "MBR0520LT1G",
+    drill: None,
     package: "SOD-123",
     description: "onsemi Schottky rectifier, SOD-123",
     source: "onsemi MBR0520LT1/D Rev 7, pin 1 cathode https://www.onsemi.com/download/data-sheet/pdf/mbr0520lt1-d.pdf#page=4",
@@ -57,6 +60,7 @@ const MBR0520: Spec = Spec {
 
 const PESD5V: Spec = Spec {
     id: "PESD5V0S1BA",
+    drill: None,
     package: "SOD323",
     description: "Nexperia bidirectional single-line ESD protection diode",
     source: "Nexperia PESD5V0S1BA product data sheet rev 6 https://assets.nexperia.com/documents/data-sheet/PESD5V0S1BA.pdf",
@@ -73,6 +77,7 @@ const PESD5V: Spec = Spec {
 
 const TPD4: Spec = Spec {
     id: "TPD4EUSB30",
+    drill: None,
     package: "DQA0010A",
     description: "TI four-channel ESD array for two USB differential pairs",
     source: "Texas Instruments TPD4EUSB30 data sheet and DQA0010A drawing https://www.ti.com/lit/ds/symlink/tpd4eusb30.pdf",
@@ -97,6 +102,7 @@ const TPD4: Spec = Spec {
 
 const MMBT3904: Spec = Spec {
     id: "MMBT3904LT1G",
+    drill: None,
     package: "SOT-23",
     description: "onsemi general-purpose NPN transistor",
     source: "onsemi MMBT3904L data sheet, case 318 style 6 https://www.onsemi.com/download/data-sheet/pdf/mmbt3904lt1-d.pdf",
@@ -114,6 +120,7 @@ const MMBT3904: Spec = Spec {
 
 const BSS138N: Spec = Spec {
     id: "BSS138N",
+    drill: None,
     package: "PG-SOT-23",
     description: "Infineon N-channel logic-level MOSFET",
     source: "Infineon BSS138N data sheet, PG-SOT-23 https://www.infineon.com/assets/row/public/documents/24/49/infineon-bss138n-ds-en.pdf",
@@ -131,6 +138,7 @@ const BSS138N: Spec = Spec {
 
 const TPS736: Spec = Spec {
     id: "TPS73633DBVR",
+    drill: None,
     package: "SOT-23-5",
     description: "TI 3.3 V fixed linear regulator, active-high enable and noise-reduction bypass",
     source: "Texas Instruments TPS736 data sheet, fixed DBV pin table https://www.ti.com/lit/ds/symlink/tps736.pdf",
@@ -150,6 +158,7 @@ const TPS736: Spec = Spec {
 
 const TPS7A49: Spec = Spec {
     id: "TPS7A4901DGNR",
+    drill: None,
     package: "DGN PowerPAD",
     description: "TI adjustable low-noise linear regulator, exposed ground paddle",
     source: "Texas Instruments TPS7A49 data sheet and DGN pin table https://www.ti.com/lit/ds/symlink/tps7a49.pdf",
@@ -173,6 +182,7 @@ const TPS7A49: Spec = Spec {
 
 const PCA9306: Spec = Spec {
     id: "PCA9306DCTR",
+    drill: None,
     package: "DCT SSOP-8",
     description: "TI bidirectional I2C voltage translator, two reference domains and active-high enable",
     source: "Texas Instruments PCA9306 data sheet and DCT pin table https://www.ti.com/lit/ds/symlink/pca9306.pdf",
@@ -195,6 +205,7 @@ const PCA9306: Spec = Spec {
 
 const SN65: Spec = Spec {
     id: "SN65HVD3082EDR",
+    drill: None,
     package: "SOIC-8",
     description: "TI half-duplex RS-485 transceiver, active-high driver enable",
     source: "Texas Instruments SN65HVD3082E data sheet pin functions https://www.ti.com/lit/ds/symlink/sn65hvd3082e.pdf",
@@ -215,6 +226,26 @@ const SN65: Spec = Spec {
     marks: &[([-2500, -2510], [-2200, -2510])],
 };
 
+const JST_PH2: Spec = Spec {
+    id: "B2B-PH-K-S",
+    drill: Some(700),
+    package: "JST PH top-entry",
+    description: "JST PH keyed 2-contact through-hole wire header",
+    source: "JST PH series page 2 top-entry header https://www.jst.com/wp-content/uploads/2021/08/ePH-new.pdf",
+    land_reference: "JST PH layout 2.0 mm pitch and nominal 0.7 mm plated holes https://www.jst.com/wp-content/uploads/2021/08/ePH-new.pdf",
+    body: [5900, 4500, 6000],
+    courtyard: [6500, 5100],
+    terminals: &[
+        ("1", Kind::Passive, [-1000, 0], [1450, 1450]),
+        ("2", Kind::Passive, [1000, 0], [1450, 1450]),
+    ],
+    artwork: Artwork::Connector,
+    marks: &[
+        ([-2400, -1800], [-1250, -1800]),
+        ([-2400, -1800], [-2400, -950]),
+    ],
+};
+
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
     ALL.iter().find(|spec| spec.id == id)
 }
@@ -228,6 +259,14 @@ fn centered(size: Point) -> Rect {
 }
 
 impl Spec {
+    pub(super) fn mounting(&self) -> Assembly {
+        if self.drill.is_some() {
+            Assembly::ThroughHole
+        } else {
+            Assembly::Smd
+        }
+    }
+
     pub(super) fn body(&self) -> Body {
         Body {
             profile: centered([self.body[0], self.body[1]]),
@@ -241,7 +280,7 @@ impl Spec {
             .iter()
             .enumerate()
             .map(|(index, (_, _, at, size))| {
-                let mut spec = super::pad(*at, size[0].min(size[1]), None);
+                let mut spec = super::pad(*at, size[0].min(size[1]), self.drill);
                 spec.shape = Some(Land {
                     size: *size,
                     corner_radius: 0,
@@ -261,7 +300,7 @@ impl Spec {
             description: self.description.into(),
             source: self.source.into(),
             pads,
-            assembly: Some(Assembly::Smd),
+            assembly: Some(self.mounting()),
             geometry: FootprintGeometry {
                 body: Some(self.body()),
                 courtyard: Some(centered(self.courtyard)),
