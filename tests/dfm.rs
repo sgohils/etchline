@@ -1129,3 +1129,74 @@ fn preset_comparison_displays_threshold_changes_without_editing_the_revision() {
     );
     assert_eq!(fs::read(&project).unwrap(), bytes);
 }
+
+#[test]
+fn clearing_new_dfm_options_restores_legacy_findings_and_fabrication_status() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    let apply = |revision, edits| {
+        engine
+            .call("apply", json!({"revision":revision,"edits":edits}))
+            .unwrap()
+    };
+    apply(
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[10,8]},
+            {"op":"hole","id":"drill","at":[5,5],"diameter":0.4},
+            {"op":"hole","id":"neighbor","at":[5.8,5],"diameter":0.6}
+        ]),
+    );
+    let report = || engine.call("inspect", json!({"view":"dfm"})).unwrap();
+    let fabrication = || engine.call("export", json!({"format":"fab"})).unwrap();
+    let legacy = report();
+    let legacy_fabrication = fabrication();
+    apply(
+        1,
+        json!([{"op":"dfm_rules","rules":{
+            "minimum_hole_web_mm":0.4,"minimum_slot_to_hole_web_mm":0.2,"minimum_slot_web_mm":0.2,
+            "minimum_drill_profile_setback_mm":0.2,"plated_drill_tools_mm":[0.3],"mechanical_drill_tools_mm":[0.4],
+            "minimum_inside_route_radius_mm":0.3,"minimum_board_ligament_mm":0.5,
+            "panel_limit":{"width_mm":12,"height_mm":8},"maximum_drill_hits_per_tool":1,
+            "minimum_via_to_smd_clearance_mm":0.2,"maximum_mask_expansion_mm":0.2,"maximum_mask_contraction_mm":0.15,
+            "check_foreign_mask_copper":true,"maximum_tented_via_drill_mm":0.3,
+            "minimum_silk_stroke_mm":0.15,"minimum_silk_profile_setback_mm":0.2,
+            "report_copper_balance":true,"copper_density_windows":{"size_mm":[4,4],"step_mm":[4,4]},
+            "maximum_copper_density_gradient":0.2
+        }}]),
+    );
+    let opt_in = report();
+    for section in [
+        "drill_tools",
+        "panel_fit",
+        "drill_hits_per_tool",
+        "mask_expansions",
+        "foreign_mask_copper",
+        "via_tenting_eligibility",
+        "copper_balance",
+        "copper_density",
+    ] {
+        assert!(legacy.get(section).is_none(), "legacy {section}");
+        assert!(opt_in.get(section).is_some(), "enabled {section}");
+    }
+    assert!(
+        opt_in["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "hole_web")
+    );
+    assert_eq!(
+        legacy_fabrication["check_status"],
+        fabrication()["check_status"]
+    );
+    apply(2, json!([{"op":"dfm_rules","rules":{}}]));
+    let mut restored = report();
+    restored["revision"] = legacy["revision"].clone();
+    assert_eq!(legacy, restored);
+    assert_eq!(
+        legacy_fabrication["check_status"],
+        fabrication()["check_status"]
+    );
+}
