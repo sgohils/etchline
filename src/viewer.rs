@@ -224,6 +224,24 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
     } else if let Some(revision) = path
+        .strip_prefix("/references.json?revision=")
+        .and_then(|revision| revision.parse::<u64>().ok())
+    {
+        match references(engine, revision) {
+            Ok(document) => respond(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &document,
+            ),
+            Err(_) => respond(
+                &mut stream,
+                404,
+                "text/plain",
+                b"schematic references unavailable",
+            ),
+        }
+    } else if let Some(revision) = path
         .strip_prefix("/hierarchy.json?revision=")
         .and_then(|revision| revision.parse::<u64>().ok())
     {
@@ -300,15 +318,41 @@ fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>)> {
     valid_sheet_address(sheet).then_some((sheet, revision))
 }
 
-fn hierarchy(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
-    let result = engine.call(
+fn template_details(engine: &Engine, revision: u64) -> Result<Value> {
+    let reply = engine.call(
         "inspect",
-        json!({"revision":revision,"view":"sheet_templates"}),
+        json!({ "revision":revision,"view":"sheet_templates" }),
     )?;
-    let file = std::fs::File::open(result["report"].as_str().ok_or("no hierarchy report")?)?;
-    let detail: Value = serde_json::from_reader(file)?;
+    let file = std::fs::File::open(reply["report"].as_str().ok_or("no template report")?)?;
+    Ok(serde_json::from_reader(file)?)
+}
+
+fn hierarchy(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    let detail = template_details(engine, revision)?;
     Ok(serde_json::to_vec(
         &json!({"revision":revision,"targets":detail["navigation"]}),
+    )?)
+}
+
+fn references(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    let detail = template_details(engine, revision)?;
+    let symbols = detail["symbols"]
+        .as_array()
+        .ok_or("template symbol list unavailable")?;
+    let records = symbols
+        .iter()
+        .map(|entry| {
+            let path = entry["path"].as_str().expect("qualified sheet path");
+            let local = entry["local_ref"]
+                .as_str()
+                .expect("template local reference");
+            let key = format!("{path}/{local}");
+            json!({"path":path,"qualified_reference":key,"local_reference":local,
+               "reference":detail["references"][&key],"part":entry["part"]})
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::to_vec(
+        &json!({"revision":revision,"references":records}),
     )?)
 }
 

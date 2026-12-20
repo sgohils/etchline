@@ -363,3 +363,38 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn repeated_symbols_are_searchable_by_distinct_qualified_references() {
+    let work = Workspace::new();
+    work.initialize();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("search"), None);
+    client.tool(
+        "apply",
+        json!({"revision":3,"edits":[
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                {"local_ref":"C1","part":"C-0805","library_revision":1}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"cell"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"cell"}
+        ]}),
+    );
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let response = request(
+        url,
+        &format!(
+            "GET /references.json?revision=4 HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    let payload: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let refs = payload["references"].as_array().unwrap();
+    assert_eq!(refs[0]["qualified_reference"], "root/U1/C1");
+    assert_eq!(refs[1]["qualified_reference"], "root/U10/C1");
+    assert_ne!(refs[0]["reference"], refs[1]["reference"]);
+    assert_eq!(payload["revision"], 4);
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}

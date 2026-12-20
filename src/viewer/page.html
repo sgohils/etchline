@@ -34,6 +34,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <ol id="breadcrumbs"></ol>
     <ul id="child-sheets" aria-label="Child sheets"></ul>
   </nav>
+  <section id="reference-finder" aria-label="Find schematic reference" hidden>
+    <label>Find reference <input id="reference-query" type="search" autocomplete="off"></label>
+    <ul id="reference-results" aria-label="Matching references"></ul>
+  </section>
   <div id="viewport-tools" hidden>
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
     <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
@@ -59,6 +63,58 @@ let mode = "copper";
 let head = null;
 let polling = false;
 let cachedHierarchy = null;
+
+const referenceFinder = document.getElementById("reference-finder");
+const referenceQuery = document.getElementById("reference-query");
+const referenceResults = document.getElementById("reference-results");
+let cachedReferences = null;
+let selectedReference = null;
+
+function selectReference(reference) {
+  selectedReference = reference;
+  selectSheet(reference.path);
+}
+
+function showReferenceMatches() {
+  const query = referenceQuery.value.trim().toLowerCase();
+  referenceResults.replaceChildren();
+  if (!query || cachedReferences?.revision !== head) return;
+  const matches = cachedReferences.references
+    .filter(row => [row.qualified_reference,row.reference,row.part]
+      .some(value => typeof value === "string" && value.toLowerCase().includes(query)))
+    .sort((a,b) => Number(b.qualified_reference.toLowerCase() === query) - Number(a.qualified_reference.toLowerCase() === query)
+      || a.qualified_reference.localeCompare(b.qualified_reference));
+  for (const result of matches.slice(0, 20)) {
+    const item = document.createElement("li");
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = result.qualified_reference + " · " + result.part;
+    action.addEventListener("click", () => selectReference(result));
+    item.append(action);
+    referenceResults.append(item);
+  }
+}
+
+async function loadReferences(revision) {
+  if (cachedReferences?.revision !== revision) {
+    const response = await fetch("/references.json?revision=" + revision, {cache:"no-store"});
+    if (!response.ok) return;
+    cachedReferences = await response.json();
+  }
+  if (mode !== "schematic" || head !== revision) return;
+  referenceFinder.hidden = !cachedReferences.references.length;
+  showReferenceMatches();
+}
+
+referenceQuery.addEventListener("input", showReferenceMatches);
+referenceQuery.addEventListener("keydown", event => {
+  const first = referenceResults.querySelector("button");
+  if (!first) return;
+  if (event.key === "ArrowDown") first.focus();
+  else if (event.key === "Enter") first.click();
+  else return;
+  event.preventDefault();
+});
 
 function defaultViewport() {
   return {scale:1, x:0, y:0};
@@ -219,6 +275,7 @@ async function showHierarchy(path, revision) {
 
 function render() {
   hierarchy.hidden = true;
+  referenceFinder.hidden = true;
   const schematic = mode === "schematic";
   viewport.toggleAttribute("data-schematic",schematic);
   viewportTools.hidden = !schematic;
@@ -238,6 +295,7 @@ function render() {
     restoreViewport(head,path);
     paintViewport(false);
     showHierarchy(path, head);
+    loadReferences(head).catch(() => {});
     return;
   }
   const kind = document.getElementById("kind").value;
