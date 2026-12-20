@@ -89,6 +89,42 @@ pub(crate) fn boolean<'a>(
         .collect()
 }
 
+/// Erode and then dilate within the original copper. Offsets run on a grid
+/// twice as fine as the board so an odd width can use its exact half-width.
+pub(super) fn open_necks(shape: &Shape, width_um: i32) -> Vec<Shape> {
+    use i_overlay::mesh::int::{outline::offset::IntOutlineOffset, style::IntOutlineStyle};
+
+    let paths: Vec<Vec<IntPoint<i32>>> = shape
+        .iter()
+        .map(|path| {
+            path.iter()
+                .map(|&[x, y]| IntPoint::new(2 * x, 2 * y))
+                .collect()
+        })
+        .collect();
+    let eroded = paths
+        .outline(&IntOutlineStyle::new(-width_um))
+        .unwrap_or_default();
+    let expanded: Vec<Path> = eroded
+        .into_iter()
+        .flat_map(|component| {
+            component
+                .outline(&IntOutlineStyle::new(width_um))
+                .unwrap_or_default()
+        })
+        .flatten()
+        .map(|path| {
+            path.into_iter()
+                .map(|p| {
+                    let to_um = |half_um: i32| (half_um + half_um.signum()) / 2;
+                    [to_um(p.x), to_um(p.y)]
+                })
+                .collect()
+        })
+        .collect();
+    boolean(expanded.iter(), shape.iter(), OverlayRule::Intersect)
+}
+
 /// A convex polygon containing the round capsule, with allowance for coordinate
 /// rounding in both the vertices and later Boolean intersections.
 pub(super) fn obstacle(copper: Copper, clearance: f64) -> Path {

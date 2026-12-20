@@ -1855,3 +1855,36 @@ fn dfm_area_policy_flags_connected_copper_without_changing_fill_or_reporting_isl
     let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
     assert_eq!(saved["format"], 14);
 }
+
+#[test]
+fn neck_opening_preview_reports_split_regions_and_lost_contacts() {
+    let run = Run::new("pour-neck-opening");
+    let project = run.dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,10]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.2}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[7,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[11,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1","B.1","C.1"]},
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","connection":"solid",
+         "polygon":[[2,2],[5,2],[5,4.7],[9,4.7],[9,2],[12,2],[12,8],[9,8],[9,5.3],[5,5.3],[5,8],[2,8]]}
+    ]})).unwrap();
+    let before = fs::read(&project).unwrap();
+    let inspected = engine
+        .call("inspect", json!({"view":"pour","opening_width_um":1200}))
+        .unwrap();
+    let details = report(&inspected);
+    assert_eq!(details["fill"]["regions"].as_array().unwrap().len(), 1);
+    let regions = details["neck_opening"]["regions"].as_array().unwrap();
+    assert_eq!(regions.len(), 1, "{details}");
+    assert_eq!(
+        regions[0]["parts"].as_array().unwrap().len(),
+        2,
+        "{details}"
+    );
+    assert_eq!(regions[0]["lost_contacts"], json!(["B.1"]));
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

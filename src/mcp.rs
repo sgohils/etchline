@@ -301,6 +301,8 @@ fn full_tools() -> Value {
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "opening_width_um":{"type":"integer","minimum":1,"maximum":crate::model::LIMIT,
+                "description":"With the pour view, preview neck opening at this width in micrometers."},
             "minimum_region_area_um2":{"type":"integer","minimum":1,
                 "description":"With the pour view, preview connected regions smaller than this area in square micrometers."},
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},

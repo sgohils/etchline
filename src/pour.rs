@@ -554,6 +554,19 @@ fn foreign_land(config: &Pour, item: &Item<'_>) -> Option<Copper> {
     })
 }
 
+fn touches_region(shape: &Shape, extent: Rect, item: &Item<'_>, layer: CopperLayer) -> bool {
+    match item.copper_on_layer(layer) {
+        Some(land) => gap(shape, extent, land.clone(), 0.0) < -1e-7,
+        None => {
+            item.has_layer_overrides()
+                && item
+                    .bore()
+                    .filter(|hole| hole.layers.includes(layer))
+                    .is_some_and(|hole| touches_clipped_barrel(shape, hole))
+        }
+    }
+}
+
 fn touches_clipped_barrel(shape: &Shape, hole: Copper) -> bool {
     let rim = obstacle(hole, 0.0);
     let aligned = |a: Point, b: Point, c: Point, d: Point| {
@@ -1026,14 +1039,7 @@ fn compute(
             .enumerate()
             .filter(|(_, item)| {
                 item_on_identity(item, config_identity)
-                    && match item.copper_on_layer(config.layer) {
-                        Some(land) => gap(&shape, extent, land.clone(), 0.0) < -1e-7,
-                        None => {
-                            item.has_layer_overrides()
-                                && bore(config, item)
-                                    .is_some_and(|hole| touches_clipped_barrel(&shape, hole))
-                        }
-                    }
+                    && touches_region(&shape, extent, item, config.layer)
             })
             .map(|(index, _)| index)
             .collect();
@@ -1225,14 +1231,52 @@ pub(crate) fn small_regions(
     small
 }
 
+fn preview_opening(snapshot: &FillSnapshot, items: &[Item<'_>], width_um: i32) -> Value {
+    let regions: Vec<_> = snapshot
+        .layers
+        .iter()
+        .flat_map(|(_, layer, _, _, _, fill)| fill.regions.iter().map(|region| (*layer, region)))
+        .map(|(layer, region)| {
+            let mut retained = BTreeSet::new();
+            let parts: Vec<_> = polygon::open_necks(&region.contours_um, width_um)
+                .into_iter()
+                .map(|shape| {
+                    let extent = bounds(&shape[0]);
+                    let contacts: BTreeSet<_> = region
+                        .contacts
+                        .iter()
+                        .map(|&index| &items[index])
+                        .filter(|item| touches_region(&shape, extent, item, layer))
+                        .map(|item| item.id.as_str())
+                        .collect();
+                    retained.extend(contacts.iter().copied());
+                    json!({"bounds_um":extent,"contours_um":shape,"contacts":contacts})
+                })
+                .collect();
+            let lost: BTreeSet<_> = region
+                .contacts
+                .iter()
+                .map(|&index| items[index].id.as_str())
+                .filter(|id| !retained.contains(id))
+                .collect();
+            json!({"region":region.id,"parts":parts,"lost_contacts":lost})
+        })
+        .collect();
+    json!({"width_um":width_um,"regions":regions})
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
     path: &Path,
     minimum_region_area_um2: Option<u64>,
+    opening_width_um: Option<i32>,
 ) -> Result<Value> {
     if minimum_region_area_um2 == Some(0) {
         return Err("minimum connected region area must be positive".into());
+    }
+    if opening_width_um.is_some_and(|width| !(1..=crate::model::LIMIT).contains(&width)) {
+        return Err("opening width must be between 1 and 200000 micrometers".into());
     }
     let items = geometry::items(board);
     let snapshot = FillSnapshot::evaluate(board, &items);
@@ -1288,6 +1332,9 @@ pub(crate) fn report(
         if let Some(minimum) = minimum_region_area_um2 {
             result["minimum_region_area_um2"] = json!(minimum);
             result["undersized_regions"] = json!(small_regions(&items, fill, minimum));
+        }
+        if let Some(width) = opening_width_um {
+            result["neck_opening"] = preview_opening(&snapshot, &items, width);
         }
         if !clearance_rules.is_empty() {
             result["clearance_rules"] = json!(clearance_rules);

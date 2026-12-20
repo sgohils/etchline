@@ -111,6 +111,7 @@ struct Selected {
     topic: Option<String>,
     net: Option<String>,
     minimum_region_area_um2: Option<u64>,
+    opening_width_um: Option<i32>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -446,6 +447,7 @@ impl Engine {
                     topic,
                     net,
                     minimum_region_area_um2,
+                    opening_width_um,
                     movement,
                     against,
                     copper_diff,
@@ -463,6 +465,7 @@ impl Engine {
                         || sheet.is_some()
                         || net.is_some()
                         || minimum_region_area_um2.is_some()
+                        || opening_width_um.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -480,7 +483,7 @@ impl Engine {
                 }
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
-                    || (minimum_region_area_um2.is_some()
+                    || ((minimum_region_area_um2.is_some() || opening_width_um.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
@@ -533,6 +536,7 @@ impl Engine {
                                 revision,
                                 &path,
                                 minimum_region_area_um2,
+                                opening_width_um,
                             );
                         }
                         Some(InspectView::Ratsnest) => {
