@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 
 pub(crate) mod glb;
+pub(crate) mod mechanical;
 mod mesh;
 pub(crate) mod preview;
 mod scene;

@@ -4526,3 +4526,33 @@ fn mirrored_model_extents_match_between_glb_and_step_frames() {
         }
     }
 }
+
+#[test]
+fn mechanical_inspection_distinguishes_faces_from_the_board_substrate() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[11,6],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["board_thickness_um"], 1600);
+    assert_eq!(
+        detail["face_elevations_um"],
+        json!({"top":800.0,"bottom":-800.0})
+    );
+    assert_eq!(detail["components"]["R1"]["side"], "top");
+    assert_eq!(detail["components"]["R2"]["side"], "bottom");
+    assert_eq!(detail["components"]["R1"]["geometry"], "nominal_envelope");
+    for reference in ["R1", "R2"] {
+        let height = detail["components"][reference]["height_above_face_um"]
+            .as_f64()
+            .unwrap();
+        assert!((height - 585.0).abs() < 0.01, "{detail}");
+    }
+}

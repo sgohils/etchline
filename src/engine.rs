@@ -158,6 +158,7 @@ enum InspectView {
     Pads,
     Profile,
     Stackup,
+    Mechanical,
     Assembly,
     Dfm,
 }
@@ -723,6 +724,16 @@ impl Engine {
                                 stackup["routing_via_spans"] = json!(board.via_spans);
                             }
                             return Ok(stackup);
+                        }
+                        Some(InspectView::Mechanical) => {
+                            let catalogs = self.model_catalogs(board);
+                            let detail = crate::visual::mechanical::report(board, &catalogs)?;
+                            let report = self.write_report(
+                                "mechanical",
+                                revision,
+                                &serde_json::to_vec_pretty(&detail)?,
+                            )?;
+                            return Ok(json!({"revision":revision,"report":report}));
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =
