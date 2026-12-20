@@ -355,7 +355,6 @@ impl Spec {
                     spec.apertures.paste_expansion = Some(-200);
                 }
                 if self.id == USB4125.id && index >= 6 {
-                    spec.drill = Some(600);
                     spec.slot = Some(crate::pad_geometry::Slot {
                         center: *at,
                         width: 600,

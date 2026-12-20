@@ -374,7 +374,7 @@ fn usb_charge_receptacle_keeps_duplicate_supply_contacts_and_four_plated_stakes(
         let p = &fp.pads[stake];
         let slot = p.slot.unwrap();
         assert_eq!((slot.width, slot.length), (600, 1200));
-        assert_eq!(p.drill, Some(600));
+        assert!(p.drill.is_none());
     }
     let pins = sourced_symbol("USB4125-GF-A")["pins"]
         .as_array()
