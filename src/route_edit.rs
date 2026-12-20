@@ -406,3 +406,142 @@ fn join_arcs(
     crate::profile::tessellate_arc(a, mid, b)?;
     Ok(crate::model::TrackArc { mid })
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlideTrack {
+    track: String,
+    offset_mm: f64,
+}
+
+fn editable_track<'a>(board: &'a Board, id: &str) -> Result<&'a Track> {
+    let object = format!("track/{id}");
+    if board.locked_copper.contains(&object) {
+        return Err(format!("unlock {object} before editing it").into());
+    }
+    board
+        .tracks
+        .get(id)
+        .ok_or_else(|| format!("unknown track {id}").into())
+}
+
+fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
+    let existing: std::collections::BTreeSet<_> = crate::geometry::check(before)
+        .into_iter()
+        .map(|issue| (issue.code, issue.items))
+        .collect();
+    for issue in crate::geometry::check(after) {
+        if !existing.contains(&(issue.code, issue.items.clone())) {
+            return Err(format!(
+                "routing edit introduces {} on {}",
+                issue.code,
+                issue.items.join(", ")
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+fn moved_endpoint(track: &Track, from: Point, to: Point) -> Result<Track> {
+    let a = if track.a == from { to } else { track.a };
+    let b = if track.b == from { to } else { track.b };
+    if a == b {
+        return Err("track edit would collapse a segment".into());
+    }
+    Ok(Track {
+        a,
+        b,
+        ..track.clone()
+    })
+}
+
+fn pad_or_via_at(board: &Board, track: &Track, at: Point) -> bool {
+    let layer = physical_layer(board, &track.layer);
+    crate::geometry::items(board).iter().any(|item| {
+        !item.id.starts_with("track/")
+            && item
+                .net
+                .is_some_and(|net| board.same_electrical_net(net, &track.net))
+            && item
+                .copper_on_layer(layer)
+                .is_some_and(|copper| copper.signed_distance(at) <= 1e-7)
+    })
+}
+
+fn store_manual(board: &mut Board, id: String, track: Track) {
+    board.automatic_copper.remove(&format!("track/{id}"));
+    board.tracks.insert(id, track);
+}
+
+impl SlideTrack {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let source = editable_track(board, &self.track)?;
+        let delta = crate::model::um(self.offset_mm)?;
+        let axis = match (
+            source.a[0] == source.b[0],
+            source.a[1] == source.b[1],
+            source.arc.is_none(),
+        ) {
+            (true, false, true) => 0,
+            (false, true, true) => 1,
+            _ => return Err("slide_track requires a straight orthogonal track".into()),
+        };
+        let shift = |mut at: Point| -> Result<Point> {
+            at[axis] += delta;
+            if !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&at[axis]) {
+                return Err("shifted track endpoint is outside native coordinates".into());
+            }
+            Ok(at)
+        };
+        let mut updates = Vec::new();
+        for joint in [source.a, source.b] {
+            if pad_or_via_at(board, source, joint) {
+                return Err("cannot slide a track anchored at a pad or via".into());
+            }
+            let mut neighbors = board.tracks.iter().filter(|(id, track)| {
+                **id != self.track
+                    && track.layer == source.layer
+                    && board.same_electrical_net(&track.net, &source.net)
+                    && track_on_point(track, joint)
+            });
+            let Some((id, _)) = neighbors.next() else {
+                return Err("slide_track requires a neighboring track at each endpoint".into());
+            };
+            if neighbors.next().is_some() {
+                return Err("cannot slide a track through a branch".into());
+            }
+            let track = editable_track(board, id)?;
+            if track.arc.is_some()
+                || (track.a != joint && track.b != joint)
+                || track.a[1 - axis] != track.b[1 - axis]
+            {
+                return Err(
+                    "slide_track requires perpendicular straight endpoint neighbors".into(),
+                );
+            }
+            updates.push((id.clone(), moved_endpoint(track, joint, shift(joint)?)?));
+        }
+        if updates[0].0 == updates[1].0 {
+            return Err("slide_track requires two different neighbors".into());
+        }
+        updates.push((
+            self.track,
+            Track {
+                a: shift(source.a)?,
+                b: shift(source.b)?,
+                ..source.clone()
+            },
+        ));
+        if delta == 0 {
+            return Ok(());
+        }
+        let mut candidate = board.clone();
+        for (id, track) in updates {
+            store_manual(&mut candidate, id, track);
+        }
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}

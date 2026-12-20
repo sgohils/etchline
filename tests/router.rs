@@ -835,3 +835,46 @@ fn circular_join_requires_compatible_centers_and_travel_directions() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn slide_track_moves_both_adjacent_endpoints_and_rolls_back_blocked_slides() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-track-slide-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,12],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"left","net":"N","side":"top","from":[6,3],"to":[6,6],"width":0.25},
+        {"op":"track","id":"middle","net":"N","side":"top","from":[6,6],"to":[14,6],"width":0.25},
+        {"op":"track","id":"right","net":"N","side":"top","from":[14,6],"to":[14,10],"width":0.25},
+        {"op":"keepout","id":"block","min":[8,8],"max":[12,9]}
+    ]})).unwrap();
+    let slide = |revision, offset| {
+        engine.call(
+            "apply",
+            json!({"revision":revision,"edits":[
+                {"op":"slide_track","track":"middle","offset_mm":offset}
+            ]}),
+        )
+    };
+    slide(1, 1).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        assert_eq!(board.tracks["middle"].a, [6000, 7000]);
+        assert_eq!(board.tracks["middle"].b, [14000, 7000]);
+        assert_eq!(board.tracks["left"].b, board.tracks["middle"].a);
+        assert_eq!(board.tracks["left"].a, [6000, 3000]);
+        assert_eq!(board.tracks["right"].a, board.tracks["middle"].b);
+        assert_eq!(board.tracks["right"].b, [14000, 10000]);
+        Ok(())
+    })
+    .unwrap();
+    let before = std::fs::read(&project).unwrap();
+    assert!(slide(2, 2).unwrap_err().to_string().contains("keepout"));
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}
