@@ -3,12 +3,12 @@ mod svg;
 mod symbols;
 mod templates;
 
-pub(crate) use templates::TemplateCycle;
 pub use templates::{
     DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateBindings,
     SetSheetTemplateChildren, SetSheetTemplateNets, SetSheetTemplateSymbols, TemplateNetIdentity,
     TemplateSymbolIdentity,
 };
+pub(crate) use templates::{IncompatibleTemplateDrivers, TemplateCycle};
 
 use crate::model::{Board, Point, Result, id};
 use serde::{Deserialize, Serialize};
@@ -285,6 +285,7 @@ impl Schematic {
             self.validate_template_instance(path, template)?;
         }
         self.validate_template_symbol_count()?;
+        self.validate_template_directions()?;
         self.validate_template_references(board)?;
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {

@@ -1431,6 +1431,10 @@ impl Engine {
                 } else if let Some(cycle) = cause.downcast_ref::<crate::schematic::TemplateCycle>()
                 {
                     error.details = Some(json!({"template_cycle":cycle.0}));
+                } else if let Some(drivers) =
+                    cause.downcast_ref::<crate::schematic::IncompatibleTemplateDrivers>()
+                {
+                    error.details = Some(json!({"template_drivers":drivers}));
                 } else if dry_run
                     && let Some(blocked) =
                         cause.downcast_ref::<crate::route_edit::RoutingEditBlocked>()

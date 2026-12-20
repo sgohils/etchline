@@ -2140,3 +2140,41 @@ fn explicit_template_ports_connect_two_children_to_one_parent_supply() {
         assert_eq!(fs::read(&project).unwrap(), before);
     }
 }
+
+#[test]
+fn conflicting_outputs_identify_both_ports_inside_a_nested_instance() {
+    let run = Run::new("nested-drivers", false);
+    let project = run.root.join("drivers.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"channel","name":"Channel","ports":[
+                {"name":"OUT","net":"SIGNAL","direction":"output"}
+            ]},
+            {"op":"define_sheet_template","id":"hub","name":"Hub"},
+            {"op":"set_sheet_template_nets","id":"hub","nets":["BUS"]},
+            {"op":"set_sheet_template_children","id":"hub","children":[
+                {"name":"A","template":"channel"},{"name":"B","template":"channel"}
+            ]},
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"mid","template":"hub"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"wrapper"}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    let error=engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"set_sheet_template_bindings","id":"hub","bindings":[
+            {"child":"A","port":"OUT","parent_net":"BUS"},{"child":"B","port":"OUT","parent_net":"BUS"}
+        ]}
+    ]})).unwrap_err();
+    let details: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(
+        details["details"]["template_drivers"],
+        json!({
+            "net":"root/U/mid/BUS","first":"root/U/mid/A/OUT","second":"root/U/mid/B/OUT"
+        })
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

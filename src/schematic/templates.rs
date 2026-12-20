@@ -159,6 +159,7 @@ impl SetSheetTemplateChildren {
             .schematic
             .validate_template_dependencies()
             .and_then(|()| board.schematic.validate_template_bindings())
+            .and_then(|()| board.schematic.validate_template_directions())
             .and_then(|()| board.schematic.validate_template_symbol_count())
         {
             board
@@ -286,7 +287,10 @@ impl InstantiateSheetTemplate {
         schematic
             .template_instances
             .insert(self.path.clone(), self.template);
-        if let Err(error) = schematic.validate_template_symbol_count() {
+        if let Err(error) = schematic
+            .validate_template_symbol_count()
+            .and_then(|()| schematic.validate_template_directions())
+        {
             schematic.template_instances.remove(&self.path);
             return Err(error);
         }
@@ -615,7 +619,11 @@ impl SetSheetTemplateBindings {
             .get_mut(&self.id)
             .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
         let prior = std::mem::replace(&mut template.child_port_bindings, bindings);
-        if let Err(error) = board.schematic.validate_template_bindings() {
+        if let Err(error) = board
+            .schematic
+            .validate_template_bindings()
+            .and_then(|()| board.schematic.validate_template_directions())
+        {
             board
                 .schematic
                 .templates
@@ -694,5 +702,55 @@ impl super::Schematic {
                 (key, root)
             })
             .collect())
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct IncompatibleTemplateDrivers {
+    net: String,
+    first: String,
+    second: String,
+}
+
+impl std::fmt::Display for IncompatibleTemplateDrivers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "multiple output ports drive template net {} from {} and {}",
+            self.net, self.first, self.second
+        )
+    }
+}
+
+impl std::error::Error for IncompatibleTemplateDrivers {}
+
+impl super::Schematic {
+    pub(super) fn validate_template_directions(&self) -> Result<()> {
+        for (path, id) in self.expand_template_instances()? {
+            let path = String::from(path);
+            let template = &self.templates[id];
+            let mut drivers = BTreeMap::<&str, (&str, &str, &str)>::new();
+            for (child, bindings) in &template.child_port_bindings {
+                let declared = &self.templates[&template.children[child]];
+                for (port, parent_net) in bindings {
+                    let endpoint = &declared.ports[port];
+                    if endpoint.direction != super::PortDirection::Output {
+                        continue;
+                    }
+                    let current = (child.as_str(), endpoint.net.as_str(), port.as_str());
+                    if let Some((previous, net, first)) = drivers.insert(parent_net, current)
+                        && (previous != child || net != endpoint.net)
+                    {
+                        return Err(IncompatibleTemplateDrivers {
+                            net: format!("{path}/{parent_net}"),
+                            first: format!("{path}/{previous}/{first}"),
+                            second: format!("{path}/{child}/{port}"),
+                        }
+                        .into());
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 }
