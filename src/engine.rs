@@ -196,6 +196,7 @@ enum Transaction {
     History,
     Audit,
     Storage,
+    Snapshot { revision: u64 },
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -644,6 +645,7 @@ impl Engine {
                             | Transaction::Format
                             | Transaction::History
                             | Transaction::Storage
+                            | Transaction::Snapshot { .. }
                     ),
                     |p| {
                         match transaction {
@@ -652,6 +654,18 @@ impl Engine {
                             Transaction::History => return Ok(p.history_report()),
                             Transaction::Storage => {
                                 return Ok(serde_json::to_value(p.storage_report()?)?);
+                            }
+                            Transaction::Snapshot { revision } => {
+                                let snapshot = p.single_revision_snapshot(revision)?;
+                                let path =
+                                    self.output_path(&format!("snapshot-r{revision}.etch"))?;
+                                publish_atomic(&path, |out| {
+                                    serde_json::to_writer(out, &snapshot)?;
+                                    Ok(())
+                                })?;
+                                return Ok(
+                                    json!({"source_revision":revision,"revision":0,"native":path}),
+                                );
                             }
                             Transaction::Audit => {
                                 unreachable!("audit reads the saved file directly")

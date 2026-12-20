@@ -188,6 +188,27 @@ impl Project {
         })
     }
 
+    /// Build a standalone project containing only the requested revision.
+    ///
+    /// The board is cloned so exporting a snapshot never changes project history.
+    pub(crate) fn single_revision_snapshot(&self, revision: u64) -> Result<Self> {
+        let board = self.board(revision)?.clone();
+        let format = format_features(&board)
+            .into_iter()
+            .filter_map(|(format, _, enabled)| enabled.then_some(format))
+            .max()
+            .unwrap_or(TWO_LAYER_FORMAT);
+        Ok(Self {
+            format,
+            head: 0,
+            revisions: vec![Revision {
+                parent: None,
+                board,
+            }],
+            checkpoints: BTreeMap::new(),
+        })
+    }
+
     pub fn selected(&self, revision: u64) -> Result<Self> {
         self.entry(revision)?;
         let mut selected = self.clone();
@@ -527,6 +548,55 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_reopen_with_only_the_selected_board() {
+        use crate::model::{Track, TrackLayer};
+        let dir = std::env::temp_dir().join(format!("etchline-snapshot-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.etch");
+        let target = dir.join("snapshot.etch");
+        with_project(&source, true, |p| {
+            p.checkpoint(0, "base".into())?;
+            p.apply(0, |board| {
+                board.inner_copper_layers.push("plane".into());
+                board.nets.insert("GND".into(), Default::default());
+                board.tracks.insert(
+                    "T1".into(),
+                    Track {
+                        a: [1000, 1000],
+                        b: [2000, 1000],
+                        arc: None,
+                        layer: TrackLayer::Inner {
+                            layer: "plane".into(),
+                        },
+                        width: 200,
+                        net: "GND".into(),
+                    },
+                );
+                Ok(())
+            })?;
+            p.undo(1)
+        })
+        .unwrap();
+        let original = fs::read(&source).unwrap();
+        let project = Project::read(&source).unwrap();
+        let snapshot = project.single_revision_snapshot(1).unwrap();
+        write_atomic(&target, |out| {
+            serde_json::to_writer(out, &snapshot)?;
+            Ok(())
+        })
+        .unwrap();
+        let reopened = Project::read(&target).unwrap();
+        assert_eq!(reopened.format, MULTILAYER_FORMAT);
+        assert_eq!(reopened.head(), 0);
+        assert_eq!(reopened.revisions.len(), 1);
+        assert_eq!(reopened.revisions[0].parent, None);
+        assert!(reopened.checkpoints().is_empty());
+        assert_eq!(reopened.board(0).unwrap(), project.board(1).unwrap());
+        assert_eq!(fs::read(&source).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn history_reports_branches_created_after_undo() {
