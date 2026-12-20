@@ -157,6 +157,7 @@ fn full_tools() -> Value {
             "minimum_width":dimension,
             "thermal_spokes":{"enum":["axis_aligned","diagonal","both","pad_relative"],"default":"axis_aligned"},
             "pad_overrides":{"type":"object","additionalProperties":{"enum":["solid","thermal"]}},
+            "via_connection":{"enum":["solid","thermal"],"default":"solid"},
             "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
         &["net", "layer", "connection"],
     );

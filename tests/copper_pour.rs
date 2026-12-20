@@ -2074,3 +2074,39 @@ fn thermal_pour_can_exempt_a_single_pad_from_thermal_relief() {
     let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
     assert_eq!(saved["format"], 18);
 }
+
+#[test]
+fn via_relief_is_configured_separately_from_pad_thermals() {
+    let run = Run::new("pour-via-relief");
+    let engine =
+        etchline::engine::Engine::new(run.dir.join("board.etch"), Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"TAB","revision":1,"description":"Top ground tab","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"TAB","library_revision":1,"at":[3,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"track","id":"link","net":"GND","side":"top","from":[3,7],"to":[8,7],"width":0.25},
+        {"op":"via","id":"drop","net":"GND","at":[8,7],"diameter":0.6,"drill":0.3},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"bottom","min":[5,5],"max":[18,12],
+         "connection":"thermal","thermal_gap":0.3,"spoke_width":0.25}
+    ]})).unwrap();
+    let inspect_fill = || {
+        let details = report(&engine.call("inspect", json!({"view":"pour"})).unwrap());
+        assert_eq!(
+            details["contact_paths"]["pour/ground/region/1"],
+            json!(["A.1", "track/link", "via/drop", "pour/ground/region/1"])
+        );
+        details["fills"]["ground"].clone()
+    };
+    let solid = inspect_fill();
+    assert!(solid["thermal_spoke_geometry"].is_null());
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"bottom","min":[5,5],"max":[18,12],
+         "connection":"solid","via_connection":"thermal","thermal_gap":0.3,"spoke_width":0.25}
+    ]})).unwrap();
+    let thermal = inspect_fill();
+    let spokes = thermal["thermal_spoke_geometry"].as_array().unwrap();
+    assert_eq!(spokes.len(), 4, "{thermal}");
+    assert!(spokes.iter().all(|spoke| spoke["pad"] == "via/drop"));
+}

@@ -348,6 +348,9 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         .chain(board.pours.iter().map(|(id, pour)| (id.as_str(), pour)));
     for (id, pour) in pours {
         write_zone(&mut out, id, pour, board, &nets)?;
+        if pour.via_connection.is_some() {
+            omissions.push(format!("Copper zone {id} explicit via relief is omitted."));
+        }
         if !pour.pad_overrides.is_empty() {
             omissions.push(format!(
                 "Copper zone {id} per-pad connection overrides are omitted."

@@ -67,6 +67,8 @@ pub struct Pour {
     pub connection: Connection,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pad_overrides: BTreeMap<String, Connection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via_connection: Option<Connection>,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
     #[serde(default = "default_spokes", skip_serializing_if = "Option::is_none")]
@@ -91,6 +93,7 @@ pub struct PourEdit {
     connection: Connection,
     #[serde(default)]
     pad_overrides: BTreeMap<String, Connection>,
+    via_connection: Option<Connection>,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
     thermal_spokes: Option<ThermalSpokes>,
@@ -170,6 +173,9 @@ impl PourEdit {
             minimum_width_um: self.minimum_width.map(size).transpose()?,
             connection: self.connection,
             pad_overrides: self.pad_overrides,
+            via_connection: self
+                .via_connection
+                .filter(|&mode| mode != Connection::Solid),
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
             thermal_spokes: self.thermal_spokes,
@@ -271,6 +277,7 @@ impl Pour {
 
     fn uses_thermal_relief(&self) -> bool {
         self.connection == Connection::Thermal
+            || self.via_connection == Some(Connection::Thermal)
             || self
                 .pad_overrides
                 .values()
@@ -1128,13 +1135,18 @@ fn compute(
             .iter()
             .enumerate()
             .filter(|(_, item)| {
-                pad_on_net(item, config_identity)
-                    && config
-                        .pad_overrides
-                        .get(&item.id)
-                        .copied()
-                        .unwrap_or(config.connection)
-                        == Connection::Thermal
+                if item.id.starts_with("via/") {
+                    item_on_identity(item, config_identity)
+                        && config.via_connection == Some(Connection::Thermal)
+                } else {
+                    pad_on_net(item, config_identity)
+                        && config
+                            .pad_overrides
+                            .get(&item.id)
+                            .copied()
+                            .unwrap_or(config.connection)
+                            == Connection::Thermal
+                }
             })
             .filter_map(|(i, item)| {
                 let copper = item.copper_on_layer(config.layer)?.clone();

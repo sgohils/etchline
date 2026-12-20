@@ -31,6 +31,7 @@ const POUR_OPENING_FORMAT: u32 = 15;
 const MINIMUM_THERMAL_SPOKES_FORMAT: u32 = 16;
 const PAD_RELATIVE_THERMAL_FORMAT: u32 = 17;
 const PAD_POUR_OVERRIDE_FORMAT: u32 = 18;
+const VIA_POUR_RELIEF_FORMAT: u32 = 19;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -64,7 +65,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 17] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 18] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -169,6 +170,15 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 17] {
                 .iter()
                 .chain(board.pours.values())
                 .any(|pour| !pour.pad_overrides.is_empty()),
+        ),
+        (
+            VIA_POUR_RELIEF_FORMAT,
+            "pour_via_connection",
+            board
+                .pour
+                .iter()
+                .chain(board.pours.values())
+                .any(|pour| pour.via_connection.is_some()),
         ),
     ]
 }
@@ -483,6 +493,7 @@ impl Project {
                 | MINIMUM_THERMAL_SPOKES_FORMAT
                 | PAD_RELATIVE_THERMAL_FORMAT
                 | PAD_POUR_OVERRIDE_FORMAT
+                | VIA_POUR_RELIEF_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -654,6 +665,18 @@ impl Project {
             return Err(
                 "per-pad copper pour connections requires Etchline project format 18".into(),
             );
+        }
+        if project.format < VIA_POUR_RELIEF_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .pour
+                    .iter()
+                    .chain(entry.board.pours.values())
+                    .any(|pour| pour.via_connection.is_some())
+            })
+        {
+            return Err("explicit via relief requires Etchline project format 19".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
