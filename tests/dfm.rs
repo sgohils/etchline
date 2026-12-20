@@ -2045,3 +2045,37 @@ fn fabrication_comparison_reports_missing_restricted_via_hits_by_drill_program()
     assert_eq!(issue["expected"]["300"], 1);
     assert_eq!(issue["actual"]["300"], 0);
 }
+
+#[test]
+fn fabrication_slot_comparison_rejects_transposed_axes_on_an_offset_slot() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"board_slot","id":"offset","slot":{"center":[8,5],"length":4,"width":0.6,"rotation":0}}
+    ]})).unwrap();
+    let result = engine.call("export", json!({"format":"fab"})).unwrap();
+    let shifted = dir.path("wrong-slot.zip");
+    mutate_fabrication_zip(
+        result["zip"].as_str().unwrap(),
+        &shifted,
+        "non-plated.drl",
+        |text| {
+            text.replace(
+                "X6.300Y11.000G85X9.700Y11.000",
+                "X5.000Y6.300G85X5.000Y9.700",
+            )
+        },
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":shifted,"revision":1}),
+        )
+        .unwrap();
+    assert_eq!(report["slot_endpoints"]["matches"], false);
+    assert_eq!(
+        report["slot_endpoints"]["issues"][0]["missing"],
+        json!([[[6300, 11000], [9700, 11000]]])
+    );
+}

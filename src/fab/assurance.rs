@@ -244,6 +244,7 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
     let mut report = archive.report()?;
     report["project_revision"] = json!(revision);
     report["plated_drill_counts"] = compare_plated_drills(&archive, expected.files())?;
+    report["slot_endpoints"] = compare_slots(&archive, expected.files())?;
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
     Ok(report)
 }
@@ -342,4 +343,40 @@ fn compare_plated_drills(
         }
     }
     Ok(json!({"matches":issues.is_empty(),"issues":issues}))
+}
+
+fn slots(text: &str) -> Result<BTreeSet<[[i32; 2]; 2]>> {
+    fn coordinate(text: &str) -> Result<[i32; 2]> {
+        let (x, y) = text
+            .strip_prefix('X')
+            .and_then(|line| line.split_once('Y'))
+            .ok_or("invalid Excellon slot coordinate")?;
+        Ok([crate::model::um(x.parse()?)?, crate::model::um(y.parse()?)?])
+    }
+    text.lines()
+        .filter_map(|line| line.split_once("G85"))
+        .map(|(start, end)| {
+            let mut pair = [coordinate(start)?, coordinate(end)?];
+            pair.sort_unstable();
+            Ok(pair)
+        })
+        .collect()
+}
+
+fn compare_slots(archive: &BundleContents, expected: &BTreeMap<String, String>) -> Result<Value> {
+    let mut issues = Vec::new();
+    for (file, source) in expected.iter().filter(|(file, _)| file.ends_with(".drl")) {
+        let original = slots(source)?;
+        let exported = archive
+            .entries
+            .get(file)
+            .map(|body| slots(std::str::from_utf8(body)?))
+            .transpose()?
+            .unwrap_or_default();
+        if original != exported {
+            issues.push(json!({"file":file,"code":"slot_endpoints","missing":original.difference(&exported).collect::<Vec<_>>(),
+                "unexpected":exported.difference(&original).collect::<Vec<_>>()}));
+        }
+    }
+    Ok(json!({"matches":issues.is_empty(),"units":"um","issues":issues}))
 }
