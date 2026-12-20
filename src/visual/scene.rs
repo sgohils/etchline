@@ -183,6 +183,38 @@ pub(super) fn build(
         .then(|| scene.material("Inner copper", [0.76, 0.46, 0.18, 1.0], 0.62));
     let mut omitted_copper = Vec::new();
     for item in items {
+        if item.has_layer_overrides() {
+            use geometry::CopperLayer;
+            let holes: Vec<_> = item.bore().iter().map(bore_path).collect();
+            let mut emit = |layer, name: &str, material, low, high| -> Result<()> {
+                if let Some(copper) = item.copper_on_layer(layer) {
+                    let contour = copper.contour().map_or_else(
+                        || capsule(at(copper.a), at(copper.b), metres(copper.radius)),
+                        |vertices| vertices.into_iter().map(at).collect(),
+                    );
+                    scene.mesh(
+                        &format!("{name}/{}", item.id),
+                        material,
+                        volume(contour, holes.clone(), low, high)?,
+                    );
+                }
+                Ok(())
+            };
+            emit(CopperLayer::Top, "top", top, half, half + COPPER)?;
+            emit(CopperLayer::Bottom, "bottom", bottom, -half - COPPER, -half)?;
+            if let Some(material) = inner_material {
+                for (index, (name, center, thickness)) in inner_layers(board).enumerate() {
+                    emit(
+                        CopperLayer::Inner(index),
+                        &format!("inner/{name}"),
+                        material,
+                        center - thickness / 2.0,
+                        center + thickness / 2.0,
+                    )?;
+                }
+            }
+            continue;
+        }
         let a = at(item.copper.a);
         let b = at(item.copper.b);
         let radius = metres(item.copper.radius);
@@ -240,4 +272,75 @@ pub(super) fn build(
     bodies::add(&mut scene, board, &frame, half + COPPER, catalogs)?;
     scene.omitted_copper = omitted_copper;
     Ok((scene, frame))
+}
+
+#[cfg(test)]
+#[test]
+fn stepped_copper_mesh_preserves_the_shared_plated_bore() {
+    use crate::pad_geometry::{LayerLand, LayerLandOverride};
+    let mut board = Board {
+        inner_copper_layers: vec!["wide".into(), "bare".into()],
+        ..Default::default()
+    };
+    for edit in [
+        serde_json::json!({"op":"outline","min":[0,0],"max":[25,20]}),
+        serde_json::json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+                           "at":[10,10],"rotation":0,"side":"top"}),
+    ] {
+        crate::model::edit(
+            &mut board,
+            serde_json::from_value(edit).unwrap(),
+            crate::parts::get,
+        )
+        .unwrap();
+    }
+    let pad = board
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap();
+    let point = pad.a;
+    pad.layer_overrides.insert(
+        "wide".into(),
+        LayerLandOverride::Replace {
+            geometry: LayerLand {
+                diameter: 2600,
+                ..LayerLand::from(&*pad)
+            },
+        },
+    );
+    pad.layer_overrides
+        .insert("bare".into(), LayerLandOverride::Suppress);
+
+    let (scene, frame) = build(&board, false, true, &[]).unwrap();
+    let [x, z] = frame.position(point).map(metres);
+    let bounds = |name: &str| {
+        let mesh = scene.meshes.iter().find(|mesh| mesh.name == name).unwrap();
+        mesh.triangles
+            .iter()
+            .flatten()
+            .fold((f64::INFINITY, 0.0_f64), |(min, max), v| {
+                let radius = (f64::from(v[0]) - x).hypot(f64::from(v[2]) - z);
+                (min.min(radius), max.max(radius))
+            })
+    };
+    let (front_hole, front_land) = bounds("top/J1.POS");
+    let (inner_hole, inner_land) = bounds("inner/wide/J1.POS");
+    let (bottom_hole, bottom_land) = bounds("bottom/J1.POS");
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} differs from {b}");
+    close(front_land, 0.0008);
+    close(bottom_land, 0.0008);
+    close(inner_land, 0.0013);
+    for hole in [front_hole, inner_hole, bottom_hole] {
+        close(hole, 0.00045);
+    }
+    assert!(
+        scene
+            .meshes
+            .iter()
+            .all(|mesh| mesh.name != "inner/bare/J1.POS")
+    );
+    assert_eq!(scene.accepted_drills.len(), 2);
 }
