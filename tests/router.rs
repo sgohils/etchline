@@ -674,3 +674,61 @@ fn split_straight_track_preserves_net_width_layer_and_manual_ownership() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn split_circular_track_preserves_the_ordered_sweep_and_length() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-arc-split-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"arc_track","id":"main","net":"N","side":"top","from":[15,10],"mid":[13,14],"to":[10,15],"width":0.25}
+    ]})).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"split_track","track":"main","new_id":"second","at":[15,10]}
+                ]})
+            )
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"split_track","track":"main","new_id":"second","at":[13,14]}
+            ]}),
+        )
+        .unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let tracks = [&board.tracks["main"], &board.tracks["second"]];
+        assert_eq!(tracks[0].a, [15000, 10000]);
+        assert_eq!(tracks[0].b, [13000, 14000]);
+        assert_eq!(tracks[0].b, tracks[1].a);
+        assert_eq!(tracks[1].b, [10000, 15000]);
+        let length = |track: &etchline::model::Track| {
+            let [a, b, c] = [track.a, track.arc.as_ref().unwrap().mid, track.b];
+            let d = |p: [i32; 2], q: [i32; 2]| f64::from(p[0] - q[0]).hypot(f64::from(p[1] - q[1]));
+            let cross = f64::from(b[0] - a[0]) * f64::from(c[1] - a[1])
+                - f64::from(b[1] - a[1]) * f64::from(c[0] - a[0]);
+            assert!(cross > 0.0);
+            let radius = d(a, b) * d(b, c) * d(a, c) / (2.0 * cross);
+            2.0 * radius * (d(a, c) / (2.0 * radius)).asin()
+        };
+        let total = tracks.into_iter().map(length).sum::<f64>();
+        assert!((total - 5000.0 * std::f64::consts::FRAC_PI_2).abs() <= 4.0);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

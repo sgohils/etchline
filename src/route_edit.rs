@@ -132,13 +132,8 @@ fn project_segment(track: &Track, at: [f64; 2]) -> Result<Projection> {
     })
 }
 
-pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Value> {
-    let at = selection_mm_to_um(query.at)?;
-    let track = board
-        .tracks
-        .get(&query.track)
-        .ok_or_else(|| format!("unknown track {}", query.track))?;
-    let projected = if let Some(arc) = &track.arc {
+fn project_track(track: &Track, at: [f64; 2]) -> Result<Projection> {
+    Ok(if let Some(arc) = &track.arc {
         let (projected, fraction) =
             crate::profile::circular_arc(track.a, arc.mid, track.b)?.project(at)?;
         Projection {
@@ -149,7 +144,16 @@ pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Va
         }
     } else {
         project_segment(track, at)?
-    };
+    })
+}
+
+pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Value> {
+    let at = selection_mm_to_um(query.at)?;
+    let track = board
+        .tracks
+        .get(&query.track)
+        .ok_or_else(|| format!("unknown track {}", query.track))?;
+    let projected = project_track(track, at)?;
     Ok(
         json!({"revision":revision,"track":query.track,"layer":layer_name(&track.layer),
             "projected_um":projected.at_um,"split_at_um":projected.split_at_um,
@@ -180,10 +184,7 @@ impl SplitTrack {
         if board.locked_copper.contains(&object) {
             return Err(format!("unlock {object} before splitting it").into());
         }
-        if original.arc.is_some() {
-            return Err("split_track currently requires a straight track".into());
-        }
-        let projected = project_segment(original, selection_mm_to_um(self.at)?)?;
+        let projected = project_track(original, selection_mm_to_um(self.at)?)?;
         if projected.distance_um > f64::from(original.width) / 2.0 {
             return Err("split selection is outside the track copper".into());
         }
@@ -191,12 +192,20 @@ impl SplitTrack {
         if split == original.a || split == original.b {
             return Err("split requires an interior track grid point".into());
         }
+        let (first_arc, second_arc) = if let Some(arc) = &original.arc {
+            let (a, b) = split_arc(original, arc.mid, split, projected.fraction)?;
+            (Some(a), Some(b))
+        } else {
+            (None, None)
+        };
         let first = Track {
             b: split,
+            arc: first_arc,
             ..original.clone()
         };
         let second = Track {
             a: split,
+            arc: second_arc,
             ..original.clone()
         };
         board.tracks.insert(self.track, first);
@@ -205,4 +214,45 @@ impl SplitTrack {
         board.automatic_copper.remove(&object);
         Ok(())
     }
+}
+
+fn split_arc(
+    track: &Track,
+    mid: Point,
+    split: Point,
+    t: f64,
+) -> Result<(crate::model::TrackArc, crate::model::TrackArc)> {
+    let parent = crate::profile::circular_arc(track.a, mid, track.b)?;
+    let first_mid = parent.sample(t / 2.0).map(|value| value.round() as i32);
+    let second_mid = parent
+        .sample((1.0 + t) / 2.0)
+        .map(|value| value.round() as i32);
+    let first = crate::profile::circular_arc(track.a, first_mid, split)?;
+    let second = crate::profile::circular_arc(split, second_mid, track.b)?;
+    let sweep_error = (first.sweep + second.sweep - parent.sweep).abs() * parent.radius;
+    let length = |arc: &crate::profile::CircularArc| arc.radius * arc.sweep.abs();
+    let length_error = (length(&first) + length(&second) - length(&parent)).abs();
+    let sign = parent.sweep.signum();
+    let deviation = |arc: &crate::profile::CircularArc, start: f64, end: f64| {
+        [0.25, 0.75].into_iter().any(|fraction| {
+            let actual = arc.sample(fraction);
+            let reference = parent.sample(start + (end - start) * fraction);
+            (actual[0] - reference[0]).hypot(actual[1] - reference[1]) > 2.0
+        })
+    };
+    if first.sweep.signum() != sign
+        || second.sweep.signum() != sign
+        || sweep_error > 8.0
+        || length_error > 4.0
+        || deviation(&first, 0.0, t)
+        || deviation(&second, t, 1.0)
+    {
+        return Err("split arc exceeds the native grid sweep or length tolerance".into());
+    }
+    crate::profile::tessellate_arc(track.a, first_mid, split)?;
+    crate::profile::tessellate_arc(split, second_mid, track.b)?;
+    Ok((
+        crate::model::TrackArc { mid: first_mid },
+        crate::model::TrackArc { mid: second_mid },
+    ))
 }
