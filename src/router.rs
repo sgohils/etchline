@@ -12,8 +12,8 @@ mod plan;
 mod trace;
 
 pub use coupled::{
-    PairMoveBlock, PairPadAccess, RankedPairAccess, check_pair_straight, pair_center_clearance_um,
-    pair_pad_accesses, rank_pair_accesses,
+    PairMoveBlock, PairPadAccess, PairTurn, RankedPairAccess, check_pair_straight, check_pair_turn,
+    pair_center_clearance_um, pair_pad_accesses, rank_pair_accesses,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};

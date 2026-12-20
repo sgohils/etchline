@@ -68,6 +68,41 @@ pub enum PairMoveBlock {
     ObstructedLeg(usize),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct PairTurn {
+    pub layer: CopperLayer,
+    pub start: [Point; 2],
+    pub end: [Point; 2],
+    pub incoming: Point,
+    pub outgoing: Point,
+}
+
+impl PairTurn {
+    fn points(self) -> Option<[[Point; 3]; 2]> {
+        let cardinal = |vector: Point| matches!(vector, [1, 0] | [-1, 0] | [0, 1] | [0, -1]);
+        if !cardinal(self.incoming)
+            || !cardinal(self.outgoing)
+            || self.incoming[0] * self.outgoing[0] + self.incoming[1] * self.outgoing[1] != 0
+        {
+            return None;
+        }
+        let axis = usize::from(self.incoming[0] == 0);
+        let mut path = [[[0; 2]; 3]; 2];
+        for (leg, points) in path.iter_mut().enumerate() {
+            let [start, end] = [self.start[leg], self.end[leg]];
+            let mut bend = start;
+            bend[axis] = end[axis];
+            if (bend[axis] - start[axis]).signum() != self.incoming[axis]
+                || (end[1 - axis] - bend[1 - axis]).signum() != self.outgoing[1 - axis]
+            {
+                return None;
+            }
+            *points = [start, bend, end];
+        }
+        Some(path)
+    }
+}
+
 struct CoupledSpace<'a> {
     legs: [Space<'a>; 2],
     min_clearance_um: f64,
@@ -117,13 +152,28 @@ impl<'a> CoupledSpace<'a> {
         {
             return Err(PairMoveBlock::InvalidGeometry);
         }
-        if crate::geometry::segment_distance(start[0], end[0], start[1], end[1])
-            < self.min_clearance_um - 1e-7
-        {
-            return Err(PairMoveBlock::InsufficientGap);
+        self.legal_paths(layer, [&[start[0], end[0]], &[start[1], end[1]]])
+    }
+
+    fn legal_paths(
+        &self,
+        layer: CopperLayer,
+        paths: [&[Point]; 2],
+    ) -> std::result::Result<(), PairMoveBlock> {
+        for a in paths[0].windows(2) {
+            for b in paths[1].windows(2) {
+                if crate::geometry::segment_distance(a[0], a[1], b[0], b[1])
+                    < self.min_clearance_um - 1e-7
+                {
+                    return Err(PairMoveBlock::InsufficientGap);
+                }
+            }
         }
         for (leg, space) in self.legs.iter().enumerate() {
-            if !space.trace(start[leg], end[leg], layer) {
+            if paths[leg]
+                .windows(2)
+                .any(|segment| !space.trace(segment[0], segment[1], layer))
+            {
                 return Err(PairMoveBlock::ObstructedLeg(leg));
             }
         }
@@ -155,6 +205,36 @@ pub fn check_pair_straight(
         partial: Default::default(),
     };
     Ok(CoupledSpace::new(board, pair, &budgets, &transitions)?.legal_straight(layer, start, end))
+}
+
+pub fn check_pair_turn(
+    board: &Board,
+    pair: &DifferentialPair,
+    turn: PairTurn,
+) -> Result<std::result::Result<[[Point; 3]; 2], PairMoveBlock>> {
+    if matches!(turn.layer, CopperLayer::Inner(index) if index >= board.inner_copper_layers.len()) {
+        return Err("undeclared copper layer for coupled routing".into());
+    }
+    if turn
+        .start
+        .into_iter()
+        .chain(turn.end)
+        .flatten()
+        .any(|coordinate| !(-LIMIT..=LIMIT).contains(&coordinate))
+    {
+        return Ok(Err(PairMoveBlock::InvalidGeometry));
+    }
+    let Some(path) = turn.points() else {
+        return Ok(Err(PairMoveBlock::InvalidGeometry));
+    };
+    let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    Ok(CoupledSpace::new(board, pair, &budgets, &transitions)?
+        .legal_paths(turn.layer, [&path[0], &path[1]])
+        .map(|()| path))
 }
 
 pub fn pair_pad_accesses(
@@ -320,5 +400,36 @@ mod tests {
         .unwrap();
         edit(&mut board, change, crate::parts::get).unwrap();
         assert_eq!(movement(&board, 9000), Err(PairMoveBlock::ObstructedLeg(1)));
+    }
+
+    #[test]
+    fn synchronized_turn_checks_the_inside_corner_and_mutual_spacing() {
+        let mut board = board();
+        let mut turn = PairTurn {
+            layer: CopperLayer::Top,
+            start: [[6000, 4000], [6000, 5000]],
+            end: [[12000, 9000], [11000, 9000]],
+            incoming: [1, 0],
+            outgoing: [0, 1],
+        };
+        let movement = |board: &Board, turn| {
+            check_pair_turn(board, &board.differential_pairs["BUS"], turn).unwrap()
+        };
+        assert_eq!(
+            movement(&board, turn),
+            Ok([
+                [[6000, 4000], [12000, 4000], [12000, 9000]],
+                [[6000, 5000], [11000, 5000], [11000, 9000]],
+            ])
+        );
+        turn.end[1][0] = 11600;
+        assert_eq!(movement(&board, turn), Err(PairMoveBlock::InsufficientGap));
+        turn.end[1][0] = 11000;
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"inside","min":[10.95,4.95],"max":[11.05,5.05]
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        assert_eq!(movement(&board, turn), Err(PairMoveBlock::ObstructedLeg(1)));
     }
 }
