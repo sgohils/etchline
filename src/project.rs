@@ -46,6 +46,7 @@ const STACKUP_REFERENCES_FORMAT: u32 = 30;
 const FABRICATION_RULES_FORMAT: u32 = 31;
 const STENCIL_GRID_FORMAT: u32 = 32;
 const PASTE_EXCLUSIONS_FORMAT: u32 = 33;
+const ASSEMBLY_VARIANT_VALUE_FORMAT: u32 = 34;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -79,7 +80,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 32] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 33] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -272,6 +273,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 32] {
             PASTE_EXCLUSIONS_FORMAT,
             "paste_exclusions",
             !board.paste_exclusions.is_empty(),
+        ),
+        (
+            ASSEMBLY_VARIANT_VALUE_FORMAT,
+            "assembly_variant_values",
+            !board.assembly_variant_values.is_empty(),
         ),
     ]
 }
@@ -600,6 +606,7 @@ impl Project {
                 | FABRICATION_RULES_FORMAT
                 | STENCIL_GRID_FORMAT
                 | PASTE_EXCLUSIONS_FORMAT
+                | ASSEMBLY_VARIANT_VALUE_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -906,6 +913,14 @@ impl Project {
         {
             return Err("paste exclusions require Etchline project format 33".into());
         }
+        if project.format < ASSEMBLY_VARIANT_VALUE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.assembly_variant_values.is_empty())
+        {
+            return Err("assembly variant values require Etchline project format 34".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -957,6 +972,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         }
     }
     crate::apertures::stencil_grid::validate_board(board)?;
+    crate::fab::assembly::validate_variant_values(board)?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;

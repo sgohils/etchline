@@ -1459,3 +1459,42 @@ fn paste_volume_uses_foil_thickness_and_the_selected_variant_population() {
     );
     assert_eq!(report["paste_volume"]["foil_thickness_um"], 120);
 }
+
+#[test]
+fn variant_value_overrides_split_the_bom_without_changing_board_copper() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"low","populate":{}},
+        {"op":"set_assembly_variant_value","variant":"low","component":"R1","value":"5.1 kΩ"}
+    ]})).unwrap();
+    let file = |variant: Option<&str>, member| {
+        let args = variant.map_or(
+            json!({"format":"fab"}),
+            |variant| json!({"format":"fab","variant":variant}),
+        );
+        let response = engine.call("export", args).unwrap();
+        let contents = fs::read(response["zip"].as_str().unwrap()).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(contents)).unwrap();
+        let mut data = String::new();
+        archive
+            .by_name(member)
+            .unwrap()
+            .read_to_string(&mut data)
+            .unwrap();
+        data
+    };
+    let default = file(None, "bom.csv");
+    let chosen = file(Some("low"), "bom.csv");
+    assert!(default.contains("2,R1 R2"));
+    assert!(chosen.contains("1,R1,5.1 kΩ"));
+    assert!(chosen.contains("1,R2,"));
+    assert_eq!(
+        file(None, "copper-top.gbr"),
+        file(Some("low"), "copper-top.gbr")
+    );
+}

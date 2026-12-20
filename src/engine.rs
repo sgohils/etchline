@@ -778,6 +778,9 @@ impl Engine {
                         Some(InspectView::Assembly) => {
                             let mut report =
                                 json!({"revision":revision,"variants":board.assembly_variants});
+                            if !board.assembly_variant_values.is_empty() {
+                                report["variant_values"] = json!(board.assembly_variant_values);
+                            }
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);

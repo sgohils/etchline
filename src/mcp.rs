@@ -290,6 +290,8 @@ fn full_tools() -> Value {
             "rows":{"type":"integer","minimum":1,"maximum":16},"columns":{"type":"integer","minimum":1,"maximum":16},
             "web_mm":dimension}), &["rows","columns","web_mm"]),{"type":"null"}]}}), &["pad","grid"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
+        edit("set_assembly_variant_value",json!({"variant":name,"component":name,"value":{"anyOf":[text,{"type":"null"}]}}),
+            &["variant","component","value"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata,
             "clear":{"type":"array","items":assembly_metadata_field,"uniqueItems":true}}), &["id","metadata"]),

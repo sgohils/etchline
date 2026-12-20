@@ -169,7 +169,7 @@ impl Bundle {
             actual_um: None,
             limit_um: None,
         }));
-        let tables = assembly::variant_tables(board, frame, variant);
+        let tables = assembly::variant_tables(board, frame, variant, options.variant);
         files.insert("bom.csv".into(), tables.bom);
         files.insert("placement.csv".into(), tables.placement);
         let mut stencil_layers = Vec::new();

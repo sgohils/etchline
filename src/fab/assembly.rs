@@ -71,6 +71,56 @@ impl Variant {
     }
 }
 
+fn valid_variant_component(board: &Board, variant: &str, component: &str) -> Result<()> {
+    Variant::select(board, Some(variant))?;
+    if !board.components.contains_key(component) && !board.unplaced.contains_key(component) {
+        return Err(format!("unknown component {component} in assembly variant {variant}").into());
+    }
+    Ok(())
+}
+
+fn validate_value(value: &str) -> Result<()> {
+    if value.trim().is_empty() || value.chars().any(char::is_control) || value.len() > 256 {
+        return Err(
+            "assembly variant value must be nonempty printable text up to 256 bytes".into(),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn set_variant_value(
+    board: &mut Board,
+    variant: String,
+    component: String,
+    value: Option<String>,
+) -> Result<()> {
+    valid_variant_component(board, &variant, &component)?;
+    if let Some(value) = value {
+        validate_value(&value)?;
+        board
+            .assembly_variant_values
+            .entry(variant)
+            .or_default()
+            .insert(component, value);
+    } else if let Some(values) = board.assembly_variant_values.get_mut(&variant) {
+        values.remove(&component);
+        if values.is_empty() {
+            board.assembly_variant_values.remove(&variant);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_variant_values(board: &Board) -> Result<()> {
+    for (variant, values) in &board.assembly_variant_values {
+        for (component, value) in values {
+            valid_variant_component(board, variant, component)?;
+            validate_value(value)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn classification<'a>(
     board: &'a Board,
     component: &'a Component,
@@ -95,7 +145,7 @@ pub struct Tables<'a> {
 }
 
 pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
-    variant_tables(board, frame, None)
+    variant_tables(board, frame, None, None)
 }
 
 fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata {
@@ -173,15 +223,19 @@ pub(super) fn variant_tables<'a>(
     board: &'a Board,
     frame: Frame,
     variant: Option<&Variant>,
+    variant_name: Option<&str>,
 ) -> Tables<'a> {
     let mut output = Tables {
         bom: "part,library_revision,package,mounting,quantity,references".into(),
         placement: "reference,part,library_revision,package,x_mm,y_mm,side,rotation_ccw_deg".into(),
         omitted: BTreeMap::new(),
     };
-    let mut groups = BTreeMap::<(&str, u32, &str, &str, AssemblyMetadata), Vec<&str>>::new();
+    let mut groups =
+        BTreeMap::<(&str, u32, &str, &str, AssemblyMetadata, Option<&str>), Vec<&str>>::new();
     let mut component_data = Vec::new();
     let mut include_metadata = false;
+    let values = variant_name.and_then(|name| board.assembly_variant_values.get(name));
+    let mut include_value = false;
     for (reference, component) in &board.components {
         let part = component.part.as_str();
         let revision = component.library_revision;
@@ -204,8 +258,12 @@ pub(super) fn variant_tables<'a>(
         }
         let metadata = effective_metadata(board, component);
         include_metadata |= has_metadata(&metadata);
+        let value = values
+            .and_then(|values| values.get(reference))
+            .map(String::as_str);
+        include_value |= value.is_some();
         groups
-            .entry((part, revision, package, mounting, metadata.clone()))
+            .entry((part, revision, package, mounting, metadata.clone(), value))
             .or_default()
             .push(reference.as_str());
         component_data.push((
@@ -216,6 +274,7 @@ pub(super) fn variant_tables<'a>(
             package,
             mounting,
             metadata,
+            value,
         ));
     }
     if include_metadata {
@@ -226,9 +285,14 @@ pub(super) fn variant_tables<'a>(
             .placement
             .push_str(",manufacturer,manufacturer_part_number,supplier_sku,package_height_mm");
     }
+    if include_value {
+        output.bom.push_str(",value");
+        output.placement.push_str(",value");
+    }
     output.bom.push_str("\r\n");
     output.placement.push_str("\r\n");
-    for (reference, component, part, revision, package, mounting, metadata) in component_data {
+    for (reference, component, part, revision, package, mounting, metadata, value) in component_data
+    {
         if mounting == "smd" {
             let [x, y] = frame.point(component.at).map(mm);
             let side = match component.side {
@@ -253,10 +317,13 @@ pub(super) fn variant_tables<'a>(
             if include_metadata {
                 fields.extend(metadata_fields(&metadata));
             }
+            if include_value {
+                fields.push(value.unwrap_or_default().to_owned());
+            }
             row_fields(&mut output.placement, &fields);
         }
     }
-    for ((part, revision, package, mounting, metadata), references) in groups {
+    for ((part, revision, package, mounting, metadata, value), references) in groups {
         let mut fields = vec![
             part.to_owned(),
             revision.to_string(),
@@ -267,6 +334,9 @@ pub(super) fn variant_tables<'a>(
         ];
         if include_metadata {
             fields.extend(metadata_fields(&metadata));
+        }
+        if include_value {
+            fields.push(value.unwrap_or_default().to_owned());
         }
         row_fields(&mut output.bom, &fields);
     }
