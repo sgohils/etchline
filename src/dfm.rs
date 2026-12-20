@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 mod drilled;
+mod profile_rules;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -95,6 +96,8 @@ pub struct RuleOverrides {
     pub plated_drill_tools_um: Option<Vec<i32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mechanical_drill_tools_um: Option<Vec<i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_inside_route_radius_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -125,6 +128,7 @@ pub struct RuleOverridesInput {
     minimum_drill_profile_setback_mm: Option<f64>,
     plated_drill_tools_mm: Option<Vec<f64>>,
     mechanical_drill_tools_mm: Option<Vec<f64>>,
+    minimum_inside_route_radius_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -185,6 +189,10 @@ impl RuleOverridesInput {
                 .transpose()?,
             plated_drill_tools_um: drilled::native_tools(self.plated_drill_tools_mm)?,
             mechanical_drill_tools_um: drilled::native_tools(self.mechanical_drill_tools_mm)?,
+            minimum_inside_route_radius_um: self
+                .minimum_inside_route_radius_mm
+                .map(size)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -199,6 +207,7 @@ impl RuleOverrides {
             || self.minimum_drill_profile_setback_um.is_some()
             || self.plated_drill_tools_um.is_some()
             || self.mechanical_drill_tools_um.is_some()
+            || self.minimum_inside_route_radius_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -227,6 +236,7 @@ impl RuleOverrides {
             && self.minimum_drill_profile_setback_um.is_none()
             && self.plated_drill_tools_um.is_none()
             && self.mechanical_drill_tools_um.is_none()
+            && self.minimum_inside_route_radius_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -267,6 +277,7 @@ impl RuleOverrides {
             self.minimum_slot_to_hole_web_um,
             self.minimum_slot_web_um,
             self.minimum_drill_profile_setback_um,
+            self.minimum_inside_route_radius_um,
         ]
         .into_iter()
         .flatten()
@@ -570,6 +581,7 @@ fn evaluate_snapshot(
         }
     }
     drilled::evaluate(board, items, &mut issues);
+    profile_rules::evaluate(board, &mut issues);
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues

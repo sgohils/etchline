@@ -713,3 +713,41 @@ fn drill_tool_lists_distinguish_plated_and_mechanical_programs() {
         .is_err()
     );
 }
+
+#[test]
+fn inside_route_radius_identifies_sharp_notches_and_tight_cutout_arcs() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_profile","outer":[[0,0],[12,0],[12,12],[7,12],[7,8],[5,8],[5,12],[0,12],[0,0]]}),
+        json!({"op":"add_rounded_cutout","center":[3,3],"width":1}),
+        json!({"op":"dfm_rules","rules":{"minimum_inside_route_radius_mm":0.6}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let corners: Vec<_> = issues
+        .iter()
+        .filter(|issue| issue.code == "inside_route_radius")
+        .collect();
+    assert_eq!(
+        corners.iter().filter(|issue| issue.actual_um == 0).count(),
+        2
+    );
+    assert!(
+        corners
+            .iter()
+            .any(|issue| issue.items[0].starts_with("profile/outer/corner/"))
+    );
+    assert!(
+        corners
+            .iter()
+            .any(|issue| issue.actual_um == 500
+                && issue.items[0].starts_with("profile/cutout/1/arc/"))
+    );
+}

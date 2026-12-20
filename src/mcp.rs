@@ -190,6 +190,7 @@ fn full_tools() -> Value {
         "minimum_drill_profile_setback_mm":dimension,
         "plated_drill_tools_mm":{"type":"array","minItems":1,"maxItems":256,"uniqueItems":true,"items":dimension},
         "mechanical_drill_tools_mm":{"type":"array","minItems":1,"maxItems":256,"uniqueItems":true,"items":dimension},
+        "minimum_inside_route_radius_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     let layer_land = object(
