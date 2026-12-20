@@ -231,3 +231,85 @@ impl Stackup {
         )
     }
 }
+
+impl Board {
+    pub(crate) fn via_barrel_depth_um(&self, span: Option<&crate::model::ViaSpan>) -> Option<i32> {
+        let Some(span) = span else {
+            return Some(self.thickness_um());
+        };
+        let (first, last) = span.indices(&self.inner_copper_layers).ok()?;
+        if first == 0 && last == self.inner_copper_layers.len() + 1 {
+            return Some(self.thickness_um());
+        }
+        let stack = self.physical_stackup.as_ref()?;
+        if stack.dielectrics.is_empty() {
+            return None;
+        }
+        let copper = self
+            .copper_layer_names()
+            .skip(first)
+            .take(last - first + 1)
+            .map(|layer| stack.copper_um[layer])
+            .sum::<i32>();
+        let dielectric = stack.dielectrics[first..last]
+            .iter()
+            .map(|interval| interval.thickness_um)
+            .sum::<i32>();
+        Some(copper + dielectric)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Edit, ViaSpan, edit};
+    use serde_json::json;
+
+    fn apply(board: &mut Board, input: serde_json::Value) {
+        edit(
+            board,
+            serde_json::from_value::<Edit>(input).unwrap(),
+            crate::parts::get,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn barrels_include_both_lands_and_crossed_dielectrics() {
+        let mut board = Board::default();
+        apply(
+            &mut board,
+            json!({"op":"set_copper_layers","inner":["ground","power"]}),
+        );
+        let span = |from: &str, to: &str| {
+            Some(ViaSpan {
+                from: from.into(),
+                to: to.into(),
+            })
+        };
+        let blind = span("top", "ground");
+        let buried = span("ground", "power");
+        let through = span("top", "bottom");
+        assert_eq!(board.via_barrel_depth_um(blind.as_ref()), None);
+        assert_eq!(board.via_barrel_depth_um(through.as_ref()), Some(1600));
+        apply(
+            &mut board,
+            json!({"op":"set_copper_thicknesses","layers":[
+                {"layer":"top","thickness_mm":0.035},{"layer":"ground","thickness_mm":0.018},
+                {"layer":"power","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}
+            ]}),
+        );
+        apply(
+            &mut board,
+            json!({"op":"set_dielectrics","intervals":[
+                {"upper":"top","lower":"ground","thickness_mm":0.12},
+                {"upper":"ground","lower":"power","thickness_mm":1.154},
+                {"upper":"power","lower":"bottom","thickness_mm":0.22}
+            ]}),
+        );
+        assert_eq!(board.via_barrel_depth_um(blind.as_ref()), Some(173));
+        assert_eq!(board.via_barrel_depth_um(buried.as_ref()), Some(1190));
+        assert_eq!(board.via_barrel_depth_um(through.as_ref()), Some(1600));
+        assert_eq!(board.via_barrel_depth_um(None), Some(1600));
+    }
+}

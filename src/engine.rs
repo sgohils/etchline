@@ -732,6 +732,16 @@ impl Engine {
                                     "conductors":physical.conductors(board),
                                 });
                             }
+                            if !board.vias.is_empty() {
+                                let depths: std::collections::BTreeMap<_, _> = board
+                                    .vias
+                                    .iter()
+                                    .map(|(id, via)| {
+                                        (id, board.via_barrel_depth_um(via.span.as_ref()))
+                                    })
+                                    .collect();
+                                stackup["via_barrel_depth_um"] = json!(depths);
+                            }
                             return Ok(stackup);
                         }
                         Some(InspectView::Mechanical) => {
