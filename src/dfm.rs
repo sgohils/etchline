@@ -5,6 +5,8 @@ use i_overlay::mesh::int::{outline::offset::IntOutlineOffset, style::IntOutlineS
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+mod drilled;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Preset {
@@ -81,6 +83,8 @@ pub struct RuleOverrides {
     pub stripline_relative_permittivity_milli: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum_drill_aspect_ratio_milli: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_hole_web_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -105,6 +109,7 @@ pub struct RuleOverridesInput {
     stripline_plane_separation_mm: Option<f64>,
     stripline_relative_permittivity: Option<f64>,
     maximum_drill_aspect_ratio: Option<f64>,
+    minimum_hole_web_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -156,6 +161,7 @@ impl RuleOverridesInput {
                 .maximum_drill_aspect_ratio
                 .map(aspect_ratio_milli)
                 .transpose()?,
+            minimum_hole_web_um: self.minimum_hole_web_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -163,6 +169,10 @@ impl RuleOverridesInput {
 }
 
 impl RuleOverrides {
+    pub(crate) fn has_fabrication_rules(&self) -> bool {
+        self.minimum_hole_web_um.is_some()
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.minimum_trace_width_um.is_none()
             && self.minimum_trace_spacing_um.is_none()
@@ -183,6 +193,7 @@ impl RuleOverrides {
             && self.stripline_plane_separation_um.is_none()
             && self.stripline_relative_permittivity_milli.is_none()
             && self.maximum_drill_aspect_ratio_milli.is_none()
+            && self.minimum_hole_web_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -213,6 +224,7 @@ impl RuleOverrides {
             self.stripline_plane_separation_um,
             self.stripline_relative_permittivity_milli,
             self.maximum_drill_aspect_ratio_milli,
+            self.minimum_hole_web_um,
         ]
         .into_iter()
         .flatten()
@@ -515,6 +527,7 @@ fn evaluate_snapshot(
             }
         }
     }
+    drilled::evaluate(board, items, &mut issues);
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues

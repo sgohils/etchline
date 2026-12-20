@@ -536,3 +536,50 @@ fn paste_aperture_web_is_opt_in_side_aware_and_variant_aware() {
         mcp_report["paste_aperture_web_variants"]
     );
 }
+
+#[test]
+fn finished_hole_web_measures_separation_of_unequal_tool_radii() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, change| {
+        edit(
+            board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    apply(
+        &mut board,
+        json!({"op":"hole","id":"wide","at":[3,3],"diameter":0.8}),
+    );
+    apply(
+        &mut board,
+        json!({"op":"hole","id":"narrow","at":[4,3],"diameter":0.4}),
+    );
+    let findings = |board: &Board| etchline::dfm::evaluate(board, etchline::dfm::Preset::Etchline);
+    assert!(
+        findings(&board)
+            .iter()
+            .all(|issue| issue.code != "hole_web")
+    );
+    apply(
+        &mut board,
+        json!({"op":"dfm_rules","rules":{"minimum_hole_web_mm":0.4}}),
+    );
+    assert!(
+        findings(&board)
+            .iter()
+            .all(|issue| issue.code != "hole_web")
+    );
+    apply(
+        &mut board,
+        json!({"op":"dfm_rules","rules":{"minimum_hole_web_mm":0.401}}),
+    );
+    let found = findings(&board)
+        .into_iter()
+        .find(|issue| issue.code == "hole_web")
+        .unwrap();
+    assert_eq!(found.actual_um, 400);
+    assert_eq!(found.items, ["hole/narrow", "hole/wide"]);
+}

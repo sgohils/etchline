@@ -43,6 +43,7 @@ const MECHANICAL_REGIONS_FORMAT: u32 = 27;
 const MATING_CLEARANCES_FORMAT: u32 = 28;
 const PHYSICAL_STACKUP_FORMAT: u32 = 29;
 const STACKUP_REFERENCES_FORMAT: u32 = 30;
+const FABRICATION_RULES_FORMAT: u32 = 31;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -76,7 +77,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 29] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 30] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -254,6 +255,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 29] {
                 .physical_stackup
                 .as_ref()
                 .is_some_and(|stack| !stack.reference_planes.is_empty()),
+        ),
+        (
+            FABRICATION_RULES_FORMAT,
+            "fabrication_geometry_rules",
+            board.dfm_rules.has_fabrication_rules(),
         ),
     ]
 }
@@ -579,6 +585,7 @@ impl Project {
                 | MATING_CLEARANCES_FORMAT
                 | PHYSICAL_STACKUP_FORMAT
                 | STACKUP_REFERENCES_FORMAT
+                | FABRICATION_RULES_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -860,6 +867,14 @@ impl Project {
             })
         {
             return Err("stackup reference planes require Etchline project format 30".into());
+        }
+        if project.format < FABRICATION_RULES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dfm_rules.has_fabrication_rules())
+        {
+            return Err("fabrication geometry rules require Etchline project format 31".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
