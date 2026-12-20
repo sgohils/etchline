@@ -94,3 +94,32 @@ blender -b --python-exit-code 1 --python tests/support/render_visual_scenes.py -
 Set `--resolution WIDTHxHEIGHT`, `--samples COUNT`, `--format PNG|OPEN_EXR|JPEG`, `--background gray|white`, `--transparent`, `--hdri LOCAL_PATH`, or `--view` to customize a still. `--depth-of-field` applies to the macro camera. The runner fits the selected image aspect ratio, scales lighting from board bounds, uses AgX or Filmic color management, and enables adaptive sampling. It uses Blender’s denoiser when available and logs whether it was active. `--device auto` and `--device gpu` try supported Cycles accelerators and fall back to CPU. A `VISUAL` JSON log line records actual dimensions, sample limit, device, camera, time, and artifact paths.
 
 The Blender-assisted scene includes the original GLB material assignments, component origins, metric units, collections, cameras, lights, and render settings. The existing offline experimental BLEND writer is available through the [mesh export commands](mesh-exports.md). The assisted workflow was independently opened in Blender 4.3.2.
+
+## Mechanical fit review
+
+Save these edits in `fit.json` and apply them to a new project. The 0.50 mm lid limit intersects the two 0805 footprints in XY. The height check applies to the top face, where the installed resistor envelope extends 0.585 mm above the substrate face.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[25,15]},
+  {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+  {"op":"place","id":"C1","part":"C-0805","library_revision":1,"at":[5,6],"rotation":90,"side":"bottom"},
+  {"op":"set_height_region","id":"LID","side":"top","min":[2,2],"max":[8,10],"max_height_mm":0.5}
+]
+```
+
+```sh
+etchline apply fit.etch 0 fit.json
+etchline inspect fit.etch 1 --mechanical
+etchline export fit.etch 1 --mechanical-glb
+```
+
+The inspection report records the overall assembly dimensions, the substrate face elevations, and each component's geometry source. A nominal envelope comes from the footprint package dimensions. An exact model uses the vertices supplied with the saved asset and its attachment transform. Use the same board-relative frame when comparing model dimensions with enclosure measurements. The highlighted GLB node `mechanical/height_region/LID/R1` identifies the 85 µm excess reported for `R1`.
+
+To check a plug insertion path, set a mating clearance with a component reference and two three-dimensional corners in millimeters. The clearance follows the component's rotation and board face. The review names any neighboring body in that volume.
+
+```json
+{"op":"set_mating_clearance","id":"PLUG","component":"J1","min":[2,-1,0.1],"max":[5,1,2]}
+```
+
+STEP includes closed, consistently wound model shells. Its report names open or nonmanifold attachments it omits. The mechanical inspection still uses the available model triangles when it checks intersections.
