@@ -145,6 +145,22 @@ fn read_trapezoid_delta(node: &Expr, shape: &str) -> Result<Option<crate::model:
     Ok(trapezoid_delta)
 }
 
+fn polygon_pad_land(node: &Expr, w: i32, h: i32, rotation: i32) -> Result<crate::land::Land> {
+    let polygon = custom_polygon(node)?;
+    let land = crate::land::LandInput {
+        size: None,
+        corner_radius: 0.0,
+        rotation: f64::from(rotation) / 1000.0,
+        trapezoid_delta: None,
+        polygon: Some(polygon),
+    }
+    .resolve()?;
+    if land.size != [w, h] {
+        return Err("custom polygon pad size does not match its contour bounds".into());
+    }
+    Ok(land)
+}
+
 fn pad_stack(
     stack: &Expr,
     center: crate::model::Point,
@@ -199,6 +215,7 @@ fn pad_stack(
             Some("shape" | "size") => false,
             Some("roundrect_rratio") if shape_name == "roundrect" => false,
             Some("rect_delta") if shape_name == "trapezoid" => false,
+            Some("options" | "primitives") if shape_name == "custom" => false,
             _ => true,
         }) {
             return Err(format!("unsupported padstack layer geometry on {name}").into());
@@ -220,6 +237,7 @@ fn pad_stack(
                 trapezoid_delta: read_trapezoid_delta(entry, shape_name)?,
                 polygon: None,
             }),
+            "custom" => Some(polygon_pad_land(entry, w, h, rotation)?),
             shape => return Err(format!("unsupported padstack shape {shape} on {name}").into()),
         };
         if let Some(land) = &shape {
@@ -369,21 +387,7 @@ fn pad(
             land.validate()?;
             Some(land)
         }
-        "custom" => {
-            let polygon = custom_polygon(node)?;
-            let land = crate::land::LandInput {
-                size: None,
-                corner_radius: 0.0,
-                rotation: f64::from(rotation) / 1000.0,
-                trapezoid_delta: None,
-                polygon: Some(polygon),
-            }
-            .resolve()?;
-            if land.size != [width, height] {
-                return Err("custom polygon pad size does not match its contour bounds".into());
-            }
-            Some(land)
-        }
+        "custom" => Some(polygon_pad_land(node, width, height, rotation)?),
         _ => {
             return Err(format!(
                 "unsupported KiCad pad shape {shape}; supported shapes are circle, oval, rect, roundrect, trapezoid, and custom polygons"

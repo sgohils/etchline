@@ -3129,3 +3129,39 @@ fn kicad_stacked_trapezoid_keeps_delta_when_saved_and_reopened() {
     })
     .unwrap();
 }
+
+#[test]
+fn kicad_polygon_stack_keeps_the_notch_on_only_one_layer() {
+    let dir = Workspace::new();
+    let board = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .replace(r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+            r#"(0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)"#)
+        .replace(
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+            (padstack (mode custom) (layer "In1.Cu" (shape custom) (size 3.2 2.8)
+              (options (anchor none))
+              (primitives (gr_poly (pts (xy -1.6 -1.4) (xy 1.6 -1.4) (xy 1.6 -0.4)
+                (xy 0.9 -0.4) (xy 0.9 0.4) (xy 1.6 0.4) (xy 1.6 1.4) (xy -1.6 1.4))
+                (width 0) (fill yes))))))"#);
+    let input = dir.asset("stack-notch.kicad_pcb", &board);
+    let engine = Engine::new(dir.project(), None);
+    let report = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], true, "{report}");
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let bytes = fs::read(dir.project()).unwrap();
+    let saved: Value = serde_json::from_slice(&bytes).unwrap();
+    let stack = &saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"]["layer_overrides"];
+    assert_eq!(stack.as_object().unwrap().len(), 1);
+    let polygon = stack["In1"]["geometry"]["shape"]["polygon"]
+        .as_array()
+        .unwrap();
+    assert_eq!(polygon.len(), 8);
+    assert!(polygon.contains(&json!([900, -400])) && polygon.contains(&json!([900, 400])));
+}
