@@ -1705,3 +1705,64 @@ fn unused_revision_lookup_protects_parts_used_by_retained_history() {
     assert_eq!(unused["unused"].as_array().unwrap().len(), 1);
     assert_eq!(unused["unused"][0]["revision"], 3);
 }
+
+#[test]
+fn reduced_catalog_copy_keeps_history_and_can_place_every_retained_revision() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    for revision in 1..=3 {
+        uart_revision(&root, &catalog, revision, fixture(), None);
+    }
+    let design = engine(&root.path("design.etch"), &[&catalog]);
+    design
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"use_part","part":PART,"library_revision":1},
+                {"op":"add_component","id":"J1","part":PART,"library_revision":1}
+            ]}),
+        )
+        .unwrap();
+    let from = publish()["key"].clone();
+    let mut target = from.clone();
+    target["revision"] = json!(2);
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"upgrade_part","reference":"J1","from":from,"target":target}
+            ]}),
+        )
+        .unwrap();
+    let copy = root.path("reduced.json");
+    let original = fs::read(&catalog).unwrap();
+    assert_eq!(
+        design
+            .call(
+                "library",
+                json!({"action":"write_reduced_catalog","catalog":0,"path":copy})
+            )
+            .unwrap()["count"],
+        2
+    );
+    assert_eq!(fs::read(&catalog).unwrap(), original);
+    assert_eq!(
+        Catalog::open(&copy)
+            .unwrap()
+            .parts()
+            .iter()
+            .map(|p| p.key.revision)
+            .collect::<Vec<_>>(),
+        [1, 2]
+    );
+    let replay_path = root.path("reopened.etch");
+    let replay = engine(&replay_path, &[&copy]);
+    replay.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"use_part","part":PART,"library_revision":2},
+        {"op":"place","id":"J1","part":PART,"library_revision":1,"at":[5,5],"side":"top","rotation":0},
+        {"op":"place","id":"J2","part":PART,"library_revision":2,"at":[10,5],"side":"top","rotation":0}
+    ]})).unwrap();
+    assert_eq!(board_at(&replay_path).components.len(), 2);
+}

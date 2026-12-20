@@ -459,6 +459,8 @@ fn full_tools() -> Value {
                     &["action","catalog","revision","component","key"]),
                 object(json!({"action":{"const":"export_project_pack"},"revision":revision,"catalog":catalog,
                     "path":text,"preview":boolean}), &["action","path"]),
+                object(json!({"action":{"const":"write_reduced_catalog"},"catalog":catalog,"path":text}),
+                    &["action","catalog","path"]),
                 object(json!({"action":{"const":"unused_revisions"},"revision":revision}), &["action"]),
                 object(json!({"action":{"const":"audit_dependencies"},"revision":revision,"catalog":catalog}),
                     &["action","catalog"]),

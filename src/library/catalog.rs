@@ -100,14 +100,21 @@ impl Catalog {
     }
 
     pub fn commit(path: &Path, incoming: Self) -> Result<usize> {
-        Self::update(path, incoming, false)
+        Self::update(path, incoming, false, false)
     }
 
     pub fn preview(path: &Path, incoming: Self) -> Result<usize> {
-        Self::update(path, incoming, true)
+        Self::update(path, incoming, true, false)
     }
 
-    fn update(path: &Path, incoming: Self, preview: bool) -> Result<usize> {
+    pub fn write_reduced_copy(&self, keys: &[Key], path: &Path) -> Result<usize> {
+        if keys.is_empty() {
+            return Err("a reduced catalog requires at least one retained part revision".into());
+        }
+        Self::update(path, self.select(keys)?, false, true)
+    }
+
+    fn update(path: &Path, incoming: Self, preview: bool, require_new: bool) -> Result<usize> {
         incoming.validate(true)?;
         let _lock = if preview {
             None
@@ -123,6 +130,9 @@ impl Catalog {
             file.lock()?;
             Some(file)
         };
+        if require_new && path.try_exists()? {
+            return Err("reduced catalog destination already exists".into());
+        }
         let mut catalog = Self::open(path)?;
         let existing = catalog.parts.len();
         let existing_models = catalog.models.len();

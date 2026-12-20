@@ -20,6 +20,10 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    WriteReducedCatalog {
+        catalog: usize,
+        path: PathBuf,
+    },
     UnusedRevisions {
         revision: Option<u64>,
     },
@@ -165,6 +169,31 @@ impl Engine {
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
                 )
+            }
+            Request::WriteReducedCatalog { catalog, path } => {
+                let local = Catalog::open(self.catalog_path(catalog)?)?;
+                let destination = self.pack_destination(&path)?;
+                let project = read_snapshot(&self.project)?;
+                let mut retained = Vec::new();
+                for (key, revisions) in project.retained_library_use()? {
+                    let published = local
+                        .get(&key)
+                        .ok_or_else(|| format!("catalog is missing retained revision {key}"))?;
+                    for revision in revisions {
+                        let saved = project
+                            .board(revision)?
+                            .library_part(&key.qualified(), key.revision);
+                        if saved != Some(published) {
+                            return Err(format!(
+                                "catalog drift for {key} in project revision {revision}"
+                            )
+                            .into());
+                        }
+                    }
+                    retained.push(key);
+                }
+                let count = local.write_reduced_copy(&retained, &destination)?;
+                Ok(json!({"catalog":catalog,"path":destination,"count":count,"retained":retained}))
             }
             Request::UnusedRevisions { revision } => {
                 let project = read_snapshot(&self.project)?;
