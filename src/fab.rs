@@ -234,7 +234,10 @@ impl Bundle {
             },
         });
         if board.dfm_preset != crate::dfm::Preset::Etchline || !board.dfm_rules.is_empty() {
-            manifest["dfm"] = board.dfm_preset.report(revision, board);
+            manifest["dfm"] =
+                board
+                    .dfm_preset
+                    .report_with_fill(revision, board, &items, Some(&fills));
         }
         if layer_count > 2 {
             manifest["copper_layers"] = json!(copper_layers);

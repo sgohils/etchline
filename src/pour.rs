@@ -472,8 +472,20 @@ mod pour_layer {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn evaluation_count() -> usize {
+    EVALUATIONS.get()
+}
+
 impl FillSnapshot {
     pub(crate) fn evaluate(board: &Board, items: &[Item<'_>]) -> Self {
+        #[cfg(test)]
+        EVALUATIONS.set(EVALUATIONS.get() + 1);
         let mut snapshot = Self::default();
         let resolved_names = board.resolved_net_names();
         let mut configurations = Vec::new();

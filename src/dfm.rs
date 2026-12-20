@@ -382,6 +382,19 @@ pub struct Issue {
 
 pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
     let rules = board.dfm_rules.apply(preset.rules());
+    let items = geometry::items(board);
+    let fills = rules
+        .minimum_copper_web_um
+        .map(|_| crate::pour::FillSnapshot::evaluate(board, &items));
+    evaluate_snapshot(board, rules, &items, fills.as_ref())
+}
+
+fn evaluate_snapshot(
+    board: &Board,
+    rules: Rules,
+    items: &[Item<'_>],
+    fills: Option<&crate::pour::FillSnapshot>,
+) -> Vec<Issue> {
     let mut issues = Vec::new();
     for (id, track) in &board.tracks {
         if track.width < rules.minimum_trace_width_um {
@@ -393,7 +406,6 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
             });
         }
     }
-    let items = geometry::items(board);
     for (index, first) in items.iter().enumerate() {
         for second in &items[..index] {
             if !first.copper.layers_overlap(&second.copper)
@@ -478,8 +490,7 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
             }
         }
     }
-    if let Some(minimum) = rules.minimum_copper_web_um {
-        let snapshot = crate::pour::FillSnapshot::evaluate(board, &items);
+    if let (Some(minimum), Some(snapshot)) = (rules.minimum_copper_web_um, fills) {
         let fills: Vec<_> = if board.pours.is_empty() {
             snapshot
                 .primary()
@@ -657,12 +668,29 @@ impl Preset {
     }
 
     pub fn report(self, revision: u64, board: &Board) -> Value {
-        let issues = evaluate(board, self);
+        let items = geometry::items(board);
+        let rules = board.dfm_rules.apply(self.rules());
+        let fills = (rules.minimum_copper_web_um.is_some()
+            || rules.minimum_connected_pour_area_um2.is_some()
+            || rules.minimum_thermal_spokes.is_some())
+        .then(|| crate::pour::FillSnapshot::evaluate(board, &items));
+        self.report_with_fill(revision, board, &items, fills.as_ref())
+    }
+
+    pub(crate) fn report_with_fill(
+        self,
+        revision: u64,
+        board: &Board,
+        items: &[Item<'_>],
+        fills: Option<&crate::pour::FillSnapshot>,
+    ) -> Value {
+        let rules = board.dfm_rules.apply(self.rules());
+        let issues = evaluate_snapshot(board, rules, items, fills);
         let mut report = json!({
             "revision":revision,
             "preset":self,
             "informational":true,
-            "rules_um":board.dfm_rules.apply(self.rules()),
+            "rules_um":rules,
             "overrides_um":board.dfm_rules,
             "sources":self.sources(),
             "issue_count":issues.len(),
@@ -673,13 +701,9 @@ impl Preset {
                 "This report does not certify manufacturability."
             ]
         });
-        let rules = board.dfm_rules.apply(self.rules());
-        if rules.minimum_connected_pour_area_um2.is_some() || rules.minimum_thermal_spokes.is_some()
-        {
-            let items = geometry::items(board);
-            let snapshot = crate::pour::FillSnapshot::evaluate(board, &items);
+        if let Some(snapshot) = fills {
             if let Some(minimum) = rules.minimum_connected_pour_area_um2 {
-                let findings = crate::pour::small_regions(&items, snapshot.primary(), minimum);
+                let findings = crate::pour::small_regions(items, snapshot.primary(), minimum);
                 report["connected_pour_region_area"] = json!({
                     "minimum_um2":minimum,
                     "issue_count":findings.len(),
@@ -1019,6 +1043,38 @@ mod tests {
     use super::*;
     use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via, ViaSpan};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn fabrication_shares_one_fill_evaluation_across_copper_drc_and_dfm() {
+        let batch: Vec<crate::model::Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[24,16]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[9,8],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["J1.POS"]},
+            {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[22,14],
+             "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25},
+            {"op":"dfm_rules","rules":{"minimum_copper_web_mm":0.3,
+                "minimum_connected_pour_area_um2":300_000_000,"minimum_thermal_spokes":4}}
+        ])).unwrap();
+        let mut board = Board::default();
+        for change in batch {
+            crate::model::edit(&mut board, change, crate::parts::get).unwrap();
+        }
+        let before = crate::pour::evaluation_count();
+        let bundle = crate::fab::Bundle::build(crate::fab::Snapshot {
+            revision: 1,
+            board: &board,
+        })
+        .unwrap();
+        assert_eq!(crate::pour::evaluation_count() - before, 1);
+        let manifest: Value = serde_json::from_str(&bundle.files()["manifest.json"]).unwrap();
+        assert_eq!(manifest["copper_pour"]["connected_pads"], 1);
+        assert_eq!(
+            manifest["dfm"]["connected_pour_region_area"]["issue_count"],
+            1
+        );
+        assert_eq!(manifest["dfm"]["thermal_spokes"]["issue_count"], 0);
+        assert_eq!(manifest["checks"]["status"], "pass");
+    }
 
     #[test]
     fn integer_erosion_estimates_a_narrow_pour_bridge() {
