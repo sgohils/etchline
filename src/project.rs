@@ -23,6 +23,7 @@ const HIERARCHICAL_NET_BINDING_FORMAT: u32 = 7;
 const SCOPED_KEEPOUT_FORMAT: u32 = 8;
 const PER_LAYER_PAD_FORMAT: u32 = 9;
 const FACE_MASK_FORMAT: u32 = 10;
+const FACE_PASTE_FORMAT: u32 = 11;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -41,13 +42,12 @@ fn has_pad_layer_overrides(board: &Board) -> bool {
     })
 }
 
-fn has_face_mask(board: &Board) -> bool {
-    let has_face = |pad: &crate::model::Pad| {
-        pad.aperture_defaults.has_face_mask() || pad.aperture_overrides.has_face_mask()
-    };
+fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> bool) -> bool {
+    let has_face =
+        |pad: &crate::model::Pad| uses(pad.aperture_defaults) || uses(pad.aperture_overrides);
     board
         .saved_footprints()
-        .any(|fp| fp.pads.values().any(|pad| pad.apertures.has_face_mask()))
+        .any(|fp| fp.pads.values().any(|pad| uses(pad.apertures)))
         || board.components.values().any(|component| {
             component.pads.values().any(has_face)
                 || component
@@ -57,7 +57,7 @@ fn has_face_mask(board: &Board) -> bool {
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 9] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 10] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -103,7 +103,16 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 9] {
             "per_layer_pad_lands",
             has_pad_layer_overrides(board),
         ),
-        (FACE_MASK_FORMAT, "face_mask_margins", has_face_mask(board)),
+        (
+            FACE_MASK_FORMAT,
+            "face_mask_margins",
+            has_face_apertures(board, crate::apertures::Settings::has_face_mask),
+        ),
+        (
+            FACE_PASTE_FORMAT,
+            "face_paste_margins",
+            has_face_apertures(board, crate::apertures::Settings::has_face_paste),
+        ),
     ]
 }
 
@@ -409,6 +418,7 @@ impl Project {
                 | SCOPED_KEEPOUT_FORMAT
                 | PER_LAYER_PAD_FORMAT
                 | FACE_MASK_FORMAT
+                | FACE_PASTE_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -482,13 +492,21 @@ impl Project {
             return Err("per-layer pad lands require Etchline project format 9".into());
         }
         if project.format < FACE_MASK_FORMAT
-            && project
-                .revisions
-                .iter()
-                .any(|entry| has_face_mask(&entry.board))
+            && project.revisions.iter().any(|entry| {
+                has_face_apertures(&entry.board, crate::apertures::Settings::has_face_mask)
+            })
         {
             return Err(
                 "face-specific solder-mask margins require Etchline project format 10".into(),
+            );
+        }
+        if project.format < FACE_PASTE_FORMAT
+            && project.revisions.iter().any(|entry| {
+                has_face_apertures(&entry.board, crate::apertures::Settings::has_face_paste)
+            })
+        {
+            return Err(
+                "face-specific solder-paste margins require Etchline project format 11".into(),
             );
         }
         for entry in &project.revisions {

@@ -284,7 +284,7 @@ pub(super) fn pad(
     if let Some(value) = spec.apertures.mask_on(side) {
         write!(out, " (solder_mask_margin {})", mm(value))?;
     }
-    if let Some(value) = spec.apertures.paste_expansion {
+    if let Some(value) = spec.apertures.paste_on(side) {
         write!(out, " (solder_paste_margin {})", mm(value))?;
     }
     if let Some((number, name)) = extra.net {

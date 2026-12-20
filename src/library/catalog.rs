@@ -33,7 +33,7 @@ impl Catalog {
             Err(error) => return Err(error.into()),
         };
         let snapshot: Snapshot = serde_json::from_slice(&read_limited(file, MAX_BYTES)?)?;
-        if !matches!(snapshot.version, 1..=3)
+        if !matches!(snapshot.version, 1..=4)
             || snapshot.version < snapshot.catalog.format_version()
         {
             return Err("unsupported catalog version".into());
@@ -48,6 +48,14 @@ impl Catalog {
     }
 
     pub(super) fn format_version(&self) -> u32 {
+        if self.parts.iter().any(|part| {
+            part.footprint
+                .pads
+                .values()
+                .any(|pad| pad.apertures.has_face_paste())
+        }) {
+            return 4;
+        }
         if self.parts.iter().any(|part| {
             part.footprint
                 .pads

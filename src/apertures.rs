@@ -19,6 +19,10 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_expansion: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) paste_expansion_top: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) paste_expansion_bottom: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) paste_margin_ratio_ppm: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) mask_enabled: Option<bool>,
@@ -43,6 +47,18 @@ impl Settings {
         .or(self.mask_expansion)
     }
 
+    pub(crate) fn has_face_paste(self) -> bool {
+        self.paste_expansion_top.is_some() || self.paste_expansion_bottom.is_some()
+    }
+
+    pub(crate) fn paste_on(self, side: Side) -> Option<i32> {
+        match side {
+            Side::Top => self.paste_expansion_top,
+            Side::Bottom => self.paste_expansion_bottom,
+        }
+        .or(self.paste_expansion)
+    }
+
     pub(crate) fn over(self, defaults: Self) -> Self {
         Self {
             mask_expansion: self.mask_expansion.or(defaults.mask_expansion),
@@ -61,6 +77,20 @@ impl Settings {
                 },
             ),
             paste_expansion: self.paste_expansion.or(defaults.paste_expansion),
+            paste_expansion_top: self
+                .paste_expansion_top
+                .or(if self.paste_expansion.is_none() {
+                    defaults.paste_expansion_top
+                } else {
+                    None
+                }),
+            paste_expansion_bottom: self.paste_expansion_bottom.or(
+                if self.paste_expansion.is_none() {
+                    defaults.paste_expansion_bottom
+                } else {
+                    None
+                },
+            ),
             paste_margin_ratio_ppm: self
                 .paste_margin_ratio_ppm
                 .or(defaults.paste_margin_ratio_ppm),
@@ -83,6 +113,8 @@ impl Settings {
             self.mask_expansion_top,
             self.mask_expansion_bottom,
             self.paste_expansion,
+            self.paste_expansion_top,
+            self.paste_expansion_bottom,
         ]
         .into_iter()
         .flatten()
@@ -215,6 +247,8 @@ pub struct Input {
     pub(crate) mask_expansion_top: Option<f64>,
     pub(crate) mask_expansion_bottom: Option<f64>,
     pub(crate) paste_expansion: Option<f64>,
+    pub(crate) paste_expansion_top: Option<f64>,
+    pub(crate) paste_expansion_bottom: Option<f64>,
     pub(crate) paste_margin_ratio: Option<f64>,
     pub(crate) mask_enabled: Option<bool>,
     pub(crate) paste_enabled: Option<bool>,
@@ -242,6 +276,8 @@ impl Input {
             mask_expansion_top: expansion(self.mask_expansion_top, "mask top")?,
             mask_expansion_bottom: expansion(self.mask_expansion_bottom, "mask bottom")?,
             paste_expansion: expansion(self.paste_expansion, "paste")?,
+            paste_expansion_top: expansion(self.paste_expansion_top, "paste top")?,
+            paste_expansion_bottom: expansion(self.paste_expansion_bottom, "paste bottom")?,
             paste_margin_ratio_ppm,
             mask_enabled: self.mask_enabled,
             paste_enabled: self.paste_enabled,
@@ -312,6 +348,21 @@ pub(crate) fn validate_override_apertures(pad: &Pad, settings: Settings, id: &st
             )?;
         }
     }
+    if settings.has_face_paste() && pad.drill.is_none() && pad.slot.is_none() {
+        let face = face_pad(pad, pad.side);
+        let key = if pad.side == Side::Top {
+            "top"
+        } else {
+            "bottom"
+        };
+        validate_face_paste(
+            face.diameter,
+            face.shape.as_ref(),
+            settings,
+            pad.side,
+            &format!("{id} on {key}"),
+        )?;
+    }
     use crate::pad_geometry::LayerLandOverride;
     for (layer, entry) in &pad.layer_overrides {
         if matches!(layer.as_str(), "top" | "bottom")
@@ -358,6 +409,32 @@ pub(crate) fn validate_face_mask(
             },
             id,
         )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_face_paste(
+    diameter: i32,
+    shape: Option<&crate::land::Land>,
+    settings: Settings,
+    side: Side,
+    id: &str,
+) -> Result<()> {
+    let expansion = settings.paste_on(side);
+    if expansion.is_some_and(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&value))
+    {
+        return Err(format!("solder-paste expansion out of bounds for pad {id}").into());
+    }
+    if settings.paste_enabled != Some(false) {
+        if adjusted_ratio(diameter, expansion, settings.paste_margin_ratio_ppm).is_none() {
+            return Err(format!("invalid solder-paste aperture dimensions for pad {id}").into());
+        }
+        let face = Settings {
+            mask_expansion: None,
+            paste_expansion: expansion,
+            ..settings
+        };
+        validate_land_settings(shape, face, id)?;
     }
     Ok(())
 }
@@ -663,13 +740,13 @@ impl Stencil {
                     }) {
                         adjusted_ratio(
                             face.diameter,
-                            settings.paste_expansion,
+                            settings.paste_on(pad.side),
                             settings.paste_margin_ratio_ppm,
                         )
                         .map(|width| opening(id.clone(), &face, pad.side, width, None))
                     } else {
                         scale_pad(&face, settings.paste_margin_ratio_ppm).and_then(|scaled| {
-                            adjusted(scaled.diameter, settings.paste_expansion)
+                            adjusted(scaled.diameter, settings.paste_on(pad.side))
                                 .map(|width| opening(id.clone(), &scaled, pad.side, width, None))
                         })
                     };
@@ -711,6 +788,12 @@ pub(crate) fn inspect(board: &Board) -> Value {
                     details["mask_expansion_by_face_um"] = json!({
                         "top": settings.mask_on(Side::Top).unwrap_or_default(),
                         "bottom": settings.mask_on(Side::Bottom).unwrap_or_default()
+                    });
+                }
+                if settings.has_face_paste() {
+                    details["paste_expansion_by_face_um"] = json!({
+                        "top": settings.paste_on(Side::Top).unwrap_or_default(),
+                        "bottom": settings.paste_on(Side::Bottom).unwrap_or_default()
                     });
                 }
                 if let Some(ratio) = settings.paste_margin_ratio_ppm {
@@ -908,4 +991,44 @@ fn outer_pad_overrides_resolve_mask_and_paste_without_moving_the_bore() {
         .find(|o| o.id == "R1.1")
         .unwrap();
     assert_eq!(paste.shape.radius, 650.0);
+}
+
+#[cfg(test)]
+#[test]
+fn paste_face_margins_select_the_placed_face_and_check_collapse() {
+    let mut board = Board::default();
+    for (id, side) in [("R1", "top"), ("R2", "bottom")] {
+        let place = serde_json::from_value(json!({
+            "op":"place","id":id,"part":"R-0805","library_revision":1,
+            "at":[10,10],"rotation":0,"side":side
+        }))
+        .unwrap();
+        crate::model::edit(&mut board, place, crate::parts::get).unwrap();
+        set(
+            &mut board,
+            &format!("{id}.1"),
+            serde_json::from_value(json!({
+                "paste_expansion_top":0.05, "paste_expansion_bottom":-0.1
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+    let stencil = Stencil::build(&board, None).unwrap();
+    for (id, side, expected) in [("R1.1", Side::Top, 600.0), ("R2.1", Side::Bottom, 450.0)] {
+        let aperture = stencil.layers[&side].iter().find(|o| o.id == id).unwrap();
+        assert_eq!(aperture.shape.radius, expected);
+    }
+    let before = board.clone();
+    let collapsed = set(
+        &mut board,
+        "R2.1",
+        serde_json::from_value(json!({
+            "paste_expansion_top":0.05,"paste_expansion_bottom":-0.55
+        }))
+        .unwrap(),
+    )
+    .unwrap_err();
+    assert!(collapsed.to_string().contains("R2.1 on bottom"));
+    assert_eq!(board, before);
 }

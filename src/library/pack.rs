@@ -85,7 +85,7 @@ impl Catalog {
         check_directory(&bytes, &mut zip)?;
         let manifest: Manifest =
             serde_json::from_slice(&member(&mut zip, MANIFEST, MANIFEST_LIMIT)?)?;
-        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=3) {
+        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=4) {
             return Err("unsupported library pack format or version".into());
         }
         if !(1..=MAX_ENTRIES).contains(&manifest.parts.len())

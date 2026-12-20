@@ -125,6 +125,17 @@ fn geometry(footprint: &Footprint) -> Result<()> {
                 )?;
             }
         }
+        if pad.apertures.has_face_paste() {
+            for side in [crate::model::Side::Top, crate::model::Side::Bottom] {
+                crate::apertures::validate_face_paste(
+                    pad.diameter,
+                    pad.shape.as_ref(),
+                    pad.apertures,
+                    side,
+                    key,
+                )?;
+            }
+        }
         if let Some(shape) = &pad.shape {
             shape.validate()?;
             crate::apertures::validate_land_settings(
