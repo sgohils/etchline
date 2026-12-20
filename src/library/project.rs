@@ -1,8 +1,6 @@
-use super::catalog::read_limited;
-use super::model::{MAX_MODEL_BYTES, Model};
+use super::model::{Model, read_model_text};
 use super::{Catalog, FootprintUnits, Key, Metadata, Part};
 use crate::model::{Board, Result};
-use std::fs::File;
 use std::path::Path;
 
 impl Catalog {
@@ -53,11 +51,19 @@ impl Catalog {
         footprint.id.clone_from(&key.part);
         footprint.revision = key.revision;
         let mut catalog = Self::default();
-        let model = asset
-            .map(|path| -> Result<_> {
-                let file = File::open(path)
-                    .map_err(|error| format!("cannot open model {}: {error}", path.display()))?;
-                let text = String::from_utf8(read_limited(file, MAX_MODEL_BYTES)?)?;
+        let text = if let Some(path) = asset {
+            Some(
+                read_model_text(path)
+                    .map_err(|error| format!("cannot open model {}: {error}", path.display()))?,
+            )
+        } else {
+            board
+                .imported_models
+                .single_asset(reference)?
+                .map(str::to_owned)
+        };
+        let model = text
+            .map(|text| -> Result<_> {
                 let (model, bounds) = Model::from_text(&text)?;
                 footprint.geometry.body.get_or_insert(bounds);
                 catalog.models.insert(model.sha256.clone(), text);

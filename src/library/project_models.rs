@@ -77,3 +77,14 @@ impl ImportedModels {
         Ok(())
     }
 }
+
+impl ImportedModels {
+    pub(crate) fn single_asset(&self, reference: &str) -> crate::model::Result<Option<&str>> {
+        match self.attachments.get(reference).map(Vec::as_slice) {
+            None => Ok(None),
+            Some([attachment]) => Ok(Some(self.assets.get(&attachment.model.sha256)
+                .ok_or_else(||format!("missing imported model bytes for {reference}"))?)),
+            Some(_) => Err(format!("component {reference} has several model attachments; specify a model when publishing").into()),
+        }
+    }
+}

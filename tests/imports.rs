@@ -4055,3 +4055,45 @@ fn damaged_or_missing_embedded_model_assets_are_rejected_on_project_load() {
         assert!(error.to_string().contains(expected), "{error}");
     }
 }
+
+#[test]
+fn publishing_imported_mesh_preserves_embedded_and_packed_content_identity() {
+    use etchline::library::Catalog;
+    let dir = Workspace::new();
+    let model = dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_models(&dir, &["mesh.json"]);
+    let catalog = dir.0.join("models-catalog.json");
+    let path = dir.project();
+    let engine = Engine::new(&path, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    fs::remove_file(model).unwrap();
+    let state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let embedded =
+        &state["revisions"][1]["board"]["imported_models"]["attachments"]["R1"][0]["model"];
+    let key = json!({"namespace":"imported","part":"RESISTOR-MODEL","revision":1});
+    engine
+        .call(
+            "library",
+            json!({"action":"publish","catalog":0,"revision":1,"component":"R1","key":key}),
+        )
+        .unwrap();
+    let pack = dir.0.join("portable.zip");
+    engine
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,"path":pack,"parts":[key]}),
+        )
+        .unwrap();
+    let imported = Catalog::read_pack(&pack).unwrap();
+    assert_eq!(
+        serde_json::to_value(imported.parts()[0].model.as_ref().unwrap()).unwrap(),
+        *embedded
+    );
+}
