@@ -1640,3 +1640,34 @@ fn existing_usb_revisions_export_byte_identical_fabrication() {
     }
     mcp.close();
 }
+
+#[test]
+fn solid_pour_preserves_one_micrometer_necks_but_splits_at_tangency() {
+    use etchline::model::{Board, Edit, edit};
+    use etchline::{parts, pour};
+
+    for (neck_um, regions) in [(-1, 2), (0, 2), (1, 1), (2, 1)] {
+        let mut board = Board::default();
+        let edits: Vec<Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[20,14]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+             "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[15,7],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+            {"op":"copper_pour","id":"fill","net":"GND","layer":"top","min":[2,2],"max":[18,12],"connection":"solid"},
+            {"op":"keepout","id":"slot","min":[9,1],
+             "max":[11,f64::from(11_850-neck_um)/1000.0],
+             "restrictions":{"tracks":false,"vias":false,"pads":false,"components":false}}
+        ])).unwrap();
+        for change in edits {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        // The 150 µm keepout clearance puts the front edge at 12 mm at tangency.
+        let fill = pour::fill(&board).unwrap();
+        assert!(fill.failure.is_none(), "{neck_um} µm: {:?}", fill.failure);
+        assert!(fill.removed_islands.is_empty(), "{neck_um} µm");
+        assert!(fill.connected_pads.contains("A.1") && fill.connected_pads.contains("B.1"));
+        assert_eq!(fill.regions.len(), regions, "{neck_um} µm");
+    }
+}
