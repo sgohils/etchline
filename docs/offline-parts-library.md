@@ -8,7 +8,7 @@ etchline --catalog libraries/lab.json mcp board.etch artifacts
 etchline inspect board.etch --help-topic library
 ```
 
-The MCP `library` tool appears when a catalog is configured. Pass the same request object to that tool or save it in a JSON file for `etchline --catalog PATH.json library PROJECT REQUEST.json`. The MCP `inspect` tool returns the examples and request schema with `{"topic":"library"}`.
+The MCP `library` tool appears when a catalog is configured. With `--full-schema`, project dependency actions also appear when no catalogs are configured. Pass the same request object to that tool or save it in a JSON file for `etchline --catalog PATH.json library PROJECT REQUEST.json`. The MCP `inspect` tool returns the examples and request schema with `{"topic":"library"}`.
 
 ## Built-in inventory
 
@@ -90,17 +90,51 @@ Export selected keys from one catalog. Set `preview: true` to validate the selec
  "parts":[{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1}]}
 ```
 
-Configure a destination catalog and send the import request. Preview checks the complete ZIP and reports how many revisions would be added. It lists up to 20 keys. A commit checks again under the destination's file lock and publishes one atomic catalog snapshot.
+Configure a destination catalog and send the import request. Preview checks the complete ZIP and reports revisions to add, identical existing revisions, and all part and model conflicts. A commit checks again under the destination's file lock and publishes one atomic catalog snapshot.
 
 ```json
 {"action":"import_pack","catalog":0,"path":"uart-library.zip","preview":true}
 ```
 
-Pack version 1 uses a single-disk ZIP with stored entries. Its manifest records each part key and each member's byte length and SHA-256. Model member names use the model digest. Etchline reads the ZIP in memory and accepts only manifest-listed parts and model members. Each catalog supports up to 4,096 revisions and each catalog or pack is limited to 64 MiB.
+Pack version 1 uses a single-disk ZIP with stored entries. Its manifest records each part key and each member's byte length and SHA-256. Model member names use the model digest. Etchline reads the ZIP in memory and accepts only manifest-listed members. Version 6 stores identical land geometry once and reconstructs each complete part when you import it. Each catalog supports up to 4,096 revisions and each catalog or pack is limited to 64 MiB.
 
 To carry an exact model, supply `model` with a local Etchline mesh JSON path when publishing. The mesh uses `"units":"um"` and triangles of integer `[x,y,height]` vertices relative to the footprint anchor. The file may hold up to 20,000 triangles or 2 MiB. The pack carries the original mesh bytes. Import the pack into a catalog and configure that catalog to render the exact model. If Etchline cannot load the saved model, the export identifies the affected component and renders its saved body envelope. [Example mesh](../fixtures/library/uart-wire-model.json)
 
 Supplier lookup, pricing, and direct STEP, OBJ, or GLB **model import** are outside this checkpoint. Electrical filters compare saved attributes as text. Source verification remains a publisher declaration.
+
+## Upgrade and restore a pinned revision
+
+This example starts at project revision 7 with `J2` pinned to `etchline-ref:UART-TEST-3@1`. The configured catalog also contains revision 2 of that part. Save this library request as `preview.json`.
+
+```json
+{"action":"preview_upgrade","revision":7,"catalog":0,"reference":"J2",
+ "target":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":2}}
+```
+
+```sh
+etchline tx board.etch checkpoint 7 before-uart-upgrade
+etchline --catalog lab.json library board.etch preview.json
+```
+
+Read the preview's compatibility, affected pads, and attached copper. Save the following edits as `upgrade.json`. For an endpoint reassignment, supply `pin_map` with one `{"from":"OLD","to":"NEW"}` entry per source pin. Use `null` only to drop a pin or pad with no connection or annotation. The preview reports each pad's new position and whether affected copper is locked. Apply blocks conflicting copper and leaves the project revision intact if the upgrade fails.
+
+```json
+[
+  {"op":"upgrade_part","reference":"J2","catalog":0,
+   "from":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1},
+   "target":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":2}}
+]
+```
+
+```sh
+etchline --catalog lab.json apply board.etch 7 upgrade.json --dry-run
+etchline --catalog lab.json apply board.etch 7 upgrade.json
+etchline tx board.etch restore 8 before-uart-upgrade
+```
+
+Restore appends a project revision with the prior board and library pins. Run `{"action":"consumers","key":{"namespace":"etchline-ref","part":"UART-TEST-3","revision":1}}` to confirm that `J2` uses the original revision again. Run `dependency_manifest` before and after to compare the exact part and model digests. The catalog keeps both published revisions throughout.
+
+Use `export_project_pack` with a ZIP destination to carry only the selected project revision's dependencies to another workspace. Use `unused_revisions` to identify unreferenced embedded parts and see which older revisions still use them. Use `write_reduced_catalog` with a new path to preserve the revisions used by retained project history in a separate catalog.
 
 ## Reproduce the UART verification
 
