@@ -1,0 +1,19 @@
+[
+  {"op":"outline","min":[0,0],"max":[24,16]},
+  {"op":"footprint","id":"TERM","revision":1,"description":"Routing terminal","source":"Etchline fixture",
+   "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+  {"op":"place","id":"L1","part":"TERM","library_revision":1,"at":[2,3],"rotation":0,"side":"top"},
+  {"op":"place","id":"L2","part":"TERM","library_revision":1,"at":[9,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"R1","part":"TERM","library_revision":1,"at":[15,5],"rotation":0,"side":"top"},
+  {"op":"place","id":"R2","part":"TERM","library_revision":1,"at":[21,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"C1","part":"TERM","library_revision":1,"at":[4,9],"rotation":0,"side":"top"},
+  {"op":"place","id":"C2","part":"TERM","library_revision":1,"at":[20,9],"rotation":0,"side":"top"},
+  {"op":"connect","net":"LEFT","pads":["L1.1","L2.1"]},
+  {"op":"connect","net":"RIGHT","pads":["R1.1","R2.1"]},
+  {"op":"connect","net":"CROSS","pads":["C1.1","C2.1"]},
+  {"op":"track","id":"manual-left","net":"LEFT","side":"top","from":[2,3],"to":[4,3],"width":0.25},
+  {"op":"lock_copper","objects":["track/manual-left"]},
+  {"op":"keepout","id":"left-block","min":[5,2],"max":[6,4]},
+  {"op":"keepout","id":"right-block","min":[17,4],"max":[18,7]},
+  {"op":"keepout","id":"wall","min":[11,0],"max":[13,16]}
+]

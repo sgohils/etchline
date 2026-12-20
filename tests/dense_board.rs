@@ -431,3 +431,39 @@ fn candidate_score(metrics: &Value) -> (usize, u64, usize, u64) {
         metrics["via_count"].as_u64().unwrap(),
     )
 }
+
+#[test]
+fn portable_congested_replay_preserves_locked_copper_and_open_links() {
+    use etchline::model::{Edit, edit};
+    use etchline::{parts, router};
+
+    let edits: Vec<Edit> =
+        serde_json::from_str(include_str!("../fixtures/congested-routing.json")).unwrap();
+    let mut start = Board::default();
+    for change in edits {
+        edit(&mut start, change, parts::get).unwrap();
+    }
+    let physical_before = physical(&start);
+    assert!(physical_before.is_empty(), "{physical_before:?}");
+
+    let mut replays = Vec::new();
+    for _ in 0..2 {
+        let mut board = start.clone();
+        let unresolved = router::route(&mut board, "route --no-retry").unwrap();
+        assert_eq!(unresolved.len(), 1, "{unresolved:?}");
+        assert_eq!(unresolved[0].net, "CROSS");
+        assert_eq!(unresolved[0].connections[0].groups, [["C1.1"], ["C2.1"]]);
+        assert_eq!(board.tracks["manual-left"], start.tracks["manual-left"]);
+        assert_eq!(board.locked_copper, start.locked_copper);
+        assert_eq!(physical(&board), physical_before);
+        assert!(board.tracks.values().any(|track| track.net == "RIGHT"));
+        assert!(
+            board
+                .tracks
+                .iter()
+                .any(|(id, track)| id != "manual-left" && track.net == "LEFT")
+        );
+        replays.push(board);
+    }
+    assert_eq!(replays[0], replays[1]);
+}
