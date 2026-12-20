@@ -331,10 +331,13 @@ function copper() {
   render();
 }
 
+let focusHierarchy = false;
+
 function itemFor(path, entry, current = false) {
   const item = document.createElement("li");
   const link = document.createElement("a");
   link.href = "/?sheet=" + path;
+  link.dataset.sheetAddress = path;
   link.textContent = path === "root" ? entry.title : path.split("/").at(-1) + " · " + entry.title;
   if (current) link.setAttribute("aria-current", "page");
   link.addEventListener("click", event => {
@@ -345,6 +348,31 @@ function itemFor(path, entry, current = false) {
   item.append(link);
   return item;
 }
+
+function hierarchyKeyTarget(targets, path, key) {
+  const target = targets[path];
+  if (!target) return null;
+  if (key === "Home") return "root";
+  if (key === "ArrowLeft") return target.parent;
+  if (key === "ArrowRight") return target.children[0] ?? null;
+  if (key === "ArrowDown" || key === "ArrowUp") {
+    if (!target.parent) return key === "ArrowDown" ? target.children[0] ?? null : null;
+    const siblings = targets[target.parent].children;
+    const index = siblings.indexOf(path) + (key === "ArrowDown" ? 1 : -1);
+    return siblings[index] ?? null;
+  }
+  return null;
+}
+
+hierarchy.addEventListener("keydown", event => {
+  if (cachedHierarchy?.revision !== head) return;
+  const path = event.target.closest("a")?.dataset.sheetAddress || sheet.value;
+  const target = hierarchyKeyTarget(cachedHierarchy.targets, path, event.key);
+  if (!target) return;
+  event.preventDefault();
+  focusHierarchy = true;
+  selectSheet(target);
+});
 
 async function showHierarchy(path, revision) {
   try {
@@ -371,6 +399,10 @@ async function showHierarchy(path, revision) {
     for (let cursor = address; cursor; cursor = targets[cursor].parent) ancestry.unshift(cursor);
     for (const ancestor of ancestry) crumbs.append(itemFor(ancestor, targets[ancestor], ancestor === path));
     for (const child of current.children) children.append(itemFor(child, targets[child]));
+    if (focusHierarchy) {
+      focusHierarchy = false;
+      crumbs.querySelector('[aria-current="page"]')?.focus();
+    }
   } catch {
     hierarchy.hidden = true;
   }

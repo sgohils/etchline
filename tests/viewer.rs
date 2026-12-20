@@ -625,3 +625,53 @@ fn viewer_groups_repeated_instance_changes_under_their_definition() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+#[ignore = "requires Node.js to execute the shipped hierarchy keyboard handler"]
+fn keyboard_only_hierarchy_traversal_visits_each_child_and_returns_to_root() {
+    let page = include_str!("../src/viewer/page.html");
+    let start = page.find("function hierarchyKeyTarget").unwrap();
+    let end = page[start..].find("hierarchy.addEventListener").unwrap() + start;
+    let mut node = Command::new("node")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut script = String::from(&page[start..end]);
+    script.push_str(
+        r#"
+const assert = require("node:assert/strict");
+const targets = {
+  root: {parent:null, children:["root/U1","root/U10"]},
+  "root/U1": {parent:"root", children:["root/U1/leaf"]},
+  "root/U1/leaf": {parent:"root/U1", children:[]},
+  "root/U10": {parent:"root", children:["root/U10/leaf"]},
+  "root/U10/leaf": {parent:"root/U10", children:[]}
+};
+let path = "root";
+for (const [key, expected] of [
+  ["ArrowRight","root/U1"],["ArrowRight","root/U1/leaf"],["ArrowLeft","root/U1"],
+  ["ArrowDown","root/U10"],["ArrowRight","root/U10/leaf"],["ArrowLeft","root/U10"],
+  ["ArrowLeft","root"]
+]) {
+  path = hierarchyKeyTarget(targets,path,key);
+  assert.equal(path,expected);
+}
+assert.equal(hierarchyKeyTarget(targets,"root/U1/leaf","Home"),"root");
+assert.equal(hierarchyKeyTarget(targets,"root/U10/leaf","ArrowRight"),null);
+"#,
+    );
+    node.stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    let result = node.wait_with_output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
