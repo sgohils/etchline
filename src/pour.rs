@@ -24,6 +24,7 @@ pub enum ThermalSpokes {
     AxisAligned,
     Diagonal,
     Both,
+    PadRelative,
 }
 
 fn default_spokes() -> Option<ThermalSpokes> {
@@ -745,8 +746,12 @@ fn round_div(value: i64, divisor: i64) -> i64 {
     }
 }
 
-fn diagonal_spoke_paths(copper: Copper, relief: Rect, width: i32) -> Vec<Contour> {
-    const UNIT: i64 = 707_107;
+fn angled_spoke_paths(
+    copper: &Copper,
+    relief: Rect,
+    width: i32,
+    directions: [(i64, i64); 4],
+) -> Vec<Contour> {
     const SCALE: i64 = 1_000_000;
     let center = [
         (i64::from(copper.a[0]) + i64::from(copper.b[0])) / 2,
@@ -762,7 +767,7 @@ fn diagonal_spoke_paths(copper: Copper, relief: Rect, width: i32) -> Vec<Contour
         .max()
         .unwrap_or(0)
         + i64::from(width);
-    [(UNIT, UNIT), (-UNIT, UNIT), (-UNIT, -UNIT), (UNIT, -UNIT)]
+    directions
         .into_iter()
         .map(|(dx, dy)| {
             let half = i64::from(width) / 2;
@@ -791,23 +796,56 @@ fn diagonal_spoke_paths(copper: Copper, relief: Rect, width: i32) -> Vec<Contour
         .collect()
 }
 
+struct ThermalRelief {
+    owner: usize,
+    copper: Copper,
+    obstacle: Obstacle,
+    width: i32,
+    orientation: ThermalSpokes,
+    axis_mdeg: i32,
+}
+
 fn thermals(
     items: &[Item<'_>],
     area: Rect,
     hard: &[(Option<usize>, Obstacle)],
-    reliefs: &[(usize, Copper, Obstacle)],
-    width: i32,
-    orientation: ThermalSpokes,
+    reliefs: &[ThermalRelief],
     report: &mut Fill,
 ) -> Vec<(usize, Contour)> {
     let mut spokes = Vec::new();
-    for (index, copper, relief) in reliefs {
+    for ThermalRelief {
+        owner: index,
+        copper,
+        obstacle: relief,
+        width,
+        orientation,
+        axis_mdeg,
+    } in reliefs
+    {
         let item = &items[*index];
+        let width = *width;
         let mut count = 0;
+        const UNIT: i64 = 707_107;
         let mut candidates: Vec<_> = match orientation {
             ThermalSpokes::AxisAligned => Vec::new(),
-            ThermalSpokes::Diagonal => diagonal_spoke_paths(copper.clone(), relief.bounds, width),
-            ThermalSpokes::Both => diagonal_spoke_paths(copper.clone(), relief.bounds, width),
+            ThermalSpokes::Diagonal | ThermalSpokes::Both => angled_spoke_paths(
+                copper,
+                relief.bounds,
+                width,
+                [(UNIT, UNIT), (-UNIT, UNIT), (-UNIT, -UNIT), (UNIT, -UNIT)],
+            ),
+            ThermalSpokes::PadRelative => {
+                let angle = f64::from(*axis_mdeg).to_radians() / 1000.0;
+                let (sin, cos) = angle.sin_cos();
+                let x = (cos * 1_000_000.0).round() as i64;
+                let y = (sin * 1_000_000.0).round() as i64;
+                angled_spoke_paths(
+                    copper,
+                    relief.bounds,
+                    width,
+                    [(x, y), (-y, x), (-x, -y), (y, -x)],
+                )
+            }
         };
         if matches!(
             orientation,
@@ -833,8 +871,8 @@ fn thermals(
                 .chain(
                     reliefs
                         .iter()
-                        .filter(|(owner, _, _)| owner != index)
-                        .map(|(owner, _, relief)| (Some(*owner), relief)),
+                        .filter(|relief| relief.owner != *index)
+                        .map(|relief| (Some(relief.owner), &relief.obstacle)),
                 )
                 .filter(|(_, obstacle)| overlaps(obstacle.bounds, candidate_bounds))
                 .collect();
@@ -1060,15 +1098,31 @@ fn compute(
                 }),
         );
     }
-    let reliefs: Vec<_> = if let Some([gap, _]) = thermal {
+    let reliefs: Vec<_> = if let Some([gap, width]) = thermal {
         items
             .iter()
             .enumerate()
             .filter(|(_, item)| pad_on_net(item, config_identity))
             .filter_map(|(i, item)| {
                 let copper = item.copper_on_layer(config.layer)?.clone();
-                let relief = Obstacle::new(obstacle(copper.clone(), f64::from(gap)));
-                Some((i, copper, relief))
+                let obstacle = Obstacle::new(obstacle(copper.clone(), f64::from(gap)));
+                let axis_mdeg = copper.land.as_ref().map_or_else(
+                    || {
+                        item.id
+                            .split_once('.')
+                            .and_then(|(reference, _)| board.components.get(reference))
+                            .map_or(0, |component| component.pose_rotation_mdeg())
+                    },
+                    |land| land.rotation_mdeg,
+                );
+                Some(ThermalRelief {
+                    owner: i,
+                    copper,
+                    obstacle,
+                    width,
+                    axis_mdeg,
+                    orientation: config.thermal_spokes.unwrap_or_default(),
+                })
             })
             .collect()
     } else {
@@ -1077,22 +1131,10 @@ fn compute(
     let hard_paths = || hard.iter().map(|(_, obstacle)| &obstacle.path);
     let base = boolean(
         domains.iter().flat_map(|shape| shape.iter()),
-        hard_paths().chain(reliefs.iter().map(|(_, _, relief)| &relief.path)),
+        hard_paths().chain(reliefs.iter().map(|relief| &relief.obstacle.path)),
         OverlayRule::Difference,
     );
-    let spokes = if let Some([_, width]) = thermal {
-        thermals(
-            items,
-            area,
-            &hard,
-            &reliefs,
-            width,
-            config.thermal_spokes.unwrap_or_default(),
-            report,
-        )
-    } else {
-        Vec::new()
-    };
+    let spokes = thermals(items, area, &hard, &reliefs, report);
     let mut shapes = if thermal.is_some() {
         boolean(
             base.iter()
@@ -1182,7 +1224,7 @@ fn compute(
     }
     if let Some(layer_name) = layer_name {
         for (owner, candidate) in spokes {
-            let Some((_, _, relief)) = reliefs.iter().find(|(index, _, _)| *index == owner) else {
+            let Some(relief) = reliefs.iter().find(|relief| relief.owner == owner) else {
                 continue;
             };
             let item = &items[owner];
@@ -1196,7 +1238,8 @@ fn compute(
                 .filter(|shape| {
                     let extent = bounds(&shape[0]);
                     touches_region(shape, extent, item, config.layer)
-                        && !boolean(shape, [&relief.path], OverlayRule::Difference).is_empty()
+                        && !boolean(shape, [&relief.obstacle.path], OverlayRule::Difference)
+                            .is_empty()
                 })
                 .collect();
             if !pieces.is_empty() {

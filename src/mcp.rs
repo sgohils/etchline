@@ -155,7 +155,7 @@ fn full_tools() -> Value {
             "priority":{"type":"integer","default":0},
             "clearance":dimension,
             "minimum_width":dimension,
-            "thermal_spokes":{"enum":["axis_aligned","diagonal","both"],"default":"axis_aligned"},
+            "thermal_spokes":{"enum":["axis_aligned","diagonal","both","pad_relative"],"default":"axis_aligned"},
             "connection":{"enum":["solid","thermal"]},"thermal_gap":dimension,"spoke_width":dimension}),
         &["net", "layer", "connection"],
     );

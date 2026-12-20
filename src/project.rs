@@ -29,6 +29,7 @@ const LAYER_SCOPED_KEEPOUT_FORMAT: u32 = 13;
 const CONNECTED_POUR_AREA_FORMAT: u32 = 14;
 const POUR_OPENING_FORMAT: u32 = 15;
 const MINIMUM_THERMAL_SPOKES_FORMAT: u32 = 16;
+const PAD_RELATIVE_THERMAL_FORMAT: u32 = 17;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -62,7 +63,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 15] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 16] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -149,6 +150,15 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 15] {
             MINIMUM_THERMAL_SPOKES_FORMAT,
             "minimum_thermal_spokes",
             board.dfm_rules.minimum_thermal_spokes.is_some(),
+        ),
+        (
+            PAD_RELATIVE_THERMAL_FORMAT,
+            "pad_relative_thermal_spokes",
+            board
+                .pour
+                .iter()
+                .chain(board.pours.values())
+                .any(|pour| pour.thermal_spokes == Some(crate::pour::ThermalSpokes::PadRelative)),
         ),
     ]
 }
@@ -461,6 +471,7 @@ impl Project {
                 | CONNECTED_POUR_AREA_FORMAT
                 | POUR_OPENING_FORMAT
                 | MINIMUM_THERMAL_SPOKES_FORMAT
+                | PAD_RELATIVE_THERMAL_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -604,6 +615,20 @@ impl Project {
                 .any(|entry| entry.board.dfm_rules.minimum_thermal_spokes.is_some())
         {
             return Err("minimum thermal spokes requires Etchline project format 16".into());
+        }
+        if project.format < PAD_RELATIVE_THERMAL_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .pour
+                    .iter()
+                    .chain(entry.board.pours.values())
+                    .any(|pour| {
+                        pour.thermal_spokes == Some(crate::pour::ThermalSpokes::PadRelative)
+                    })
+            })
+        {
+            return Err("pad-relative thermal spokes require Etchline project format 17".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

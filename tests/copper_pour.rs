@@ -1997,3 +1997,55 @@ fn thermal_spoke_diagnostics_identify_the_clipping_foreign_track() {
         })
     );
 }
+
+#[test]
+fn pad_relative_spokes_follow_rotation_and_preserve_legacy_diagonals() {
+    let run = Run::new("thermal-pad-angle");
+    let engine =
+        etchline::engine::Engine::new(run.dir.join("board.etch"), Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"footprint","id":"TAB","revision":1,"description":"Thermal relief tab","source":"test",
+         "pads":{"1":{"at":[0,0],"shape":{"size":[1.5,1]}}}},
+        {"op":"place","id":"A","part":"TAB","library_revision":1,"at":[9,8],"rotation":30,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[22,14],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25,"thermal_spokes":"pad_relative"}
+    ]})).unwrap();
+    let outlines = |reply: Value| {
+        let details = report(&reply);
+        let spokes = details["fills"]["ground"]["thermal_spoke_geometry"]
+            .as_array()
+            .unwrap();
+        assert_eq!(spokes.len(), 4, "{details}");
+        serde_json::from_value::<Vec<Vec<Vec<Point>>>>(json!(
+            spokes
+                .iter()
+                .map(|spoke| &spoke["contours_um"][0])
+                .collect::<Vec<_>>()
+        ))
+        .unwrap()
+    };
+    let relative = outlines(engine.call("inspect", json!({"view":"pour"})).unwrap());
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[22,14],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25,"thermal_spokes":"diagonal"}
+    ]})).unwrap();
+    let diagonal = outlines(engine.call("inspect", json!({"view":"pour"})).unwrap());
+    let follows = |spokes: Vec<Vec<Vec<Point>>>, angle| {
+        let (sin, cos) = f64::to_radians(angle).sin_cos();
+        spokes.iter().flatten().any(|contour| {
+            contour
+                .iter()
+                .zip(contour.iter().cycle().skip(1))
+                .take(contour.len())
+                .any(|(a, b)| {
+                    let dx = f64::from(b[0] - a[0]);
+                    let dy = f64::from(b[1] - a[1]);
+                    dx.hypot(dy) > 500.0 && (dx * sin - dy * cos).abs() < 2.0
+                })
+        })
+    };
+    assert!(follows(relative, 30.0));
+    assert!(follows(diagonal, 45.0));
+}
