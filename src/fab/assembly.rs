@@ -9,6 +9,10 @@ use std::collections::BTreeMap;
 pub struct Variant(BTreeMap<String, bool>);
 
 impl Variant {
+    pub(crate) fn retain_components(&mut self, mut retain: impl FnMut(&str) -> bool) {
+        self.0.retain(|reference, _| retain(reference));
+    }
+
     pub(crate) fn put(
         board: &mut Board,
         name: String,

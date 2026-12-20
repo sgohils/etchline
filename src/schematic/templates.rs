@@ -1362,3 +1362,118 @@ impl DetachSheetTemplate {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteSheetTemplateInstance {
+    path: QualifiedSheetPath,
+}
+
+impl DeleteSheetTemplateInstance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        if !board.schematic.template_instances.contains_key(&self.path) {
+            let path = String::from(self.path);
+            return Err(format!("unknown template instance {path}").into());
+        }
+        let prefix = format!("{}/", String::from(self.path.clone()));
+        let references = board
+            .schematic
+            .template_references
+            .iter()
+            .filter(|(key, _)| key.starts_with(&prefix))
+            .map(|(_, reference)| reference.clone())
+            .collect::<BTreeSet<_>>();
+        if let Some(reference) = references.intersection(&board.locked_components).next() {
+            return Err(
+                format!("unlock component {reference} before deleting its sheet instance").into(),
+            );
+        }
+        let belongs = |endpoint: &str| {
+            endpoint
+                .split_once('.')
+                .is_some_and(|(reference, _)| references.contains(reference))
+        };
+        let affected = board
+            .nets
+            .iter()
+            .filter(|(_, pads)| pads.iter().any(|pad| belongs(pad)))
+            .map(|(net, _)| net.clone())
+            .collect::<BTreeSet<_>>();
+        for object in &board.locked_copper {
+            let net = object.split_once('/').and_then(|(kind, id)| match kind {
+                "track" => board.tracks.get(id).map(|track| track.net.as_str()),
+                "via" => board.vias.get(id).map(|via| via.net.as_str()),
+                _ => None,
+            });
+            if let Some(net) = net
+                && affected
+                    .iter()
+                    .any(|affected| board.same_electrical_net(net, affected))
+            {
+                return Err(format!(
+                    "locked copper {object} on {net} prevents deletion of {prefix}"
+                )
+                .into());
+            }
+        }
+        let generated = |id: &str, kind: &str| {
+            id.split_once('.').is_some_and(|(reference, suffix)| {
+                references.contains(reference)
+                    && suffix
+                        .strip_prefix(kind)
+                        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            })
+        };
+        board
+            .components
+            .retain(|reference, _| !references.contains(reference));
+        board
+            .unplaced
+            .retain(|reference, _| !references.contains(reference));
+        board.holes.retain(|id, _| !generated(id, "hole."));
+        board.silk.retain(|id, _| !generated(id, "silk."));
+        board.silk_text.retain(|id, text| {
+            !generated(id, "text.")
+                && text
+                    .reference
+                    .as_ref()
+                    .is_none_or(|reference| !references.contains(reference))
+        });
+        for variant in board.assembly_variants.values_mut() {
+            variant.retain_components(|reference| !references.contains(reference));
+        }
+        for net in affected {
+            board
+                .nets
+                .get_mut(&net)
+                .expect("known net")
+                .retain(|pad| !belongs(pad));
+            board.mark_route_stale(&net);
+        }
+        let schematic = &mut board.schematic;
+        schematic.template_instances.remove(&self.path);
+        schematic
+            .template_references
+            .retain(|key, _| !key.starts_with(&prefix));
+        schematic
+            .layout
+            .retain(|reference, _| !references.contains(reference));
+        schematic
+            .custom
+            .retain(|reference, _| !references.contains(reference));
+        schematic
+            .symbol_sheets
+            .retain(|reference, _| !references.contains(reference));
+        schematic.labels.retain(|pin, _| !belongs(pin));
+        schematic.no_connects.retain(|pin| !belongs(pin));
+        if let Some(state) = &mut schematic.template_projection {
+            state
+                .references
+                .retain(|reference| !references.contains(reference));
+            for net in state.nets.values_mut() {
+                net.pads.retain(|pad| !belongs(pad));
+            }
+        }
+        Ok(())
+    }
+}

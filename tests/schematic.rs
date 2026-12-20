@@ -2455,3 +2455,50 @@ fn detached_template_sheet_keeps_board_references_and_routed_connectivity() {
         .unwrap();
     assert_eq!(ratsnest["connections"], 0);
 }
+
+#[test]
+fn projected_instance_deletion_refuses_a_locked_route_without_writing() {
+    let run = Run::new("locked-instance-deletion", false);
+    let project = run.root.join("locked.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"}
+        ]),
+    );
+    engine
+        .call("apply", json!({"revision":2,"route":"route sheet-net-1"}))
+        .unwrap();
+    let track = etchline::project::with_project(&project, false, |project| {
+        Ok(format!(
+            "track/{}",
+            project.board(3)?.tracks.keys().next().unwrap()
+        ))
+    })
+    .unwrap();
+    apply(&engine, 3, json!([{"op":"lock_copper","objects":[track]}]));
+    let before = fs::read(&project).unwrap();
+    let delete = json!({"op":"delete_sheet_template_instance","path":"root/U"});
+    let error = engine
+        .call("apply", json!({"revision":4,"edits":[delete]}))
+        .unwrap_err();
+    assert!(error.to_string().contains(&track), "{error}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+    apply(
+        &engine,
+        4,
+        json!([{"op":"unlock_copper","objects":[track]},delete]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(5)?;
+        assert!(board.components.is_empty());
+        assert!(board.stale_routes.contains("sheet-net-1"));
+        assert_eq!(board.tracks, project.board(4)?.tracks);
+        Ok(())
+    })
+    .unwrap();
+}
