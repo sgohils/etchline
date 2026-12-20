@@ -1688,6 +1688,104 @@ mod tests {
     }
 
     #[test]
+    fn indexed_and_exhaustive_routing_agree_on_seeded_probes() {
+        use serde_json::json;
+
+        let commands:Vec<crate::model::Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[16,12]},
+            {"op":"set_copper_layers","inner":["signal"]},
+            {"op":"place","id":"J","part":"POWER-2","library_revision":1,"at":[3,4],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["J.POS"]},
+            {"op":"arc_track","id":"curve","net":"N","side":"top","from":[6,3],"mid":[10,7],"to":[14,3],"width":0.25},
+            {"op":"via","id":"blind","net":"N","at":[12,8],"diameter":0.6,"drill":0.3,
+             "span":{"from":"signal","to":"bottom"}},
+            {"op":"keepout","id":"concave","layers":["top"],"polygon":[[2,7],[6,7],[6,9],[4,9],[4,11],[2,11]]}
+        ])).unwrap();
+        let mut board = Board::default();
+        for command in commands {
+            crate::model::edit(&mut board, command, crate::parts::get).unwrap();
+        }
+        let transitions = ViaTransitions {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        let budget = Budget::new(100, usize::MAX, false);
+        let space = Space {
+            outline: board.outline.unwrap(),
+            profile: None,
+            keepouts: KeepoutIndex::new(&board.keepouts),
+            holes: &board.holes,
+            locked_copper: &board.locked_copper,
+            items: items(&board)
+                .into_iter()
+                .map(|item| (item, 250.0))
+                .collect(),
+            net_identity: "OTHER".into(),
+            trace_width: 200,
+            rule_clearance: 250,
+            inner_count: 1,
+            inner_layers: &board.inner_copper_layers,
+            via: [600, 300],
+            transitions: &transitions,
+            budget: &budget,
+            dense: false,
+        };
+        space.index_items();
+        let mut hits = [0usize; 2];
+        for seed in [1u32, 42, 15485863] {
+            let mut state = seed;
+            let mut next = |limit| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                (state >> 8) as i32 % limit
+            };
+            for _ in 0..128 {
+                let a = [next(18000) - 1000, next(14000) - 1000];
+                let (layers, drill) = match next(4) {
+                    0 => (LayerSet::Single(CopperLayer::Top), None),
+                    1 => (LayerSet::Single(CopperLayer::Inner(0)), None),
+                    2 => (LayerSet::Single(CopperLayer::Bottom), None),
+                    _ => (LayerSet::All, Some(300)),
+                };
+                let b = if drill.is_some() {
+                    a
+                } else {
+                    [a[0] + next(2000) - 1000, a[1] + next(2000) - 1000]
+                };
+                let probe = Copper {
+                    land: None,
+                    a,
+                    b,
+                    radius: f64::from(100 + next(300)),
+                    layers,
+                };
+                let class = if drill.is_some() {
+                    KeepoutClass::Via
+                } else {
+                    KeepoutClass::Track
+                };
+                let expected = within_profile(&probe, space.outline, None)
+                    && !board.keepouts.values().any(|keepout| {
+                        intersects_keepout_on_layers(
+                            &probe,
+                            keepout,
+                            class,
+                            &board.inner_copper_layers,
+                        )
+                    })
+                    && !(0..space.items.len())
+                        .any(|index| space.item_rejection(&probe, drill, index).is_some());
+                assert_eq!(
+                    space.allowed(probe, drill),
+                    expected,
+                    "seed={seed} {a:?} {b:?} {layers:?}"
+                );
+                hits[usize::from(expected)] += 1;
+            }
+        }
+        assert!(hits.into_iter().all(|count| count >= 20), "{hits:?}");
+    }
+
+    #[test]
     fn drill_spacing_respects_the_intersection_of_spans() {
         use CopperLayer::{Bottom, Inner, Top};
         let transitions = ViaTransitions {
