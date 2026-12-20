@@ -121,15 +121,27 @@ fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     }
 }
 
-fn grouped_pad_stack(
+fn pad_stack(
     stack: &Expr,
     center: crate::model::Point,
     rotation: i32,
     inner: &[String],
 ) -> Result<BTreeMap<String, crate::pad_geometry::LayerLandOverride>> {
     use crate::pad_geometry::{LayerLand, LayerLandOverride};
-    if atom(field(stack, "mode")?, 1)? != "front_inner_back" {
-        return Err("unsupported KiCad padstack mode; expected front_inner_back".into());
+    let mode = field(stack, "mode")?;
+    if mode.len() != 2
+        || stack
+            .list()?
+            .iter()
+            .filter(|entry| entry.tag() == Some("mode"))
+            .count()
+            != 1
+    {
+        return Err("expected one KiCad padstack mode".into());
+    }
+    let mode = atom(mode, 1)?;
+    if !matches!(mode, "front_inner_back" | "custom") {
+        return Err(format!("unsupported KiCad padstack mode {mode}").into());
     }
     let mut overrides = BTreeMap::new();
     for entry in &stack.list()?[1..] {
@@ -140,9 +152,22 @@ fn grouped_pad_stack(
         }
         let values = entry.list()?;
         let name = atom(values, 1)?;
-        let targets: &[String] = match name {
-            "Inner" => inner,
-            "B.Cu" => &[String::from("bottom")],
+        let targets: Vec<&str> = match (mode, name) {
+            ("front_inner_back", "Inner") => inner.iter().map(String::as_str).collect(),
+            (_, "B.Cu") => vec!["bottom"],
+            ("custom", name) => {
+                let mapped = name
+                    .strip_prefix("In")
+                    .and_then(|value| value.strip_suffix(".Cu"))
+                    .and_then(|value| value.parse::<usize>().ok())
+                    .filter(|index| format!("In{index}.Cu") == name)
+                    .and_then(|index| index.checked_sub(1))
+                    .and_then(|index| inner.get(index))
+                    .ok_or_else(|| {
+                        format!("unconfigured or unsupported custom padstack layer {name}")
+                    })?;
+                vec![mapped.as_str()]
+            }
             _ => return Err(format!("unsupported grouped padstack layer {name}").into()),
         };
         if values[2..]
@@ -182,7 +207,7 @@ fn grouped_pad_stack(
         for layer in targets {
             if overrides
                 .insert(
-                    layer.clone(),
+                    layer.to_owned(),
                     LayerLandOverride::Replace {
                         geometry: geometry.clone(),
                     },
@@ -432,7 +457,7 @@ fn pad(
         if kind != "thru_hole" {
             return Err("KiCad padstack requires a plated through-hole pad".into());
         }
-        grouped_pad_stack(stack, center, rotation, inner)?
+        pad_stack(stack, center, rotation, inner)?
     } else {
         BTreeMap::new()
     };

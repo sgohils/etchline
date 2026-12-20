@@ -2946,3 +2946,70 @@ fn kicad_grouped_pad_stack_expands_named_inner_lands_on_six_layers() {
     );
     assert_eq!(saved["format"], 9);
 }
+
+#[test]
+fn kicad_custom_pad_stack_maps_explicit_inner_layers_and_rejects_unknown_layer() {
+    let dir = Workspace::new();
+    let original = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let board = original
+        .replace(
+            r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+            r#"(0 "F.Cu" signal) (1 "In1.Cu" signal "near") (2 "In2.Cu" signal "far") (31 "B.Cu" signal)"#,
+        )
+        .replace(
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+              (padstack (mode custom)
+                (layer "In1.Cu" (shape circle) (size 2.1 2.1))
+                (layer "In2.Cu" (shape rect) (size 2.3 2.5))
+                (layer "B.Cu" (shape circle) (size 2.7 2.7))))"#,
+        );
+    let input = dir.asset("custom-stack.kicad_pcb", &board);
+    let engine = Engine::new(dir.project(), None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert!(!dir.project().exists());
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.project()).unwrap()).unwrap();
+    let pad = &saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"];
+    let stack = &pad["layer_overrides"];
+    assert_eq!(stack["near"]["geometry"]["diameter"], 2100);
+    assert_eq!(stack["far"]["geometry"]["diameter"], 2300);
+    assert_eq!(
+        stack["far"]["geometry"]["shape"]["size"],
+        json!([2300, 2500])
+    );
+    assert_eq!(stack["bottom"]["geometry"]["diameter"], 2700);
+
+    let unknown = board.replace(
+        r#"(layer "In2.Cu" (shape rect) (size 2.3 2.5))"#,
+        r#"(layer "In3.Cu" (shape rect) (size 2.3 2.5))"#,
+    );
+    let bad_input = dir.asset("unknown-stack.kicad_pcb", &unknown);
+    let before = fs::read(dir.project()).unwrap();
+    let rejected_engine = Engine::new(dir.project(), None);
+    let rejected = report::read(
+        rejected_engine
+            .call("import", asset(1, "kicad_pcb", &bad_input, true))
+            .unwrap(),
+    );
+    assert_eq!(rejected["ready"], false, "{rejected}");
+    assert!(
+        rejected["preview"]["unsupported_geometry"]
+            .to_string()
+            .contains("In3.Cu"),
+        "{rejected}"
+    );
+    assert!(
+        rejected_engine
+            .call("import", asset(1, "kicad_pcb", &bad_input, false))
+            .is_err()
+    );
+    assert_eq!(fs::read(dir.project()).unwrap(), before);
+}
