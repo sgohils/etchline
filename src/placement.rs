@@ -91,6 +91,11 @@ fn local_geometry(
     let mut pads = BTreeMap::new();
     for (pin, pad) in &component.pads {
         let mut pad = pad.clone();
+        pad.layer_overrides = crate::pad_geometry::local_layer_overrides(
+            &pad.layer_overrides,
+            transform,
+            component.side,
+        )?;
         pad.a = transform.local_point(pad.a)?;
         pad.b = transform.local_point(pad.b)?;
         pad.drill_offset = pad
@@ -304,6 +309,17 @@ pub(crate) fn candidate(
                 shape.mirror_x();
             }
         }
+        pad.layer_overrides = crate::pad_geometry::place_layer_overrides(
+            &source.layer_overrides,
+            at,
+            rotation_mdeg,
+            side,
+        )?;
+        crate::pad_geometry::validate_saved_overrides(
+            board,
+            &pad,
+            &format!("{}.{pin}", movement.id),
+        )?;
         new_pads.insert(pin.clone(), pad);
     }
     let component = after

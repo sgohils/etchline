@@ -1009,3 +1009,237 @@ mod normalize_layer_override_tests {
         );
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPadStackInput {
+    pad: String,
+    overrides: Vec<PadLayerOverrideInput>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PadLayerOverrideInput {
+    pub layer: String,
+    pub land: PadLayerLandInput,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum PadLayerLandInput {
+    Replace { geometry: LayerLandInput },
+    Suppress,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LayerLandInput {
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    pub diameter: f64,
+    #[serde(default)]
+    pub shape: Option<crate::land::LandInput>,
+}
+
+impl LayerLandInput {
+    fn resolve(self) -> crate::model::Result<LayerLand> {
+        let a = crate::model::point(self.a)?;
+        let b = crate::model::point(self.b)?;
+        let diameter = crate::model::size(self.diameter)?;
+        let shape = self
+            .shape
+            .map(crate::land::LandInput::resolve)
+            .transpose()?;
+        if let Some(shape) = &shape {
+            if a != b {
+                return Err("shaped pad layer land must use one center for a and b".into());
+            }
+            if shape.width() != diameter {
+                return Err("pad layer land diameter must match shape width".into());
+            }
+        }
+        Ok(LayerLand {
+            a,
+            b,
+            diameter,
+            shape,
+        })
+    }
+}
+
+impl SetPadStackInput {
+    pub(crate) fn resolve(self) -> crate::model::Result<(String, Vec<PadLayerOverride>)> {
+        let mut overrides = Vec::with_capacity(self.overrides.len());
+        for entry in self.overrides {
+            let land = match entry.land {
+                PadLayerLandInput::Replace { geometry } => LayerLandOverride::Replace {
+                    geometry: geometry.resolve()?,
+                },
+                PadLayerLandInput::Suppress => LayerLandOverride::Suppress,
+            };
+            overrides.push(PadLayerOverride {
+                layer: entry.layer,
+                land,
+            });
+        }
+        Ok((self.pad, overrides))
+    }
+}
+
+#[cfg(test)]
+mod set_pad_stack_input_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_millimeter_geometry_and_preserves_suppression_mode() {
+        let input: SetPadStackInput = serde_json::from_value(serde_json::json!({
+            "pad":"J1.1",
+            "overrides":[
+                {"layer":"plane","land":{"mode":"replace","geometry":{
+                    "a":[5.0,6.0],"b":[5.0,6.0],"diameter":1.0,
+                    "shape":{"polygon":[[-1.0,-0.5],[1.0,-0.5],[0.5,0.5],[-1.0,0.5]]}
+                }}},
+                {"layer":"signal","land":{"mode":"suppress"}}
+            ]
+        }))
+        .unwrap();
+        let (pad, entries) = input.resolve().unwrap();
+        assert_eq!(pad, "J1.1");
+        let resolved = PadLayerOverride::validate_all(
+            &entries,
+            &crate::model::Board {
+                inner_copper_layers: vec!["plane".into(), "signal".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            matches!(&resolved["plane"], LayerLandOverride::Replace { geometry } if geometry.a == [5000, 6000] && geometry.diameter == 1000)
+        );
+        assert!(matches!(resolved["signal"], LayerLandOverride::Suppress));
+    }
+
+    #[test]
+    fn rejects_shape_center_and_diameter_mismatch() {
+        let input: SetPadStackInput = serde_json::from_value(serde_json::json!({
+            "pad":"J1.1","overrides":[{"layer":"plane","land":{"mode":"replace","geometry":{
+                "a":[1.0,1.0],"b":[1.1,1.0],"diameter":2.0,
+                "shape":{"size":[2.0,1.0]}
+            }}}]
+        }))
+        .unwrap();
+        assert!(
+            input
+                .resolve()
+                .unwrap_err()
+                .to_string()
+                .contains("one center")
+        );
+    }
+}
+
+fn stack_layer_name(name: &str, side: Side) -> String {
+    match (side, name) {
+        (Side::Bottom, "top") => "bottom".into(),
+        (Side::Bottom, "bottom") => "top".into(),
+        _ => name.into(),
+    }
+}
+
+pub(crate) fn place_layer_overrides(
+    map: &BTreeMap<String, LayerLandOverride>,
+    at: Point,
+    rotation_mdeg: i32,
+    side: Side,
+) -> Result<BTreeMap<String, LayerLandOverride>> {
+    map.iter()
+        .map(|(name, entry)| {
+            let placed = match entry {
+                LayerLandOverride::Replace { geometry } => LayerLandOverride::Replace {
+                    geometry: geometry.clone().placed(at, rotation_mdeg, side)?,
+                },
+                LayerLandOverride::Suppress => LayerLandOverride::Suppress,
+            };
+            Ok((stack_layer_name(name, side), placed))
+        })
+        .collect()
+}
+
+pub(crate) fn local_layer_overrides(
+    map: &BTreeMap<String, LayerLandOverride>,
+    transform: crate::model::ComponentTransform,
+    side: Side,
+) -> Result<BTreeMap<String, LayerLandOverride>> {
+    map.iter()
+        .map(|(name, entry)| {
+            let local = match entry {
+                LayerLandOverride::Suppress => LayerLandOverride::Suppress,
+                LayerLandOverride::Replace { geometry } => {
+                    let mut local = geometry.clone();
+                    local.a = transform.local_point(local.a)?;
+                    local.b = transform.local_point(local.b)?;
+                    if let Some(shape) = &mut local.shape {
+                        let mut angle = shape.rotation_mdeg;
+                        if side == Side::Bottom {
+                            shape.mirror_x();
+                            angle = (angle + 180_000).rem_euclid(360_000);
+                        }
+                        shape.rotation_mdeg = transform.local_angle(angle);
+                    }
+                    LayerLandOverride::Replace { geometry: local }
+                }
+            };
+            Ok((stack_layer_name(name, side), local))
+        })
+        .collect()
+}
+
+pub(crate) fn set_pad_stack(
+    board: &mut crate::model::Board,
+    input: SetPadStackInput,
+) -> Result<()> {
+    let (id, entries) = input.resolve()?;
+    let (reference, pin) = id.split_once('.').ok_or("use COMPONENT.PAD")?;
+    let component = board
+        .components
+        .get(reference)
+        .ok_or_else(|| format!("unknown component {reference}"))?;
+    let mut proposed = board.pad(&id)?.clone();
+    let mut overrides = PadLayerOverride::validate_all(&entries, board)?;
+    normalize_pad_layer_overrides(board, &proposed, &mut overrides);
+    if overrides == proposed.layer_overrides {
+        return Ok(());
+    }
+    proposed.layer_overrides = overrides;
+    validate_saved_overrides(board, &proposed, &id)?;
+    let local_map = if component.local_geometry.is_some() {
+        Some(local_layer_overrides(
+            &proposed.layer_overrides,
+            crate::model::ComponentTransform::from_component(component),
+            component.side,
+        )?)
+    } else {
+        None
+    };
+    let net = board
+        .nets
+        .iter()
+        .find(|(_, pads)| pads.contains(&id))
+        .map(|(net, _)| net.clone());
+    let component = board
+        .components
+        .get_mut(reference)
+        .expect("known component");
+    component.pads.insert(pin.into(), proposed);
+    if let (Some(local), Some(map)) = (&mut component.local_geometry, local_map) {
+        local
+            .pads
+            .get_mut(pin)
+            .expect("known local pad")
+            .layer_overrides = map;
+    }
+    if let Some(net) = net {
+        board.mark_route_stale(&net);
+    }
+    Ok(())
+}

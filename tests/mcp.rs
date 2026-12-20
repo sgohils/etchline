@@ -539,6 +539,65 @@ mod mcp;
 mod report;
 
 #[test]
+fn pad_stack_apply_matches_cli_preview_and_rejects_dangling_layers() {
+    let dir = temporary("pad-stack");
+    let project = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &dir.join("artifacts"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[25,20]},
+            {"op":"set_copper_layers","inner":["plane","signal"]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+             "at":[10,10],"rotation":0,"side":"top"}
+        ]}),
+    );
+    let stack = json!([{"op":"set_pad_stack","pad":"J1.POS","overrides":[
+        {"layer":"plane","land":{"mode":"replace","geometry":{"a":[10,10],"b":[10,10],"diameter":2.6}}},
+        {"layer":"signal","land":{"mode":"suppress"}}
+    ]}]);
+    std::fs::write(dir.join("stack.json"), serde_json::to_vec(&stack).unwrap()).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let (preview, _) = session.tool("apply", json!({"revision":1,"edits":stack,"dry_run":true}));
+    let cli = Command::new(BIN)
+        .current_dir(&dir)
+        .args(["apply", "board.etch", "1", "stack.json", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&cli.stdout).unwrap(),
+        preview
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    let (applied, _) = session.tool("apply", json!({"revision":1,"edits":stack}));
+    assert_eq!(applied["revision"], 2);
+    let saved = std::fs::read(&project).unwrap();
+    let encoded: Value = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(encoded["format"], 9);
+    assert_eq!(
+        encoded["revisions"][2]["board"]["components"]["J1"]["pads"]["POS"]["layer_overrides"]["signal"]
+            ["mode"],
+        "suppress"
+    );
+    let (error, _) = session.request("tools/call", json!({
+        "name":"apply","arguments":{"revision":2,"edits":[{"op":"set_copper_layers","inner":["plane"]}]}
+    }));
+    assert!(
+        error
+            .to_string()
+            .contains("cannot remove copper layer signal")
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), saved);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn tx_format_report_matches_cli_for_persistent_history() {
     let dir = temporary("format-report");
     let project = dir.join("board.etch");

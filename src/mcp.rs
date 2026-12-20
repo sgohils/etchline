@@ -177,6 +177,17 @@ fn full_tools() -> Value {
         "stripline_relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
+    let layer_land = object(
+        json!({"a":point,"b":point,"diameter":dimension,"shape":land}),
+        &["a", "b", "diameter"],
+    );
+    let layer_override = object(
+        json!({"layer":name,"land":{"oneOf":[
+            object(json!({"mode":{"const":"suppress"}}), &["mode"]),
+            object(json!({"mode":{"const":"replace"},"geometry":layer_land}), &["mode","geometry"])
+        ]}}),
+        &["layer", "land"],
+    );
     let edits = json!({"type":"array","items":{"oneOf":[
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
@@ -199,6 +210,10 @@ fn full_tools() -> Value {
         edit("via_tenting",json!({"id":name,
             "tenting":object(json!({"top":boolean,"bottom":boolean}), &[])}),
             &["id","tenting"]),
+        edit("set_pad_stack", json!({
+            "pad":{"type":"string","description":"COMPONENT.PAD"},
+            "overrides":{"type":"array","items":layer_override}
+        }), &["pad","overrides"]),
         edit("pad_apertures",json!({"pad":{"type":"string","description":"COMPONENT.PAD"},"settings":settings}), &["pad","settings"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),
         edit("assembly_metadata",json!({"id":name,"metadata":assembly_metadata,

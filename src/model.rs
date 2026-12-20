@@ -1102,6 +1102,7 @@ pub enum Edit {
         id: String,
         tenting: crate::apertures::ViaTentingOverride,
     },
+    SetPadStack(crate::pad_geometry::SetPadStackInput),
     PadApertures {
         pad: String,
         settings: crate::apertures::Input,
@@ -1645,6 +1646,13 @@ pub(crate) fn edit_with_report(
         }
         Edit::SetCopperLayers { inner } => {
             Board::validate_copper_layers(&inner)?;
+            crate::pad_geometry::validate_inner_layer_replacement(
+                &inner,
+                board
+                    .components
+                    .values()
+                    .flat_map(|component| component.pads.values().map(|pad| &pad.layer_overrides)),
+            )?;
             board.check_track_layers(&inner)?;
             board.check_via_spans(&inner)?;
             board.check_routing_via_spans(&inner)?;
@@ -1949,6 +1957,7 @@ pub(crate) fn edit_with_report(
             tenting.validate(via, &id)?;
             via.tenting = tenting;
         }
+        Edit::SetPadStack(input) => crate::pad_geometry::set_pad_stack(board, input)?,
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
         Edit::AssemblyVariant { name, populate } => {
             crate::fab::assembly::Variant::put(board, name, populate)?;
