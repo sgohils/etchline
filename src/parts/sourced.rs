@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -35,6 +35,22 @@ const T491B: Spec = Spec {
         ([-1900, -1500], [-1500, -1500]),
         ([-1700, -1700], [-1700, -1300]),
     ],
+};
+
+const MBR0520: Spec = Spec {
+    id: "MBR0520LT1G",
+    package: "SOD-123",
+    description: "onsemi Schottky rectifier, SOD-123",
+    source: "onsemi MBR0520LT1/D Rev 7, pin 1 cathode https://www.onsemi.com/download/data-sheet/pdf/mbr0520lt1-d.pdf#page=4",
+    land_reference: "Etchline nominal lands for onsemi case 425 issue H",
+    body: [2690, 1600, 1170],
+    courtyard: [4600, 2100],
+    terminals: &[
+        ("K", Kind::Passive, [-1650, 0], [1200, 900]),
+        ("A", Kind::Passive, [1650, 0], [1200, 900]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1220, -700], [-1220, 700])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {

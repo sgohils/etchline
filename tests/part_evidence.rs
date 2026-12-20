@@ -182,3 +182,14 @@ fn tantalum_anode_mark_follows_pad_one_on_both_faces() {
     let found = parts::find(&board, "T491B106M025AT");
     assert_eq!(found[0]["pins"], json!(["1:+", "2:−"]));
 }
+
+#[test]
+fn sod123_cathode_pad_agrees_with_package_band() {
+    use serde_json::json;
+    let part = parts::get("MBR0520LT1G", 1).unwrap();
+    let mark = &part.geometry.silk[0];
+    assert!(part.pads["1"].a[0] < mark.a[0] && mark.a[0] < 0);
+    assert!(part.pads["2"].a[0] > 0);
+    let result = parts::find(&Board::default(), "MBR0520LT1G");
+    assert_eq!(result[0]["pins"], json!(["1:K", "2:A"]));
+}
