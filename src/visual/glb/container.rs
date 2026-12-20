@@ -97,6 +97,10 @@ impl Scene {
         )
     }
 
+    pub(super) fn blend_material(&mut self, material: usize) {
+        self.materials[material]["alphaMode"] = json!("BLEND");
+    }
+
     pub fn transmissive(&mut self, material: usize, transmission: f32) {
         if !self.extensions.contains(&"KHR_materials_transmission") {
             self.extensions.push("KHR_materials_transmission");

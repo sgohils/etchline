@@ -4792,3 +4792,23 @@ fn mechanical_review_names_the_neighbor_blocking_connector_mating() {
     assert_eq!(blocks[0]["id"], "mating_clearance/PLUG/R1");
     assert_eq!(blocks[0]["components"], json!(["J1", "R1"]));
 }
+
+#[test]
+fn mechanical_glb_names_highlight_nodes_after_the_reported_issue_ids() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"set_height_region","id":"LID","side":"top","min":[0,0],"max":[10,10],"max_height_mm":0.5}
+    ]})).unwrap();
+    let result = engine
+        .call("export", json!({"format":"mechanical_glb"}))
+        .unwrap();
+    let details = report::read(result.clone());
+    let issue = details["mechanical_issues"][0]["id"].as_str().unwrap();
+    let name = format!("mechanical/{issue}");
+    assert_eq!(details["mechanical_nodes"], json!([name]));
+    let doc = gltf::Gltf::open(result["glb"].as_str().unwrap()).unwrap();
+    assert!(doc.nodes().any(|node| node.name() == Some(name.as_str())));
+}

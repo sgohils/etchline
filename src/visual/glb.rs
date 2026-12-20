@@ -18,6 +18,7 @@ pub(crate) fn save(
     path: &Path,
     report: &Path,
     catalogs: &[Catalog],
+    mechanical_review: bool,
 ) -> Result<()> {
     let (geometry, frame) = scene::build(board, false, true, catalogs)?;
     let mut scene = container::Scene::default();
@@ -172,9 +173,70 @@ pub(crate) fn save(
     if !geometry.exact.is_empty() {
         report_json["exact_component_models"] = json!(geometry.exact);
     }
+    if mechanical_review {
+        let review = super::mechanical::report(board, catalogs)?;
+        let marked = add_mechanical_highlights(&mut scene, &frame, &review)?;
+        report_json["mechanical_nodes"] = json!(marked);
+        report_json["mechanical_issues"] = review["issues"].clone();
+    }
     let bytes = scene.encode()?;
     publish(path, &bytes)?;
     publish(report, &serde_json::to_vec_pretty(&report_json)?)
+}
+
+fn add_mechanical_highlights(
+    scene: &mut container::Scene,
+    frame: &super::Frame,
+    review: &serde_json::Value,
+) -> Result<Vec<String>> {
+    let material = scene.material(
+        "Mechanical interference",
+        [0.9, 0.16, 0.035, 0.28],
+        0.0,
+        0.7,
+    );
+    scene.blend_material(material);
+    let bounds = |reference: &str| -> Option<[[f64; 3]; 2]> {
+        let entry = &review["components"][reference]["bounds"];
+        Some([
+            serde_json::from_value(entry["min_um"].clone()).ok()?,
+            serde_json::from_value(entry["max_um"].clone()).ok()?,
+        ])
+    };
+    let mut names = Vec::new();
+    for issue in review["issues"].as_array().into_iter().flatten() {
+        if issue["code"] == "substrate_lead" {
+            continue;
+        }
+        let Some(id) = issue["id"].as_str() else {
+            continue;
+        };
+        let reference = issue["reference"].as_str().or_else(|| {
+            issue["components"]
+                .as_array()
+                .and_then(|components| components.last())
+                .and_then(serde_json::Value::as_str)
+        });
+        let Some([low, high]) = reference.and_then(bounds) else {
+            continue;
+        };
+        let min = frame
+            .precise_position([low[0] - 25.0, low[1] - 25.0])
+            .map(scene::metres);
+        let max = frame
+            .precise_position([high[0] + 25.0, high[1] + 25.0])
+            .map(scene::metres);
+        let volume = super::mesh::volume(
+            super::mesh::rectangle(min, max),
+            Vec::new(),
+            scene::metres(low[2] - 25.0),
+            scene::metres(high[2] + 25.0),
+        )?;
+        let name = format!("mechanical/{id}");
+        scene.mesh(&name, material, volume)?;
+        names.push(name);
+    }
+    Ok(names)
 }
 
 fn unit(v: Vertex) -> Vertex {

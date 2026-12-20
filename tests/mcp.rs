@@ -208,6 +208,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "mask",
                 "paste",
                 "glb",
+                "mechanical_glb",
                 "stl",
                 "obj",
                 "3mf",

@@ -177,6 +177,8 @@ enum ExportFormat {
     #[serde(rename = "schematic_print")]
     SchematicPrint,
     Glb,
+    #[serde(rename = "mechanical_glb")]
+    MechanicalGlb,
     Stl,
     Obj,
     #[serde(rename = "3mf")]
@@ -1141,10 +1143,16 @@ impl Engine {
                         )?;
                         return Ok(json!({"revision":revision,"svg":path}));
                     }
-                    if matches!(format, Some(ExportFormat::Glb)) {
+                    if matches!(
+                        format,
+                        Some(ExportFormat::Glb | ExportFormat::MechanicalGlb)
+                    ) {
+                        let review = matches!(format, Some(ExportFormat::MechanicalGlb));
+                        let suffix = if review { "-mechanical" } else { "" };
                         let board = project.board(revision)?;
-                        let path = self.output_path(&format!("board-r{revision}.glb"))?;
-                        let report = self.output_path(&format!("board-r{revision}-glb.json"))?;
+                        let path = self.output_path(&format!("board-r{revision}{suffix}.glb"))?;
+                        let report =
+                            self.output_path(&format!("board-r{revision}{suffix}-glb.json"))?;
                         if let Some(settings) = render {
                             let path =
                                 self.output_path(&format!("board-r{revision}-render.glb"))?;
@@ -1165,6 +1173,7 @@ impl Engine {
                             &path,
                             &report,
                             &self.model_catalogs(board),
+                            review,
                         )?;
                         return Ok(json!({"revision":revision,"glb":path,"report":report}));
                     }
