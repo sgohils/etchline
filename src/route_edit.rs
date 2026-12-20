@@ -334,17 +334,22 @@ fn join_context<'a>(
 impl JoinTracks {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         let (source, other, a, joint, b) = join_context(board, &self.tracks)?;
-        if source.arc.is_some() || other.arc.is_some() {
-            return Err("join_tracks currently requires two straight tracks".into());
-        }
-        let u = std::array::from_fn::<_, 2, _>(|i| i64::from(joint[i] - a[i]));
-        let v = std::array::from_fn::<_, 2, _>(|i| i64::from(b[i] - joint[i]));
-        if u[0] * v[1] != u[1] * v[0] || u[0] * v[0] + u[1] * v[1] <= 0 {
-            return Err("tracks must be collinear without backtracking".into());
-        }
+        let arc = match (&source.arc, &other.arc) {
+            (Some(first), Some(second)) => Some(join_arcs(a, first.mid, joint, second.mid, b)?),
+            (None, None) => {
+                let u = std::array::from_fn::<_, 2, _>(|i| i64::from(joint[i] - a[i]));
+                let v = std::array::from_fn::<_, 2, _>(|i| i64::from(b[i] - joint[i]));
+                if u[0] * v[1] != u[1] * v[0] || u[0] * v[0] + u[1] * v[1] <= 0 {
+                    return Err("tracks must be collinear without backtracking".into());
+                }
+                None
+            }
+            _ => return Err("cannot join a straight track and an arc".into()),
+        };
         let track = Track {
             a,
             b,
+            arc,
             ..source.clone()
         };
         let [first, second] = self.tracks;
@@ -354,4 +359,50 @@ impl JoinTracks {
         board.tracks.insert(first, track);
         Ok(())
     }
+}
+
+fn join_arcs(
+    a: Point,
+    first_mid: Point,
+    joint: Point,
+    second_mid: Point,
+    b: Point,
+) -> Result<crate::model::TrackArc> {
+    let first = crate::profile::circular_arc(a, first_mid, joint)?;
+    let second = crate::profile::circular_arc(joint, second_mid, b)?;
+    let [fx, fy] = first.center();
+    let [sx, sy] = second.center();
+    if (fx - sx).hypot(fy - sy) > 10.0 || (first.radius - second.radius).abs() > 10.0 {
+        return Err("arc centers or radii do not match on the native grid".into());
+    }
+    if first.sweep.signum() != second.sweep.signum() {
+        return Err("arc travel directions do not match".into());
+    }
+    let sweep = first.sweep.abs() + second.sweep.abs();
+    if sweep >= std::f64::consts::TAU || a == b {
+        return Err("joined arc must span less than one full circle".into());
+    }
+    let halfway = sweep / 2.0;
+    let mid = if halfway <= first.sweep.abs() {
+        first.sample(halfway / first.sweep.abs())
+    } else {
+        second.sample((halfway - first.sweep.abs()) / second.sweep.abs())
+    }
+    .map(|value| value.round() as i32);
+    let joined = crate::profile::circular_arc(a, mid, b)?;
+    let close_to = |arc: &crate::profile::CircularArc, start: f64| {
+        [0.25, 0.5, 0.75].into_iter().all(|fraction| {
+            let source = arc.sample(fraction);
+            let dest = joined.sample((start + arc.sweep.abs() * fraction) / sweep);
+            (source[0] - dest[0]).hypot(source[1] - dest[1]) <= 2.0
+        })
+    };
+    if joined.sweep.signum() != first.sweep.signum()
+        || !close_to(&first, 0.0)
+        || !close_to(&second, first.sweep.abs())
+    {
+        return Err("joined arc would change the routed geometry".into());
+    }
+    crate::profile::tessellate_arc(a, mid, b)?;
+    Ok(crate::model::TrackArc { mid })
 }

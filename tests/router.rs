@@ -789,3 +789,49 @@ fn join_collinear_tracks_refuses_width_changes_and_branches() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn circular_join_requires_compatible_centers_and_travel_directions() {
+    use serde_json::json;
+
+    let root = std::env::temp_dir().join(format!("etchline-arc-join-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    for (case, mid, end, expected) in [
+        ("compatible", [7, 14], [5, 10], None),
+        ("mismatched", [8, 16], [5, 10], Some("centers")),
+        ("backwards", [13, 14], [14, 13], Some("directions")),
+    ] {
+        let path = root.join(format!("{case}.etch"));
+        let engine = etchline::engine::Engine::new(&path, Some(root.join("out")));
+        engine.call("apply",json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,17],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["A.POS"]},
+            {"op":"arc_track","id":"first","net":"N","side":"top","from":[15,10],"mid":[13,14],"to":[10,15],"width":0.25},
+            {"op":"arc_track","id":"second","net":"N","side":"top","from":end,"mid":mid,"to":[10,15],"width":0.25}
+        ]})).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let joined = engine.call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"join_tracks","tracks":["first","second"]}]}),
+        );
+        if let Some(diagnostic) = expected {
+            let error = joined.unwrap_err();
+            assert!(error.to_string().contains(diagnostic), "{case}: {error}");
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        } else {
+            joined.unwrap();
+            etchline::project::with_project(&path, false, |project| {
+                let board = project.board(2)?;
+                let joined = &board.tracks["first"];
+                assert_eq!(joined.a, [15000, 10000]);
+                assert_eq!(joined.arc.as_ref().unwrap().mid, [10000, 15000]);
+                assert_eq!(joined.b, [5000, 10000]);
+                assert!(!board.tracks.contains_key("second"));
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}

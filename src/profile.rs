@@ -425,6 +425,10 @@ pub(crate) struct CircularArc {
 }
 
 impl CircularArc {
+    pub(crate) fn center(&self) -> [f64; 2] {
+        self.center
+    }
+
     pub(crate) fn sample(&self, fraction: f64) -> [f64; 2] {
         let angle = self.start_angle + self.sweep * fraction;
         let (sin, cos) = angle.sin_cos();
