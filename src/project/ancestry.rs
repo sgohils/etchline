@@ -13,6 +13,8 @@ struct ProjectTopology {
 #[derive(Debug, Deserialize)]
 struct RevisionLink {
     parent: Option<u64>,
+    #[serde(default)]
+    board: serde_json::Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -22,6 +24,7 @@ pub enum AncestryIssue {
     ForwardParent { revision: u64, parent: u64 },
     Cycle { revisions: Vec<u64> },
     DanglingCheckpoint { name: String, revision: u64 },
+    InvalidBoard { revision: u64, message: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,14 +35,26 @@ pub struct AncestryAudit {
     pub issues: Vec<AncestryIssue>,
 }
 
-/// Read only topology fields from any buffered or unbuffered reader.
+/// Audit saved history without requiring a successful project open.
 pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Error> {
     let project: ProjectTopology = serde_json::from_reader(reader)?;
-    Ok(audit_links(
-        project.head,
-        &project.revisions,
-        project.checkpoints,
-    ))
+    let mut audit = audit_links(project.head, &project.revisions, project.checkpoints);
+    for (revision, entry) in project.revisions.into_iter().enumerate() {
+        let invalid = match serde_json::from_value::<super::Board>(entry.board) {
+            Err(error) => Some(error.to_string()),
+            Ok(mut board) => super::normalize_legacy_pour(&mut board)
+                .and_then(|()| super::validate_saved_board(&board))
+                .err()
+                .map(|error| error.to_string()),
+        };
+        if let Some(message) = invalid {
+            audit.issues.push(AncestryIssue::InvalidBoard {
+                revision: revision as u64,
+                message,
+            });
+        }
+    }
+    Ok(audit)
 }
 
 fn audit_links(
@@ -139,7 +154,10 @@ mod tests {
     fn audit(parents: &[Option<u64>]) -> AncestryAudit {
         let revisions: Vec<RevisionLink> = parents
             .iter()
-            .map(|parent| RevisionLink { parent: *parent })
+            .map(|parent| RevisionLink {
+                parent: *parent,
+                board: serde_json::Value::Null,
+            })
             .collect();
         audit_links(
             parents.len().saturating_sub(1) as u64,
@@ -149,9 +167,10 @@ mod tests {
     }
 
     #[test]
-    fn clean_history_ignores_board_payload() {
-        let json = br#"{"head":2,"revisions":[{"parent":null,"board":{"anything":[1,2]}},{"parent":0,"board":"ignored"},{"parent":1,"board":false}]}"#;
-        let result = audit_reader(&json[..]).unwrap();
+    fn clean_history_validates_boards() {
+        let board = serde_json::to_value(super::super::Board::default()).unwrap();
+        let json = serde_json::json!({"head":2,"revisions":[{"parent":null,"board":board},{"parent":0,"board":serde_json::to_value(super::super::Board::default()).unwrap()},{"parent":1,"board":serde_json::to_value(super::super::Board::default()).unwrap()}]});
+        let result = audit_reader(json.to_string().as_bytes()).unwrap();
         assert_eq!(
             result,
             AncestryAudit {
@@ -217,8 +236,11 @@ mod checkpoint_tests {
 
     #[test]
     fn reports_dangling_checkpoints_and_preserves_valid_targets() {
-        let json = br#"{"head":2,"revisions":[{"parent":null},{"parent":0},{"parent":1}],"checkpoints":{"kept":1,"lost":3}}"#;
-        let result = audit_reader(&json[..]).unwrap();
+        let board = serde_json::to_value(super::super::Board::default()).unwrap();
+        let json = serde_json::json!({"head":2,"revisions":[
+            {"parent":null,"board":board.clone()}, {"parent":0,"board":board.clone()}, {"parent":1,"board":board}
+        ],"checkpoints":{"kept":1,"lost":3}});
+        let result = audit_reader(json.to_string().as_bytes()).unwrap();
         assert_eq!(result.checkpoints, BTreeMap::from([("kept".to_owned(), 1)]));
         assert_eq!(
             result.issues,
@@ -249,4 +271,57 @@ mod checkpoint_tests {
             ]
         );
     }
+}
+
+#[cfg(test)]
+mod board_tests {
+    use super::*;
+
+    #[test]
+    fn reports_invalid_older_board_even_when_head_is_valid() {
+        let mut old = serde_json::to_value(super::super::Board::default()).unwrap();
+        old["thickness_um"] = serde_json::json!(1);
+        let current = serde_json::to_value(super::super::Board::default()).unwrap();
+        let json = serde_json::json!({"head":1,"revisions":[
+            {"parent":null,"board":old}, {"parent":0,"board":current}
+        ]});
+        let audit = audit_reader(json.to_string().as_bytes()).unwrap();
+        assert!(
+            audit
+                .issues
+                .iter()
+                .any(|issue| matches!(issue, AncestryIssue::InvalidBoard { revision: 0, .. }))
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn identifies_bad_pad_in_an_older_revision() {
+    use super::Project;
+    use crate::model::{Edit, edit};
+
+    let mut project = Project::default();
+    project.apply(0, |board| {
+        let placement: Edit = serde_json::from_str(
+            r#"{"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[9,5],"rotation":0,"side":"top"}"#,
+        )?;
+        edit(board, placement, crate::parts::get)
+    }).unwrap();
+    project.undo(1).unwrap();
+    let mut saved = serde_json::to_value(project).unwrap();
+    saved["revisions"][1]["board"]["components"]["R1"]["pads"]["1"]["drill_offset"] =
+        serde_json::json!([10, 0]);
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let report = audit_reader(bytes.as_slice()).unwrap();
+    assert_eq!(report.head, 2);
+    assert!(
+        matches!(
+            report.issues.as_slice(),
+            [AncestryIssue::InvalidBoard { revision: 1, message }]
+                if message.contains("R1/1") && message.contains("offset drill")
+        ),
+        "{:?}",
+        report.issues
+    );
 }

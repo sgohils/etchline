@@ -236,21 +236,7 @@ impl Project {
     fn read(path: &Path) -> Result<Self> {
         let mut project: Self = serde_json::from_reader(File::open(path)?)?;
         for entry in &mut project.revisions {
-            if entry
-                .board
-                .pour
-                .as_ref()
-                .is_some_and(|pour| pour.id.is_some())
-            {
-                if !entry.board.pours.is_empty() {
-                    return Err("saved project mixes legacy and named copper pour storage".into());
-                }
-                let pour = entry.board.pour.take().expect("checked legacy pour");
-                let id = pour.id.clone().expect("checked named pour");
-                if entry.board.pours.insert(id.clone(), pour).is_some() {
-                    return Err(format!("duplicate migrated copper pour id {id}").into());
-                }
-            }
+            normalize_legacy_pour(&mut entry.board)?;
         }
         if !matches!(
             project.format,
@@ -339,78 +325,94 @@ impl Project {
                     "configured inner copper layers require Etchline project format 2".into(),
                 );
             }
-            if !BOARD_THICKNESS_UM_RANGE.contains(&entry.board.thickness_um()) {
-                return Err("invalid board thickness in saved Etchline project".into());
-            }
-            entry.board.dfm_rules.validate()?;
-            entry.board.schematic.validate(&entry.board)?;
-            Board::validate_copper_layers(&entry.board.inner_copper_layers)?;
-            entry
-                .board
-                .check_track_layers(&entry.board.inner_copper_layers)?;
-            entry
-                .board
-                .check_via_spans(&entry.board.inner_copper_layers)?;
-            entry
-                .board
-                .check_routing_via_spans(&entry.board.inner_copper_layers)?;
-            for component in entry.board.components.values() {
-                component.check_rotation()?;
-                for pad in component.pads.values() {
-                    pad.validate_drill_offset()?;
-                    crate::apertures::validate_land_settings(
-                        pad.shape.as_ref(),
-                        pad.aperture_overrides.over(pad.aperture_defaults),
-                        "saved component pad",
-                    )?;
-                }
-                if let Some(local) = &component.local_geometry {
-                    for pad in local.pads.values() {
-                        pad.validate_drill_offset()?;
-                        crate::apertures::validate_land_settings(
-                            pad.shape.as_ref(),
-                            pad.aperture_overrides.over(pad.aperture_defaults),
-                            "saved local component pad",
-                        )?;
-                    }
-                }
-            }
-            for (id, via) in &entry.board.vias {
-                via.tenting.validate(via, id)?;
-            }
-            for net in entry.board.net_via_tenting.keys() {
-                entry.board.require_net(net)?;
-            }
-            entry.board.validate_pairs()?;
-            if let Some(id) = entry
-                .board
-                .locked_components
-                .iter()
-                .find(|id| !entry.board.components.contains_key(*id))
-            {
-                return Err(format!("unknown locked component {id} in saved project").into());
-            }
-            for hole in entry.board.holes.values() {
-                hole.validate_slot()?;
-            }
-            if let Some(profile) = &entry.board.profile {
-                profile.check_saved(entry.board.outline)?;
-            }
-            if let Some(pour) = &entry.board.pour {
-                if !entry.board.pours.is_empty() {
-                    return Err("saved project mixes named and legacy copper pours".into());
-                }
-                pour.check_saved(&entry.board)?;
-            }
-            for (id, pour) in &entry.board.pours {
-                pour.check_saved(&entry.board)?;
-                if pour.id.as_deref() != Some(id.as_str()) {
-                    return Err(format!("saved copper pour key {id} does not match its id").into());
-                }
-            }
+            validate_saved_board(&entry.board)?;
         }
         Ok(project)
     }
+}
+
+fn normalize_legacy_pour(board: &mut Board) -> Result<()> {
+    if board.pour.as_ref().is_some_and(|pour| pour.id.is_some()) {
+        if !board.pours.is_empty() {
+            return Err("saved project mixes legacy and named copper pours".into());
+        }
+        let pour = board.pour.take().expect("checked legacy pour");
+        let id = pour.id.clone().expect("checked named pour");
+        if board.pours.insert(id.clone(), pour).is_some() {
+            return Err(format!("duplicate migrated copper pour id {id}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Validate the persisted invariants of a single board revision.
+pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
+    if !BOARD_THICKNESS_UM_RANGE.contains(&board.thickness_um()) {
+        return Err("invalid board thickness in saved Etchline project".into());
+    }
+    board.dfm_rules.validate()?;
+    board.schematic.validate(board)?;
+    Board::validate_copper_layers(&board.inner_copper_layers)?;
+    board.check_track_layers(&board.inner_copper_layers)?;
+    board.check_via_spans(&board.inner_copper_layers)?;
+    board.check_routing_via_spans(&board.inner_copper_layers)?;
+    for (component_id, component) in &board.components {
+        component.check_rotation()?;
+        for (pad_id, pad) in &component.pads {
+            pad.validate_drill_offset()
+                .map_err(|error| format!("invalid pad {component_id}/{pad_id}: {error}"))?;
+            crate::apertures::validate_land_settings(
+                pad.shape.as_ref(),
+                pad.aperture_overrides.over(pad.aperture_defaults),
+                &format!("component {component_id} pad {pad_id}"),
+            )?;
+        }
+        if let Some(local) = &component.local_geometry {
+            for (pad_id, pad) in &local.pads {
+                pad.validate_drill_offset().map_err(|error| {
+                    format!("invalid local pad {component_id}/{pad_id}: {error}")
+                })?;
+                crate::apertures::validate_land_settings(
+                    pad.shape.as_ref(),
+                    pad.aperture_overrides.over(pad.aperture_defaults),
+                    &format!("local component {component_id} pad {pad_id}"),
+                )?;
+            }
+        }
+    }
+    for (id, via) in &board.vias {
+        via.tenting.validate(via, id)?;
+    }
+    for net in board.net_via_tenting.keys() {
+        board.require_net(net)?;
+    }
+    board.validate_pairs()?;
+    if let Some(id) = board
+        .locked_components
+        .iter()
+        .find(|id| !board.components.contains_key(*id))
+    {
+        return Err(format!("unknown locked component {id} in saved project").into());
+    }
+    for hole in board.holes.values() {
+        hole.validate_slot()?;
+    }
+    if let Some(profile) = &board.profile {
+        profile.check_saved(board.outline)?;
+    }
+    if let Some(pour) = &board.pour {
+        if !board.pours.is_empty() {
+            return Err("saved project mixes named and legacy copper pours".into());
+        }
+        pour.check_saved(board)?;
+    }
+    for (id, pour) in &board.pours {
+        pour.check_saved(board)?;
+        if pour.id.as_deref() != Some(id.as_str()) {
+            return Err(format!("saved copper pour key {id} does not match its id").into());
+        }
+    }
+    Ok(())
 }
 
 fn sibling(path: &Path, suffix: &str) -> PathBuf {
