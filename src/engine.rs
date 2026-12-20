@@ -189,7 +189,7 @@ struct Export {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 enum Transaction {
     Status,
     Format,
@@ -206,6 +206,23 @@ enum Transaction {
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
+}
+
+#[cfg(test)]
+#[test]
+fn multiword_transaction_actions_use_snake_case() {
+    assert!(matches!(
+        args::<Transaction>(json!({"action":"prune_preview"})).unwrap(),
+        Transaction::PrunePreview
+    ));
+    assert!(matches!(
+        args::<Transaction>(json!({"action":"verify_backup","path":"backup.zip"})).unwrap(),
+        Transaction::VerifyBackup { .. }
+    ));
+    assert!(matches!(
+        args::<Transaction>(json!({"action":"restore_backup","path":"backup.zip"})).unwrap(),
+        Transaction::RestoreBackup { .. }
+    ));
 }
 
 fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
