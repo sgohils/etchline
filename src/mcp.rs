@@ -293,6 +293,8 @@ fn full_tools() -> Value {
         edit("set_assembly_variant_alternate",json!({"variant":name,"component":name,"alternate":{"anyOf":[
             object(json!({"part":part,"library_revision":library_rev}), &["part","library_revision"]),{"type":"null"}]}}),
             &["variant","component","alternate"]),
+        edit("set_assembly_datum",json!({"name":name,"at":point}), &["name","at"]),
+        edit("select_assembly_datum",json!({"name":{"anyOf":[name,{"type":"null"}]}}), &["name"]),
         edit("set_assembly_variant_value",json!({"variant":name,"component":name,"value":{"anyOf":[text,{"type":"null"}]}}),
             &["variant","component","value"]),
         edit("assembly_variant",json!({"name":name,"populate":{"type":"object","additionalProperties":boolean}}), &["name","populate"]),

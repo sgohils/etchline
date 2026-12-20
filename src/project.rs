@@ -48,6 +48,7 @@ const STENCIL_GRID_FORMAT: u32 = 32;
 const PASTE_EXCLUSIONS_FORMAT: u32 = 33;
 const ASSEMBLY_VARIANT_VALUE_FORMAT: u32 = 34;
 const ASSEMBLY_VARIANT_ALTERNATE_FORMAT: u32 = 35;
+const ASSEMBLY_DATUM_FORMAT: u32 = 36;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -81,7 +82,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 34] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 35] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -284,6 +285,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 34] {
             ASSEMBLY_VARIANT_ALTERNATE_FORMAT,
             "assembly_variant_alternates",
             !board.assembly_variant_alternates.is_empty(),
+        ),
+        (
+            ASSEMBLY_DATUM_FORMAT,
+            "assembly_datums",
+            !board.assembly_datums.is_empty() || board.assembly_datum.is_some(),
         ),
     ]
 }
@@ -614,6 +620,7 @@ impl Project {
                 | PASTE_EXCLUSIONS_FORMAT
                 | ASSEMBLY_VARIANT_VALUE_FORMAT
                 | ASSEMBLY_VARIANT_ALTERNATE_FORMAT
+                | ASSEMBLY_DATUM_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -936,6 +943,13 @@ impl Project {
         {
             return Err("assembly variant alternates require Etchline project format 35".into());
         }
+        if project.format < ASSEMBLY_DATUM_FORMAT
+            && project.revisions.iter().any(|entry| {
+                !entry.board.assembly_datums.is_empty() || entry.board.assembly_datum.is_some()
+            })
+        {
+            return Err("an assembly datum requires Etchline project format 36".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -989,6 +1003,20 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     crate::apertures::stencil_grid::validate_board(board)?;
     crate::fab::assembly::validate_variant_values(board)?;
     crate::fab::assembly::validate_variant_alternates(board)?;
+    for (name, at) in &board.assembly_datums {
+        crate::model::id(name)?;
+        if at
+            .iter()
+            .any(|v| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(v))
+        {
+            return Err("assembly datum is outside the native coordinate range".into());
+        }
+    }
+    if let Some(name) = &board.assembly_datum
+        && !board.assembly_datums.contains_key(name)
+    {
+        return Err(format!("unknown saved assembly datum {name}").into());
+    }
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;

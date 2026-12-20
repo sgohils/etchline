@@ -796,6 +796,10 @@ impl Engine {
                                 report["population_matrix"] =
                                     crate::fab::assembly::population_matrix(board);
                             }
+                            if !board.assembly_datums.is_empty() {
+                                report["assembly_datums"] = json!(board.assembly_datums);
+                                report["selected_datum"] = json!(board.assembly_datum);
+                            }
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);

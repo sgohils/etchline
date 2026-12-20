@@ -397,7 +397,7 @@ pub(super) fn variant_tables<'a>(
     for (reference, component, part, revision, package, mounting, metadata, value) in component_data
     {
         if mounting == "smd" {
-            let [x, y] = frame.point(component.at).map(mm);
+            let [x, y] = placement_coordinates(board, frame, component.at).map(mm);
             let side = match component.side {
                 Side::Top => "top",
                 Side::Bottom => "bottom",
@@ -444,6 +444,21 @@ pub(super) fn variant_tables<'a>(
         row_fields(&mut output.bom, &fields);
     }
     output
+}
+
+pub(crate) fn placement_coordinates(
+    board: &Board,
+    frame: Frame,
+    at: crate::model::Point,
+) -> [i64; 2] {
+    board
+        .assembly_datum
+        .as_ref()
+        .and_then(|name| board.assembly_datums.get(name))
+        .map_or_else(
+            || frame.point(at),
+            |origin| Frame { origin: *origin }.point(at),
+        )
 }
 
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {

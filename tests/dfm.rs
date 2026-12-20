@@ -1586,3 +1586,32 @@ fn stencil_comparison_groups_variants_that_can_share_a_foil() {
         cli(&["inspect", project.to_str().unwrap(), "--stencil-compare"])
     );
 }
+
+#[test]
+fn placement_uses_the_named_fixture_datum_and_keeps_fabrication_origin() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[2,3],"max":[20,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[8,7],"rotation":0,"side":"top"},
+        {"op":"set_assembly_datum","name":"jig","at":[4,2]}
+    ]})).unwrap();
+    let result = engine.call("export", json!({"format":"fab"})).unwrap();
+    let data = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut placement = String::new();
+    zip.by_name("placement.csv")
+        .unwrap()
+        .read_to_string(&mut placement)
+        .unwrap();
+    assert!(placement.contains(",4.000,-5.000,top,"));
+    let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(
+        manifest["assembly"]["placement_datum"],
+        json!({"name":"jig","native_um":[4000,2000]})
+    );
+    assert_eq!(
+        manifest["coordinates"]["origin_native_mm"],
+        json!([2.0, 12.0])
+    );
+}

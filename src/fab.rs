@@ -255,6 +255,10 @@ impl Bundle {
                     .dfm_preset
                     .report_with_fill(revision, board, &items, Some(&fills));
         }
+        if let Some(name) = &board.assembly_datum {
+            manifest["assembly"]["placement_datum"] =
+                json!({"name":name,"native_um":board.assembly_datums[name]});
+        }
         if files.contains_key(fabrication_stackup) {
             manifest["fabrication_stackup"] = json!(fabrication_stackup);
         }

@@ -962,6 +962,10 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) assembly_variant_alternates: BTreeMap<String, BTreeMap<String, PartRef>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) assembly_datums: BTreeMap<String, Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) assembly_datum: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
@@ -1340,6 +1344,13 @@ pub enum Edit {
         variant: String,
         component: String,
         alternate: Option<PartRef>,
+    },
+    SetAssemblyDatum {
+        name: String,
+        at: [f64; 2],
+    },
+    SelectAssemblyDatum {
+        name: Option<String>,
     },
     SetAssemblyVariantValue {
         variant: String,
@@ -2325,6 +2336,19 @@ pub(crate) fn edit_with_report(
             component,
             alternate,
         } => crate::fab::assembly::set_variant_alternate(board, variant, component, alternate)?,
+        Edit::SetAssemblyDatum { name, at } => {
+            id(&name)?;
+            board.assembly_datums.insert(name.clone(), point(at)?);
+            board.assembly_datum = Some(name);
+        }
+        Edit::SelectAssemblyDatum { name } => {
+            if let Some(name) = &name
+                && !board.assembly_datums.contains_key(name)
+            {
+                return Err(format!("unknown assembly datum {name}").into());
+            }
+            board.assembly_datum = name;
+        }
         Edit::SetAssemblyVariantValue {
             variant,
             component,
