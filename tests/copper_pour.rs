@@ -1738,3 +1738,36 @@ fn pour_report_traces_a_pad_through_a_track_and_via_to_the_plane() {
         })
     );
 }
+
+#[test]
+fn pour_discarded_area_counts_cutouts_clipping_and_islands_separately() {
+    use etchline::model::{Edit, edit};
+    use etchline::{parts, pour};
+
+    let mut board = Board::default();
+    let edits: Vec<Edit> = serde_json::from_value(json!([
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","min":[2,2],"max":[18,12],
+         "cutouts":[[[3,10],[5,10],[5,11],[3,11]]],"connection":"solid"},
+        {"op":"keepout","id":"slot","min":[9,1],"max":[11,13]}
+    ])).unwrap();
+    for change in edits {
+        edit(&mut board, change, parts::get).unwrap();
+    }
+    let fill = pour::fill(&board).unwrap();
+    assert!(fill.failure.is_none(), "{:?}", fill.failure);
+    assert_eq!(fill.regions.len(), 1);
+    assert_eq!(fill.removed_islands.len(), 1);
+    assert_eq!(
+        serde_json::to_value(&fill.discarded_area_um2).unwrap(),
+        json!({
+            "pour_cutouts":2_000_000.0,
+            "other_clipping":23_000_000.0,
+            "disconnected_islands":68_500_000.0
+        })
+    );
+}

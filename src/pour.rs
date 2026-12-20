@@ -282,7 +282,15 @@ pub struct Island {
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
+pub struct DiscardedArea {
+    pub pour_cutouts: f64,
+    pub other_clipping: f64,
+    pub disconnected_islands: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Fill {
+    pub discarded_area_um2: DiscardedArea,
     pub regions: Vec<Region>,
     pub removed_islands: Vec<Island>,
     pub connected_pads: BTreeSet<String>,
@@ -478,6 +486,10 @@ impl Fill {
     fn append(&mut self, other: Self) {
         self.regions.extend(other.regions);
         self.removed_islands.extend(other.removed_islands);
+        self.discarded_area_um2.pour_cutouts += other.discarded_area_um2.pour_cutouts;
+        self.discarded_area_um2.other_clipping += other.discarded_area_um2.other_clipping;
+        self.discarded_area_um2.disconnected_islands +=
+            other.discarded_area_um2.disconnected_islands;
         self.connected_pads.extend(other.connected_pads);
         for (pad, count) in other.thermal_spokes {
             *self.thermal_spokes.entry(pad).or_default() += count;
@@ -837,25 +849,23 @@ fn compute(
     let area = clipped_bounds(config, board)?;
     let thermal = config.dimensions(board)?;
     let area_path = corners(area).to_vec();
-    let domains = if let Some(polygon) = &config.polygon {
-        let mut contours = vec![polygon.clone()];
-        contours.extend(
-            config
-                .cutouts
-                .iter()
-                .map(|cutout| close_contour(cutout.iter().rev().copied().collect())),
-        );
-        boolean(contours.iter(), [&area_path], OverlayRule::Intersect)
-    } else {
-        let mut contours = vec![corners(area).to_vec()];
-        contours.extend(
-            config
-                .cutouts
-                .iter()
-                .map(|cutout| close_contour(cutout.iter().rev().copied().collect())),
-        );
-        boolean(contours.iter(), [&area_path], OverlayRule::Intersect)
-    };
+    let outer = config.polygon.clone().unwrap_or_else(|| area_path.clone());
+    let mut contours = vec![outer];
+    contours.extend(
+        config
+            .cutouts
+            .iter()
+            .map(|cutout| close_contour(cutout.iter().rev().copied().collect())),
+    );
+    let domains = boolean(contours.iter(), [&area_path], OverlayRule::Intersect);
+    let shape_area =
+        |shapes: &[Shape]| shapes.iter().map(polygon::shape_area2).sum::<i64>() as f64 / 2.0;
+    let domain_area = shape_area(&domains);
+    if !config.cutouts.is_empty() {
+        let without_cutouts = boolean([&contours[0]], [&area_path], OverlayRule::Intersect);
+        report.discarded_area_um2.pour_cutouts =
+            (shape_area(&without_cutouts) - domain_area).max(0.0);
+    }
     if domains.is_empty() {
         return Err("polygonal pour does not intersect the board edge setback");
     }
@@ -1006,6 +1016,7 @@ fn compute(
     } else {
         shapes
     };
+    report.discarded_area_um2.other_clipping = (domain_area - shape_area(&shapes)).max(0.0);
     let mut connectivity = Connectivity::new(items);
     let mut candidates = Vec::new();
     for shape in shapes {
@@ -1041,9 +1052,11 @@ fn compute(
             .first()
             .is_none_or(|&i| !anchors.contains(&connectivity.root(i)))
         {
+            let area_um2 = polygon::shape_area2(&shape) as f64 / 2.0;
+            report.discarded_area_um2.disconnected_islands += area_um2;
             report.removed_islands.push(Island {
                 bounds_um: extent,
-                area_um2: polygon::shape_area2(&shape) as f64 / 2.0,
+                area_um2,
             });
             continue;
         }
