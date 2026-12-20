@@ -639,6 +639,69 @@ mod tests {
     }
 
     #[test]
+    fn mixed_format_history_can_undo_and_reopen_divergent_heads() {
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-mixed-history-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+        ));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("project.etch");
+
+        let mut project = Project::default();
+        let mut gated = project.board(0).unwrap().clone();
+        gated.keepouts.insert(
+            "scoped".into(),
+            Keepout::RestrictedRectangle {
+                rect: Rect {
+                    min: [1000, 1000],
+                    max: [3000, 3000],
+                },
+                restrictions: KeepoutRestrictions {
+                    tracks: true,
+                    vias: false,
+                    pads: false,
+                    pours: false,
+                    components: false,
+                },
+            },
+        );
+        project.append(gated, Some(0));
+        assert_eq!(project.format, SCOPED_KEEPOUT_FORMAT);
+
+        project.undo(project.head()).unwrap();
+        let legacy_head = project.head();
+        assert_eq!(project.board(legacy_head).unwrap(), &Board::default());
+        assert_eq!(project.format, SCOPED_KEEPOUT_FORMAT);
+
+        let mut divergent = project.board(legacy_head).unwrap().clone();
+        divergent.outline = Some(Rect {
+            min: [0, 0],
+            max: [12_000, 12_000],
+        });
+        project.append(divergent, Some(legacy_head));
+        let divergent_head = project.head();
+        assert_ne!(legacy_head, divergent_head);
+
+        for head in [1, divergent_head] {
+            let selected = project.selected(head).unwrap();
+            write_atomic(&path, |out| {
+                serde_json::to_writer(out, &selected)?;
+                Ok(())
+            })
+            .unwrap();
+            let reopened = Project::read(&path).unwrap();
+            assert_eq!(reopened.head(), head);
+            assert_eq!(reopened.board(head).unwrap(), selected.board(head).unwrap());
+            assert_eq!(reopened.format, SCOPED_KEEPOUT_FORMAT);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn interrupted_archive_write_leaves_existing_final_file_intact() {
         let dir = std::env::temp_dir().join(format!(
             "etchline-atomic-{}-{}",
