@@ -21,8 +21,20 @@ const POLYGONAL_POUR_CUTOUT_FORMAT: u32 = 5;
 const PASTE_APERTURE_WEB_FORMAT: u32 = 6;
 const HIERARCHICAL_NET_BINDING_FORMAT: u32 = 7;
 const SCOPED_KEEPOUT_FORMAT: u32 = 8;
+const PER_LAYER_PAD_FORMAT: u32 = 9;
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 7] {
+fn has_pad_layer_overrides(board: &Board) -> bool {
+    board.components.values().any(|component| {
+        let stacked = |pad: &crate::model::Pad| !pad.layer_overrides.is_empty();
+        component.pads.values().any(stacked)
+            || component
+                .local_geometry
+                .as_ref()
+                .is_some_and(|local| local.pads.values().any(stacked))
+    })
+}
+
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 8] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -62,6 +74,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 7] {
                 .keepouts
                 .values()
                 .any(|keepout| !keepout.restrictions().is_default()),
+        ),
+        (
+            PER_LAYER_PAD_FORMAT,
+            "per_layer_pad_lands",
+            has_pad_layer_overrides(board),
         ),
     ]
 }
@@ -366,6 +383,7 @@ impl Project {
                 | PASTE_APERTURE_WEB_FORMAT
                 | HIERARCHICAL_NET_BINDING_FORMAT
                 | SCOPED_KEEPOUT_FORMAT
+                | PER_LAYER_PAD_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -430,6 +448,14 @@ impl Project {
         {
             return Err("scoped keepout restrictions require Etchline project format 8".into());
         }
+        if project.format < PER_LAYER_PAD_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| has_pad_layer_overrides(&entry.board))
+        {
+            return Err("per-layer pad lands require Etchline project format 9".into());
+        }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
@@ -477,6 +503,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     for (component_id, component) in &board.components {
         component.check_rotation()?;
         for (pad_id, pad) in &component.pads {
+            crate::pad_geometry::validate_saved_overrides(
+                board,
+                pad,
+                &format!("{component_id}.{pad_id}"),
+            )?;
             pad.validate_drill_offset()
                 .map_err(|error| format!("invalid pad {component_id}/{pad_id}: {error}"))?;
             crate::apertures::validate_land_settings(
@@ -487,6 +518,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         }
         if let Some(local) = &component.local_geometry {
             for (pad_id, pad) in &local.pads {
+                crate::pad_geometry::validate_saved_overrides(
+                    board,
+                    pad,
+                    &format!("{component_id}.{pad_id}"),
+                )?;
                 pad.validate_drill_offset().map_err(|error| {
                     format!("invalid local pad {component_id}/{pad_id}: {error}")
                 })?;
@@ -678,6 +714,58 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nonuniform_pad_history_requires_format_nine_and_preserves_uniform_encoding() {
+        use crate::pad_geometry::LayerLandOverride;
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.inner_copper_layers = vec!["plane".into()];
+                crate::model::edit(
+                    board,
+                    serde_json::from_value(json!({
+                        "op":"place","id":"J1","part":"POWER-2","library_revision":1,
+                        "at":[10,10],"rotation":0,"side":"top"
+                    }))?,
+                    crate::parts::get,
+                )
+            })
+            .unwrap();
+        let uniform = serde_json::to_string(&project).unwrap();
+        assert_eq!(project.format, MULTILAYER_FORMAT);
+        assert!(!uniform.contains(r#""layer_overrides""#));
+        project
+            .apply(1, |board| {
+                board
+                    .components
+                    .get_mut("J1")
+                    .unwrap()
+                    .pads
+                    .get_mut("POS")
+                    .unwrap()
+                    .layer_overrides
+                    .insert("plane".into(), LayerLandOverride::Suppress);
+                Ok(())
+            })
+            .unwrap();
+        project.undo(2).unwrap();
+        assert_eq!(project.format, PER_LAYER_PAD_FORMAT);
+        assert_eq!(project.selected(1).unwrap().format, MULTILAYER_FORMAT);
+        let bytes = serde_json::to_vec(&project).unwrap();
+        let reopened = Project::from_reader(bytes.as_slice()).unwrap();
+        assert_eq!(reopened.board(2).unwrap(), project.board(2).unwrap());
+        let mut old: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        old["format"] = json!(8);
+        let downgraded = serde_json::to_vec(&old).unwrap();
+        assert!(
+            Project::from_reader(downgraded.as_slice())
+                .unwrap_err()
+                .to_string()
+                .contains("format 9")
+        );
+    }
 
     #[test]
     fn compacted_copy_preserves_checkpoint_branches_and_retained_boards() {

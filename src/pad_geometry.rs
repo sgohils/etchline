@@ -285,6 +285,72 @@ impl LayerLand {
     }
 }
 
+pub(crate) fn deserialize_named_overrides<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, LayerLandOverride>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct UniqueLayers;
+    impl<'de> serde::de::Visitor<'de> for UniqueLayers {
+        type Value = BTreeMap<String, LayerLandOverride>;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("pad land overrides keyed by distinct copper layer names")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut input: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut overrides = BTreeMap::new();
+            while let Some((layer, land)) = input.next_entry::<String, LayerLandOverride>()? {
+                match overrides.entry(layer) {
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        entry.insert(land);
+                    }
+                    std::collections::btree_map::Entry::Occupied(entry) => {
+                        return Err(serde::de::Error::custom(format!(
+                            "duplicate pad override for copper layer {}",
+                            entry.key()
+                        )));
+                    }
+                }
+            }
+            Ok(overrides)
+        }
+    }
+    deserializer.deserialize_map(UniqueLayers)
+}
+
+pub(crate) fn validate_saved_overrides(
+    board: &crate::model::Board,
+    pad: &crate::model::Pad,
+    id: &str,
+) -> Result<()> {
+    if pad.layer_overrides.is_empty() {
+        return Ok(());
+    }
+    let entries: Vec<_> = pad
+        .layer_overrides
+        .iter()
+        .map(|(layer, land)| PadLayerOverride {
+            layer: layer.clone(),
+            land: land.clone(),
+        })
+        .collect();
+    PadLayerOverride::validate_all(&entries, board)?;
+    for layer in pad.layer_overrides.keys() {
+        resolve_pad_layer(board, pad, layer, &pad.layer_overrides)?;
+    }
+    validate_pad_layer_rings(board, pad, &pad.layer_overrides)?;
+    crate::apertures::validate_override_apertures(
+        pad,
+        pad.aperture_overrides.over(pad.aperture_defaults),
+        id,
+    )
+}
+
 /// An explicit override of the land on a layer. An absent entry inherits the pad land.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]

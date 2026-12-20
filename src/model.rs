@@ -379,7 +379,11 @@ pub struct Pad {
     pub aperture_defaults: crate::apertures::Settings,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub aperture_overrides: crate::apertures::Settings,
-    #[serde(skip)]
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::pad_geometry::deserialize_named_overrides"
+    )]
     pub(crate) layer_overrides: BTreeMap<String, crate::pad_geometry::LayerLandOverride>,
 }
 
