@@ -93,3 +93,43 @@ fn generic_0603_passives_share_pitch_and_keep_distinct_symbols() {
     assert_eq!(artwork["R1"], "resistor");
     assert_eq!(artwork["C1"], "capacitor");
 }
+
+#[test]
+fn generic_0402_paste_web_accounts_for_per_edge_expansion() {
+    use etchline::model::{Edit, edit};
+    use serde_json::json;
+    let mut board = Board::default();
+    let apply = |board: &mut Board, change| {
+        edit(
+            board,
+            serde_json::from_value::<Edit>(change).unwrap(),
+            parts::get,
+        )
+        .unwrap()
+    };
+    for (reference, part, x) in [("R1", "R-0402", 3), ("C1", "C-0402", 7)] {
+        apply(
+            &mut board,
+            json!({"op":"place","id":reference,"part":part,"library_revision":1,
+            "at":[x,5],"side":"top","rotation":0}),
+        );
+    }
+    apply(
+        &mut board,
+        json!({"op":"dfm_rules","rules":{"minimum_paste_web_mm":0.35}}),
+    );
+    let report = |board: &Board| etchline::dfm::Preset::Etchline.report(0, board);
+    assert_eq!(report(&board)["paste_aperture_web"]["issue_count"], 0);
+    for pad in ["R1.1", "R1.2"] {
+        apply(
+            &mut board,
+            json!({"op":"pad_apertures","pad":pad,"settings":{"paste_expansion":0.05}}),
+        );
+    }
+    let checked = report(&board);
+    assert_eq!(checked["paste_aperture_web"]["issues"][0]["actual_um"], 300);
+    assert_eq!(
+        checked["paste_aperture_web"]["issues"][0]["items"],
+        json!(["R1.1", "R1.2"])
+    );
+}

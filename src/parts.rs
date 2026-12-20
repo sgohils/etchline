@@ -9,12 +9,14 @@ pub(crate) const FTDI_PINS: [&str; 28] = [
     "CBUS2", "CBUS3", "USBDP", "USBDM", "3V3OUT", "GND", "RESET#", "VCC", "GND", "CBUS1", "CBUS0",
     "NC", "AGND", "TEST", "OSCI", "OSCO",
 ];
-const BUILTINS: [&str; 8] = [
+const BUILTINS: [&str; 10] = [
     "LED-5MM",
     "R-0805",
     "C-0805",
     "R-0603",
     "C-0603",
+    "R-0402",
+    "C-0402",
     "POWER-2",
     "FT232RL",
     "USB-CABLE",
@@ -42,6 +44,7 @@ pub(crate) fn assembly(id: &str, revision: u32) -> Option<(Assembly, &'static st
     match id {
         "R-0805" | "C-0805" => Some((Assembly::Smd, "0805")),
         "R-0603" | "C-0603" => Some((Assembly::Smd, "0603")),
+        "R-0402" | "C-0402" => Some((Assembly::Smd, "0402")),
         "FT232RL" => Some((Assembly::Smd, "SSOP-28")),
         "LED-5MM" => Some((Assembly::ThroughHole, "LED-5MM")),
         "USB-CABLE" => Some((Assembly::BareLand, "USB-CABLE")),
@@ -89,6 +92,20 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
             [
                 ("1".into(), pad([-800, 0], 900, None)),
                 ("2".into(), pad([800, 0], 900, None)),
+            ]
+            .into_iter()
+            .collect(),
+        ),
+        "R-0402" | "C-0402" => (
+            if id == "R-0402" {
+                "Generic 0402 resistor"
+            } else {
+                "Generic 0402 capacitor"
+            },
+            "Etchline generic nominal 1.0 × 0.5 mm passive land pattern",
+            [
+                ("1".into(), pad([-500, 0], 600, None)),
+                ("2".into(), pad([500, 0], 600, None)),
             ]
             .into_iter()
             .collect(),
@@ -166,6 +183,7 @@ pub(crate) fn body(id: &str, revision: u32) -> Option<Body> {
         "FT232RL" => ([-2650, -5100], [2650, 5100], 2000),
         "R-0805" => ([-1000, -625], [1000, 625], 550),
         "R-0603" | "C-0603" => ([-800, -400], [800, 400], 500),
+        "R-0402" | "C-0402" => ([-500, -250], [500, 250], 400),
         "C-0805" => ([-1000, -625], [1000, 625], 800),
         "LED-5MM" => ([-1230, -2500], [3770, 2500], 8600),
         _ => return None,

@@ -145,6 +145,8 @@ fn builtin(part: &str, revision: u32, pads: &BTreeSet<String>) -> Definition {
         ("C-0805", 1) => ("0805 capacitor", Artwork::Capacitor, passive("1", "2")),
         ("C-0603", 1) => ("0603 capacitor", Artwork::Capacitor, passive("1", "2")),
         ("R-0603", 1) => ("0603 resistor", Artwork::Resistor, passive("1", "2")),
+        ("C-0402", 1) => ("0402 capacitor", Artwork::Capacitor, passive("1", "2")),
+        ("R-0402", 1) => ("0402 resistor", Artwork::Resistor, passive("1", "2")),
         ("R-0805", 1) => ("0805 resistor", Artwork::Resistor, passive("1", "2")),
         ("LED-5MM", 1) => ("5 mm LED", Artwork::Led, passive("A", "K")),
         ("USB-CABLE", 1) => (
