@@ -3138,3 +3138,32 @@ fn schematic_history_diff_separates_port_reassignments_from_template_renames() {
         ])
     );
 }
+
+#[test]
+fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
+    let run = Run::new("schematic-archive-cli", false);
+    let project = run.root.join("cli.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    let path = project.to_str().unwrap();
+    let cli = |args: &[&str]| {
+        let output = Command::new(BIN).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let linked = cli(&["export", path, "1", "--schematic-hierarchy"]);
+    assert_eq!(linked["index"], "index.html");
+    let printed = cli(&[
+        "export",
+        path,
+        "1",
+        "--schematic-print",
+        "--sheet",
+        "root/U",
+    ]);
+    assert_eq!(printed["index"], "print.html");
+}

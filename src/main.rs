@@ -208,22 +208,16 @@ fn run() -> Result<()> {
             let mut options = tail[positional_count..].iter().copied();
             while let Some(option) = options.next() {
                 match option {
-                    "--fab"
-                    | "--svg"
-                    | "--glb"
-                    | "--stl"
-                    | "--obj"
-                    | "--3mf"
-                    | "--step"
-                    | "--blend"
-                    | "--schematic"
-                    | "--schematic-hierarchy"
-                    | "--mask"
-                    | "--paste"
+                    "--fab" | "--svg" | "--glb" | "--stl" | "--obj" | "--3mf" | "--step"
+                    | "--blend" | "--schematic" | "--mask" | "--paste"
                         if format.is_none() =>
                     {
                         format = Some(&option[2..])
                     }
+                    "--schematic-hierarchy" if format.is_none() => {
+                        format = Some("schematic_hierarchy")
+                    }
+                    "--schematic-print" if format.is_none() => format = Some("schematic_print"),
                     "--kicad" | "--kicad-pcb" if format.is_none() => format = Some("kicad_pcb"),
                     "--kicad-footprints" if format.is_none() => format = Some("kicad_footprints"),
                     "--board-only" if !board_only => board_only = true,
