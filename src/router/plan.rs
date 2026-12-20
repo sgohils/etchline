@@ -188,6 +188,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let dense = nets.len() > 24;
     let budget = Budget::new(options.nodes, usize::MAX, dense)
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
+    let obstacle_index = budget.obstacle_index.clone();
     let order = if dense {
         dense_order(board, &nets)
     } else {
@@ -274,7 +275,8 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             }
             stats.attempted += 1;
             let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense)
-                .with_trace(stats.trace.clone());
+                .with_trace(stats.trace.clone())
+                .with_obstacle_index(obstacle_index.clone());
             let order = std::iter::once(net).chain(&neighbors);
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();

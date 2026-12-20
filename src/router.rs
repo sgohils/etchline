@@ -15,6 +15,7 @@ pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroU32;
+use std::rc::Rc;
 pub(crate) use trace::density_svg;
 
 const STEP: i32 = 250;
@@ -137,7 +138,7 @@ struct Space<'a> {
     holes: &'a BTreeMap<String, MechanicalHole>,
     locked_copper: &'a BTreeSet<String>,
     items: Vec<(Item<'a>, f64)>,
-    tiles: HashMap<(Point, CopperLayer), Vec<usize>>,
+
     net_identity: String,
     trace_width: i32,
     rule_clearance: i32,
@@ -203,6 +204,99 @@ struct StaticProbe {
     rule_clearance: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct TileBounds {
+    min: Point,
+    max: Point,
+    scope: LayerSet,
+}
+
+impl TileBounds {
+    fn new(copper: &Copper, margin: f64) -> Self {
+        let (min, max) = copper.core_bounds();
+        let margin = copper.radius + margin;
+        Self {
+            min: min.map(|v| ((v - margin).floor() as i32).div_euclid(TILE)),
+            max: max.map(|v| ((v + margin).ceil() as i32).div_euclid(TILE)),
+            scope: copper.layers,
+        }
+    }
+
+    fn points(self) -> impl Iterator<Item = Point> {
+        (self.min[0]..=self.max[0])
+            .flat_map(move |x| (self.min[1]..=self.max[1]).map(move |y| [x, y]))
+    }
+
+    fn keys(self, inner_count: usize) -> impl Iterator<Item = (Point, CopperLayer)> {
+        self.points()
+            .flat_map(move |at| tile_layers(self.scope, inner_count).map(move |layer| (at, layer)))
+    }
+}
+
+#[derive(Default)]
+struct ObstacleIndex {
+    by_tile: HashMap<(Point, CopperLayer), Vec<usize>>,
+    bounds: Vec<Vec<TileBounds>>,
+    inner_count: usize,
+}
+
+impl ObstacleIndex {
+    fn update(&mut self, items: &[(Item<'_>, f64)], inner_count: usize) {
+        if inner_count != self.inner_count {
+            self.by_tile.clear();
+            self.bounds.clear();
+            self.inner_count = inner_count;
+        }
+        let previous = std::mem::take(&mut self.bounds);
+        for (index, (item, clearance)) in items.iter().enumerate() {
+            let mut next: Vec<_> = item
+                .lands()
+                .map(|land| TileBounds::new(land, *clearance))
+                .collect();
+            if let Some(bore) = item.bore() {
+                let margin = if item.has_layer_overrides() {
+                    CLEARANCE.max(*clearance)
+                } else {
+                    CLEARANCE
+                };
+                next.push(TileBounds::new(&bore, margin));
+            }
+            let old = previous.get(index).map(Vec::as_slice).unwrap_or_default();
+            if next != old {
+                self.remove(index, old);
+                for key in next.iter().flat_map(|bounds| bounds.keys(inner_count)) {
+                    let entries = self.by_tile.entry(key).or_default();
+                    if let Err(position) = entries.binary_search(&index) {
+                        entries.insert(position, index);
+                    }
+                }
+            }
+            self.bounds.push(next);
+        }
+        for (index, bounds) in previous.iter().enumerate().skip(items.len()) {
+            self.remove(index, bounds);
+        }
+    }
+
+    fn remove(&mut self, index: usize, bounds: &[TileBounds]) {
+        for key in bounds
+            .iter()
+            .flat_map(|bounds| bounds.keys(self.inner_count))
+        {
+            if let std::collections::hash_map::Entry::Occupied(mut entry) = self.by_tile.entry(key)
+            {
+                let items = entry.get_mut();
+                if let Ok(position) = items.binary_search(&index) {
+                    items.remove(position);
+                }
+                if items.is_empty() {
+                    entry.remove();
+                }
+            }
+        }
+    }
+}
+
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
@@ -213,6 +307,7 @@ struct Budget {
     chosen_paths: RefCell<BTreeMap<String, Vec<ChosenPath>>>,
     trace: Option<trace::Capture>,
     static_clearance: RefCell<HashMap<StaticProbe, Option<Rejection>>>,
+    obstacle_index: Rc<RefCell<ObstacleIndex>>,
     recovery: bool,
     dense: bool,
 }
@@ -229,9 +324,15 @@ impl Budget {
             chosen_paths: RefCell::new(BTreeMap::new()),
             trace: None,
             static_clearance: RefCell::new(HashMap::new()),
+            obstacle_index: Rc::new(RefCell::new(ObstacleIndex::default())),
             recovery: total != usize::MAX,
             dense,
         }
+    }
+
+    fn with_obstacle_index(mut self, index: Rc<RefCell<ObstacleIndex>>) -> Self {
+        self.obstacle_index = index;
+        self
     }
 
     fn with_trace(mut self, trace: Option<trace::Capture>) -> Self {
@@ -254,11 +355,7 @@ impl Budget {
 }
 
 fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
-    let (min, max) = copper.core_bounds();
-    let margin = copper.radius + margin;
-    let min = min.map(|v| ((v - margin).floor() as i32).div_euclid(TILE));
-    let max = max.map(|v| ((v + margin).ceil() as i32).div_euclid(TILE));
-    (min[0]..=max[0]).flat_map(move |x| (min[1]..=max[1]).map(move |y| [x, y]))
+    TileBounds::new(&copper, margin).points()
 }
 
 struct KeepoutIndex<'a> {
@@ -316,46 +413,25 @@ fn tile_layers(scope: LayerSet, inner_count: usize) -> impl Iterator<Item = Copp
 }
 
 impl Space<'_> {
-    fn index_items(&mut self) {
-        let mut index_shape = |index: usize, shape: Copper, margin| {
-            let scope = shape.layers;
-            for tile in tiles(shape, margin) {
-                for layer in tile_layers(scope, self.inner_count) {
-                    let entries = self.tiles.entry((tile, layer)).or_default();
-                    if entries.last() != Some(&index) {
-                        entries.push(index);
-                    }
-                }
-            }
-        };
-        for (index, (item, clearance)) in self.items.iter().enumerate() {
-            for land in item.lands() {
-                index_shape(index, land.clone(), *clearance);
-            }
-            if let Some(bore) = item.bore() {
-                let margin = if item.has_layer_overrides() {
-                    CLEARANCE.max(*clearance)
-                } else {
-                    CLEARANCE
-                };
-                index_shape(index, bore, margin);
-            }
-        }
+    fn index_items(&self) {
+        self.budget
+            .obstacle_index
+            .borrow_mut()
+            .update(&self.items, self.inner_count);
     }
 
-    fn indexed_indices(
-        &self,
+    fn indexed_indices<'q>(
+        &'q self,
+        index: &'q ObstacleIndex,
         copper: &Copper,
         drill: Option<i32>,
-    ) -> impl Iterator<Item = usize> + '_ {
+    ) -> impl Iterator<Item = usize> + 'q {
         let margin = drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0));
-        let scope = copper.layers;
-        tiles(copper.clone(), margin).flat_map(move |tile| {
-            tile_layers(scope, self.inner_count)
-                .filter_map(move |layer| self.tiles.get(&(tile, layer)))
-                .flatten()
-                .copied()
-        })
+        TileBounds::new(copper, margin)
+            .keys(self.inner_count)
+            .filter_map(move |key| index.by_tile.get(&key))
+            .flatten()
+            .copied()
     }
 
     fn item_rejection(
@@ -435,8 +511,9 @@ impl Space<'_> {
         if let Some(rejection) = self.static_clearance(&copper, drill) {
             return self.budget.reject(rejection);
         }
+        let index = self.budget.obstacle_index.borrow();
         let blocked = self
-            .indexed_indices(&copper, drill)
+            .indexed_indices(&index, &copper, drill)
             .find_map(|index| self.item_rejection(&copper, drill, index));
         blocked.is_none_or(|rejection| self.budget.reject(rejection))
     }
@@ -1099,7 +1176,7 @@ fn route_net(
                 }
             }
         }
-        let mut space = Space {
+        let space = Space {
             outline,
             profile: board.profile.as_ref(),
             keepouts: KeepoutIndex::new(&board.keepouts),
@@ -1112,7 +1189,6 @@ fn route_net(
                     (item, clearance)
                 })
                 .collect(),
-            tiles: HashMap::new(),
             net_identity: identity.clone().unwrap_or_else(|| net.to_owned()),
             trace_width,
             rule_clearance: board.net_rules(net).clearance,
@@ -1278,7 +1354,6 @@ mod tests {
                 .into_iter()
                 .map(|item| (item, CLEARANCE))
                 .collect(),
-            tiles: HashMap::new(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
             rule_clearance: CLEARANCE as i32,
@@ -1394,7 +1469,7 @@ mod tests {
             partial: BTreeSet::new(),
         };
         let budget = Budget::new(100, usize::MAX, false);
-        let mut space = Space {
+        let space = Space {
             outline: board.outline.unwrap(),
             profile: None,
             keepouts: KeepoutIndex::new(&board.keepouts),
@@ -1404,7 +1479,6 @@ mod tests {
                 .into_iter()
                 .map(|item| (item, CLEARANCE))
                 .collect(),
-            tiles: HashMap::new(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
             rule_clearance: CLEARANCE as i32,
@@ -1447,7 +1521,7 @@ mod tests {
                 let expected: BTreeSet<_> =
                     (0..space.items.len()).filter(|i| overlaps(*i)).collect();
                 let actual: BTreeSet<_> = space
-                    .indexed_indices(&copper, drill)
+                    .indexed_indices(&budget.obstacle_index.borrow(), &copper, drill)
                     .filter(|i| overlaps(*i))
                     .collect();
                 assert_eq!(actual, expected, "{scope:?} at {at:?}");
@@ -1578,6 +1652,39 @@ mod tests {
             labels.transition(current.last_via.unwrap()),
             (b.0, LayerSet::All)
         );
+    }
+
+    #[test]
+    fn obstacle_index_matches_a_full_rebuild_after_rip_up_and_rollback() {
+        let changes: Vec<crate::model::Edit> =
+            serde_json::from_str(include_str!("../fixtures/congested-routing.json")).unwrap();
+        let mut original = Board::default();
+        for change in changes {
+            crate::model::edit(&mut original, change, crate::parts::get).unwrap();
+        }
+        original
+            .tracks
+            .insert("auto-retry".into(), original.tracks["manual-left"].clone());
+        let mut trial = original.clone();
+        trial.tracks.remove("auto-retry").unwrap();
+        let mut moved = trial.tracks["manual-left"].clone();
+        moved.a = [4000, 11000];
+        moved.b = [9000, 11000];
+        trial.tracks.insert("rerouted".into(), moved);
+
+        let mut index = ObstacleIndex::default();
+        for board in [&original, &trial, &original, &trial] {
+            let items: Vec<_> = items(board)
+                .into_iter()
+                .map(|item| (item, CLEARANCE))
+                .collect();
+            index.update(&items, 0);
+            let mut rebuilt = ObstacleIndex::default();
+            rebuilt.update(&items, 0);
+            assert_eq!(index.by_tile, rebuilt.by_tile);
+            assert!(board.locked_copper.contains("track/manual-left"));
+            assert_eq!(board.tracks["manual-left"], original.tracks["manual-left"]);
+        }
     }
 
     #[test]
