@@ -1143,6 +1143,33 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
     assert_eq!(ownership["candidates"][0]["pour"], "b-power");
     assert_eq!(ownership["candidates"][1]["pour"], "a-ground");
     assert_eq!(ownership["candidates"][1]["status"], "higher_priority_fill");
+    let before = fs::read(&project).unwrap();
+    let swapped = report(
+        &session
+            .tool(
+                "inspect",
+                json!({
+                    "revision":2,"view":"pour","priority_swap":["b-power","a-ground"]
+                }),
+            )
+            .0,
+    )["priority_swap"]
+        .clone();
+    assert!(
+        swapped["pours"]["a-ground"]["area_change_um2"]
+            .as_f64()
+            .unwrap()
+            > 0.0
+    );
+    assert!(
+        swapped["pours"]["b-power"]["area_change_um2"]
+            .as_f64()
+            .unwrap()
+            < 0.0
+    );
+    assert!(swapped["pours"]["a-ground"]["after_connected_pads"].is_array());
+    assert!(swapped["pours"]["b-power"]["lost_pads"].is_array());
+    assert_eq!(fs::read(&project).unwrap(), before);
 
     session.close();
 }

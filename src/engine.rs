@@ -113,6 +113,7 @@ struct Selected {
     minimum_region_area_um2: Option<u64>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
+    priority_swap: Option<[String; 2]>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -450,6 +451,7 @@ impl Engine {
                     minimum_region_area_um2,
                     opening_width_um,
                     ownership,
+                    priority_swap,
                     movement,
                     against,
                     copper_diff,
@@ -469,6 +471,7 @@ impl Engine {
                         || minimum_region_area_um2.is_some()
                         || opening_width_um.is_some()
                         || ownership.is_some()
+                        || priority_swap.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -488,7 +491,8 @@ impl Engine {
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
                     || ((minimum_region_area_um2.is_some()
                         || opening_width_um.is_some()
-                        || ownership.is_some())
+                        || ownership.is_some()
+                        || priority_swap.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
@@ -544,6 +548,7 @@ impl Engine {
                                     minimum_region_area_um2,
                                     opening_width_um,
                                     ownership,
+                                    priority_swap,
                                 },
                             );
                         }

@@ -1487,6 +1487,7 @@ pub(crate) struct ReportOptions {
     pub minimum_region_area_um2: Option<u64>,
     pub opening_width_um: Option<i32>,
     pub ownership: Option<OwnershipQuery>,
+    pub priority_swap: Option<[String; 2]>,
 }
 
 fn ownership_report(
@@ -1547,6 +1548,78 @@ fn ownership_report(
     Ok(json!({"at_um":point,"layer":query.layer,"owners":owners,"candidates":candidates}))
 }
 
+fn preview_priority_swap(
+    board: &Board,
+    snapshot: &FillSnapshot,
+    items: &[Item<'_>],
+    [first, second]: [String; 2],
+) -> Result<Value> {
+    if first == second {
+        return Err("priority swap requires two different named pours".into());
+    }
+    let priority = |id: &str| {
+        board
+            .pours
+            .get(id)
+            .map(|pour| pour.priority)
+            .ok_or_else(|| format!("unknown named copper pour {id}"))
+    };
+    let first_priority = priority(&first)?;
+    let second_priority = priority(&second)?;
+    let mut candidate = board.clone();
+    candidate
+        .pours
+        .get_mut(&first)
+        .expect("validated pour")
+        .priority = second_priority;
+    candidate
+        .pours
+        .get_mut(&second)
+        .expect("validated pour")
+        .priority = first_priority;
+    let after = FillSnapshot::evaluate(&candidate, items);
+    let before_fills = snapshot.named_fills();
+    let after_fills = after.named_fills();
+    let area = |fill: &Fill| {
+        fill.regions
+            .iter()
+            .map(|region| polygon::shape_area2(&region.contours_um))
+            .sum::<i64>() as f64
+            / 2.0
+    };
+    let mut changes = BTreeMap::new();
+    for (id, before) in before_fills {
+        let Some(after) = after_fills.get(&id) else {
+            continue;
+        };
+        let before_area = area(before);
+        let after_area = area(after);
+        let gained: Vec<_> = after
+            .connected_pads
+            .difference(&before.connected_pads)
+            .collect();
+        let lost: Vec<_> = before
+            .connected_pads
+            .difference(&after.connected_pads)
+            .collect();
+        if id == first
+            || id == second
+            || before_area != after_area
+            || !gained.is_empty()
+            || !lost.is_empty()
+            || before.failure != after.failure
+        {
+            changes.insert(id,json!({
+                "before_area_um2":before_area,"after_area_um2":after_area,
+                "area_change_um2":after_area-before_area,
+                "before_connected_pads":before.connected_pads,"after_connected_pads":after.connected_pads,
+                "gained_pads":gained,"lost_pads":lost,"before_failure":before.failure,"after_failure":after.failure
+            }));
+        }
+    }
+    Ok(json!({"swap":[first,second],"pours":changes}))
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
@@ -1557,6 +1630,7 @@ pub(crate) fn report(
         minimum_region_area_um2,
         opening_width_um,
         ownership,
+        priority_swap,
     } = options;
     if minimum_region_area_um2 == Some(0) {
         return Err("minimum connected region area must be positive".into());
@@ -1568,6 +1642,9 @@ pub(crate) fn report(
     let snapshot = FillSnapshot::evaluate(board, &items);
     let ownership = ownership
         .map(|query| ownership_report(board, &snapshot, query))
+        .transpose()?;
+    let priority_swap = priority_swap
+        .map(|ids| preview_priority_swap(board, &snapshot, &items, ids))
         .transpose()?;
     let fill = snapshot.primary();
     let named_fills = snapshot.named_fills();
@@ -1621,6 +1698,9 @@ pub(crate) fn report(
         if let Some(minimum) = minimum_region_area_um2 {
             result["minimum_region_area_um2"] = json!(minimum);
             result["undersized_regions"] = json!(small_regions(&items, fill, minimum));
+        }
+        if let Some(preview) = priority_swap {
+            result["priority_swap"] = preview;
         }
         if let Some(ownership) = ownership {
             result["ownership"] = ownership;
