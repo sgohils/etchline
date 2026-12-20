@@ -258,6 +258,33 @@ pub struct LayerLand {
     pub shape: Option<crate::land::Land>,
 }
 
+impl LayerLand {
+    /// Place a footprint-local land in board coordinates.
+    pub fn placed(mut self, at: Point, rotation_mdeg: i32, side: Side) -> Result<Self> {
+        let transform = crate::model::ComponentTransform::from_mdeg(at, rotation_mdeg, side);
+        self.a = transform.checked_point(self.a)?;
+        self.b = transform.checked_point(self.b)?;
+        if self
+            .a
+            .into_iter()
+            .chain(self.b)
+            .any(|value| !(-LIMIT..=LIMIT).contains(&value))
+        {
+            return Err("placed layer land outside native coordinate range".into());
+        }
+        if let Some(shape) = &mut self.shape {
+            let mut angle = transform.placed_angle(shape.rotation_mdeg);
+            if side == Side::Bottom {
+                shape.mirror_x();
+                // The reflected contour already accounts for the change in handedness.
+                angle = (angle - 180_000).rem_euclid(360_000);
+            }
+            shape.rotation_mdeg = angle;
+        }
+        Ok(self)
+    }
+}
+
 /// An explicit override of the land on a layer. An absent entry inherits the pad land.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
@@ -418,6 +445,76 @@ mod layer_override_tests {
                 },
             },
         }
+    }
+
+    #[test]
+    fn bottom_layer_land_preserves_an_asymmetric_polygon_and_bore_offset() {
+        use crate::model::ComponentTransform;
+        use std::collections::BTreeSet;
+        let origin = [12_000, 9_000];
+        let transform = ComponentTransform::from_parts(origin, 90, Side::Bottom);
+        let local = crate::profile::validate(vec![
+            [-900, -400],
+            [700, -300],
+            [400, 800],
+            [-500, 500],
+            [-900, -400],
+        ])
+        .unwrap();
+        let shape = crate::land::Land {
+            size: [1600, 1200],
+            corner_radius: 0,
+            rotation_mdeg: 90_000,
+            trapezoid_delta: None,
+            polygon: Some(local),
+        };
+        shape.validate().unwrap();
+        let center = [100, 200];
+        let expected: BTreeSet<_> = shape
+            .contour(center)
+            .into_iter()
+            .map(|p| transform.point(p))
+            .collect();
+        let land = LayerLand {
+            a: center,
+            b: center,
+            diameter: 2000,
+            shape: Some(shape),
+        }
+        .placed(origin, 90_000, Side::Bottom)
+        .unwrap();
+        let actual: BTreeSet<_> = land
+            .shape
+            .as_ref()
+            .unwrap()
+            .contour(land.a)
+            .into_iter()
+            .collect();
+        assert_eq!(actual, expected);
+        let offset = transform.checked_offset([250, -100]).unwrap();
+        let pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":land.a, "b":land.b, "diameter":land.diameter, "drill":600,
+            "drill_offset":offset, "side":"bottom"
+        }))
+        .unwrap();
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into()],
+            ..Default::default()
+        };
+        let resolved = resolve_pad_layer(
+            &board,
+            &pad,
+            "in1",
+            &BTreeMap::from([(
+                "in1".into(),
+                LayerLandOverride::Replace {
+                    geometry: land.clone(),
+                },
+            )]),
+        )
+        .unwrap();
+        assert_eq!(resolved.land, Some(land));
+        assert_eq!(resolved.bore.unwrap().a, transform.point([350, 100]));
     }
 
     #[test]
