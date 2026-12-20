@@ -4016,3 +4016,42 @@ fn imported_model_blobs_deduplicate_and_reopen_after_source_removal() {
         1
     );
 }
+
+#[test]
+fn damaged_or_missing_embedded_model_assets_are_rejected_on_project_load() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_models(&dir, &["mesh.json"]);
+    let path = dir.project();
+    let engine = Engine::new(&path, None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let intact: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for (name, damage, expected) in [
+        ("missing.etch", None, "missing imported model bytes"),
+        (
+            "altered.etch",
+            Some("altered"),
+            "invalid imported model bytes",
+        ),
+    ] {
+        let mut copy = intact.clone();
+        let assets = copy["revisions"][1]["board"]["imported_models"]["assets"]
+            .as_object_mut()
+            .unwrap();
+        if let Some(text) = damage {
+            *assets.values_mut().next().unwrap() = json!(text);
+        } else {
+            assets.clear();
+        }
+        let damaged = dir.asset(name, &serde_json::to_string(&copy).unwrap());
+        let error = Engine::new(&damaged, None)
+            .call("tx", json!({"action":"status"}))
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}

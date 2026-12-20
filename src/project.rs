@@ -833,6 +833,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     if !BOARD_THICKNESS_UM_RANGE.contains(&board.thickness_um()) {
         return Err("invalid board thickness in saved Etchline project".into());
     }
+    board.imported_models.validate(board)?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
