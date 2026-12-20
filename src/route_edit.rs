@@ -86,3 +86,66 @@ pub(crate) fn neighbors(board: &Board, revision: u64, query: TrackPoint) -> Resu
         "neighbors":neighbors}),
     )
 }
+
+struct Projection {
+    at_um: [f64; 2],
+    split_at_um: Point,
+    fraction: f64,
+    distance_um: f64,
+}
+
+fn selection_mm_to_um(at: [f64; 2]) -> Result<[f64; 2]> {
+    let native = at.map(|value| value * 1000.0);
+    if native
+        .into_iter()
+        .any(|value| !value.is_finite() || value.abs() > f64::from(crate::model::LIMIT))
+    {
+        return Err("selection is outside the native coordinate range".into());
+    }
+    Ok(native)
+}
+
+fn project_segment(track: &Track, at: [f64; 2]) -> Result<Projection> {
+    let delta = [track.b[0] - track.a[0], track.b[1] - track.a[1]];
+    let vector = delta.map(f64::from);
+    let relative = std::array::from_fn::<_, 2, _>(|i| at[i] - f64::from(track.a[i]));
+    let length2 = vector[0] * vector[0] + vector[1] * vector[1];
+    if length2 == 0.0 {
+        return Err("cannot project onto a zero-length track".into());
+    }
+    let fraction = ((vector[0] * relative[0] + vector[1] * relative[1]) / length2).clamp(0.0, 1.0);
+    let at_um = std::array::from_fn(|i| f64::from(track.a[i]) + vector[i] * fraction);
+
+    // The GCD is the number of equal intervals with both coordinates on the native grid.
+    let [mut steps, mut remainder] = delta.map(i32::abs);
+    while remainder != 0 {
+        (steps, remainder) = (remainder, steps % remainder);
+    }
+    let step = (fraction * f64::from(steps)).round() as i32;
+    let split_at_um = std::array::from_fn(|i| track.a[i] + delta[i] / steps * step);
+    let distance_um = (at_um[0] - at[0]).hypot(at_um[1] - at[1]);
+    Ok(Projection {
+        at_um,
+        split_at_um,
+        fraction,
+        distance_um,
+    })
+}
+
+pub(crate) fn pick(board: &Board, revision: u64, query: TrackPoint) -> Result<Value> {
+    let at = selection_mm_to_um(query.at)?;
+    let track = board
+        .tracks
+        .get(&query.track)
+        .ok_or_else(|| format!("unknown track {}", query.track))?;
+    if track.arc.is_some() {
+        return Err("route_pick currently requires a straight track".into());
+    }
+    let projected = project_segment(track, at)?;
+    Ok(
+        json!({"revision":revision,"track":query.track,"layer":layer_name(&track.layer),
+            "projected_um":projected.at_um,"split_at_um":projected.split_at_um,
+            "fraction":projected.fraction,"distance_um":projected.distance_um
+        }),
+    )
+}

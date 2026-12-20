@@ -531,3 +531,35 @@ fn inspect_route_neighbors_distinguishes_layer_crossings_and_via_junctions() {
     assert_eq!(joined["neighbors"][1]["via"], "bridge");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn track_pick_clamps_endpoints_and_preserves_the_lattice_split_point() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-route-pick-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"diag","net":"N","side":"top","from":[2,2],"to":[10,6],"width":0.25}
+    ]})).unwrap();
+    let pick = |at| {
+        engine
+            .call(
+                "inspect",
+                json!({
+                    "view":"route_pick","track_point":{"track":"diag","at":at}
+                }),
+            )
+            .unwrap()
+    };
+    assert_eq!(pick([0.0, 1.0])["split_at_um"], json!([2000, 2000]));
+    assert_eq!(pick([12.0, 8.0])["split_at_um"], json!([10000, 6000]));
+    let inside = pick([4.901, 4.2]);
+    assert_eq!(inside["split_at_um"], json!([5200, 3600]));
+    assert!((inside["projected_um"][0].as_f64().unwrap() - 5200.8).abs() < 1e-7);
+    assert!((inside["projected_um"][1].as_f64().unwrap() - 3600.4).abs() < 1e-7);
+    std::fs::remove_dir_all(dir).unwrap();
+}

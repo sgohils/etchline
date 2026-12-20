@@ -140,6 +140,8 @@ enum InspectView {
     Pour,
     #[serde(rename = "route_neighbors")]
     RouteNeighbors,
+    #[serde(rename = "route_pick")]
+    RoutePick,
     Ratsnest,
     Placement,
     #[serde(rename = "auto_place")]
@@ -499,7 +501,11 @@ impl Engine {
                         || ownership.is_some()
                         || priority_swap.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
-                    || (track_point.is_some() && !matches!(view, Some(InspectView::RouteNeighbors)))
+                    || (track_point.is_some()
+                        && !matches!(
+                            view,
+                            Some(InspectView::RouteNeighbors | InspectView::RoutePick)
+                        ))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
                         || copper_diff.is_some()
@@ -562,6 +568,10 @@ impl Engine {
                             let query =
                                 track_point.ok_or("route_neighbors requires track_point")?;
                             return crate::route_edit::neighbors(board, revision, query);
+                        }
+                        Some(InspectView::RoutePick) => {
+                            let query = track_point.ok_or("route_pick requires track_point")?;
+                            return crate::route_edit::pick(board, revision, query);
                         }
                         Some(InspectView::Ratsnest) => {
                             return self.ratsnest(board, revision, net.as_deref());
