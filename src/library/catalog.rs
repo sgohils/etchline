@@ -25,6 +25,14 @@ struct Snapshot {
     catalog: Catalog,
 }
 
+#[derive(Debug, Serialize)]
+pub struct PackConflicts {
+    pub insert: Vec<Key>,
+    pub existing: Vec<Key>,
+    pub part_conflicts: Vec<Key>,
+    pub model_conflicts: Vec<String>,
+}
+
 impl Catalog {
     pub fn open(path: &Path) -> Result<Self> {
         let file = match File::open(path) {
@@ -138,26 +146,47 @@ impl Catalog {
         Ok(inserted)
     }
 
-    fn merge(&mut self, incoming: Self) -> Result<()> {
-        for part in incoming.parts {
-            match self.parts.binary_search_by(|p| p.key.cmp(&part.key)) {
-                Ok(index) if self.parts[index] != part => {
-                    return Err(format!("revision conflict for {}", part.key).into());
-                }
-                Ok(_) => {}
-                Err(index) => self.parts.insert(index, part),
+    pub fn check_pack(&self, incoming: &Self) -> PackConflicts {
+        let mut result = PackConflicts {
+            insert: Vec::new(),
+            existing: Vec::new(),
+            part_conflicts: Vec::new(),
+            model_conflicts: Vec::new(),
+        };
+        for part in incoming.parts() {
+            match self.get(&part.key) {
+                Some(known) if known == part => result.existing.push(part.key.clone()),
+                Some(_) => result.part_conflicts.push(part.key.clone()),
+                None => result.insert.push(part.key.clone()),
             }
         }
-        for (digest, text) in incoming.models {
-            if self
+        result.model_conflicts.extend(
+            incoming
                 .models
-                .get(&digest)
-                .is_some_and(|existing| existing != &text)
-            {
-                return Err(format!("model content conflict for SHA-256 {digest}").into());
-            }
-            self.models.insert(digest, text);
+                .iter()
+                .filter(|(hash, text)| self.models.get(*hash).is_some_and(|known| known != *text))
+                .map(|(hash, _)| hash.clone()),
+        );
+        result
+    }
+
+    fn merge(&mut self, incoming: Self) -> Result<()> {
+        let report = self.check_pack(&incoming);
+        if let Some(key) = report.part_conflicts.first() {
+            return Err(format!("revision conflict for {key}").into());
         }
+        if let Some(hash) = report.model_conflicts.first() {
+            return Err(format!("model content conflict for SHA-256 {hash}").into());
+        }
+        for part in incoming.parts {
+            if let Err(index) = self
+                .parts
+                .binary_search_by(|known| known.key.cmp(&part.key))
+            {
+                self.parts.insert(index, part);
+            }
+        }
+        self.models.extend(incoming.models);
         self.validate(true)
     }
 

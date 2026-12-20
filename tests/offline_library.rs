@@ -448,15 +448,24 @@ fn conflicting_pack_and_concurrent_writes_preserve_committed_revisions() {
         .push(novel["key"].clone());
     engine.call("library", export).unwrap();
     for preview in [true, false] {
-        let error = engine
-            .call(
-                "library",
-                json!({
-                    "action":"import_pack","catalog":0,"path":pack,"preview":preview
-                }),
-            )
-            .unwrap_err();
-        assert!(error.to_string().contains("revision conflict"));
+        let result = engine.call(
+            "library",
+            json!({
+                "action":"import_pack","catalog":0,"path":pack,"preview":preview
+            }),
+        );
+        if preview {
+            let preview = result.unwrap();
+            assert_eq!(preview["added"], 0);
+            assert_eq!(preview["plan"]["part_conflicts"], json!([publish()["key"]]));
+        } else {
+            assert!(
+                result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("revision conflict")
+            );
+        }
         assert_eq!(fs::read(&target).unwrap(), snapshot);
     }
 
@@ -1573,4 +1582,50 @@ fn project_dependency_pack_excludes_unused_catalog_revisions() {
             .count(),
         1
     );
+}
+
+#[test]
+fn pack_conflict_preview_reports_all_existing_revision_collisions() {
+    let root = Workspace::new(None);
+    let source = root.path("source.json");
+    let target = root.path("target.json");
+    for revision in 1..=2 {
+        uart_revision(&root, &source, revision, fixture(), None);
+        let mut changed = fixture();
+        changed[1]["description"] = json!("Different published bytes");
+        let target_project = root.path(&format!("other-{revision}.etch"));
+        let design = engine(&target_project, &[&target]);
+        design
+            .call("apply", json!({"revision":0,"edits":changed}))
+            .unwrap();
+        let mut request = publish();
+        request["key"]["revision"] = json!(revision);
+        design.call("library", request).unwrap();
+    }
+    let pack = root.path("source.zip");
+    let first = publish()["key"].clone();
+    let mut second = first.clone();
+    second["revision"] = json!(2);
+    Catalog::open(&source)
+        .unwrap()
+        .export_pack(
+            &[
+                serde_json::from_value(first.clone()).unwrap(),
+                serde_json::from_value(second.clone()).unwrap(),
+            ],
+            &pack,
+            false,
+        )
+        .unwrap();
+    let before = fs::read(&target).unwrap();
+    let design = engine(&root.path("unused.etch"), &[&target]);
+    let result = design
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":pack,"preview":true}),
+        )
+        .unwrap();
+    assert_eq!(result["plan"]["part_conflicts"], json!([first, second]));
+    assert_eq!(result["added"], 0);
+    assert_eq!(fs::read(&target).unwrap(), before);
 }

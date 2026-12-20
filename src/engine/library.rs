@@ -249,7 +249,18 @@ impl Engine {
                     .take(20)
                     .map(|part| part.key.clone())
                     .collect();
-                let added = update(destination, incoming, preview)?;
+                if preview {
+                    let plan = Catalog::open(destination)?.check_pack(&incoming);
+                    let added = if plan.part_conflicts.is_empty() && plan.model_conflicts.is_empty()
+                    {
+                        plan.insert.len()
+                    } else {
+                        0
+                    };
+                    return Ok(json!({"catalog":catalog,"count":count,"parts":parts,
+                        "preview":true,"added":added,"plan":plan}));
+                }
+                let added = Catalog::commit(destination, incoming)?;
                 Ok(
                     json!({"catalog":catalog,"count":count,"parts":parts,"preview":preview,"added":added}),
                 )

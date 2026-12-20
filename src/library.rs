@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 mod catalog;
-pub use catalog::Catalog;
+pub use catalog::{Catalog, PackConflicts};
 mod compare;
 pub use compare::{Compatibility, ModelChange, PadChange, PadField, PinChange, RevisionComparison};
 mod dependencies;
