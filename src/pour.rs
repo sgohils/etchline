@@ -868,13 +868,19 @@ fn compute(
         );
         paths
     });
+    let layer_name = match config.layer {
+        CopperLayer::Top => Some("top"),
+        CopperLayer::Bottom => Some("bottom"),
+        CopperLayer::Inner(index) => board.inner_copper_layers.get(index).map(String::as_str),
+    };
     let keepouts = board
         .keepouts
         .values()
         .filter(|keepout| {
-            keepout
-                .restrictions()
-                .restricts(crate::model::KeepoutClass::Pour)
+            layer_name.is_none_or(|name| keepout.includes_layer(name))
+                && keepout
+                    .restrictions()
+                    .restricts(crate::model::KeepoutClass::Pour)
         })
         .flat_map(keepout_paths);
     let mut hard: Vec<_> = keepouts

@@ -1194,3 +1194,27 @@ fn via_stitching_skips_columns_touching_a_scoped_inner_keepout() {
     edit(&mut sample, stitch(false), parts::get).unwrap();
     assert!(!sample.vias.is_empty());
 }
+
+#[test]
+fn scoped_keepout_clips_only_selected_copper_pour_layer() {
+    let sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[10,10]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Plane seed","source":"Etchline tests","pads":{"1":{"at":[0,0],"diameter":1,"drill":0.4}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[1,1],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1"]},
+            {"op":"keepout","id":"plane-ban","min":[4,4],"max":[6,6],"layers":["plane"],"restrictions":{"tracks":false,"vias":false,"pads":false,"pours":true,"components":false}},
+            {"op":"copper_pour","id":"signal-fill","net":"GND","layer":"signal","min":[0,0],"max":[10,10],"connection":"solid"},
+            {"op":"copper_pour","id":"plane-fill","net":"GND","layer":"plane","min":[0,0],"max":[10,10],"connection":"solid"}
+        ]"#,
+    );
+    for (other_pour, expected) in [("plane-fill", true), ("signal-fill", false)] {
+        let mut single_layer = sample.clone();
+        single_layer.pours.remove(other_pour).unwrap();
+        let fill = pour::fill(&single_layer).unwrap();
+        assert!(fill.failure.is_none(), "{:?}", fill.failure);
+        assert!(contains_region(&fill.regions, [3000, 3000]));
+        assert_eq!(contains_region(&fill.regions, [5000, 5000]), expected);
+    }
+}
