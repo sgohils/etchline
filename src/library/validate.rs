@@ -9,6 +9,7 @@ impl Part {
             return Err(format!("footprint identity differs from {}", self.key).into());
         }
         geometry(&self.footprint)?;
+        crate::pad_geometry::validate_footprint_stack(&self.footprint, None)?;
         self.symbol.validate_mapping(&self.footprint)?;
         self.metadata.validate()?;
         if let Some(model) = &self.model {

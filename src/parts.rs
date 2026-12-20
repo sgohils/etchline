@@ -28,6 +28,7 @@ fn pad(at: Point, diameter: i32, drill: Option<i32>) -> PadSpec {
         slot: None,
         shape: None,
         opposite: None,
+        layer_overrides: Default::default(),
         apertures: Default::default(),
     }
 }
@@ -116,6 +117,7 @@ pub fn get(id: &str, revision: u32) -> Option<Footprint> {
                             slot: None,
                             shape: None,
                             opposite: None,
+                            layer_overrides: Default::default(),
                             apertures: Default::default(),
                         },
                     )

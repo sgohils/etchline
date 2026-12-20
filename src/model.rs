@@ -401,6 +401,12 @@ pub struct PadSpec {
     pub shape: Option<crate::land::Land>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::pad_geometry::deserialize_named_overrides"
+    )]
+    pub layer_overrides: BTreeMap<String, crate::pad_geometry::LayerLandOverride>,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub apertures: crate::apertures::Settings,
 }
@@ -1306,6 +1312,17 @@ fn unique<T>(items: &mut BTreeMap<String, T>, key: String, value: T) -> Result<(
 }
 
 impl Board {
+    pub(crate) fn saved_footprints(&self) -> impl Iterator<Item = &Footprint> {
+        self.custom
+            .values()
+            .flat_map(|revisions| revisions.values())
+            .chain(
+                self.library
+                    .values()
+                    .flat_map(|revisions| revisions.values().map(|part| &part.footprint)),
+            )
+    }
+
     pub(crate) fn library_part(&self, part: &str, revision: u32) -> Option<&crate::library::Part> {
         self.library.get(part)?.get(&revision)
     }
@@ -1326,6 +1343,7 @@ impl Board {
             return Ok(());
         }
         part.validate()?;
+        crate::pad_geometry::validate_footprint_stack(&part.footprint, Some(self))?;
         self.library.entry(name).or_default().insert(revision, part);
         Ok(())
     }
@@ -1653,6 +1671,12 @@ pub(crate) fn edit_with_report(
                     .values()
                     .flat_map(|component| component.pads.values().map(|pad| &pad.layer_overrides)),
             )?;
+            crate::pad_geometry::validate_inner_layer_replacement(
+                &inner,
+                board
+                    .saved_footprints()
+                    .flat_map(|fp| fp.pads.values().map(|pad| &pad.layer_overrides)),
+            )?;
             board.check_track_layers(&inner)?;
             board.check_via_spans(&inner)?;
             board.check_routing_via_spans(&inner)?;
@@ -1880,6 +1904,7 @@ pub(crate) fn edit_with_report(
                             .map(crate::pad_geometry::SlotInput::resolve)
                             .transpose()?,
                         opposite: None,
+                        layer_overrides: Default::default(),
                         apertures,
                     };
                     spec.validate_slot()?;
@@ -2037,7 +2062,7 @@ pub(crate) fn edit_with_report(
                                 slot: pad.slot,
                                 shape: pad.shape.clone(),
                                 aperture_defaults: pad.apertures,
-                                layer_overrides: Default::default(),
+                                layer_overrides: pad.layer_overrides.clone(),
                                 aperture_overrides: Default::default(),
                                 side: if pad.opposite == Some(true) {
                                     Side::Bottom
@@ -2105,7 +2130,12 @@ pub(crate) fn edit_with_report(
                                 shape
                             }),
                             aperture_defaults: p.apertures,
-                            layer_overrides: Default::default(),
+                            layer_overrides: crate::pad_geometry::place_layer_overrides(
+                                &p.layer_overrides,
+                                at,
+                                rotation_mdeg,
+                                side,
+                            )?,
                             aperture_overrides: Default::default(),
                             side: if p.opposite == Some(true) {
                                 side.other()
@@ -2116,6 +2146,9 @@ pub(crate) fn edit_with_report(
                     ))
                 })
                 .collect::<Result<BTreeMap<_, _>>>()?;
+            for (pin, pad) in &pads {
+                crate::pad_geometry::validate_saved_overrides(board, pad, &format!("{id}.{pin}"))?;
+            }
             let holes = footprint
                 .geometry
                 .holes

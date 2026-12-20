@@ -305,6 +305,16 @@ pub(super) fn courtyards(out: &mut String, footprint: &Footprint, side: Side) ->
 }
 
 pub(super) fn library(footprint: &Footprint, name: &str) -> Result<String> {
+    if let Some((pin, _)) = footprint
+        .pads
+        .iter()
+        .find(|(_, pad)| !pad.layer_overrides.is_empty())
+    {
+        return Err(format!(
+            "KiCad footprint export cannot preserve per-layer pad stacks: {name}.{pin}"
+        )
+        .into());
+    }
     let mut out = format!(
         "(footprint {} (version 20240108) (generator \"etchline\") (layer \"F.Cu\")\n",
         quoted(name)
@@ -358,6 +368,7 @@ mod tests {
                 .unwrap(),
             ),
             opposite: None,
+            layer_overrides: Default::default(),
             apertures: crate::apertures::Settings::default(),
         };
         let error = pad(

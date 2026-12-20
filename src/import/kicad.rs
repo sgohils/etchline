@@ -338,6 +338,7 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         slot,
         shape: land,
         opposite,
+        layer_overrides: Default::default(),
         apertures: Default::default(),
     };
     if [spec.a, spec.b]

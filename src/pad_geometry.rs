@@ -201,6 +201,7 @@ impl crate::model::Pad {
             slot: self.slot,
             shape: self.shape.clone(),
             opposite: None,
+            layer_overrides: Default::default(),
             apertures: Default::default(),
         }
         .validate_drill_offset()
@@ -349,6 +350,63 @@ pub(crate) fn validate_saved_overrides(
         pad.aperture_overrides.over(pad.aperture_defaults),
         id,
     )
+}
+
+pub(crate) fn validate_footprint_stack(
+    footprint: &crate::model::Footprint,
+    board: Option<&crate::model::Board>,
+) -> Result<()> {
+    if footprint
+        .pads
+        .values()
+        .all(|pad| pad.layer_overrides.is_empty())
+    {
+        return Ok(());
+    }
+    // Catalog templates have names but no stackup. Validate their local geometry
+    // with those names, and check actual layer membership when embedding a part.
+    let template_board;
+    let board = if let Some(board) = board {
+        board
+    } else {
+        let inner: std::collections::BTreeSet<_> = footprint
+            .pads
+            .values()
+            .flat_map(|pad| pad.layer_overrides.keys())
+            .filter(|layer| !matches!(layer.as_str(), "top" | "bottom"))
+            .cloned()
+            .collect();
+        template_board = crate::model::Board {
+            inner_copper_layers: inner.into_iter().collect(),
+            ..Default::default()
+        };
+        crate::model::Board::validate_copper_layers(&template_board.inner_copper_layers)?;
+        &template_board
+    };
+    for (pin, spec) in &footprint.pads {
+        if spec.layer_overrides.is_empty() {
+            continue;
+        }
+        let pad = crate::model::Pad {
+            a: spec.a,
+            b: spec.b,
+            diameter: spec.diameter,
+            drill: spec.drill,
+            drill_offset: spec.drill_offset,
+            slot: spec.slot,
+            shape: spec.shape.clone(),
+            side: if spec.opposite == Some(true) {
+                Side::Bottom
+            } else {
+                Side::Top
+            },
+            aperture_defaults: spec.apertures,
+            aperture_overrides: Default::default(),
+            layer_overrides: spec.layer_overrides.clone(),
+        };
+        validate_saved_overrides(board, &pad, &format!("{}.{pin}", footprint.id))?;
+    }
+    Ok(())
 }
 
 /// An explicit override of the land on a layer. An absent entry inherits the pad land.

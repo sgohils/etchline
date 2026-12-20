@@ -934,3 +934,81 @@ fn project_and_artifact_paths_cannot_overwrite_configured_catalogs() {
             .is_err()
     );
 }
+
+#[test]
+fn mixed_pad_stack_round_trips_through_an_offline_pack_and_routes() {
+    let root = Workspace::new(None);
+    let original = root.path("original.etch");
+    let replay = root.path("replay.etch");
+    let source = root.path("source.json");
+    let target = root.path("target.json");
+    let pack = root.path("stack.zip");
+    let publisher = engine(&original, &[&source]);
+    publisher
+        .call(
+            "import",
+            json!({"revision":0, "format":"kicad",
+        "path":"fixtures/imports/broader-connector.kicad_mod"}),
+        )
+        .unwrap();
+    let layers = json!({"op":"set_copper_layers","inner":["wide","bare"]});
+    let mut place = json!({"op":"place","id":"J","part":"BROADER-CONNECTOR","library_revision":1,
+        "at":[8,13],"rotation":90,"side":"bottom"});
+    publisher
+        .call("apply", json!({"revision":1,"edits":[layers,place]}))
+        .unwrap();
+    let pad = &board_at(&original).components["J"].pads["1"];
+    let anchor = pad.a.map(|v| f64::from(v) / 1000.0);
+    publisher.call("apply", json!({"revision":2,"edits":[
+        {"op":"set_pad_stack","pad":"J.1","overrides":[
+            {"layer":"wide","land":{"mode":"replace","geometry":{"a":anchor,"b":anchor,"diameter":4.8}}},
+            {"layer":"bare","land":{"mode":"suppress"}}
+        ]}
+    ]})).unwrap();
+    let key = json!({"namespace":"verify","part":"BROADER-CONNECTOR","revision":1});
+    publisher
+        .call(
+            "library",
+            json!({"action":"publish","catalog":0,"revision":3,"component":"J",
+        "key":key}),
+        )
+        .unwrap();
+    publisher
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,"path":pack,"parts":[key]}),
+        )
+        .unwrap();
+
+    let offline = engine(&replay, &[&target]);
+    offline
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":pack}),
+        )
+        .unwrap();
+    assert_eq!(json_at(&target)["version"], 2);
+    place["part"] = json!("verify:BROADER-CONNECTOR");
+    offline.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[30,24]},
+        layers,
+        {"op":"use_part","part":"verify:BROADER-CONNECTOR","library_revision":1,"catalog":0},
+        place,
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[22,12],"rotation":0,"side":"bottom"},
+        {"op":"connect","net":"SIG","pads":["J.1","R1.1"]}
+    ]})).unwrap();
+    assert_eq!(
+        board_at(&replay).components["J"].pads,
+        board_at(&original).components["J"].pads
+    );
+    assert_eq!(json_at(&replay)["format"], 9);
+    let routed = offline
+        .call("apply", json!({"revision":1,"route":"route SIG"}))
+        .unwrap();
+    assert_eq!(routed["unresolved"], json!([]), "{routed}");
+    assert_eq!(
+        board_at(&replay).components["J"].pads,
+        board_at(&original).components["J"].pads
+    );
+    assert!(!board_at(&replay).tracks.is_empty());
+}

@@ -26,6 +26,26 @@ impl Catalog {
             .and_then(|revisions| revisions.get(&revision))
             .ok_or_else(|| format!("component {reference} needs a project-local footprint"))?
             .clone();
+        if let Some(component) = board.components.get(reference) {
+            let transform = crate::model::ComponentTransform::from_component(component);
+            for (pin, pad) in &component.pads {
+                if let Some(spec) = footprint.pads.get_mut(pin) {
+                    spec.layer_overrides = if let Some(local) = &component.local_geometry {
+                        local.pads[pin].layer_overrides.clone()
+                    } else {
+                        crate::pad_geometry::local_layer_overrides(
+                            &pad.layer_overrides,
+                            transform,
+                            component.side,
+                        )?
+                    };
+                } else if !pad.layer_overrides.is_empty() {
+                    return Err(
+                        format!("pad {reference}.{pin} is absent from the footprint").into(),
+                    );
+                }
+            }
+        }
         let symbol = crate::schematic::part_symbol(board, reference)?;
         if metadata.package.is_empty() {
             metadata.package.clone_from(id);

@@ -24,6 +24,12 @@ const SCOPED_KEEPOUT_FORMAT: u32 = 8;
 const PER_LAYER_PAD_FORMAT: u32 = 9;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
+    if board
+        .saved_footprints()
+        .any(|fp| fp.pads.values().any(|pad| !pad.layer_overrides.is_empty()))
+    {
+        return true;
+    }
     board.components.values().any(|component| {
         let stacked = |pad: &crate::model::Pad| !pad.layer_overrides.is_empty();
         component.pads.values().any(stacked)
@@ -500,6 +506,9 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_via_spans(&board.inner_copper_layers)?;
     board.check_routing_via_spans(&board.inner_copper_layers)?;
+    for footprint in board.saved_footprints() {
+        crate::pad_geometry::validate_footprint_stack(footprint, Some(board))?;
+    }
     for (component_id, component) in &board.components {
         component.check_rotation()?;
         for (pad_id, pad) in &component.pads {

@@ -395,6 +395,7 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
                 slot: pad.slot,
                 shape: pad.shape.clone(),
                 opposite: None,
+                layer_overrides: Default::default(),
                 apertures: pad.aperture_overrides.over(pad.aperture_defaults),
             };
             let endpoint = format!("{reference}.{pin}");
