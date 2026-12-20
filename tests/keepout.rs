@@ -1158,3 +1158,39 @@ fn router_uses_an_inner_layer_to_cross_an_outer_keepout() {
         geometry::check(&sample)
     );
 }
+
+#[test]
+fn via_stitching_skips_columns_touching_a_scoped_inner_keepout() {
+    let mut sample = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["J1.POS"]},
+            {"op":"copper_pour","id":"ground-top","net":"GND","layer":"top","min":[0,0],"max":[20,20],"connection":"solid"},
+            {"op":"copper_pour","id":"ground-bottom","net":"GND","layer":"bottom","min":[0,0],"max":[20,20],"connection":"solid"}
+        ]"#,
+    );
+    sample.keepouts.insert(
+        "plane-ban".into(),
+        serde_json::from_value(json!({
+            "min":[0,0], "max":[20000,20000], "layers":["plane"],
+            "restrictions":{"tracks":false,"vias":true,"pads":false,"pours":false,"components":false}
+        })).unwrap(),
+    );
+    let stitch = |avoid_keepouts| {
+        serde_json::from_value::<Edit>(json!({
+            "op":"stitch_vias", "id_prefix":"STITCH", "net":"GND", "pitch_mm":5,
+            "edge_setback_mm":1, "avoid_keepouts":avoid_keepouts
+        }))
+        .unwrap()
+    };
+    let error = edit(&mut sample, stitch(true), parts::get).unwrap_err();
+    assert!(
+        error.to_string().contains("no eligible positions"),
+        "{error}"
+    );
+    assert!(sample.vias.is_empty());
+    edit(&mut sample, stitch(false), parts::get).unwrap();
+    assert!(!sample.vias.is_empty());
+}

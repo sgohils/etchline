@@ -97,10 +97,11 @@ impl ViaStitchEdit {
                 });
                 let in_keepout = self.avoid_keepouts
                     && board.keepouts.values().any(|keepout| {
-                        crate::geometry::intersects_keepout_class(
+                        crate::geometry::intersects_keepout_on_layers(
                             &copper,
                             keepout,
                             crate::geometry::KeepoutClass::Via,
+                            &board.inner_copper_layers,
                         )
                     });
                 let minimum =
