@@ -3434,3 +3434,46 @@ fn kicad_pad_functions_distinguish_fabrication_loss_from_metadata() {
         assert!(!dir.project().exists());
     }
 }
+
+#[test]
+fn kicad_clearance_preview_names_pad_and_inherited_values() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "clearance.kicad_mod",
+        r#"(footprint "CLEARANCE" (clearance 0.2)
+        (pad "1" smd circle (at 0 0) (size 1.8 1.8) (layers "F.Cu" "F.Mask")
+            (clearance 0.35))
+        (pad "2" smd circle (at 3 0) (size 1.8 1.8) (layers "F.Cu" "F.Mask")))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let report = report::read(
+        engine
+            .call("import", asset(0, "kicad", &source, true))
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], false);
+    let diagnostics = report["preview"]["unsupported_geometry"]
+        .as_array()
+        .unwrap();
+    assert_eq!(diagnostics.len(), 2);
+    assert!(
+        diagnostics[0]
+            .as_str()
+            .unwrap()
+            .contains(r#"pad #1 "1": clearance override: pad 350 µm, footprint 200 µm"#),
+        "{report}"
+    );
+    assert!(
+        diagnostics[1]
+            .as_str()
+            .unwrap()
+            .contains(r#"pad #2 "2": clearance override: pad unset, footprint 200 µm"#),
+        "{report}"
+    );
+    assert!(
+        engine
+            .call("import", asset(0, "kicad", &source, false))
+            .is_err()
+    );
+    assert!(!dir.project().exists());
+}

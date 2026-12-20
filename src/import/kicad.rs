@@ -623,6 +623,48 @@ pub(super) fn parse(
     parse_footprint(&root, path, options, 0.0, None, None)
 }
 
+fn unsupported_pad_clearance(node: &Expr, footprint: &Expr) -> Result<Option<String>> {
+    let read = |owner: &Expr| {
+        owner
+            .field("clearance")
+            .map(|values| -> Result<i32> {
+                if values.len() != 2 {
+                    return Err("KiCad clearance requires one value".into());
+                }
+                let clearance = um(number(values, 1)?)?;
+                if clearance < 0 {
+                    return Err("KiCad clearance cannot be negative".into());
+                }
+                Ok(clearance)
+            })
+            .transpose()
+    };
+    let pad = read(node)?;
+    let inherited = read(footprint)?;
+    let show = |value: Option<i32>| value.map_or_else(|| "unset".into(), |um| format!("{um} µm"));
+    if let Some(stack) = node.field("padstack") {
+        for layer in stack.iter().filter(|entry| entry.tag() == Some("layer")) {
+            if let Some(value) = read(layer)? {
+                let name = atom(layer.list()?, 1)?;
+                return Ok(Some(format!(
+                    "clearance override on {name}: layer {}, pad {}, footprint {}; native per-pad clearance is unsupported",
+                    show(Some(value)),
+                    show(pad),
+                    show(inherited)
+                )));
+            }
+        }
+    }
+    if pad.is_some() || inherited.is_some() {
+        return Ok(Some(format!(
+            "clearance override: pad {}, footprint {}; native per-pad clearance is unsupported",
+            show(pad),
+            show(inherited)
+        )));
+    }
+    Ok(None)
+}
+
 fn pad_property(node: &Expr) -> Result<Option<&str>> {
     let Some(property) = node.field("property") else {
         return Ok(None);
@@ -713,6 +755,20 @@ fn parse_footprint(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
+        match unsupported_pad_clearance(node, root) {
+            Ok(None) => {}
+            result => {
+                let message = match result {
+                    Ok(Some(message)) => message,
+                    Err(error) => error.to_string(),
+                    Ok(None) => unreachable!(),
+                };
+                preview
+                    .unsupported_geometry
+                    .push(format!("pad {selector} {number:?}: {message}"));
+                continue;
+            }
+        }
         match pad_property(node) {
             Ok(Some(name)) => preview.omissions.push(format!(
                 "pad {selector} {number:?}: pad function metadata {name} omitted"
