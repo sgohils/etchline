@@ -174,6 +174,7 @@ enum InspectView {
 enum ExportFormat {
     Preview,
     Fab,
+    Insertion,
     Svg,
     Mask,
     Paste,
@@ -1024,8 +1025,11 @@ impl Engine {
                 if stencil && !fab {
                     return Err("stencil requires a fabrication export".into());
                 }
-                if variant.is_some() && !(fab || matches!(format, Some(ExportFormat::Paste))) {
-                    return Err("variant requires a fabrication export or paste preview".into());
+                if variant.is_some()
+                    && !(fab
+                        || matches!(format, Some(ExportFormat::Paste | ExportFormat::Insertion)))
+                {
+                    return Err("variant requires a fabrication, insertion, or paste output".into());
                 }
                 if (ratsnest && !board_preview)
                     || (side.is_some() && !(board_preview || aperture_preview))
@@ -1071,6 +1075,24 @@ impl Engine {
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
+                    if matches!(format, Some(ExportFormat::Insertion)) {
+                        let board = project.board(revision)?;
+                        let selection =
+                            crate::fab::assembly::Variant::select(board, variant.as_deref())?;
+                        let suffix = crate::fab::variant_suffix(variant.as_deref());
+                        let path =
+                            self.output_path(&format!("insertion-r{revision}{suffix}.csv"))?;
+                        let table = crate::fab::assembly::insertion_list(
+                            board,
+                            selection,
+                            variant.as_deref(),
+                        );
+                        crate::project::publish_atomic(&path, |out| {
+                            std::io::Write::write_all(out, table.as_bytes())?;
+                            Ok(())
+                        })?;
+                        return Ok(json!({"revision":revision,"variant":variant,"csv":path}));
+                    }
                     if matches!(
                         format,
                         Some(ExportFormat::KicadPcb | ExportFormat::KicadFootprints)

@@ -504,6 +504,48 @@ fn placement_pose(board: &Board, frame: Frame, component: &Component) -> ([Strin
     (xy.map(mm), text)
 }
 
+pub(crate) fn insertion_list(
+    board: &Board,
+    variant: Option<&Variant>,
+    variant_name: Option<&str>,
+) -> String {
+    let frame = Frame::new(board.outline);
+    let mut output =
+        String::from("reference,part,library_revision,package,x_mm,y_mm,side,rotation_deg\r\n");
+    let alternates = variant_name.and_then(|name| board.assembly_variant_alternates.get(name));
+    for (reference, component) in &board.components {
+        let (mounting, package) = classification(board, component);
+        if mounting != Some(Assembly::ThroughHole) || !Variant::populated(variant, reference) {
+            continue;
+        }
+        let alternate = alternates.and_then(|parts| parts.get(reference));
+        let (part, revision) = alternate.map_or(
+            (component.part.as_str(), component.library_revision),
+            |target| (target.part.as_str(), target.library_revision),
+        );
+        let ([x, y], rotation) = placement_pose(board, frame, component);
+        let side = if component.side == Side::Top {
+            "top"
+        } else {
+            "bottom"
+        };
+        row_fields(
+            &mut output,
+            &[
+                reference.clone(),
+                part.to_owned(),
+                revision.to_string(),
+                package.to_owned(),
+                x,
+                y,
+                side.to_owned(),
+                rotation,
+            ],
+        );
+    }
+    output
+}
+
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
     for (index, field) in fields.iter().enumerate() {
         let field = field.as_ref();

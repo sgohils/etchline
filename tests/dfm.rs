@@ -1637,3 +1637,23 @@ fn bottom_placement_mirrors_fixture_coordinates_before_converting_rotation_direc
     assert!(placement.contains("rotation_deg"));
     assert!(placement.contains(",-9.000,-4.000,bottom,150"));
 }
+
+#[test]
+fn through_hole_insertions_omit_dnp_parts_and_mechanical_holes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,18]},
+        {"op":"place","id":"D1","part":"LED-5MM","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"D2","part":"LED-5MM","library_revision":1,"at":[10,6],"rotation":0,"side":"top"},
+        {"op":"hole","id":"fixture","at":[15,9],"diameter":2},
+        {"op":"assembly_variant","name":"lite","populate":{"D2":false}}
+    ]})).unwrap();
+    let result = engine
+        .call("export", json!({"format":"insertion","variant":"lite"}))
+        .unwrap();
+    let csv = fs::read_to_string(result["csv"].as_str().unwrap()).unwrap();
+    let rows: Vec<_> = csv.lines().skip(1).collect();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].starts_with("D1,LED-5MM,1,"));
+}
