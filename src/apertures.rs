@@ -907,6 +907,52 @@ impl Stencil {
     }
 }
 
+pub(crate) fn compare_stencils(board: &Board) -> Result<Vec<Value>> {
+    use crate::pour::polygon::{Shape, boolean};
+    use i_overlay::core::overlay_rule::OverlayRule::Subject;
+    type Foil = BTreeMap<Side, Vec<Shape>>;
+    let mut groups = BTreeMap::<Foil, Vec<Option<&str>>>::new();
+    for (name, variant) in std::iter::once((None, None)).chain(
+        board
+            .assembly_variants
+            .iter()
+            .map(|(name, variant)| (Some(name.as_str()), Some(variant))),
+    ) {
+        let stencil = Stencil::build(board, variant)?;
+        let foil = stencil
+            .layers
+            .into_iter()
+            .map(|(side, openings)| {
+                let regions: Vec<_> = openings.iter().flat_map(Opening::paste_regions).collect();
+                let mut canonical = boolean(regions.iter().flatten(), [], Subject);
+                for region in &mut canonical {
+                    for contour in region.iter_mut() {
+                        if let Some((index, _)) =
+                            contour.iter().enumerate().min_by_key(|&(_, point)| point)
+                        {
+                            contour.rotate_left(index);
+                        }
+                    }
+                    region[1..].sort_unstable();
+                }
+                canonical.sort_unstable();
+                (side, canonical)
+            })
+            .collect();
+        groups.entry(foil).or_default().push(name);
+    }
+    Ok(groups
+        .into_iter()
+        .map(|(foil, variants)| {
+            let regions = BTreeMap::from([
+                (Side::Top, foil.get(&Side::Top).map_or(0, Vec::len)),
+                (Side::Bottom, foil.get(&Side::Bottom).map_or(0, Vec::len)),
+            ]);
+            json!({"variants":variants,"regions_by_face":regions})
+        })
+        .collect())
+}
+
 pub(crate) fn inspect(board: &Board) -> Value {
     let millimeters = |value: Option<i32>| f64::from(value.unwrap_or_default()) / 1000.0;
     let pads: BTreeMap<_, _> = board

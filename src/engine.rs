@@ -161,6 +161,8 @@ enum InspectView {
     Stackup,
     Mechanical,
     Stencil,
+    #[serde(rename = "stencil_compare")]
+    StencilCompare,
     Assembly,
     Dfm,
     #[serde(rename = "dfm_compare")]
@@ -764,6 +766,11 @@ impl Engine {
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
                             return Ok(json!({"revision":revision,"report":report}));
+                        }
+                        Some(InspectView::StencilCompare) => {
+                            return Ok(
+                                json!({"revision":revision,"foils":crate::apertures::compare_stencils(board)?}),
+                            );
                         }
                         Some(InspectView::Stencil) => {
                             let selected =

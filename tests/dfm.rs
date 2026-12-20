@@ -1552,3 +1552,37 @@ fn assembly_population_matrix_groups_references_with_the_same_inclusion_pattern(
         ])
     );
 }
+
+#[test]
+fn stencil_comparison_groups_variants_that_can_share_a_foil() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"red","populate":{}},
+        {"op":"assembly_variant","name":"blue","populate":{"B":false}}
+    ]})).unwrap();
+    let compared = engine
+        .call("inspect", json!({"view":"stencil_compare"}))
+        .unwrap();
+    let groups = compared["foils"].as_array().unwrap();
+    assert!(
+        groups
+            .iter()
+            .any(|group| group["variants"] == json!([null, "red"])
+                && group["regions_by_face"]["top"] == 4)
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|group| group["variants"] == json!(["blue"])
+                && group["regions_by_face"]["top"] == 2)
+    );
+    assert_eq!(
+        compared,
+        cli(&["inspect", project.to_str().unwrap(), "--stencil-compare"])
+    );
+}
