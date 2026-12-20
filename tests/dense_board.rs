@@ -485,7 +485,11 @@ fn route_expansion_totals_reconcile_across_nets_and_budget_phases() {
             }),
         )
         .unwrap();
-    let stats = &result["search_stats"];
+    let stats = if result["search_stats"]["by_net"].is_object() {
+        result["search_stats"].clone()
+    } else {
+        detail(&result)["search_stats"].clone()
+    };
     let by_net = stats["by_net"].as_object().unwrap();
     assert!(by_net.keys().any(|net| net == "LEFT"));
     assert!(by_net.keys().any(|net| net == "RIGHT"));
@@ -502,5 +506,11 @@ fn route_expansion_totals_reconcile_across_nets_and_budget_phases() {
     assert_eq!(stats["expanded_states"], expanded);
     assert_eq!(result["search_budget"]["nodes_per_search"], 80);
     assert_eq!(result["retry"]["nodes_visited"], retry);
+    let frontier = &by_net["CROSS"]["frontier"];
+    assert_eq!(frontier["stop_reason"], "search_limit", "{frontier}");
+    let at = frontier["at_um"].as_array().unwrap();
+    assert!(at[0].as_i64().unwrap() > 13000, "{frontier}");
+    assert_eq!(frontier["nearest_target_um"], json!([4000, 9000]));
+    assert!(frontier["distance_um"].as_i64().unwrap() > 0, "{frontier}");
     fs::remove_dir_all(directory).unwrap();
 }

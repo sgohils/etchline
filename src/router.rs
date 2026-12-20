@@ -110,12 +110,34 @@ enum Rejection {
 const REJECTION_NAMES: [&str; 4] = ["outline", "keepout", "clearance", "locked_copper"];
 type RejectionCounts = [usize; REJECTION_NAMES.len()];
 
+#[derive(Clone, serde::Serialize)]
+struct Frontier {
+    at_um: Point,
+    layer: String,
+    nearest_target_um: Point,
+    distance_um: i32,
+    stop_reason: &'static str,
+}
+
+impl Frontier {
+    fn rank(&self) -> (bool, i32, Point, &str, Point) {
+        (
+            self.stop_reason != "no_path",
+            self.distance_um,
+            self.at_um,
+            &self.layer,
+            self.nearest_target_um,
+        )
+    }
+}
+
 struct Budget {
     per_search: usize,
     remaining: Cell<usize>,
     per_net: RefCell<BTreeMap<String, usize>>,
     rejections: Cell<RejectionCounts>,
     per_net_rejections: RefCell<BTreeMap<String, RejectionCounts>>,
+    frontiers: RefCell<BTreeMap<String, Frontier>>,
     recovery: bool,
     dense: bool,
 }
@@ -128,6 +150,7 @@ impl Budget {
             per_net: RefCell::new(BTreeMap::new()),
             rejections: Cell::new([0; REJECTION_NAMES.len()]),
             per_net_rejections: RefCell::new(BTreeMap::new()),
+            frontiers: RefCell::new(BTreeMap::new()),
             recovery: total != usize::MAX,
             dense,
         }
@@ -319,6 +342,38 @@ impl Space<'_> {
         if self.budget.recovery { STEP / 2 } else { STEP }
     }
 
+    fn report_frontier(
+        &self,
+        nearest: Option<(i32, Node)>,
+        ends: &[Node],
+        stop_reason: &'static str,
+    ) {
+        let Some((distance_um, (at_um, layer))) = nearest else {
+            return;
+        };
+        let Some(nearest_target_um) = ends
+            .iter()
+            .map(|&(at, _)| at)
+            .min_by_key(|&at| (distance(at_um, at), at))
+        else {
+            return;
+        };
+        let candidate = Frontier {
+            at_um,
+            layer: layer_name(layer, self.inner_layers).to_owned(),
+            nearest_target_um,
+            distance_um,
+            stop_reason,
+        };
+        let mut frontiers = self.budget.frontiers.borrow_mut();
+        if frontiers
+            .get(&self.net_identity)
+            .is_none_or(|before| candidate.rank() < before.rank())
+        {
+            frontiers.insert(self.net_identity.clone(), candidate);
+        }
+    }
+
     fn search(&self, starts: &[Node], ends: &[Node]) -> std::result::Result<Path, &'static str> {
         let starts = self.anchors(starts);
         let goals = self.anchors(ends);
@@ -348,7 +403,8 @@ impl Space<'_> {
             queue.push(Reverse((cost + heuristic(node.0), cost, node)));
         }
         let mut visited = 0;
-        while let Some(Reverse((_, cost, node))) = queue.pop() {
+        let mut nearest = None;
+        while let Some(Reverse((priority, cost, node))) = queue.pop() {
             if best[&node].0 != cost {
                 continue;
             }
@@ -366,7 +422,20 @@ impl Space<'_> {
             }
             visited += 1;
             if visited >= self.budget.per_search || !self.budget.visit() {
+                self.report_frontier(nearest, ends, "search_limit");
                 return Err("search_limit");
+            }
+            let weighted = priority - cost;
+            let goal_distance = if self.budget.recovery {
+                weighted / 2
+            } else if self.dense {
+                (2 * weighted + 1) / 3
+            } else {
+                weighted
+            };
+            let candidate = (goal_distance, node);
+            if nearest.is_none_or(|best| candidate < best) {
+                nearest = Some(candidate);
             }
             let (p, side) = node;
             let last_via = best[&node].2;
@@ -406,7 +475,16 @@ impl Space<'_> {
                 }
             }
         }
+        self.report_frontier(nearest, ends, "no_path");
         Err("no_path")
+    }
+}
+
+fn layer_name(layer: CopperLayer, inner: &[String]) -> &str {
+    match layer {
+        CopperLayer::Top => "top",
+        CopperLayer::Bottom => "bottom",
+        CopperLayer::Inner(index) => &inner[index],
     }
 }
 

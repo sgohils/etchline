@@ -72,6 +72,8 @@ pub(crate) struct RetryStats {
     retry_expansions: BTreeMap<String, usize>,
     #[serde(skip)]
     rejections: BTreeMap<String, super::RejectionCounts>,
+    #[serde(skip)]
+    frontiers: BTreeMap<String, super::Frontier>,
 }
 
 impl RetryStats {
@@ -86,9 +88,13 @@ impl RetryStats {
             let retry = self.retry_expansions.get(net).copied().unwrap_or(0);
                             let counts = self.rejections.get(net).copied().unwrap_or_default();
                 let rejected_probes: BTreeMap<_,_> = super::REJECTION_NAMES.into_iter().zip(counts).collect();
-                (net, serde_json::json!({
+                                let mut entry = serde_json::json!({
                     "initial":initial,"retry":retry,"expanded_states":initial+retry,"rejected_probes":rejected_probes
-                }))
+                });
+                if let Some(frontier) = self.frontiers.get(net) {
+                    entry["frontier"] = serde_json::json!(frontier);
+                }
+                (net, entry)
         }).collect();
         serde_json::json!({
             "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
@@ -213,6 +219,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let mut stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
         rejections: budget.per_net_rejections.into_inner(),
+        frontiers: budget.frontiers.into_inner(),
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -244,6 +251,15 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();
             stats.nodes_visited += visited;
+            for (affected, frontier) in retry_budget.frontiers.borrow().iter() {
+                if stats
+                    .frontiers
+                    .get(affected)
+                    .is_none_or(|before| frontier.rank() < before.rank())
+                {
+                    stats.frontiers.insert(affected.clone(), frontier.clone());
+                }
+            }
             for (affected, counts) in retry_budget.per_net_rejections.borrow().iter() {
                 let total = stats.rejections.entry(affected.clone()).or_default();
                 for (slot, value) in total.iter_mut().zip(counts) {
@@ -293,6 +309,9 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
             }
         }
     }
+    stats
+        .frontiers
+        .retain(|net, _| failures.iter().any(|failure| failure.net == *net));
     Ok((failures, cleared, stats))
 }
 
@@ -340,11 +359,13 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         reasons.insert(pair.nets[0].clone(), "pair_layer_mismatch");
         reasons.insert(pair.nets[1].clone(), "pair_layer_mismatch");
     }
-    let stats = RetryStats {
+    let mut stats = RetryStats {
         initial_expansions: budget.per_net.into_inner(),
         rejections: budget.per_net_rejections.into_inner(),
+        frontiers: budget.frontiers.into_inner(),
         ..RetryStats::default()
     };
+    stats.frontiers.retain(|net, _| reasons.contains_key(net));
     if !reasons.is_empty() {
         return Ok((
             super::diagnostics::unresolved(board, &nets, &reasons),
