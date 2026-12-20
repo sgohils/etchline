@@ -1164,3 +1164,50 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         impedance
     );
 }
+
+#[test]
+fn stripline_diagnoses_asymmetry_between_two_explicit_return_planes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    let set = |upper, lower| {
+        serde_json::json!({"op":"set_physical_stackup","inner":["signal"],
+        "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"signal","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+        "dielectrics":[{"upper":"top","lower":"signal","thickness_mm":upper,"relative_permittivity":4.2},
+            {"upper":"signal","lower":"bottom","thickness_mm":lower,"relative_permittivity":4.2}]})
+    };
+    let planes = serde_json::json!({"op":"set_reference_planes","references":[
+        {"signal_layer":"signal","pour":"upper","net":"RETURN"},{"signal_layer":"signal","pour":"lower","net":"RETURN"}
+    ]});
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        set(0.756,0.756),
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"RETURN","pads":["P.POS"]},
+        {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+        {"op":"copper_pour","id":"upper","net":"RETURN","layer":"top","min":[1,1],"max":[18,10],"connection":"solid"},
+        {"op":"copper_pour","id":"lower","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
+        {"op":"inner_track","id":"S","net":"SIGNAL","layer":"signal","from":[8,7],"to":[15,7],"width":0.25},
+        planes.clone()
+    ]})).unwrap();
+    let inspect = || {
+        engine
+            .call("inspect", serde_json::json!({"view":"dfm"}))
+            .unwrap()
+    };
+    assert_eq!(
+        inspect()["stripline_impedance_estimates"]["tracks"][0]["plane_separation_um"],
+        1530
+    );
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":1,"edits":[set(0.75,0.762),planes]}),
+        )
+        .unwrap();
+    let result = inspect();
+    assert_eq!(result["stripline_impedance_estimates"]["track_count"], 0);
+    assert_eq!(
+        result["stripline_impedance_estimates"]["diagnostics"][0]["reason"],
+        "asymmetric stripline dielectric thickness or permittivity is unsupported"
+    );
+}

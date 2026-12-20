@@ -440,6 +440,55 @@ pub(crate) fn microstrip_interval(
     Some((interval.thickness_um, interval.relative_permittivity_milli?))
 }
 
+pub(crate) fn stripline_intervals(
+    board: &Board,
+    track: &crate::model::Track,
+    planes: &[PlaneEvidence<'_>],
+) -> std::result::Result<(i32, i32), &'static str> {
+    let stack = board
+        .physical_stackup
+        .as_ref()
+        .ok_or("missing physical stackup")?;
+    let signal = track.layer.conductor_name();
+    let above = stack
+        .dielectrics
+        .iter()
+        .find(|interval| interval.lower == signal);
+    let below = stack
+        .dielectrics
+        .iter()
+        .find(|interval| interval.upper == signal);
+    let (above, below) = above
+        .zip(below)
+        .ok_or("missing adjacent dielectric intervals for stripline")?;
+    if track.taper_end_width_um.is_some() {
+        return Err("stripline requires a uniform track width");
+    }
+    let has_one = |layer: &str| {
+        planes
+            .iter()
+            .filter(|plane| plane.covered && plane.layer == Some(layer))
+            .count()
+            == 1
+    };
+    if !has_one(&above.upper) || !has_one(&below.lower) {
+        return Err("stripline requires one covered adjacent return plane above and below");
+    }
+    let epsilon = above
+        .relative_permittivity_milli
+        .ok_or("stripline requires dielectric permittivity on both sides")?;
+    let below_epsilon = below
+        .relative_permittivity_milli
+        .ok_or("stripline requires dielectric permittivity on both sides")?;
+    if above.thickness_um != below.thickness_um || epsilon != below_epsilon {
+        return Err("asymmetric stripline dielectric thickness or permittivity is unsupported");
+    }
+    Ok((
+        above.thickness_um + stack.copper_um[signal] + below.thickness_um,
+        epsilon,
+    ))
+}
+
 pub(crate) fn reference_review<'a>(
     board: &'a Board,
     fills: Option<&crate::pour::FillSnapshot>,

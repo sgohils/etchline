@@ -757,12 +757,12 @@ impl Preset {
             report["microstrip_impedance_estimates"] =
                 microstrip_estimates(board, microstrip, references.as_ref());
         }
-        if let (Some(plane_separation_um), Some(relative_permittivity_milli)) = (
-            rules.stripline_plane_separation_um,
-            rules.stripline_relative_permittivity_milli,
-        ) {
+        let stripline = rules
+            .stripline_plane_separation_um
+            .zip(rules.stripline_relative_permittivity_milli);
+        if stripline.is_some() || references.is_some() {
             report["stripline_impedance_estimates"] =
-                stripline_estimates(board, plane_separation_um, relative_permittivity_milli);
+                stripline_estimates(board, stripline, references.as_ref());
         }
         if let Some(review) = references {
             report["reference_planes"] = json!(review);
@@ -993,25 +993,52 @@ fn stripline_impedance(width_um: i32, plane_separation_um: i32, epsilon_r: f64) 
     30.0 * std::f64::consts::PI / (epsilon_r.sqrt() * (effective_ratio + 0.441))
 }
 
-fn stripline_estimates(board: &Board, plane_separation_um: i32, epsilon_r_milli: i32) -> Value {
-    let epsilon_r = f64::from(epsilon_r_milli) / 1000.0;
+fn stripline_estimates(
+    board: &Board,
+    manual: Option<(i32, i32)>,
+    references: Option<&crate::stackup::ReferenceReview<'_>>,
+) -> Value {
     let mut tracks = Vec::new();
     let mut diagnostics = Vec::new();
     for (id, track) in &board.tracks {
-        match &track.layer {
-            crate::model::TrackLayer::Outer { .. } => diagnostics.push(json!({
-                "track":id,"reason":"stripline estimate applies to inner-layer tracks only"
-            })),
-            crate::model::TrackLayer::Inner { layer } => {
-                let impedance = stripline_impedance(track.width, plane_separation_um, epsilon_r);
-                tracks.push(json!({"track":id,"layer":layer,"width_um":track.width,
-                    "width_to_plane_separation_milli":(1000.0*f64::from(track.width)/f64::from(plane_separation_um)).round() as i64,
-                    "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64}));
+        let crate::model::TrackLayer::Inner { layer } = &track.layer else {
+            diagnostics.push(json!({"track":id,"reason":"stripline estimate applies to inner-layer tracks only"}));
+            continue;
+        };
+        let parameters = manual.ok_or("missing stripline geometry").or_else(|_| {
+            crate::stackup::stripline_intervals(
+                board,
+                track,
+                references
+                    .and_then(|review| review.get(id.as_str()))
+                    .map_or(&[], Vec::as_slice),
+            )
+        });
+        let (plane_separation_um, epsilon_r_milli) = match parameters {
+            Ok(result) => result,
+            Err(reason) => {
+                diagnostics.push(json!({"track":id,"reason":reason}));
+                continue;
             }
+        };
+        let impedance = stripline_impedance(
+            track.width,
+            plane_separation_um,
+            f64::from(epsilon_r_milli) / 1000.0,
+        );
+        let mut row = json!({"track":id,"layer":layer,"width_um":track.width,
+            "width_to_plane_separation_milli":(1000.0*f64::from(track.width)/f64::from(plane_separation_um)).round() as i64,
+            "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64});
+        if manual.is_none() {
+            row["plane_separation_um"] = json!(plane_separation_um);
+            row["relative_permittivity_milli"] = json!(epsilon_r_milli);
         }
+        tracks.push(row);
     }
     json!({"model":"symmetric zero-thickness stripline approximation",
-        "plane_separation_um":plane_separation_um,"relative_permittivity_milli":epsilon_r_milli,
+        "plane_separation_um":manual.map(|parameters|parameters.0),
+        "relative_permittivity_milli":manual.map(|parameters|parameters.1),
+        "geometry_source":if manual.is_some() {"manual"} else {"physical_stackup"},
         "formula":"Z0 = 30*pi / (sqrt(epsilon_r) * (W_eff/b + 0.441)); W_eff/b = W/b when W/b >= 0.35, else W/b - (0.35 - W/b)^2",
         "assumptions":["trace centered between two continuous parallel reference planes",
             "homogeneous dielectric between planes","zero conductor thickness"],
@@ -1284,7 +1311,7 @@ mod tests {
                 net: "N".into(),
             },
         );
-        let report = stripline_estimates(&board, 1000, 5600);
+        let report = stripline_estimates(&board, Some((1000, 5600)), None);
         assert_eq!(report["track_count"], 1);
         assert_eq!(report["tracks"][0]["track"], "inner-test");
         assert_eq!(
