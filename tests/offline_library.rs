@@ -1082,3 +1082,28 @@ fn catalog_comparison_distinguishes_pin_moves_from_electrical_changes() {
             .contains("@3")
     );
 }
+
+#[test]
+fn catalog_comparison_lists_moved_copper_and_changed_drills() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    edits[1]["pads"]["TX"]
+        .as_object_mut()
+        .unwrap()
+        .remove("drill");
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["pads"]["TX"]["drill"] = json!(0.9);
+    edits[1]["pads"]["RX"]["at"] = json!([0, 2.4]);
+    edits[1]["pads"]["RX"]["diameter"] = json!(1.5);
+    uart_revision(&root, &catalog, 2, edits, None);
+    let diff = compare_uart(&engine(&root.path("unused.etch"), &[&catalog]), 1, 2).unwrap();
+    assert_eq!(diff["pads"].as_array().unwrap().len(), 2);
+    assert_eq!(diff["pads"][0]["name"], "RX");
+    assert_eq!(diff["pads"][0]["fields"], json!(["position", "copper"]));
+    assert_eq!(diff["pads"][0]["after"]["a"], json!([0, 2400]));
+    assert_eq!(diff["pads"][1]["name"], "TX");
+    assert_eq!(diff["pads"][1]["fields"], json!(["drill"]));
+    assert_eq!(diff["pads"][1]["before"]["drill"], Value::Null);
+    assert_eq!(diff["pads"][1]["after"]["drill"], 900);
+}

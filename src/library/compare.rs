@@ -1,5 +1,5 @@
 use super::{Catalog, Key, Part};
-use crate::model::Result;
+use crate::model::{Footprint, PadSpec, Result};
 use crate::schematic::Pin;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +10,9 @@ pub struct RevisionComparison {
     pub to: Key,
     pub symbol_presentation_changed: bool,
     pub pins: Vec<PinChange>,
+    pub pads: Vec<PadChange>,
+    pub footprint_geometry_changed: bool,
+    pub assembly_type_changed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -21,6 +24,69 @@ pub struct PinChange {
     pub label_changed: bool,
     pub mapping_changed: bool,
     pub electrical_changed: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PadChange {
+    pub name: String,
+    pub before: Option<PadSpec>,
+    pub after: Option<PadSpec>,
+    pub fields: Vec<PadField>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PadField {
+    Position,
+    Copper,
+    Drill,
+    Side,
+    Apertures,
+    LayerOverrides,
+}
+
+fn compare_pads(before: &Footprint, after: &Footprint) -> Vec<PadChange> {
+    let names: BTreeSet<_> = before.pads.keys().chain(after.pads.keys()).collect();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let old = before.pads.get(name);
+            let new = after.pads.get(name);
+            if old == new {
+                return None;
+            }
+            let mut fields = Vec::new();
+            if let Some((old, new)) = old.zip(new) {
+                if old.a != new.a || old.b != new.b {
+                    fields.push(PadField::Position);
+                }
+                if old.diameter != new.diameter || old.shape != new.shape {
+                    fields.push(PadField::Copper);
+                }
+                if old.drill != new.drill
+                    || old.drill_offset != new.drill_offset
+                    || old.slot != new.slot
+                {
+                    fields.push(PadField::Drill);
+                }
+                if old.opposite != new.opposite {
+                    fields.push(PadField::Side);
+                }
+                if old.apertures != new.apertures {
+                    fields.push(PadField::Apertures);
+                }
+                if old.layer_overrides != new.layer_overrides {
+                    fields.push(PadField::LayerOverrides);
+                }
+            }
+            Some(PadChange {
+                name: name.clone(),
+                before: old.cloned(),
+                after: new.cloned(),
+                fields,
+            })
+        })
+        .collect()
 }
 
 impl Catalog {
@@ -49,6 +115,9 @@ impl RevisionComparison {
         let new = pins(after);
         let numbers: BTreeSet<_> = old.keys().chain(new.keys()).collect();
         Self {
+            pads: compare_pads(&before.footprint, &after.footprint),
+            footprint_geometry_changed: before.footprint.geometry != after.footprint.geometry,
+            assembly_type_changed: before.footprint.assembly != after.footprint.assembly,
             from: before.key.clone(),
             to: after.key.clone(),
             symbol_presentation_changed: before.symbol.name != after.symbol.name
