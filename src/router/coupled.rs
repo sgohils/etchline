@@ -47,6 +47,20 @@ pub fn rank_pair_accesses(accesses: &[PairPadAccess], limit: usize) -> Vec<Ranke
     best.into_sorted_vec()
 }
 
+fn pair_widths(board: &Board, pair: &DifferentialPair) -> [i32; 2] {
+    pair.nets
+        .each_ref()
+        .map(|net| board.net_rules(net).trace_width.max(pair.width_um))
+}
+
+pub fn pair_center_clearance_um(board: &Board, pair: &DifferentialPair) -> f64 {
+    let [positive, negative] = pair_widths(board, pair).map(f64::from);
+    let edge_gap = board
+        .copper_clearance(Some(&pair.nets[0]), Some(&pair.nets[1]))
+        .max(f64::from(pair.spacing_um));
+    (positive + negative) / 2.0 + edge_gap
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -57,10 +71,7 @@ pub fn pair_pad_accesses(
         .ok_or("coupled routing requires explicit pair terminals")?;
     terminals.validate(board, &pair.nets)?;
     let copper = items(board);
-    let widths = pair
-        .nets
-        .each_ref()
-        .map(|net| board.net_rules(net).trace_width.max(pair.width_um));
+    let widths = pair_widths(board, pair);
     let end_accesses = |end: &PairEnd| -> Result<Vec<PairPadAccess>> {
         let mut layers = BTreeMap::<_, [Vec<_>; 2]>::new();
         let mut centers_um = [[0; 2]; 2];
@@ -164,6 +175,31 @@ mod tests {
                 (CopperLayer::Top, [[-1, 0], [0, 11]]),
                 (CopperLayer::Top, [[1, 0], [0, 9]]),
             ]
+        );
+    }
+
+    #[test]
+    fn minimum_center_clearance_uses_both_trace_widths_and_the_largest_gap_rule() {
+        let mut board = board();
+        assert_eq!(
+            pair_center_clearance_um(&board, &board.differential_pairs["BUS"]),
+            500.0
+        );
+        for change in [
+            json!({"op":"net_class","name":"wide","revision":1,"trace_width":0.451,"clearance":0.3,
+                   "via_land":0.6,"via_drill":0.3}),
+            json!({"op":"assign_net_class","net":"DM","class":"wide"}),
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            pair_center_clearance_um(&board, &board.differential_pairs["BUS"]),
+            650.5
         );
     }
 }
