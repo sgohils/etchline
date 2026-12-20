@@ -175,8 +175,8 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                     _ => "fp_line",
                 };
                 let mut values = node.list()?.to_vec();
-                values[0] = Expr::Atom(alias.into());
-                legend(&Expr::List(values), side).map(|lines| {
+                values[0] = Expr::synthetic_atom(alias.into());
+                legend(&Expr::synthetic_list(values), side).map(|lines| {
                     for line in lines {
                         markings += 1;
                         board.silk.insert(format!("KiCadSilk{markings}"), line);

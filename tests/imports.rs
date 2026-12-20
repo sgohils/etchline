@@ -2876,3 +2876,31 @@ fn kicad_9_pad_stack_dialects_have_explicit_import_boundaries() {
         assert!(!dir.project().exists());
     }
 }
+
+#[test]
+fn duplicate_padstack_layer_diagnostic_uses_the_second_source_offset() {
+    let dir = Workspace::new();
+    let input = concat!(
+        "\u{feff}",
+        r#"(footprint "CAP É"
+        (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6)
+          (drill 0.8) (layers "*.Cu" "*.Mask")
+          (padstack (mode front_inner_back)
+            (layer "Inner" (shape circle) (size 2 2))
+            (layer "Inner" (shape rect) (size 2.4 2)))))"#
+    );
+    let second = input.rfind(r#"(layer "Inner""#).unwrap();
+    let source = dir.asset("duplicate-stack.kicad_mod", input);
+    let report = report::read(
+        Engine::new(dir.project(), None)
+            .call("import", asset(0, "kicad", &source, true))
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], false);
+    assert!(
+        report["preview"]["unsupported_geometry"]
+            .to_string()
+            .contains(&format!("duplicate padstack layer Inner at byte {second}")),
+        "{report}"
+    );
+}

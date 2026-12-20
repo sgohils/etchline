@@ -157,6 +157,26 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         ("np_thru_hole", []) => None,
         _ => return Err(format!("unsupported {kind} pad copper layers {copper:?}").into()),
     };
+    if let Some(stack) = node.field_node("padstack") {
+        let mut layers = std::collections::BTreeSet::new();
+        for layer in stack
+            .list()?
+            .iter()
+            .filter(|entry| entry.tag() == Some("layer"))
+        {
+            let location = layer
+                .start
+                .map_or_else(String::new, |start| format!(" at byte {start}"));
+            let name = layer
+                .list()?
+                .get(1)
+                .and_then(|name| name.atom().ok())
+                .ok_or_else(|| format!("missing padstack layer name{location}"))?;
+            if !layers.insert(name) {
+                return Err(format!("duplicate padstack layer {name}{location}").into());
+            }
+        }
+    }
     let unsupported_geometry: Vec<_> = [
         "offset",
         "padstack",

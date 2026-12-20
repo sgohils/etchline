@@ -1,23 +1,29 @@
 use crate::model::Result;
 
 #[derive(Clone, Debug)]
-pub(super) enum Expr {
+pub(super) struct Expr {
+    node: Node,
+    pub(super) start: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+enum Node {
     Atom(String),
-    List(Vec<Self>),
+    List(Vec<Expr>),
 }
 
 impl Expr {
     pub fn atom(&self) -> Result<&str> {
-        match self {
-            Self::Atom(value) => Ok(value),
-            Self::List(_) => Err("expected a KiCad atom".into()),
+        match &self.node {
+            Node::Atom(value) => Ok(value),
+            Node::List(_) => Err("expected a KiCad atom".into()),
         }
     }
 
     pub fn list(&self) -> Result<&[Self]> {
-        match self {
-            Self::List(values) => Ok(values),
-            Self::Atom(_) => Err("expected a KiCad list".into()),
+        match &self.node {
+            Node::List(values) => Ok(values),
+            Node::Atom(_) => Err("expected a KiCad list".into()),
         }
     }
 
@@ -26,36 +32,62 @@ impl Expr {
     }
 
     pub fn field(&self, name: &str) -> Option<&[Self]> {
+        self.field_node(name)?.list().ok()
+    }
+
+    pub fn field_node(&self, name: &str) -> Option<&Self> {
         self.list()
             .ok()?
             .iter()
-            .find(|entry| entry.tag() == Some(name))?
-            .list()
-            .ok()
+            .find(|entry| entry.tag() == Some(name))
+    }
+
+    pub(super) fn synthetic_atom(value: String) -> Self {
+        Self {
+            node: Node::Atom(value),
+            start: None,
+        }
+    }
+
+    pub(super) fn synthetic_list(values: Vec<Self>) -> Self {
+        Self {
+            node: Node::List(values),
+            start: None,
+        }
     }
 }
 
 pub(super) fn parse(input: &str) -> Result<Expr> {
-    let mut chars = input.trim_start_matches('\u{feff}').chars().peekable();
-    let mut stack = vec![Vec::new()];
-    while let Some(ch) = chars.next() {
+    let trimmed = input.trim_start_matches('\u{feff}');
+    let prefix_bytes = input.len() - trimmed.len();
+    let mut chars = trimmed.char_indices().peekable();
+    let mut stack = vec![(0, Vec::new())];
+    while let Some((relative, ch)) = chars.next() {
+        let start = prefix_bytes + relative;
         let value = match ch {
             '(' => {
                 if stack.len() == 64 {
                     return Err("KiCad expression nesting limit exceeded".into());
                 }
-                stack.push(Vec::new());
+                stack.push((start, Vec::new()));
                 continue;
             }
-            ')' if stack.len() > 1 => Expr::List(stack.pop().expect("nested list")),
+            ')' if stack.len() > 1 => {
+                let (start, values) = stack.pop().expect("nested list");
+                stack.last_mut().expect("parent list").1.push(Expr {
+                    node: Node::List(values),
+                    start: Some(start),
+                });
+                continue;
+            }
             ')' => return Err("unexpected closing KiCad parenthesis".into()),
             '"' => {
                 let mut value = String::new();
                 loop {
-                    match chars.next().ok_or("unterminated KiCad string")? {
+                    match chars.next().ok_or("unterminated KiCad string")?.1 {
                         '"' => break,
                         '\\' => {
-                            let escaped = match chars.next().ok_or("unterminated KiCad escape")? {
+                            let escaped = match chars.next().ok_or("unterminated KiCad escape")?.1 {
                                 'n' => '\n',
                                 'r' => '\r',
                                 't' => '\t',
@@ -66,25 +98,28 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
                         other => value.push(other),
                     }
                 }
-                Expr::Atom(value)
+                Node::Atom(value)
             }
             other if other.is_whitespace() => continue,
             other => {
                 let mut value = String::from(other);
-                while let Some(next) =
-                    chars.next_if(|c| !c.is_whitespace() && !['(', ')', '"'].contains(c))
+                while let Some((_, next)) =
+                    chars.next_if(|(_, c)| !c.is_whitespace() && !['(', ')', '"'].contains(c))
                 {
                     value.push(next);
                 }
-                Expr::Atom(value)
+                Node::Atom(value)
             }
         };
-        stack.last_mut().expect("root list").push(value);
+        stack.last_mut().expect("root list").1.push(Expr {
+            node: value,
+            start: Some(start),
+        });
     }
-    if stack.len() != 1 || stack[0].len() != 1 {
+    if stack.len() != 1 || stack[0].1.len() != 1 {
         return Err("expected one complete KiCad expression".into());
     }
-    Ok(stack[0].pop().expect("one expression"))
+    Ok(stack[0].1.pop().expect("one expression"))
 }
 
 #[cfg(test)]
