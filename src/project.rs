@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod ancestry;
+pub(crate) mod backup;
 
 pub(crate) use ancestry::audit_reader;
 
@@ -346,7 +347,11 @@ impl Project {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        let mut project: Self = serde_json::from_reader(File::open(path)?)?;
+        Self::from_reader(std::io::BufReader::new(File::open(path)?))
+    }
+
+    fn from_reader(reader: impl std::io::Read) -> Result<Self> {
+        let mut project: Self = serde_json::from_reader(reader)?;
         for entry in &mut project.revisions {
             normalize_legacy_pour(&mut entry.board)?;
         }

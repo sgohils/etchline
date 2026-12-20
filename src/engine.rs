@@ -200,6 +200,8 @@ enum Transaction {
     Lineage { name: String },
     PrunePreview,
     Compact,
+    Backup,
+    VerifyBackup { path: PathBuf },
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -640,6 +642,12 @@ impl Engine {
                     let report = crate::project::audit_reader(std::io::BufReader::new(file))?;
                     return Ok(serde_json::to_value(report)?);
                 }
+                if let Transaction::VerifyBackup { path } = &transaction {
+                    let file = std::fs::File::open(path)?;
+                    let backup =
+                        crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
+                    return Ok(json!({"verified": true, "revision": backup.head()}));
+                }
                 with_project(
                     &self.project,
                     !matches!(
@@ -652,6 +660,7 @@ impl Engine {
                             | Transaction::Lineage { .. }
                             | Transaction::PrunePreview
                             | Transaction::Compact
+                            | Transaction::Backup
                     ),
                     |p| {
                         match transaction {
@@ -701,6 +710,17 @@ impl Engine {
                                     "source_revision":p.head(),"revision":copy.head(),
                                     "revision_map":revision_map,"native":path
                                 }));
+                            }
+                            Transaction::Backup => {
+                                let path =
+                                    self.output_path(&format!("backup-r{}.zip", p.head()))?;
+                                publish_atomic(&path, |out| {
+                                    crate::project::backup::write_bundle(out, p)
+                                })?;
+                                return Ok(json!({"revision": p.head(), "backup": path}));
+                            }
+                            Transaction::VerifyBackup { .. } => {
+                                unreachable!("backup verification reads the bundle directly")
                             }
                             Transaction::Audit => {
                                 unreachable!("audit reads the saved file directly")
