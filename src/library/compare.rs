@@ -11,6 +11,7 @@ pub struct RevisionComparison {
     pub symbol_presentation_changed: bool,
     pub pins: Vec<PinChange>,
     pub pads: Vec<PadChange>,
+    pub pin_mapping_permutations: Vec<Vec<String>>,
     pub footprint_geometry_changed: bool,
     pub assembly_type_changed: bool,
 }
@@ -89,6 +90,31 @@ fn compare_pads(before: &Footprint, after: &Footprint) -> Vec<PadChange> {
         .collect()
 }
 
+fn mapping_permutations(pins: &[PinChange]) -> Vec<Vec<String>> {
+    let mut changes = BTreeMap::new();
+    for change in pins.iter().filter(|pin| pin.mapping_changed) {
+        let old = change.before.as_ref().and_then(|pin| pin.pad.as_deref());
+        let new = change.after.as_ref().and_then(|pin| pin.pad.as_deref());
+        if let Some((old, new)) = old.zip(new) {
+            changes.insert(old, (new, change.number.as_str()));
+        }
+    }
+    let mut permutations = Vec::new();
+    while let Some((start, _)) = changes.first_key_value() {
+        let start = *start;
+        let mut current = start;
+        let mut pins = Vec::new();
+        while let Some((next, pin)) = changes.remove(current) {
+            pins.push(pin.to_owned());
+            current = next;
+        }
+        if current == start {
+            permutations.push(pins);
+        }
+    }
+    permutations
+}
+
 impl Catalog {
     pub fn compare(&self, from: &Key, to: &Key) -> Result<RevisionComparison> {
         from.validate()?;
@@ -114,6 +140,28 @@ impl RevisionComparison {
         let old = pins(before);
         let new = pins(after);
         let numbers: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+        let pins: Vec<_> = numbers
+            .into_iter()
+            .filter_map(|number| {
+                let before = old.get(number);
+                let after = new.get(number);
+                if before == after {
+                    return None;
+                }
+                Some(PinChange {
+                    number: number.clone(),
+                    before: before.cloned(),
+                    after: after.cloned(),
+                    position_changed: before.zip(after).is_some_and(|(a, b)| a.at != b.at),
+                    label_changed: before.zip(after).is_some_and(|(a, b)| a.label != b.label),
+                    mapping_changed: before.and_then(|pin| pin.pad.as_ref())
+                        != after.and_then(|pin| pin.pad.as_ref()),
+                    electrical_changed: before
+                        .zip(after)
+                        .is_none_or(|(a, b)| a.kind != b.kind || a.required != b.required),
+                })
+            })
+            .collect();
         Self {
             pads: compare_pads(&before.footprint, &after.footprint),
             footprint_geometry_changed: before.footprint.geometry != after.footprint.geometry,
@@ -122,28 +170,8 @@ impl RevisionComparison {
             to: after.key.clone(),
             symbol_presentation_changed: before.symbol.name != after.symbol.name
                 || before.symbol.artwork != after.symbol.artwork,
-            pins: numbers
-                .into_iter()
-                .filter_map(|number| {
-                    let before = old.get(number);
-                    let after = new.get(number);
-                    if before == after {
-                        return None;
-                    }
-                    Some(PinChange {
-                        number: number.clone(),
-                        before: before.cloned(),
-                        after: after.cloned(),
-                        position_changed: before.zip(after).is_some_and(|(a, b)| a.at != b.at),
-                        label_changed: before.zip(after).is_some_and(|(a, b)| a.label != b.label),
-                        mapping_changed: before.and_then(|pin| pin.pad.as_ref())
-                            != after.and_then(|pin| pin.pad.as_ref()),
-                        electrical_changed: before
-                            .zip(after)
-                            .is_none_or(|(a, b)| a.kind != b.kind || a.required != b.required),
-                    })
-                })
-                .collect(),
+            pin_mapping_permutations: mapping_permutations(&pins),
+            pins,
         }
     }
 }

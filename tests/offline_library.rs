@@ -1107,3 +1107,26 @@ fn catalog_comparison_lists_moved_copper_and_changed_drills() {
     assert_eq!(diff["pads"][1]["before"]["drill"], Value::Null);
     assert_eq!(diff["pads"][1]["after"]["drill"], 900);
 }
+
+#[test]
+fn catalog_comparison_reports_pin_swaps_with_equal_pin_counts() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    edits.push(uart_symbol());
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    let symbol = edits.last_mut().unwrap();
+    symbol["pins"][0]["pad"] = json!("RX");
+    symbol["pins"][1]["pad"] = json!("TX");
+    uart_revision(&root, &catalog, 2, edits, None);
+    let design = engine(&root.path("unused.etch"), &[&catalog]);
+    let diff = compare_uart(&design, 1, 2).unwrap();
+    assert_eq!(diff["pads"], json!([]));
+    assert_eq!(diff["pin_mapping_permutations"], json!([["RX", "TX"]]));
+    assert_eq!(diff["pins"][0]["mapping_changed"], true);
+    assert_eq!(diff["pins"][1]["mapping_changed"], true);
+    assert_eq!(
+        compare_uart(&design, 2, 2).unwrap()["pin_mapping_permutations"],
+        json!([])
+    );
+}
