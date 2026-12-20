@@ -71,8 +71,12 @@ impl Engine {
                 "estimated_remaining_delta_um": new.estimated_remaining_um as i64 - old.estimated_remaining_um as i64
             }
         });
-        if let Some((unresolved, _, _)) = outcome.unresolved {
+        if let Some((unresolved, retry, budget)) = outcome.unresolved {
             report["unresolved"] = json!(unresolved);
+            if retry.coupled.is_some() && retry.show_search_stats {
+                report["search_stats"] = retry.search_stats();
+                report["search_budget"] = budget;
+            }
         }
         if let Some(summary) = placement_summary {
             report["initial_placement"] = summary;

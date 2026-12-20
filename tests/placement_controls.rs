@@ -1865,3 +1865,57 @@ fn stale_pair_finding_names_the_reassigned_terminal_and_preserves_the_mapping() 
     assert_eq!(demo.read().board(1).unwrap(), demo.read().board(3).unwrap());
     session.close();
 }
+
+fn coupled_terminal_board() -> Value {
+    json!([
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"footprint","id":"EDGE","revision":1,"description":"Pair terminal","source":"test",
+            "pads":{"P":{"at":[0,0],"diameter":0.6},"N":{"at":[0,1],"diameter":0.6}}},
+        {"op":"place","id":"J1","part":"EDGE","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"J2","part":"EDGE","library_revision":1,"at":[16,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"DP","pads":["J1.P","J2.P"]},
+        {"op":"connect","net":"DM","pads":["J1.N","J2.N"]},
+        {"op":"differential_pair","id":"BUS","nets":["DP","DM"],"width_mm":0.25,"spacing_mm":0.25,
+            "terminals":{"start":{"positive":"J1.P","negative":"J1.N"},
+                         "goal":{"positive":"J2.P","negative":"J2.N"}}}
+    ])
+}
+
+#[test]
+fn coupled_mode_replays_through_cli_and_mcp_with_atomic_previews() {
+    let cli = Demo::new("coupled-cli", None);
+    let mcp = Demo::new("coupled-mcp", None);
+    let mut session = mcp.connect();
+    apply(&mut session, 0, coupled_terminal_board());
+    let before = mcp.bytes();
+    fs::write(cli.project(), &before).unwrap();
+    let cli_route = |flags: &[&str]| {
+        let output = Command::new(BIN)
+            .arg("route")
+            .arg(cli.project())
+            .args(["1", "pair", "BUS", "--coupled", "--search-stats"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let mcp_route =
+        |session: &mut mcp::Session, dry_run| {
+            session.tool("apply",json!({
+        "revision":1,"route":"route pair BUS --coupled --search-stats","dry_run":dry_run
+    })).0
+        };
+    assert_eq!(cli_route(&["--dry-run"]), mcp_route(&mut session, true));
+    assert_eq!(cli.bytes(), before);
+    assert_eq!(mcp.bytes(), before);
+    let cli_reply = cli_route(&[]);
+    assert_eq!(cli_reply, mcp_route(&mut session, false));
+    assert_eq!(cli_reply["search_stats"]["coupled"]["layer"], "top");
+    assert_eq!(cli.read().board(2).unwrap(), mcp.read().board(2).unwrap());
+    session.close();
+}

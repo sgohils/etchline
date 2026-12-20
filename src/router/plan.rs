@@ -96,10 +96,19 @@ pub(crate) struct RetryStats {
     pub(crate) trace: Option<super::trace::Capture>,
     #[serde(skip)]
     pub(crate) show_search_stats: bool,
+    #[serde(skip)]
+    pub(crate) coupled: Option<serde_json::Value>,
 }
 
 impl RetryStats {
     pub(crate) fn search_stats(&self) -> serde_json::Value {
+        if let Some(coupled) = &self.coupled {
+            return serde_json::json!({
+                "expanded_states": coupled["expanded_states"],
+                "by_net": {},
+                "coupled": coupled
+            });
+        }
         let nets: BTreeSet<_> = self
             .initial_expansions
             .keys()
@@ -150,8 +159,12 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let rerouting = words.next() == Some("reroute");
     if !rerouting {
         let pair_command = command.split_whitespace().collect::<Vec<_>>();
-        if pair_command.len() == 3 && pair_command[..2] == ["route", "pair"] {
-            return route_pair(board, outline, pair_command[2], options);
+        match pair_command.as_slice() {
+            ["route", "pair", pair_id, "--coupled"] => {
+                return route_coupled_pair(board, pair_id, options);
+            }
+            ["route", "pair", pair_id] => return route_pair(board, outline, pair_id, options),
+            _ => {}
         }
     }
     let (requested_nets, waypoint): (BTreeSet<_>, _) = if rerouting {
@@ -356,6 +369,42 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         .frontiers
         .retain(|net, _| failures.iter().any(|failure| failure.net == *net));
     Ok((failures, cleared, stats))
+}
+
+fn route_coupled_pair(board: &mut Board, id: &str, options: Options) -> Result<Run> {
+    let pair = board
+        .differential_pairs
+        .get(id)
+        .ok_or_else(|| format!("unknown differential pair {id}"))?;
+    if options.trace_bytes.is_some() {
+        return Err(
+            "coupled routing supports search statistics but not search trace artifacts".into(),
+        );
+    }
+    let search = super::search_coupled_pair(board, pair, options.nodes)?;
+    let Some(plan) = search.plan else {
+        let stop = search
+            .stop
+            .expect("failed coupled search has a stop reason");
+        return Err(format!(
+            "coupled pair {id}: {stop:?} after {} expansions",
+            search.expanded_states
+        )
+        .into());
+    };
+    super::apply_coupled_plan(board, id, &plan)?;
+    Ok((
+        Vec::new(),
+        Vec::new(),
+        RetryStats {
+            show_search_stats: options.search_stats,
+            coupled: Some(serde_json::json!({
+                "pair":id,"expanded_states":search.expanded_states,
+                "layer":super::layer_name(plan.layer,&board.inner_copper_layers)
+            })),
+            ..RetryStats::default()
+        },
+    ))
 }
 
 fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options) -> Result<Run> {

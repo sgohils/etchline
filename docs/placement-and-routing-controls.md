@@ -145,7 +145,9 @@ Exchanging the two pads in the goal match is a polarity error, even if a mirrore
 
 The maximum breakout defaults to **0.5 mm**. It limits the uncoupled centerline length of each leg between its selected pad contact and the coupled corridor at each end. The limit is independent of the trace-to-trace gap. A caller can set a different breakout limit for a pair.
 
-This contract applies to opt-in coupled routing. The existing sequential `route pair ID` command remains available for pair definitions without terminal matches.
+Save the matches under `terminals.start` and `terminals.goal` in a `differential_pair` edit. Each object takes `positive` and `negative` pad IDs. Add `max_breakout_mm` to override the default.
+
+Run `etchline route PROJECT REVISION pair USB --coupled` or send `{"revision":3,"route":"route pair USB --coupled"}` to MCP `apply`. Add `--dry-run` on CLI or `"dry_run":true` in the request to preview both legs. The coupled search uses one shared copper layer. A failed search or final rule check rejects the revision. The existing sequential `route pair ID` command remains available for all pair definitions.
 
 ## Repair a blocked track corner
 

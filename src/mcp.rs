@@ -366,7 +366,7 @@ fn full_tools() -> Value {
                         "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
                         "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true}}), &[])]},
                 "route":{"type":"string",
-                "description":"route [NET [through X,Y]] | route pair ID | reroute NET [NET ...] | reroute --all."}}), &["revision"])},
+                "description":"route [NET [through X,Y]] | route pair ID [--coupled] | reroute NET [NET ...] | reroute --all."}}), &["revision"])},
         {"name":"import", "description":"Import assets.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
@@ -515,6 +515,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "chain":{"view":"route_chain","track_point":{"track":"trace-id","at":[5,8]}},"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
             "paired":{"revision":3,"route":"route pair USB"},
+            "coupled":{"revision":3,"route":"route pair USB --coupled"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"},
             "full_board":{"revision":4,"route":"reroute --all"},
             "options":"Append --search-nodes N (1–12000), --no-retry, or --allow-manual. Manual and legacy copper is retained by default. The retry budget is shared across a maximum of six trials. Waypoint routes skip rip-up. Autorouted vias are through holes by default; use the set_via_spans edit to allow exact partial transitions for a net, after which only those spans (or none, reverting to through-only) are permitted.",
