@@ -1266,7 +1266,14 @@ fn component(
         pin_map: aliases,
         ..Options::default()
     };
-    let parsed = parse_footprint(node, path, settings, placement_angle, Some(apertures))?;
+    let parsed = parse_footprint(
+        node,
+        path,
+        settings,
+        placement_angle,
+        Some(apertures),
+        Some(&board.inner_copper_layers),
+    )?;
     preview.omissions.extend(
         parsed
             .preview
@@ -1290,6 +1297,11 @@ fn component(
         // Store front-facing local geometry for Etchline's placement transform.
         let mirror = |[x, y]: Point| [-x, y];
         for pad in footprint.pads.values_mut() {
+            pad.layer_overrides = pad_geometry::local_layer_overrides(
+                &pad.layer_overrides,
+                crate::model::ComponentTransform::from_mdeg([0, 0], 0, Side::Bottom),
+                Side::Bottom,
+            )?;
             pad.a = mirror(pad.a);
             pad.b = mirror(pad.b);
             if pad.drill.is_none() && pad.slot.is_none() {

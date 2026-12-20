@@ -2904,3 +2904,45 @@ fn duplicate_padstack_layer_diagnostic_uses_the_second_source_offset() {
         "{report}"
     );
 }
+
+#[test]
+fn kicad_grouped_pad_stack_expands_named_inner_lands_on_six_layers() {
+    let dir = Workspace::new();
+    let original = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let board = original.replace(
+        r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+        r#"(0 "F.Cu" signal) (1 "In1.Cu" signal "near") (2 "In2.Cu" signal) (3 "In3.Cu" signal) (4 "In4.Cu" signal "far") (31 "B.Cu" signal)"#,
+    ).replace(
+        r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+        r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+            (padstack (mode front_inner_back)
+              (layer "Inner" (shape circle) (size 2.3 2.3))
+              (layer "B.Cu" (shape rect) (size 2.6 2.6))))"#,
+    );
+    let input = dir.asset("grouped-stack.kicad_pcb", &board);
+    let engine = Engine::new(dir.project(), None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert!(!dir.project().exists());
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.project()).unwrap()).unwrap();
+    let pad = &saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"];
+    let stack = &pad["layer_overrides"];
+    assert_eq!(pad["diameter"], 1700);
+    assert_eq!(pad["drill"], 900);
+    assert_eq!(stack.as_object().unwrap().len(), 5);
+    for plane in ["near", "In2", "In3", "far"] {
+        assert_eq!(stack[plane]["geometry"]["diameter"], 2300);
+    }
+    assert_eq!(
+        stack["bottom"]["geometry"]["shape"]["size"],
+        json!([2600, 2600])
+    );
+    assert_eq!(saved["format"], 9);
+}

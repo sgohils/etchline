@@ -121,7 +121,86 @@ fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     }
 }
 
-fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
+fn grouped_pad_stack(
+    stack: &Expr,
+    center: crate::model::Point,
+    rotation: i32,
+    inner: &[String],
+) -> Result<BTreeMap<String, crate::pad_geometry::LayerLandOverride>> {
+    use crate::pad_geometry::{LayerLand, LayerLandOverride};
+    if atom(field(stack, "mode")?, 1)? != "front_inner_back" {
+        return Err("unsupported KiCad padstack mode; expected front_inner_back".into());
+    }
+    let mut overrides = BTreeMap::new();
+    for entry in &stack.list()?[1..] {
+        match entry.tag() {
+            Some("mode") => continue,
+            Some("layer") => {}
+            _ => return Err("unsupported KiCad padstack field".into()),
+        }
+        let values = entry.list()?;
+        let name = atom(values, 1)?;
+        let targets: &[String] = match name {
+            "Inner" => inner,
+            "B.Cu" => &[String::from("bottom")],
+            _ => return Err(format!("unsupported grouped padstack layer {name}").into()),
+        };
+        if values[2..]
+            .iter()
+            .any(|field| !matches!(field.tag(), Some("shape" | "size")))
+        {
+            return Err(format!("unsupported padstack layer geometry on {name}").into());
+        }
+        let [w, h] = xy(field(entry, "size")?)?;
+        let [w, h] = [size(w)?, size(h)?];
+        let diameter = w.min(h);
+        let shape = match atom(field(entry, "shape")?, 1)? {
+            "circle" if w == h => None,
+            "oval" => None,
+            "rect" => Some(crate::land::Land {
+                size: [w, h],
+                corner_radius: 0,
+                rotation_mdeg: rotation,
+                trapezoid_delta: None,
+                polygon: None,
+            }),
+            shape => return Err(format!("unsupported padstack shape {shape} on {name}").into()),
+        };
+        let half = if shape.is_none() {
+            f64::from((w - h).abs()) / 2.0
+        } else {
+            0.0
+        };
+        let delta = rotated(if w >= h { [half, 0.0] } else { [0.0, half] }, rotation)
+            .map(|v| v.round() as i32);
+        let geometry = LayerLand {
+            a: std::array::from_fn(|i| center[i] - delta[i]),
+            b: std::array::from_fn(|i| center[i] + delta[i]),
+            diameter,
+            shape,
+        };
+        for layer in targets {
+            if overrides
+                .insert(
+                    layer.clone(),
+                    LayerLandOverride::Replace {
+                        geometry: geometry.clone(),
+                    },
+                )
+                .is_some()
+            {
+                return Err(format!("duplicate padstack override for {layer}").into());
+            }
+        }
+    }
+    Ok(overrides)
+}
+
+fn pad(
+    node: &Expr,
+    placement_angle: f64,
+    copper_stack: Option<&[String]>,
+) -> Result<(PadSpec, bool)> {
     let group = node.list()?;
     let kind = atom(group, 2)?;
     let shape = atom(group, 3)?;
@@ -179,7 +258,6 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
     }
     let unsupported_geometry: Vec<_> = [
         "offset",
-        "padstack",
         "remove_unused_layers",
         "zone_layer_connections",
         "chamfer",
@@ -349,6 +427,15 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         rotation,
     )
     .map(|v| v.round() as i32);
+    let layer_overrides = if let Some(stack) = node.field_node("padstack") {
+        let inner = copper_stack.ok_or("unsupported KiCad padstack without a board stackup")?;
+        if kind != "thru_hole" {
+            return Err("KiCad padstack requires a plated through-hole pad".into());
+        }
+        grouped_pad_stack(stack, center, rotation, inner)?
+    } else {
+        BTreeMap::new()
+    };
     let spec = PadSpec {
         a: std::array::from_fn(|i| center[i] - delta[i]),
         b: std::array::from_fn(|i| center[i] + delta[i]),
@@ -358,7 +445,7 @@ fn pad(node: &Expr, placement_angle: f64) -> Result<(PadSpec, bool)> {
         slot,
         shape: land,
         opposite,
-        layer_overrides: Default::default(),
+        layer_overrides,
         apertures: Default::default(),
     };
     if [spec.a, spec.b]
@@ -465,7 +552,7 @@ pub(super) fn parse(
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
-    parse_footprint(&root, path, options, 0.0, None)
+    parse_footprint(&root, path, options, 0.0, None, None)
 }
 
 fn parse_footprint(
@@ -474,6 +561,7 @@ fn parse_footprint(
     options: Options,
     placement_angle: f64,
     board_apertures: Option<crate::apertures::Settings>,
+    copper_stack: Option<&[String]>,
 ) -> Result<Plan> {
     if !matches!(root.tag(), Some("footprint" | "module")) {
         return Err("expected a KiCad footprint or module".into());
@@ -536,7 +624,7 @@ fn parse_footprint(
     for (index, node) in pad_nodes.into_iter().enumerate() {
         let number = atom(node.list()?, 1)?;
         let selector = format!("#{}", index + 1);
-        let (mut spec, mechanical) = match pad(node, placement_angle) {
+        let (mut spec, mechanical) = match pad(node, placement_angle, copper_stack) {
             Ok(value) => value,
             Err(error) => {
                 preview
