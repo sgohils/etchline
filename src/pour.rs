@@ -1101,6 +1101,75 @@ fn index_regions(regions: &mut [Region], pour_id: Option<&str>) {
     }
 }
 
+fn region_contact_paths<'a>(
+    items: &'a [Item<'_>],
+    fill: &'a Fill,
+) -> BTreeMap<&'a str, Vec<&'a str>> {
+    let mut neighbors = vec![Vec::new(); items.len() + fill.regions.len()];
+    for (i, item) in items.iter().enumerate() {
+        let Some(net) = &item.net_identity else {
+            continue;
+        };
+        for (j, other) in items[..i].iter().enumerate() {
+            if other.net_identity.as_ref() == Some(net) && item.touches(other) {
+                neighbors[i].push(j);
+                neighbors[j].push(i);
+            }
+        }
+    }
+    for (index, region) in fill.regions.iter().enumerate() {
+        let node = items.len() + index;
+        for &contact in &region.contacts {
+            neighbors[node].push(contact);
+            neighbors[contact].push(node);
+        }
+    }
+
+    let mut previous = vec![None; neighbors.len()];
+    let mut frontier = std::collections::VecDeque::new();
+    for (index, item) in items.iter().enumerate() {
+        if item.net_identity.is_some() && !item.id.contains('/') {
+            previous[index] = Some(index);
+            frontier.push_back(index);
+        }
+    }
+    while let Some(node) = frontier.pop_front() {
+        for &next in &neighbors[node] {
+            if previous[next].is_none() {
+                previous[next] = Some(node);
+                frontier.push_back(next);
+            }
+        }
+    }
+
+    let id = |node: usize| {
+        if node < items.len() {
+            items[node].id.as_str()
+        } else {
+            fill.regions[node - items.len()].id.as_str()
+        }
+    };
+    let mut paths = BTreeMap::new();
+    for index in 0..fill.regions.len() {
+        let node = items.len() + index;
+        let Some(mut parent) = previous[node] else {
+            continue;
+        };
+        let mut path = vec![id(node)];
+        loop {
+            path.push(id(parent));
+            let next = previous[parent].expect("visited contact has a parent");
+            if next == parent {
+                break;
+            }
+            parent = next;
+        }
+        path.reverse();
+        paths.insert(id(node), path);
+    }
+    paths
+}
+
 pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
     let items = geometry::items(board);
     let snapshot = FillSnapshot::evaluate(board, &items);
@@ -1149,6 +1218,9 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
             json!({"revision":revision,"pour_um":legacy_pour,"pours_um":pours,"fill":fill});
         if !named_fills.is_empty() {
             result["fills"] = json!(named_fills);
+        }
+        if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
+            result["contact_paths"] = json!(region_contact_paths(&items, fill));
         }
         if !clearance_rules.is_empty() {
             result["clearance_rules"] = json!(clearance_rules);

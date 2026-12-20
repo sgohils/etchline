@@ -1714,3 +1714,27 @@ fn pour_region_ids_are_stable_under_contour_rotation() {
         vertices.rotate_left(1);
     }
 }
+
+#[test]
+fn pour_report_traces_a_pad_through_a_track_and_via_to_the_plane() {
+    let run = Run::new("pour-contact-path");
+    let engine =
+        etchline::engine::Engine::new(run.dir.join("board.etch"), Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[3,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"track","id":"link","net":"GND","side":"top","from":[3,7],"to":[7,7],"width":0.25},
+        {"op":"via","id":"drop","net":"GND","at":[7,7],"diameter":0.6,"drill":0.3},
+        {"op":"copper_pour","id":"plane","net":"GND","layer":"bottom","min":[5,5],"max":[18,12],"connection":"solid"}
+    ]})).unwrap();
+    let inspected = engine.call("inspect", json!({"view":"pour"})).unwrap();
+    assert_eq!(
+        report(&inspected)["contact_paths"],
+        json!({
+            "pour/plane/region/1":["A.1","track/link","via/drop","pour/plane/region/1"]
+        })
+    );
+}

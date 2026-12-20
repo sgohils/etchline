@@ -200,7 +200,7 @@ impl Item<'_> {
             })
     }
 
-    fn touches(&self, other: &Self) -> bool {
+    pub(crate) fn touches(&self, other: &Self) -> bool {
         let contact = |a: &Copper, b: &Copper| a.near(b, 0.0) && a.gap(b) <= 1e-7;
         if !self.has_layer_overrides() && !other.has_layer_overrides() {
             return self.copper.layers_overlap(&other.copper)
