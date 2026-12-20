@@ -1005,6 +1005,18 @@ pub fn check_pair_via_fanout(
     Ok(CoupledSpace::new(board, pair, &budgets, &transitions)?.legal_via_fanout(pair, fanout))
 }
 
+pub fn paired_traversal_cost(planar_um: u64, transitions: usize) -> u64 {
+    planar_um.saturating_add((transitions as u64).saturating_mul(2 * super::VIA_COST as u64))
+}
+
+impl PairViaFanout {
+    pub fn traversal_cost(&self) -> u64 {
+        let planar = paired_distance(self.entry.points_um, self.via_centers_um)
+            + paired_distance(self.via_centers_um, self.exit.points_um);
+        paired_traversal_cost(planar, 1)
+    }
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1493,5 +1505,24 @@ mod tests {
             Err(PairMoveBlock::ObstructedVia(1))
         );
         assert!(board.vias.is_empty());
+    }
+
+    #[test]
+    fn paired_moves_with_equal_planar_length_prefer_fewer_transitions() {
+        let board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let entry = PairStation {
+            layer: CopperLayer::Top,
+            points_um: [[8500, 7000], [8500, 7500]],
+            heading: [1, 0],
+        };
+        let fanout =
+            pair_via_fanout(&board, pair, entry, compatible_pair_vias(&board, pair)[0]).unwrap();
+        let planar = paired_distance(entry.points_um, fanout.via_centers_um)
+            + paired_distance(fanout.via_centers_um, fanout.exit.points_um);
+        assert_eq!(paired_traversal_cost(planar, 0), planar);
+        assert_eq!(paired_traversal_cost(planar, 1), fanout.traversal_cost());
+        assert!(paired_traversal_cost(planar, 0) < paired_traversal_cost(planar, 1));
+        assert!(paired_traversal_cost(planar, 1) < paired_traversal_cost(planar, 2));
     }
 }

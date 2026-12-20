@@ -16,7 +16,8 @@ pub use coupled::{
     PairSearch, PairSearchStop, PairStation, PairTurn, PairViaFanout, RankedPairAccess,
     apply_coupled_plan, check_pair_straight, check_pair_turn, check_pair_via_fanout,
     compatible_pair_vias, pair_breakouts, pair_center_clearance_um, pair_pad_accesses,
-    pair_via_fanout, pair_via_pitch_um, plan_coupled_pair, rank_pair_accesses, search_coupled_pair,
+    pair_via_fanout, pair_via_pitch_um, paired_traversal_cost, plan_coupled_pair,
+    rank_pair_accesses, search_coupled_pair,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{CoupledRouteBlocked, Options, RetryStats, run};
