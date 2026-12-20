@@ -4379,3 +4379,50 @@ fn assembly_export_reports_missing_imported_assets_by_component_reference() {
             .contains(&json!("R1"))
     );
 }
+
+#[test]
+fn step_emits_a_closed_faceted_model_alongside_the_substrate() {
+    let dir = Workspace::new();
+    dir.asset(
+        "tetrahedron.json",
+        r#"{"units":"um","triangles":[
+        [[0,0,0],[0,600,0],[500,0,0]],[[0,0,0],[500,0,0],[0,0,700]],
+        [[500,0,0],[0,600,0],[0,0,700]],[[0,600,0],[0,0,0],[0,0,700]]
+    ]}"#,
+    );
+    let fixture = board_with_models(&dir, &["tetrahedron.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    let exported = engine
+        .call("export", json!({"format":"step","experimental":true}))
+        .unwrap();
+    let contents = fs::read_to_string(exported["step"].as_str().unwrap()).unwrap();
+    let find_entity = |id: &str| {
+        contents
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{id}=")))
+            .unwrap()
+    };
+    let body = contents
+        .lines()
+        .find(|line| line.contains("MANIFOLD_SOLID_BREP('Model R1'"))
+        .unwrap();
+    let start = body.rfind('#').unwrap();
+    let id = body[start..].trim_end_matches(");");
+    let shell = find_entity(id);
+    let faces = shell
+        .split_once('(')
+        .unwrap()
+        .1
+        .split_once('(')
+        .unwrap()
+        .1
+        .trim_end_matches("));");
+    assert_eq!(faces.split(',').count(), 4);
+    for id in faces.split(',') {
+        assert!(find_entity(id).starts_with("ADVANCED_FACE("));
+    }
+    assert!(contents.contains("MANIFOLD_SOLID_BREP('Board'"));
+}

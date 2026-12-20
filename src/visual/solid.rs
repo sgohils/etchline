@@ -142,6 +142,29 @@ impl Format {
                     .filter_map(|component| component.name.strip_prefix("Component "))
                     .collect();
                 let height = f64::from(board.thickness_um()) / 1000.0;
+                let mut models = Vec::new();
+                let mut omitted = std::collections::BTreeSet::new();
+                for mesh in &scene.meshes {
+                    let Some(reference) = mesh.name.split_once("/body/").map(|(_, name)| name)
+                    else {
+                        continue;
+                    };
+                    let (component, ordinal) = reference
+                        .split_once('/')
+                        .map_or((reference, None), |(first, index)| (first, Some(index)));
+                    if !scene.exact.iter().any(|name| name == component) {
+                        continue;
+                    }
+                    let name = ordinal.map_or_else(
+                        || format!("Model {component}"),
+                        |index| format!("Model {component} {index}"),
+                    );
+                    if let Some(model) = step::FacetedBody::closed(name, &mesh.triangles) {
+                        models.push(model);
+                    } else {
+                        omitted.insert(component);
+                    }
+                }
                 let data = if !contours.is_empty() {
                     if board.profile.is_none() {
                         contours.insert(
@@ -154,16 +177,15 @@ impl Format {
                             ],
                         );
                     }
-                    step::encode_profile(height, &contours, &holes, &components)
+                    step::encode_profile(height, &contours, &holes, &components, &models)
                 } else {
-                    step::encode(size, height, &holes, &components)
+                    step::encode(size, height, &holes, &components, &models)
                 };
                 if !board_only {
                     let approximate: Vec<_> = envelope_refs.iter().copied().collect();
                     if !approximate.is_empty() {
                         reply["step_component_envelopes"] = json!(approximate);
                     }
-                    let omitted = &scene.exact;
                     if !omitted.is_empty() {
                         reply["omitted_step_component_models"] = json!(omitted);
                     }

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 const HEADER: &str = "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Etchline drilled substrate'),'2;1');\nFILE_NAME('board.step','1970-01-01T00:00:00',('Etchline'),('Etchline'),'Etchline','Etchline','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n";
@@ -12,6 +13,102 @@ pub(super) struct Envelope {
     pub corners: [[f64; 2]; 4],
     pub low: f64,
     pub high: f64,
+}
+
+pub(super) struct FacetedBody {
+    pub name: String,
+    vertices: Vec<[f64; 3]>,
+    triangles: Vec<[usize; 3]>,
+}
+
+impl FacetedBody {
+    pub(super) fn closed(name: String, mesh: &[crate::visual::mesh::Triangle]) -> Option<Self> {
+        let mut vertices = Vec::new();
+        let mut indices = BTreeMap::new();
+        let mut triangles = Vec::new();
+        let mut edges = BTreeMap::<(usize, usize), (usize, i32)>::new();
+        for triangle in mesh {
+            if triangle.iter().flatten().any(|value| !value.is_finite()) {
+                return None;
+            }
+            let indices = triangle.map(|point| {
+                let key = point.map(|value| (f64::from(value) * 1_000_000.0).round() as i64);
+                *indices.entry(key).or_insert_with(|| {
+                    vertices.push(key.map(|value| value as f64 / 1_000_000.0));
+                    vertices.len() - 1
+                })
+            });
+            if indices[0] == indices[1] || indices[1] == indices[2] || indices[2] == indices[0] {
+                return None;
+            }
+            let [a, b, c] = indices.map(|index| vertices[index]);
+            let normal = cross(subtract(b, a), subtract(c, a));
+            if dot(normal, normal) <= 1e-24 {
+                return None;
+            }
+            for (a, b) in triangle_edges(indices) {
+                let (count, orientation) = edges.entry(edge_key(a, b)).or_default();
+                *count += 1;
+                *orientation += if a < b { 1 } else { -1 };
+            }
+            triangles.push(indices);
+        }
+        if triangles.len() < 4
+            || edges
+                .values()
+                .any(|&(count, direction)| count != 2 || direction != 0)
+        {
+            return None;
+        }
+        let origin = vertices[0];
+        let volume: f64 = triangles
+            .iter()
+            .map(|indices| {
+                let [a, b, c] = indices.map(|index| subtract(vertices[index], origin));
+                dot(a, cross(b, c))
+            })
+            .sum();
+        if !volume.is_finite() || volume.abs() < 1e-12 {
+            return None;
+        }
+        if volume < 0.0 {
+            triangles.iter_mut().for_each(|face| face.swap(1, 2));
+        }
+        Some(Self {
+            name,
+            vertices,
+            triangles,
+        })
+    }
+}
+
+fn triangle_edges([a, b, c]: [usize; 3]) -> [(usize, usize); 3] {
+    [(a, b), (b, c), (c, a)]
+}
+
+fn edge_key(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
+}
+
+fn subtract(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| a[i] - b[i])
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    std::array::from_fn(|i| {
+        let j = (i + 1) % 3;
+        let k = (i + 2) % 3;
+        a[j] * b[k] - a[k] * b[j]
+    })
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a.into_iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn direction(v: [f64; 3]) -> [f64; 3] {
+    let length = dot(v, v).sqrt();
+    v.map(|value| value / length)
 }
 
 impl Step {
@@ -93,6 +190,33 @@ impl Step {
         self.entity(format_args!("MANIFOLD_SOLID_BREP('{name}',#{shell})"))
     }
 
+    fn faceted(&mut self, body: &FacetedBody) -> usize {
+        let vertices = body
+            .vertices
+            .iter()
+            .map(|&point| self.vertex(point))
+            .collect::<Vec<_>>();
+        let mut edges = BTreeMap::new();
+        let mut faces = Vec::new();
+        for &triangle in &body.triangles {
+            let border = triangle_edges(triangle).map(|(a, b)| {
+                let edge = edges.entry(edge_key(a, b)).or_insert_with(|| {
+                    let (start, end) = edge_key(a, b);
+                    let along = direction(subtract(body.vertices[end], body.vertices[start]));
+                    self.line(vertices[start], vertices[end], along)
+                });
+                (*edge, a < b)
+            });
+            let [a, b, c] = triangle.map(|index| body.vertices[index]);
+            let x = direction(subtract(b, a));
+            let normal = direction(cross(subtract(b, a), subtract(c, a)));
+            let plane = self.plane(a, normal, x);
+            let border = self.bound(border, true);
+            faces.push(self.face(&[border], plane, true));
+        }
+        self.solid(&body.name, &faces)
+    }
+
     fn product(&mut self, solids: &[usize]) {
         let app = self
             .entity("APPLICATION_CONTEXT('core data for automotive mechanical design processes')");
@@ -155,6 +279,7 @@ pub(super) fn encode(
     height: f64,
     holes: &[([f64; 2], f64)],
     components: &[Envelope],
+    models: &[FacetedBody],
 ) -> String {
     let mut step = Step {
         text: HEADER.into(),
@@ -233,6 +358,7 @@ pub(super) fn encode(
         let faces = extrusion_faces(&mut step, component);
         solids.push(step.solid(&component.name, &faces));
     }
+    solids.extend(models.iter().map(|model| step.faceted(model)));
     step.product(&solids);
     step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     step.text
@@ -243,6 +369,7 @@ pub(super) fn encode_profile(
     contours: &[Vec<[f64; 2]>],
     holes: &[([f64; 2], f64)],
     components: &[Envelope],
+    models: &[FacetedBody],
 ) -> String {
     let mut step = Step {
         text: HEADER.into(),
@@ -394,6 +521,7 @@ pub(super) fn encode_profile(
         let faces = extrusion_faces(&mut step, component);
         solids.push(step.solid(&component.name, &faces));
     }
+    solids.extend(models.iter().map(|model| step.faceted(model)));
     step.product(&solids);
     step.text.push_str("ENDSEC;\nEND-ISO-10303-21;\n");
     step.text
