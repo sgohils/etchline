@@ -1109,3 +1109,72 @@ fn via_span_changes_refuse_to_strand_an_inner_track() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn tapered_track_clearance_checks_both_sloping_edges_and_renders_as_copper() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("etchline-taper-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, obstacle) in [
+        ("clear", None),
+        ("above", Some((8.8, 9.1))),
+        ("below", Some((6.9, 7.2))),
+    ] {
+        let project = dir.join(format!("{name}.etch"));
+        let engine = etchline::engine::Engine::new(&project, Some(dir.join(name)));
+        let mut edits = vec![
+            json!({"op":"outline","min":[0,0],"max":[20,16]}),
+            json!({"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"N","pads":["A.POS"]}),
+            json!({"op":"track","id":"main","net":"N","side":"top","from":[4,8],"to":[14,8],"width":0.25}),
+        ];
+        if let Some((y0, y1)) = obstacle {
+            edits.push(json!({"op":"keepout","id":"near-edge","min":[12.5,y0],"max":[13.5,y1]}));
+        }
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        let before = std::fs::read(&project).unwrap();
+        let taper = engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"taper_track","track":"main","end_width_mm":2}
+            ]}),
+        );
+        if obstacle.is_some() {
+            let error = taper.unwrap_err();
+            assert!(error.to_string().contains("keepout"), "{name}: {error}");
+            assert_eq!(std::fs::read(&project).unwrap(), before);
+            continue;
+        }
+        taper.unwrap();
+        let svg = engine
+            .call("export", json!({"format":"svg","side":"top"}))
+            .unwrap();
+        let svg = std::fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        assert!(
+            doc.descendants().any(|node| node.has_tag_name("path")
+                && node.attribute("data-item") == Some("track/main"))
+        );
+        let fab = engine.call("export", json!({"format":"fab"})).unwrap();
+        let file = std::fs::File::open(fab["zip"].as_str().unwrap()).unwrap();
+        use std::io::Read;
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let mut copper = String::new();
+        archive
+            .by_name("copper-top.gbr")
+            .unwrap()
+            .read_to_string(&mut copper)
+            .unwrap();
+        assert!(copper.contains("G36*"));
+        assert!(
+            engine
+                .call("export", json!({"format":"kicad_pcb"}))
+                .unwrap_err()
+                .to_string()
+                .contains("tapered track main")
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

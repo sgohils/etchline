@@ -2053,6 +2053,7 @@ fn imported_keepout_controls_routing_drc_pours_and_shared_reports() {
         blocked.tracks.insert(
             "forced-crossing".into(),
             etchline::model::Track {
+                taper_end_width_um: None,
                 a: [12_000, 9_000],
                 b: [12_000, 15_000],
                 arc: None,

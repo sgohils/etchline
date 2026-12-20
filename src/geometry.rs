@@ -346,6 +346,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
         }
     }
     for (id, track) in &board.tracks {
+        let taper = track.taper_land().expect("validated track taper");
         let centerline = track
             .arc
             .as_ref()
@@ -375,10 +376,14 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                 net: Some(&track.net),
                 net_identity: resolved.get(&track.net).cloned(),
                 copper: Copper {
-                    land: None,
+                    land: taper.clone(),
                     a: chord[0],
                     b: chord[1],
-                    radius: f64::from(track.width) / 2.0 + sagitta,
+                    radius: if taper.is_some() {
+                        0.0
+                    } else {
+                        f64::from(track.width) / 2.0 + sagitta
+                    },
                     layers,
                 },
                 drill: None,
@@ -876,7 +881,7 @@ pub(crate) fn check_snapshot(
             && board
                 .tracks
                 .get(first.id.trim_start_matches("track/"))
-                .is_some_and(|track| track.width < rules.trace_width)
+                .is_some_and(|track| track.minimum_width() < rules.trace_width)
         {
             add("trace_width", first.net, vec![first.id.clone()]);
         }
@@ -1023,6 +1028,7 @@ mod tests {
         let pad = &board.components["J1"].pads["POS"];
         let [x, y] = pad.a;
         let mut track = Track {
+            taper_end_width_um: None,
             a: [x - 2100, y - 600],
             b: [x - 2100, y + 600],
             arc: None,

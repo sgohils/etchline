@@ -728,10 +728,69 @@ pub struct Track {
     pub b: Point,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arc: Option<TrackArc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taper_end_width_um: Option<i32>,
     #[serde(flatten)]
     pub layer: TrackLayer,
     pub width: i32,
     pub net: String,
+}
+
+impl Track {
+    pub(crate) fn minimum_width(&self) -> i32 {
+        self.taper_end_width_um
+            .map_or(self.width, |end| self.width.min(end))
+    }
+
+    pub(crate) fn taper_land(&self) -> Result<Option<crate::land::Land>> {
+        let Some(end) = self.taper_end_width_um else {
+            return Ok(None);
+        };
+        let [dx, dy] = std::array::from_fn(|axis| f64::from(self.b[axis] - self.a[axis]));
+        let length = dx.hypot(dy);
+        if self.arc.is_some()
+            || length == 0.0
+            || !(1..=LIMIT).contains(&self.width)
+            || !(1..=LIMIT).contains(&end)
+        {
+            return Err(
+                "a taper requires a straight track and positive widths in the native range".into(),
+            );
+        }
+        let normal = [-dy / length, dx / length];
+        let corner = |center: Point, width: i32, side: f64| {
+            std::array::from_fn(|axis| {
+                (f64::from(center[axis]) + side * normal[axis] * f64::from(width) / 2.0).round()
+                    as i32
+            })
+        };
+        let polygon = Polygon::new(vec![
+            corner(self.a, self.width, -1.0),
+            corner(self.b, end, -1.0),
+            corner(self.b, end, 1.0),
+            corner(self.a, self.width, 1.0),
+        ])?;
+        let points: Vec<Point> = polygon
+            .points()
+            .iter()
+            .map(|point| [point[0] - self.a[0], point[1] - self.a[1]])
+            .collect();
+        let dimensions = std::array::from_fn(|axis| {
+            let (min, max) = points
+                .iter()
+                .fold((i32::MAX, i32::MIN), |(min, max), point| {
+                    (min.min(point[axis]), max.max(point[axis]))
+                });
+            max - min
+        });
+        Ok(Some(crate::land::Land {
+            size: dimensions,
+            corner_radius: 0,
+            rotation_mdeg: 0,
+            trapezoid_delta: None,
+            polygon: Some(points),
+        }))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -975,6 +1034,9 @@ impl Board {
             {
                 return Err(format!("track/{track} references inner copper layer {layer}").into());
             }
+            geometry
+                .taper_land()
+                .map_err(|error| format!("track/{track}: {error}"))?;
             if let Some(arc) = &geometry.arc {
                 crate::profile::circular_arc(geometry.a, arc.mid, geometry.b)
                     .map_err(|error| format!("track/{track}: {error}"))?;
@@ -1021,6 +1083,7 @@ impl Board {
             &mut self.tracks,
             id,
             Track {
+                taper_end_width_um: None,
                 a,
                 b,
                 arc,
@@ -1252,6 +1315,7 @@ pub enum Edit {
     FilletTrackCorner(crate::route_edit::FilletTrackCorner),
     MoveVia(crate::route_edit::MoveVia),
     SetViaSpan(crate::route_edit::SetViaSpan),
+    TaperTrack(crate::route_edit::TaperTrack),
     CopperPour(crate::pour::PourEdit),
     SetPourPriorities {
         priorities: Vec<crate::pour::PriorityChange>,
@@ -1717,6 +1781,7 @@ pub(crate) fn edit_with_report(
         Edit::FilletTrackCorner(fillet) => fillet.put(board)?,
         Edit::MoveVia(via) => via.put(board)?,
         Edit::SetViaSpan(span) => span.put(board)?,
+        Edit::TaperTrack(taper) => taper.put(board)?,
         Edit::CopperPour(pour) => pour.put(board)?,
         Edit::SetPourPriorities { priorities } => crate::pour::set_priorities(board, priorities)?,
         Edit::DeleteCopperPour { id: None } => {

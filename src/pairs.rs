@@ -172,7 +172,7 @@ pub(crate) fn drc_issues(
                 .iter()
                 .filter(|(_, track)| resolved_names.get(&track.net) == resolved_names.get(net))
             {
-                if track.width < pair.width_um {
+                if track.minimum_width() < pair.width_um {
                     issues.push(crate::geometry::Issue {
                         code: "differential_pair_width",
                         net: Some(net.clone()),
@@ -184,7 +184,7 @@ pub(crate) fn drc_issues(
                             crate::model::TrackLayer::Outer { .. } => None,
                         },
                         reason: None,
-                        actual_um: Some(i64::from(track.width)),
+                        actual_um: Some(i64::from(track.minimum_width())),
                         limit_um: Some(i64::from(pair.width_um)),
                     });
                 }

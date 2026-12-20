@@ -1033,6 +1033,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTrans
             board.tracks.insert(
                 id,
                 Track {
+                    taper_end_width_um: None,
                     a,
                     b,
                     arc: None,
@@ -1859,6 +1860,7 @@ fn suppressed_pad_land_has_no_routing_access_but_barrel_connects() {
     board.tracks.insert(
         "T1".into(),
         Track {
+            taper_end_width_um: None,
             a: [x - radius - 100, y],
             b: [x - radius - 700, y],
             arc: None,

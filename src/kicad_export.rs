@@ -485,6 +485,9 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         out.push_str("  )\n");
     }
     for (name, track) in &board.tracks {
+        if track.taper_end_width_um.is_some() {
+            return Err(format!("KiCad board export cannot represent tapered track {name}").into());
+        }
         let layer = match &track.layer {
             TrackLayer::Outer { side } => copper(*side).to_owned(),
             TrackLayer::Inner { layer } => {

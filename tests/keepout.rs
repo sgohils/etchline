@@ -340,6 +340,7 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
     board.tracks.insert(
         "open".into(),
         Track {
+            taper_end_width_um: None,
             a: [5000, 4800],
             b: [5000, 5200],
             arc: None,
@@ -356,6 +357,7 @@ fn concave_keepouts_use_actual_geometry_for_clearance_and_drc() {
     board.tracks.insert(
         "blocked".into(),
         Track {
+            taper_end_width_um: None,
             a: [3000, 2500],
             b: [3500, 2500],
             arc: None,

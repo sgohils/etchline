@@ -486,6 +486,7 @@ mod tests {
         board.tracks.insert(
             "arc".into(),
             Track {
+                taper_end_width_um: None,
                 a: [5_000, 10_000],
                 b: [15_000, 10_000],
                 arc: Some(TrackArc {
@@ -499,6 +500,7 @@ mod tests {
         board.tracks.insert(
             "reverse".into(),
             Track {
+                taper_end_width_um: None,
                 a: [5_000, 10_000],
                 b: [15_000, 10_000],
                 arc: Some(TrackArc {
@@ -544,6 +546,7 @@ mod tests {
         assert!(bytes.contains("X15000000Y10000000I5000000J0D01*"));
 
         let unrepresentable = Track {
+            taper_end_width_um: None,
             a: [0, 0],
             b: [1_000, 3_000],
             arc: Some(TrackArc { mid: [2_000, 0] }),

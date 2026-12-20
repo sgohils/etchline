@@ -32,6 +32,7 @@ const MINIMUM_THERMAL_SPOKES_FORMAT: u32 = 16;
 const PAD_RELATIVE_THERMAL_FORMAT: u32 = 17;
 const PAD_POUR_OVERRIDE_FORMAT: u32 = 18;
 const VIA_POUR_RELIEF_FORMAT: u32 = 19;
+const TRACK_TAPER_FORMAT: u32 = 20;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -65,7 +66,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 18] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 19] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -179,6 +180,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 18] {
                 .iter()
                 .chain(board.pours.values())
                 .any(|pour| pour.via_connection.is_some()),
+        ),
+        (
+            TRACK_TAPER_FORMAT,
+            "tapered_tracks",
+            board
+                .tracks
+                .values()
+                .any(|track| track.taper_end_width_um.is_some()),
         ),
     ]
 }
@@ -494,6 +503,7 @@ impl Project {
                 | PAD_RELATIVE_THERMAL_FORMAT
                 | PAD_POUR_OVERRIDE_FORMAT
                 | VIA_POUR_RELIEF_FORMAT
+                | TRACK_TAPER_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -677,6 +687,17 @@ impl Project {
             })
         {
             return Err("explicit via relief requires Etchline project format 19".into());
+        }
+        if project.format < TRACK_TAPER_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .tracks
+                    .values()
+                    .any(|track| track.taper_end_width_um.is_some())
+            })
+        {
+            return Err("tapered tracks require Etchline project format 20".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT
@@ -1106,6 +1127,7 @@ mod tests {
                 board.tracks.insert(
                     "T1".into(),
                     Track {
+                        taper_end_width_um: None,
                         a: [1000, 1000],
                         b: [2000, 1000],
                         arc: None,

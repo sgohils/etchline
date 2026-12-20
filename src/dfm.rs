@@ -397,11 +397,11 @@ fn evaluate_snapshot(
 ) -> Vec<Issue> {
     let mut issues = Vec::new();
     for (id, track) in &board.tracks {
-        if track.width < rules.minimum_trace_width_um {
+        if track.minimum_width() < rules.minimum_trace_width_um {
             issues.push(Issue {
                 code: "trace_width",
                 items: vec![format!("track/{id}")],
-                actual_um: track.width,
+                actual_um: track.minimum_width(),
                 minimum_um: rules.minimum_trace_width_um,
             });
         }
@@ -1201,6 +1201,7 @@ mod tests {
         board.tracks.insert(
             "inner-test".into(),
             Track {
+                taper_end_width_um: None,
                 a: [0, 0],
                 b: [1000, 0],
                 arc: None,
@@ -1366,6 +1367,7 @@ mod tests {
             ..crate::model::Board::default()
         };
         let track = |a: [i32; 2], b: [i32; 2], net: &str| Track {
+            taper_end_width_um: None,
             a,
             b,
             arc: None,

@@ -184,6 +184,9 @@ impl SplitTrack {
         if board.locked_copper.contains(&object) {
             return Err(format!("unlock {object} before splitting it").into());
         }
+        if original.taper_end_width_um.is_some() {
+            return Err("remove the taper before splitting this track".into());
+        }
         let projected = project_track(original, selection_mm_to_um(self.at)?)?;
         if projected.distance_um > f64::from(original.width) / 2.0 {
             return Err("split selection is outside the track copper".into());
@@ -297,6 +300,9 @@ fn join_context<'a>(
     }
     let first = track(&ids[0])?;
     let second = track(&ids[1])?;
+    if first.taper_end_width_um.is_some() || second.taper_end_width_um.is_some() {
+        return Err("remove tapers before editing this track joint".into());
+    }
     if first.net != second.net || first.width != second.width || first.layer != second.layer {
         return Err("tracks must have matching net, width and layer".into());
     }
@@ -419,10 +425,14 @@ fn editable_track<'a>(board: &'a Board, id: &str) -> Result<&'a Track> {
     if board.locked_copper.contains(&object) {
         return Err(format!("unlock {object} before editing it").into());
     }
-    board
+    let track = board
         .tracks
         .get(id)
-        .ok_or_else(|| format!("unknown track {id}").into())
+        .ok_or_else(|| format!("unknown track {id}"))?;
+    if track.taper_end_width_um.is_some() {
+        return Err(format!("remove the taper from {object} before moving it").into());
+    }
+    Ok(track)
 }
 
 fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
@@ -868,6 +878,40 @@ impl SetViaSpan {
         candidate
             .automatic_copper
             .remove(&format!("via/{}", self.id));
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaperTrack {
+    track: String,
+    end_width_mm: f64,
+}
+
+impl TaperTrack {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let object = format!("track/{}", self.track);
+        if board.locked_copper.contains(&object) {
+            return Err(format!("unlock {object} before tapering it").into());
+        }
+        let original = board
+            .tracks
+            .get(&self.track)
+            .ok_or_else(|| format!("unknown {object}"))?;
+        if original.arc.is_some() {
+            return Err("taper_track requires a straight track".into());
+        }
+        let width = crate::model::size(self.end_width_mm)?;
+        let track = Track {
+            taper_end_width_um: (width != original.width).then_some(width),
+            ..original.clone()
+        };
+        track.taper_land()?;
+        let mut candidate = board.clone();
+        store_manual(&mut candidate, self.track, track);
         routing_edit_check(board, &candidate)?;
         *board = candidate;
         Ok(())
