@@ -41,6 +41,7 @@ const TEMPLATE_PROJECTION_FORMAT: u32 = 25;
 const IMPORTED_MODELS_FORMAT: u32 = 26;
 const MECHANICAL_REGIONS_FORMAT: u32 = 27;
 const MATING_CLEARANCES_FORMAT: u32 = 28;
+const PHYSICAL_STACKUP_FORMAT: u32 = 29;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -74,7 +75,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 27] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 28] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -239,6 +240,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 27] {
             MATING_CLEARANCES_FORMAT,
             "mating_clearances",
             !board.mechanical.mating_clearances.is_empty(),
+        ),
+        (
+            PHYSICAL_STACKUP_FORMAT,
+            "physical_stackup",
+            board.physical_stackup.is_some(),
         ),
     ]
 }
@@ -562,6 +568,7 @@ impl Project {
                 | IMPORTED_MODELS_FORMAT
                 | MECHANICAL_REGIONS_FORMAT
                 | MATING_CLEARANCES_FORMAT
+                | PHYSICAL_STACKUP_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -824,6 +831,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mating_clearances.is_empty())
         {
             return Err("mating clearances require Etchline project format 28".into());
+        }
+        if project.format < PHYSICAL_STACKUP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.physical_stackup.is_some())
+        {
+            return Err("physical stackup requires Etchline project format 29".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

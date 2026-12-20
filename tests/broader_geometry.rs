@@ -991,3 +991,36 @@ fn physical_layers_require_atomic_replacement_when_order_changes() {
     apply(&mut board, replace).unwrap();
     assert_eq!(board.thickness_um(), 1300);
 }
+
+#[test]
+fn format_twenty_nine_gates_physical_stackup_and_retains_legacy_history() {
+    let dir = Workspace::new();
+    let project = dir.path.join("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[{"op":"set_copper_layers","inner":["return"]}]})).unwrap();
+    let legacy: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(legacy["format"], 2);
+    engine.call("apply",serde_json::json!({"revision":1,"edits":[{"op":"set_copper_thicknesses","layers":[
+        {"layer":"top","thickness_mm":0.035},{"layer":"return","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}
+    ]}]})).unwrap();
+    let mut saved: Value = serde_json::from_slice(&fs::read(&project).unwrap()).unwrap();
+    assert_eq!(saved["format"], 29);
+    let old = engine
+        .call(
+            "inspect",
+            serde_json::json!({"revision":1,"view":"stackup"}),
+        )
+        .unwrap();
+    assert!(old.get("physical_stackup").is_none());
+    saved["format"] = serde_json::json!(28);
+    fs::write(&project, serde_json::to_vec(&saved).unwrap()).unwrap();
+    let error = engine
+        .call("inspect", serde_json::json!({"view":"stackup"}))
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("requires Etchline project format 29"),
+        "{error:?}"
+    );
+}
