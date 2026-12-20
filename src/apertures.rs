@@ -485,7 +485,7 @@ fn face_pad(pad: &Pad, side: Side) -> std::borrow::Cow<'_, Pad> {
     }
 }
 
-fn effective(pad: &Pad) -> Settings {
+pub(crate) fn effective(pad: &Pad) -> Settings {
     pad.aperture_overrides.over(pad.aperture_defaults)
 }
 

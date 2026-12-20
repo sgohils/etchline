@@ -54,3 +54,30 @@ pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue
         }
     }
 }
+
+pub(super) fn mask_limit_report(board: &Board) -> Option<serde_json::Value> {
+    use serde_json::json;
+    let expansion = board.dfm_rules.maximum_mask_expansion_um;
+    let contraction = board.dfm_rules.maximum_mask_contraction_um;
+    if expansion.is_none() && contraction.is_none() {
+        return None;
+    }
+    let mut issues = Vec::new();
+    for (side, _) in faces() {
+        for opening in crate::apertures::mask(board, side) {
+            let Ok(pad) = board.pad(&opening.id) else {
+                continue;
+            };
+            let margin = crate::apertures::effective(pad).mask_on(side).unwrap_or(0);
+            let too_wide = expansion.is_some_and(|maximum| margin > maximum);
+            let too_narrow = contraction.is_some_and(|maximum| margin < -maximum);
+            if too_wide || too_narrow {
+                issues.push(json!({"pad":opening.id,"side":side,"margin_um":margin}));
+            }
+        }
+    }
+    Some(
+        json!({"maximum_expansion_um":expansion,"maximum_contraction_um":contraction,
+        "issue_count":issues.len(),"issues":issues}),
+    )
+}

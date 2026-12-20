@@ -199,6 +199,8 @@ fn full_tools() -> Value {
         "minimum_via_to_smd_clearance_mm":dimension,
         "via_in_pad_allowances":{"type":"object","additionalProperties":{
             "type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string"}}},
+        "maximum_mask_expansion_mm":dimension,
+        "maximum_mask_contraction_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties

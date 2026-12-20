@@ -867,3 +867,29 @@ fn via_near_exposed_smd_respects_only_explicit_same_net_allowances() {
     );
     assert!(!has_finding(&board));
 }
+
+#[test]
+fn mask_expansion_limits_use_placement_resolved_margins_on_each_face() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+        json!({"op":"pad_apertures","pad":"P.POS","settings":{"mask_expansion_top":0.23,"mask_expansion_bottom":-0.11}}),
+        json!({"op":"dfm_rules","rules":{"maximum_mask_expansion_mm":0.2,"maximum_mask_contraction_mm":0.1}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(
+        report["mask_expansions"]["issues"],
+        json!([
+            {"pad":"P.POS","side":"top","margin_um":230},
+            {"pad":"P.POS","side":"bottom","margin_um":-110}
+        ])
+    );
+}

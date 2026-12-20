@@ -110,6 +110,10 @@ pub struct RuleOverrides {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub via_in_pad_allowances:
         std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_mask_expansion_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_mask_contraction_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -146,6 +150,8 @@ pub struct RuleOverridesInput {
     maximum_drill_hits_per_tool: Option<usize>,
     minimum_via_to_smd_clearance_mm: Option<f64>,
     via_in_pad_allowances: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    maximum_mask_expansion_mm: Option<f64>,
+    maximum_mask_contraction_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -221,6 +227,8 @@ impl RuleOverridesInput {
                 .map(size)
                 .transpose()?,
             via_in_pad_allowances: self.via_in_pad_allowances,
+            maximum_mask_expansion_um: self.maximum_mask_expansion_mm.map(size).transpose()?,
+            maximum_mask_contraction_um: self.maximum_mask_contraction_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -241,6 +249,8 @@ impl RuleOverrides {
             || self.maximum_drill_hits_per_tool.is_some()
             || self.minimum_via_to_smd_clearance_um.is_some()
             || !self.via_in_pad_allowances.is_empty()
+            || self.maximum_mask_expansion_um.is_some()
+            || self.maximum_mask_contraction_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -275,6 +285,8 @@ impl RuleOverrides {
             && self.maximum_drill_hits_per_tool.is_none()
             && self.minimum_via_to_smd_clearance_um.is_none()
             && self.via_in_pad_allowances.is_empty()
+            && self.maximum_mask_expansion_um.is_none()
+            && self.maximum_mask_contraction_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -337,6 +349,8 @@ impl RuleOverrides {
             self.minimum_inside_route_radius_um,
             self.minimum_board_ligament_um,
             self.minimum_via_to_smd_clearance_um,
+            self.maximum_mask_expansion_um,
+            self.maximum_mask_contraction_um,
         ]
         .into_iter()
         .flatten()
@@ -904,6 +918,9 @@ impl Preset {
             let drills = crate::fab::drill::Drills::from_board(board);
             report["drill_hits_per_tool"] =
                 drills.tool_hit_report(maximum, board.inner_copper_layers.len() + 2);
+        }
+        if let Some(expansions) = surface::mask_limit_report(board) {
+            report["mask_expansions"] = expansions;
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);
