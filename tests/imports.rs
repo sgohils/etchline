@@ -2828,3 +2828,51 @@ fn kicad_via_tenting_import_preserves_effective_mask_openings() {
     );
     assert!(!project.exists());
 }
+
+#[test]
+fn kicad_9_pad_stack_dialects_have_explicit_import_boundaries() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    // KiCad 9.0.2 writes the front land on the pad itself in both named modes.
+    for (fixture, stack) in [
+        ("uniform", ""),
+        (
+            "grouped",
+            r#"(padstack (mode front_inner_back) (layer "Inner" (shape circle) (size 2 2)) (layer "B.Cu" (shape circle) (size 2.4 2.4)))"#,
+        ),
+        (
+            "custom",
+            r#"(padstack (mode custom) (layer "In1.Cu" (shape rect) (size 2.4 2)) (layer "B.Cu" (shape circle) (size 2.4 2.4)))"#,
+        ),
+        ("unknown", r#"(padstack (mode unknown))"#),
+    ] {
+        let source = dir.asset(
+            &format!("{fixture}.kicad_mod"),
+            &format!(
+                r#"(footprint "STACK" (version 20241229) (generator pcbnew)
+                  (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6)
+                    (drill 0.8) (layers "*.Cu" "*.Mask") {stack}))"#
+            ),
+        );
+        let result = report::read(
+            engine
+                .call("import", asset(0, "kicad", &source, true))
+                .unwrap(),
+        );
+        assert_eq!(result["ready"], stack.is_empty(), "{fixture}: {result}");
+        if !stack.is_empty() {
+            assert!(
+                result["preview"]["unsupported_geometry"]
+                    .to_string()
+                    .contains("padstack"),
+                "{result}"
+            );
+            assert!(
+                engine
+                    .call("import", asset(0, "kicad", &source, false))
+                    .is_err()
+            );
+        }
+        assert!(!dir.project().exists());
+    }
+}
