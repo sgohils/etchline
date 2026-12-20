@@ -20,6 +20,10 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    DependencyManifest {
+        revision: Option<u64>,
+        path: Option<PathBuf>,
+    },
     Consumers {
         revision: Option<u64>,
         key: Key,
@@ -147,6 +151,19 @@ impl Engine {
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
                 )
+            }
+            Request::DependencyManifest { revision, path } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let manifest = crate::library::DependencyManifest::new(project.board(revision)?)?;
+                let path = path.map(|path| self.pack_destination(&path)).transpose()?;
+                if let Some(path) = &path {
+                    crate::project::publish_atomic(path, |file| {
+                        serde_json::to_writer_pretty(file, &manifest)?;
+                        Ok(())
+                    })?;
+                }
+                Ok(json!({"revision":revision,"manifest":manifest,"path":path}))
             }
             Request::Consumers { revision, key } => {
                 let project = read_snapshot(&self.project)?;

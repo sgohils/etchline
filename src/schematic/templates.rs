@@ -1677,3 +1677,14 @@ impl super::Schematic {
         Ok(())
     }
 }
+
+impl super::Schematic {
+    pub(crate) fn template_part_revisions(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.templates.values().flat_map(|template| {
+            template
+                .symbols
+                .values()
+                .map(|symbol| (symbol.part.as_str(), symbol.library_revision))
+        })
+    }
+}

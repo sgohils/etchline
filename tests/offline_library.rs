@@ -1440,3 +1440,44 @@ fn batch_upgrade_rolls_back_earlier_parts_if_the_last_reference_is_locked() {
         assert_eq!(board.components[reference].library_revision, 2);
     }
 }
+
+#[test]
+fn project_dependency_manifest_pins_sorted_revisions_and_model_content() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    uart_revision(&root, &catalog, 1, fixture(), Some(&model));
+    uart_revision(&root, &catalog, 2, fixture(), None);
+    uart_revision(&root, &catalog, 3, fixture(), None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"use_part","part":PART,"library_revision":2},
+                {"op":"use_part","part":PART,"library_revision":3},
+                {"op":"use_part","part":PART,"library_revision":1},
+                {"op":"add_component","id":"J2","part":PART,"library_revision":2},
+                {"op":"add_component","id":"J1","part":PART,"library_revision":1}
+            ]}),
+        )
+        .unwrap();
+    let offline = engine(&path, &[]);
+    let destination = root.path("dependencies.json");
+    let reply = offline
+        .call(
+            "library",
+            json!({"action":"dependency_manifest","path":destination}),
+        )
+        .unwrap();
+    let saved = json_at(&destination);
+    assert_eq!(reply["manifest"], saved);
+    let parts = saved["dependencies"].as_array().unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0]["key"]["revision"], 1);
+    assert_eq!(parts[1]["key"]["revision"], 2);
+    assert_eq!(parts[0]["part_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(parts[0]["model_sha256"].as_str().unwrap().len(), 64);
+    assert!(parts[1]["model_sha256"].is_null());
+}
