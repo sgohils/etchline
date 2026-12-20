@@ -960,6 +960,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) assembly_variant_values: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) assembly_variant_alternates: BTreeMap<String, BTreeMap<String, PartRef>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
@@ -1333,6 +1335,11 @@ pub enum Edit {
     PadApertures {
         pad: String,
         settings: crate::apertures::Input,
+    },
+    SetAssemblyVariantAlternate {
+        variant: String,
+        component: String,
+        alternate: Option<PartRef>,
     },
     SetAssemblyVariantValue {
         variant: String,
@@ -2313,6 +2320,11 @@ pub(crate) fn edit_with_report(
             crate::apertures::stencil_grid::set(board, pad, grid)?
         }
         Edit::PadApertures { pad, settings } => crate::apertures::set(board, &pad, settings)?,
+        Edit::SetAssemblyVariantAlternate {
+            variant,
+            component,
+            alternate,
+        } => crate::fab::assembly::set_variant_alternate(board, variant, component, alternate)?,
         Edit::SetAssemblyVariantValue {
             variant,
             component,

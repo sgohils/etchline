@@ -1498,3 +1498,36 @@ fn variant_value_overrides_split_the_bom_without_changing_board_copper() {
         file(Some("low"), "copper-top.gbr")
     );
 }
+
+#[test]
+fn an_approved_variant_alternate_keeps_the_installed_footprint_compatibility() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    let define = |name, width| {
+        json!({"op":"footprint","id":name,"revision":1,"description":"Compatible test part","source":"test",
+        "assembly":"smd","pads":{"1":{"at":[0,0],"shape":{"size":[width,1]}}}})
+    };
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        define("primary",2),define("approved",2),define("incompatible",3),
+        {"op":"place","id":"P","part":"primary","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"source-b","populate":{}}
+    ]})).unwrap();
+    let set = |part| {
+        json!({"revision":1,"edits":[{"op":"set_assembly_variant_alternate","variant":"source-b","component":"P",
+        "alternate":{"part":part,"library_revision":1}}]})
+    };
+    assert!(engine.call("apply", set("incompatible")).is_err());
+    engine.call("apply", set("approved")).unwrap();
+    let export = engine
+        .call("export", json!({"format":"fab","variant":"source-b"}))
+        .unwrap();
+    let bytes = fs::read(export["zip"].as_str().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut bom = String::new();
+    zip.by_name("bom.csv")
+        .unwrap()
+        .read_to_string(&mut bom)
+        .unwrap();
+    assert!(bom.lines().any(|line| line.starts_with("approved,1,")));
+}

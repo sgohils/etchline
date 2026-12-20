@@ -121,6 +121,72 @@ pub(crate) fn validate_variant_values(board: &Board) -> Result<()> {
     Ok(())
 }
 
+fn validate_alternate(
+    board: &Board,
+    variant: &str,
+    reference: &str,
+    target: &crate::model::PartRef,
+) -> Result<()> {
+    valid_variant_component(board, variant, reference)?;
+    let (key, revision) = if let Some(component) = board.components.get(reference) {
+        (component.part.as_str(), component.library_revision)
+    } else {
+        let component = &board.unplaced[reference];
+        (component.part.as_str(), component.library_revision)
+    };
+    let footprint = |part: &str, revision| {
+        board
+            .local_footprint(part, revision)
+            .cloned()
+            .or_else(|| parts::get(part, revision))
+            .ok_or_else(|| format!("unknown footprint {part}@{revision} for assembly alternate"))
+    };
+    let installed = footprint(key, revision)?;
+    let alternate = footprint(&target.part, target.library_revision)?;
+    if installed.pads != alternate.pads
+        || installed.assembly != alternate.assembly
+        || installed.geometry != alternate.geometry
+    {
+        return Err(format!(
+            "assembly alternate {} is incompatible with the placed footprint of {reference}",
+            target.part
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub(crate) fn set_variant_alternate(
+    board: &mut Board,
+    variant: String,
+    component: String,
+    alternate: Option<crate::model::PartRef>,
+) -> Result<()> {
+    if let Some(alternate) = alternate {
+        validate_alternate(board, &variant, &component, &alternate)?;
+        board
+            .assembly_variant_alternates
+            .entry(variant)
+            .or_default()
+            .insert(component, alternate);
+    } else if let Some(alternates) = board.assembly_variant_alternates.get_mut(&variant) {
+        alternates.remove(&component);
+        if alternates.is_empty() {
+            board.assembly_variant_alternates.remove(&variant);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_variant_alternates(board: &Board) -> Result<()> {
+    for (variant, alternates) in &board.assembly_variant_alternates {
+        for (reference, target) in alternates {
+            validate_alternate(board, variant, reference, target)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn classification<'a>(
     board: &'a Board,
     component: &'a Component,
@@ -148,16 +214,13 @@ pub fn tables(board: &Board, frame: Frame) -> Tables<'_> {
     variant_tables(board, frame, None, None)
 }
 
-fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata {
+fn library_metadata(board: &Board, part: &str, revision: u32) -> AssemblyMetadata {
     let mut base = board
-        .local_footprint(&component.part, component.library_revision)
+        .local_footprint(part, revision)
         .map(|footprint| footprint.metadata.clone())
-        .or_else(|| {
-            parts::get(&component.part, component.library_revision)
-                .map(|footprint| footprint.metadata)
-        })
+        .or_else(|| parts::get(part, revision).map(|footprint| footprint.metadata))
         .unwrap_or_default();
-    if let Some(saved) = board.library_part(&component.part, component.library_revision) {
+    if let Some(saved) = board.library_part(part, revision) {
         if base.manufacturer.is_none() {
             base.manufacturer = saved.metadata.manufacturer.clone();
         }
@@ -171,6 +234,11 @@ fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata 
             base.package_height_um = saved.metadata.package_height_um;
         }
     }
+    base
+}
+
+fn effective_metadata(board: &Board, component: &Component) -> AssemblyMetadata {
+    let base = library_metadata(board, &component.part, component.library_revision);
     let mut metadata = component.metadata.overlay(&base);
     for field in &component.metadata_cleared {
         metadata.clear(*field);
@@ -236,9 +304,13 @@ pub(super) fn variant_tables<'a>(
     let mut include_metadata = false;
     let values = variant_name.and_then(|name| board.assembly_variant_values.get(name));
     let mut include_value = false;
+    let alternates = variant_name.and_then(|name| board.assembly_variant_alternates.get(name));
     for (reference, component) in &board.components {
-        let part = component.part.as_str();
-        let revision = component.library_revision;
+        let alternate = alternates.and_then(|selection| selection.get(reference));
+        let (part, revision) = alternate.map_or(
+            (component.part.as_str(), component.library_revision),
+            |alternate| (alternate.part.as_str(), alternate.library_revision),
+        );
         let (mounting, package) = classification(board, component);
         let mounting = match mounting {
             Some(Assembly::Smd) => "smd",
@@ -256,7 +328,10 @@ pub(super) fn variant_tables<'a>(
         if !Variant::populated(variant, reference) {
             continue;
         }
-        let metadata = effective_metadata(board, component);
+        let metadata = match alternate {
+            Some(_) => library_metadata(board, part, revision),
+            None => effective_metadata(board, component),
+        };
         include_metadata |= has_metadata(&metadata);
         let value = values
             .and_then(|values| values.get(reference))

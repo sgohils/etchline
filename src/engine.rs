@@ -781,6 +781,10 @@ impl Engine {
                             if !board.assembly_variant_values.is_empty() {
                                 report["variant_values"] = json!(board.assembly_variant_values);
                             }
+                            if !board.assembly_variant_alternates.is_empty() {
+                                report["variant_alternates"] =
+                                    json!(board.assembly_variant_alternates);
+                            }
                             let components = crate::fab::assembly::inspect(board);
                             if !components.is_empty() {
                                 report["components"] = json!(components);
