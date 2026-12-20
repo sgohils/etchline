@@ -4611,3 +4611,27 @@ fn mechanical_height_rule_reports_exact_excess_for_the_selected_face() {
         "region":"LID","reference":"R1","side":"top","height_um":585.0,"allowed_um":500,"excess_um":85.0}])
     );
 }
+
+#[test]
+fn mechanical_overlap_candidates_exclude_disjoint_height_intervals() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    let mut edits = vec![json!({"op":"outline","min":[0,0],"max":[25,15]})];
+    for (id, x, side) in [
+        ("A", 5.0, "top"),
+        ("B", 5.4, "top"),
+        ("C", 5.0, "bottom"),
+        ("D", 15.0, "top"),
+    ] {
+        edits.push(json!({"op":"place","id":id,"part":"R-0805","library_revision":1,"at":[x,6],"rotation":0,"side":side}));
+    }
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["body_overlap_candidates"], json!([["A", "B"]]));
+}
