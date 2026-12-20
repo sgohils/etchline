@@ -17,9 +17,9 @@ pub use coupled::{
     RankedTuning, TromboneCandidate, TuningAmplitude, TuningWindow, apply_coupled_plan,
     check_pair_straight, check_pair_turn, check_pair_via_fanout, compatible_pair_vias,
     pair_breakouts, pair_center_clearance_um, pair_pad_accesses, pair_trombone_candidate,
-    pair_tuning_amplitude, pair_tuning_windows, pair_via_fanout, pair_via_pitch_um,
-    paired_traversal_cost, plan_coupled_pair, rank_pair_accesses, rank_pair_tunings,
-    search_coupled_pair,
+    pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows, pair_via_fanout,
+    pair_via_pitch_um, paired_traversal_cost, plan_coupled_pair, rank_pair_accesses,
+    rank_pair_tunings, search_coupled_pair,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{CoupledRouteBlocked, Options, RetryStats, run};

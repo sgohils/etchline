@@ -2,7 +2,7 @@ mod tuning;
 
 pub use tuning::{
     RankedTuning, TromboneCandidate, TuningAmplitude, TuningWindow, pair_trombone_candidate,
-    pair_tuning_amplitude, pair_tuning_windows, rank_pair_tunings,
+    pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows, rank_pair_tunings,
 };
 
 use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};

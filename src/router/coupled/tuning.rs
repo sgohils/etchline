@@ -226,6 +226,15 @@ pub fn pair_trombone_candidate(
     if maximum.normal_steps_um < normal_steps_um {
         return Err("trombone exceeds available tuning amplitude".into());
     }
+    trombone_geometry(board, window, normal_steps_um)
+}
+
+fn trombone_geometry(
+    board: &Board,
+    window: &TuningWindow,
+    normal_steps_um: i32,
+) -> Result<TromboneCandidate> {
+    let length = f64::from(normal_steps_um) * normal_length(window.outward);
     let offset = window.outward.map(|axis| axis * normal_steps_um);
     let [a, b] = window.endpoints_um;
     let [out_a, out_b] = [a, b].map(|point| std::array::from_fn(|axis| point[axis] + offset[axis]));
@@ -297,6 +306,32 @@ pub fn rank_pair_tunings(
             ))
     });
     Ok(results)
+}
+
+pub fn pair_tuning_alternatives(
+    board: &Board,
+    pair: &DifferentialPair,
+    max_added_length_um: i32,
+) -> Result<Vec<RankedTuning>> {
+    if !(0..=crate::model::LIMIT * 2).contains(&max_added_length_um) {
+        return Err("added tuning length must be in the native dimension range".into());
+    }
+    let [positive, negative] = pair_lengths(board, pair);
+    let target_leg = usize::from(negative < positive);
+    let cap = ((positive - negative).abs().floor() as i32).min(max_added_length_um);
+    let mut candidates = Vec::new();
+    for window in pair_tuning_windows(board, pair)?
+        .into_iter()
+        .filter(|window| window.leg == target_leg)
+    {
+        let amplitude = pair_tuning_amplitude(board, pair, &window, cap / 2)?;
+        if amplitude.normal_steps_um > 0
+            && let Ok(candidate) = trombone_geometry(board, &window, amplitude.normal_steps_um)
+        {
+            candidates.push(candidate);
+        }
+    }
+    rank_pair_tunings(board, pair, candidates)
 }
 
 #[cfg(test)]
@@ -416,5 +451,20 @@ mod tests {
         assert_eq!(ranked[0].residual_skew_um, 0);
         assert_eq!(ranked[1].residual_skew_um, 0);
         assert_eq!(ranked[2].residual_skew_um, 600);
+    }
+
+    #[test]
+    fn added_copper_limit_leaves_a_known_residual_when_the_target_is_infeasible() {
+        let mut board = two_parallel_tracks();
+        board.tracks.get_mut("n").unwrap().b[0] += 1000;
+        let pair = &board.differential_pairs["BUS"];
+        let alternatives = pair_tuning_alternatives(&board, pair, 400).unwrap();
+        assert_eq!(alternatives[0].candidate.added_length_um, 400);
+        assert_eq!(alternatives[0].residual_skew_um, 600);
+        assert!(
+            pair_tuning_alternatives(&board, pair, 0)
+                .unwrap()
+                .is_empty()
+        );
     }
 }
