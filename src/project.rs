@@ -428,12 +428,32 @@ fn finish_atomic(
     file: File,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
+    finish_atomic_with(path, pending, file, write, |_| Ok(()))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SaveStep {
+    Flush,
+    Sync,
+    Replace,
+}
+
+fn finish_atomic_with(
+    path: &Path,
+    pending: &Path,
+    file: File,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    mut before: impl FnMut(SaveStep) -> Result<()>,
+) -> Result<()> {
     let result = (|| {
         let mut writer = BufWriter::new(file);
         write(&mut writer)?;
+        before(SaveStep::Flush)?;
         writer.flush()?;
+        before(SaveStep::Sync)?;
         writer.get_ref().sync_all()?;
         drop(writer);
+        before(SaveStep::Replace)?;
         fs::rename(pending, path)?;
         Ok(())
     })();
@@ -483,6 +503,51 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interrupted_replacements_keep_the_previous_project() {
+        let dir =
+            std::env::temp_dir().join(format!("etchline-interrupted-save-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("board.etch");
+        let pending = sibling(&path, ".pending");
+        with_project(&path, true, |_| Ok(())).unwrap();
+        let original = fs::read(&path).unwrap();
+
+        let mut updated = Project::default();
+        updated.apply(0, |_| Ok(())).unwrap();
+        for interrupt in [
+            None,
+            Some(SaveStep::Flush),
+            Some(SaveStep::Sync),
+            Some(SaveStep::Replace),
+        ] {
+            let error = finish_atomic_with(
+                &path,
+                &pending,
+                File::create(&pending).unwrap(),
+                |out| {
+                    serde_json::to_writer(out, &updated)?;
+                    if interrupt.is_none() {
+                        return Err("injected write failure".into());
+                    }
+                    Ok(())
+                },
+                |step| {
+                    if Some(step) == interrupt {
+                        return Err("injected save failure".into());
+                    }
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+            assert!(error.to_string().starts_with("injected"));
+            assert_eq!(fs::read(&path).unwrap(), original, "{interrupt:?}");
+            assert_eq!(Project::read(&path).unwrap().head(), 0);
+            assert!(!pending.exists(), "{interrupt:?}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn opens_minimal_projects_from_every_supported_format() {
