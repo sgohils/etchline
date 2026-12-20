@@ -127,6 +127,8 @@ pub struct RuleOverrides {
     pub report_copper_balance: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) copper_density_windows: Option<coverage::WindowSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum_copper_density_gradient_ppm: Option<i64>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -171,6 +173,7 @@ pub struct RuleOverridesInput {
     minimum_silk_profile_setback_mm: Option<f64>,
     report_copper_balance: Option<bool>,
     copper_density_windows: Option<coverage::WindowInput>,
+    maximum_copper_density_gradient: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -260,6 +263,10 @@ impl RuleOverridesInput {
                 .copper_density_windows
                 .map(coverage::WindowInput::native)
                 .transpose()?,
+            maximum_copper_density_gradient_ppm: self
+                .maximum_copper_density_gradient
+                .map(coverage::gradient_threshold)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -288,6 +295,7 @@ impl RuleOverrides {
             || self.minimum_silk_profile_setback_um.is_some()
             || self.report_copper_balance.is_some()
             || self.copper_density_windows.is_some()
+            || self.maximum_copper_density_gradient_ppm.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -330,6 +338,7 @@ impl RuleOverrides {
             && self.minimum_silk_profile_setback_um.is_none()
             && self.report_copper_balance.is_none()
             && self.copper_density_windows.is_none()
+            && self.maximum_copper_density_gradient_ppm.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -357,6 +366,13 @@ impl RuleOverrides {
         }
         if let Some(settings) = &self.copper_density_windows {
             settings.validate()?;
+        }
+        if let Some(gradient) = self.maximum_copper_density_gradient_ppm
+            && (!(0..=1_000_000).contains(&gradient) || self.copper_density_windows.is_none())
+        {
+            return Err(
+                "copper density gradient requires windows and a fraction between 0 and 1".into(),
+            );
         }
         if self.maximum_drill_hits_per_tool == Some(0) {
             return Err("maximum drill hits per tool must be positive".into());
@@ -990,7 +1006,11 @@ impl Preset {
                         report["copper_balance"] = coverage.balance();
                     }
                     if let (Some(settings), Some(outline)) = (windows, board.outline) {
-                        report["copper_density"] = coverage.density(outline, settings);
+                        report["copper_density"] = coverage.density(
+                            outline,
+                            settings,
+                            board.dfm_rules.maximum_copper_density_gradient_ppm,
+                        );
                     }
                 }
                 None => {

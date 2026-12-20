@@ -1067,3 +1067,31 @@ fn copper_density_normalizes_partial_edge_windows_by_clipped_board_area() {
     assert_eq!(edge["layers"][0]["copper_area_um2"], 4_000_000.0);
     assert_eq!(edge["layers"][0]["density_ppm"], 666667);
 }
+
+#[test]
+fn copper_density_gradient_localizes_adjacent_windows_by_layer() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"outline","min":[0,0],"max":[8,4]}),
+        json!({"op":"footprint","id":"square","revision":1,"description":"Test geometry","source":"test",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[2,2]}}}}),
+        json!({"op":"place","id":"R","part":"square","library_revision":1,"at":[2,2],"rotation":0,"side":"top"}),
+        json!({"op":"dfm_rules","rules":{"copper_density_windows":{"size_mm":[4,4],"step_mm":[4,4]},
+            "maximum_copper_density_gradient":0.2}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(
+        report["copper_density"]["gradients"]["issues"],
+        json!([
+            {"layer":"top","first":[0,0],"second":[1,0],"difference_ppm":250000}
+        ])
+    );
+}

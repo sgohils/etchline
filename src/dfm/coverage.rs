@@ -158,7 +158,12 @@ struct Density<'a> {
 }
 
 impl Coverage<'_> {
-    pub(super) fn density(&self, bounds: crate::model::Rect, settings: &WindowSettings) -> Value {
+    pub(super) fn density(
+        &self,
+        bounds: crate::model::Rect,
+        settings: &WindowSettings,
+        maximum_gradient: Option<i64>,
+    ) -> Value {
         let extent: [i32; 2] = std::array::from_fn(|i| bounds.max[i] - bounds.min[i]);
         let count: [usize; 2] = std::array::from_fn(|i| {
             ((i64::from(extent[i]) + i64::from(settings.step_um[i]) - 1)
@@ -207,6 +212,44 @@ impl Coverage<'_> {
                 });
             }
         }
-        json!({"settings":settings,"grid":[count[0],count[1]],"cells":cells})
+        let mut result = json!({"settings":settings,"grid":count,"cells":cells});
+        if let Some(maximum) = maximum_gradient {
+            result["gradients"] = adjacent_gradients(&cells, count, maximum);
+        }
+        result
     }
+}
+
+pub(super) fn gradient_threshold(fraction: f64) -> crate::model::Result<i64> {
+    if !(0.0..=1.0).contains(&fraction) {
+        return Err("copper density gradient must be a fraction from zero to one".into());
+    }
+    Ok((fraction * 1_000_000.0).round() as i64)
+}
+
+fn adjacent_gradients(cells: &[Cell<'_>], count: [usize; 2], maximum: i64) -> Value {
+    let mut issues = Vec::new();
+    for (index, cell) in cells.iter().enumerate() {
+        let [column, row] = cell.index;
+        let neighbors = [
+            (column + 1 < count[0]).then_some(index + 1),
+            (row + 1 < count[1]).then_some(index + count[0]),
+        ];
+        for peer in neighbors.into_iter().flatten() {
+            let neighbor = &cells[peer];
+            for (a, b) in cell.layers.iter().zip(&neighbor.layers) {
+                let Some((left, right)) = a.density_ppm.zip(b.density_ppm) else {
+                    continue;
+                };
+                let delta = (left - right).abs();
+                if delta > maximum {
+                    issues.push(
+                        json!({"layer":a.layer,"first":cell.index,"second":neighbor.index,
+                        "difference_ppm":delta}),
+                    );
+                }
+            }
+        }
+    }
+    json!({"maximum_ppm":maximum,"issue_count":issues.len(),"issues":issues})
 }

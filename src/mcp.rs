@@ -210,6 +210,7 @@ fn full_tools() -> Value {
             "size_mm":{"type":"array","minItems":2,"maxItems":2,"items":dimension},
             "step_mm":{"type":"array","minItems":2,"maxItems":2,"items":dimension}
         }), &["size_mm","step_mm"]),
+        "maximum_copper_density_gradient":{"type":"number","minimum":0,"maximum":1},
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties
