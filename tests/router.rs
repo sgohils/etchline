@@ -1008,3 +1008,64 @@ fn fillet_trims_to_the_requested_radius_and_rejects_an_overlong_radius() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+const VIA_EDIT_BOARD: &str = r#"[
+    {"op":"outline","min":[0,0],"max":[20,16]},
+    {"op":"set_copper_layers","inner":["signal","plane"]},
+    {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"},
+    {"op":"connect","net":"N","pads":["A.POS"]},
+    {"op":"track","id":"top","net":"N","side":"top","from":[4,8],"to":[8,8],"width":0.25},
+    {"op":"inner_track","id":"signal","net":"N","layer":"signal","from":[8,8],"to":[12,8],"width":0.25},
+    {"op":"inner_track","id":"plane","net":"N","layer":"plane","from":[8,8],"to":[8,11],"width":0.25},
+    {"op":"via","id":"blind","net":"N","at":[8,8],"diameter":0.6,"drill":0.3,"span":{"from":"top","to":"signal"}}
+]"#;
+
+#[test]
+fn moving_a_via_updates_connected_copper_across_its_span() {
+    use serde_json::{Value, json};
+    let dir = std::env::temp_dir().join(format!("etchline-move-via-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    let edits: Value = serde_json::from_str(VIA_EDIT_BOARD).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"move_via","id":"blind","at":[8,9]}
+            ]}),
+        )
+        .unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        assert_eq!(board.vias["blind"].at, [8000, 9000]);
+        assert_eq!(board.tracks["top"].b, [8000, 9000]);
+        assert_eq!(board.tracks["signal"].a, [8000, 9000]);
+        assert_eq!(board.tracks["plane"].a, [8000, 8000]);
+        Ok(())
+    })
+    .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"lock_copper","objects":["track/signal"]}
+            ]}),
+        )
+        .unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let blocked = engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[
+                {"op":"move_via","id":"blind","at":[8,10]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(blocked.to_string().contains("unlock track/signal"));
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    std::fs::remove_dir_all(dir).unwrap();
+}

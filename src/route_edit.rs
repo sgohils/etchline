@@ -744,3 +744,75 @@ impl FilletTrackCorner {
 fn f64_point(origin: Point, direction: [f64; 2], distance: f64) -> [f64; 2] {
     std::array::from_fn(|i| f64::from(origin[i]) + direction[i] * distance)
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoveVia {
+    id: String,
+    at: [f64; 2],
+}
+
+fn editable_via<'a>(board: &'a Board, id: &str) -> Result<&'a crate::model::Via> {
+    let object = format!("via/{id}");
+    if board.locked_copper.contains(&object) {
+        return Err(format!("unlock {object} before editing it").into());
+    }
+    board
+        .vias
+        .get(id)
+        .ok_or_else(|| format!("unknown via {id}").into())
+}
+
+fn via_contacts(board: &Board, id: &str) -> std::collections::BTreeSet<String> {
+    let object = format!("via/{id}");
+    let items = crate::geometry::items(board);
+    let via = items
+        .iter()
+        .find(|item| item.id == object)
+        .expect("validated via id has copper");
+    items
+        .iter()
+        .filter(|item| {
+            item.id != object && item.net_identity == via.net_identity && via.touches(item)
+        })
+        .map(|item| item.id.clone())
+        .collect()
+}
+
+impl MoveVia {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let via = editable_via(board, &self.id)?;
+        let target = point(self.at)?;
+        if target == via.at {
+            return Ok(());
+        }
+        let mut candidate = board.clone();
+        for contact in via_contacts(board, &self.id) {
+            let Some(id) = contact.strip_prefix("track/") else {
+                return Err(format!("via {} is anchored to {contact}", self.id).into());
+            };
+            let track = editable_track(board, id)?;
+            if ![track.a, track.b].contains(&via.at) {
+                return Err(format!("split track {id} at the via before moving it").into());
+            }
+            let moved = moved_endpoint(track, via.at, target)?;
+            if let Some(arc) = &moved.arc {
+                crate::profile::tessellate_arc(moved.a, arc.mid, moved.b)?;
+            }
+            store_manual(&mut candidate, id.to_owned(), moved);
+        }
+        candidate.vias.insert(
+            self.id.clone(),
+            crate::model::Via {
+                at: target,
+                ..via.clone()
+            },
+        );
+        candidate
+            .automatic_copper
+            .remove(&format!("via/{}", self.id));
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}
