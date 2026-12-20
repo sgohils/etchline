@@ -1,4 +1,4 @@
-use super::{Key, Part, model::digest};
+use super::{Catalog, Key, Part, model::digest};
 use crate::model::{Board, Result};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -57,5 +57,49 @@ impl DependencyManifest {
             version: 1,
             dependencies,
         })
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct DependencyAudit {
+    pub key: Key,
+    pub part: Drift,
+    pub model: Option<Drift>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Drift {
+    Match,
+    Missing,
+    DigestMismatch,
+}
+
+impl DependencyManifest {
+    pub fn audit(&self, catalog: &Catalog) -> Result<Vec<DependencyAudit>> {
+        self.dependencies
+            .iter()
+            .map(|dependency| {
+                let part = match catalog.get(&dependency.key) {
+                    None => Drift::Missing,
+                    Some(part) if part_digest(part)? != dependency.part_sha256 => {
+                        Drift::DigestMismatch
+                    }
+                    Some(_) => Drift::Match,
+                };
+                let model = dependency.model_sha256.as_ref().map(|expected| {
+                    match catalog.models.get(expected) {
+                        None => Drift::Missing,
+                        Some(text) if digest(text.as_bytes()) != *expected => Drift::DigestMismatch,
+                        Some(_) => Drift::Match,
+                    }
+                });
+                Ok(DependencyAudit {
+                    key: dependency.key.clone(),
+                    part,
+                    model,
+                })
+            })
+            .collect()
     }
 }

@@ -1481,3 +1481,42 @@ fn project_dependency_manifest_pins_sorted_revisions_and_model_content() {
     assert_eq!(parts[0]["model_sha256"].as_str().unwrap().len(), 64);
     assert!(parts[1]["model_sha256"].is_null());
 }
+
+#[test]
+fn offline_dependency_audit_detects_exact_revision_and_model_drift() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    uart_revision(&root, &catalog, 1, fixture(), Some(&model));
+    uart_revision(&root, &catalog, 2, fixture(), None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"use_part","part":PART,"library_revision":1},
+                {"op":"use_part","part":PART,"library_revision":2},
+                {"op":"add_component","id":"J1","part":PART,"library_revision":1},
+                {"op":"add_component","id":"J2","part":PART,"library_revision":2}
+            ]}),
+        )
+        .unwrap();
+    let request = json!({"action":"audit_dependencies","catalog":0});
+    let clean = design.call("library", request.clone()).unwrap();
+    assert_eq!(clean["dependencies"][0]["part"], "match");
+    assert_eq!(clean["dependencies"][0]["model"], "match");
+    let mut altered = json_at(&catalog);
+    let parts = altered["catalog"]["parts"].as_array_mut().unwrap();
+    parts.pop();
+    parts[0]["metadata"]["package"] = json!("Different package metadata");
+    let models = altered["catalog"]["models"].as_object_mut().unwrap();
+    *models.values_mut().next().unwrap() = json!("altered asset bytes");
+    let bytes = serde_json::to_vec(&altered).unwrap();
+    fs::write(&catalog, &bytes).unwrap();
+    let audit = design.call("library", request).unwrap();
+    assert_eq!(audit["dependencies"][0]["part"], "digest_mismatch");
+    assert_eq!(audit["dependencies"][0]["model"], "digest_mismatch");
+    assert_eq!(audit["dependencies"][1]["part"], "missing");
+    assert_eq!(fs::read(&catalog).unwrap(), bytes);
+}

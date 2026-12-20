@@ -457,6 +457,8 @@ fn full_tools() -> Value {
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
                     &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"audit_dependencies"},"revision":revision,"catalog":catalog}),
+                    &["action","catalog"]),
                 object(json!({"action":{"const":"dependency_manifest"},"revision":revision,"path":text}),
                     &["action"]),
                 object(json!({"action":{"const":"consumers"},"revision":revision,"key":key}),

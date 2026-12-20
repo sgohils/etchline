@@ -20,6 +20,10 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    AuditDependencies {
+        revision: Option<u64>,
+        catalog: usize,
+    },
     DependencyManifest {
         revision: Option<u64>,
         path: Option<PathBuf>,
@@ -150,6 +154,17 @@ impl Engine {
                 Ok(
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
+                )
+            }
+            Request::AuditDependencies { revision, catalog } => {
+                let path = self.catalog_path(catalog)?;
+                let local = Catalog::open(path)?;
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let manifest = crate::library::DependencyManifest::new(project.board(revision)?)?;
+                let audit = manifest.audit(&local)?;
+                Ok(
+                    json!({"revision":revision,"catalog":catalog,"catalog_present":path.is_file(),"dependencies":audit}),
                 )
             }
             Request::DependencyManifest { revision, path } => {

@@ -9,7 +9,7 @@ pub use catalog::Catalog;
 mod compare;
 pub use compare::{Compatibility, ModelChange, PadChange, PadField, PinChange, RevisionComparison};
 mod dependencies;
-pub use dependencies::{Dependency, DependencyManifest};
+pub use dependencies::{Dependency, DependencyAudit, DependencyManifest, Drift};
 mod model;
 pub use model::{Model, ModelFormat};
 mod pack;
