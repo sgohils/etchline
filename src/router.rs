@@ -15,6 +15,7 @@ pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+use std::num::NonZeroU32;
 pub(crate) use trace::density_svg;
 
 const STEP: i32 = 250;
@@ -68,6 +69,53 @@ impl ViaTransitions {
     }
 }
 type Path = Vec<Node>;
+
+type LabelId = NonZeroU32;
+
+#[derive(Clone, Copy)]
+struct SearchState {
+    node: Node,
+    cost: i32,
+    parent: Option<LabelId>,
+    last_via: Option<LabelId>,
+}
+
+#[derive(Default)]
+struct SearchLabels {
+    by_node: HashMap<Node, LabelId>,
+    states: Vec<SearchState>,
+    vias: Vec<(Point, LayerSet)>,
+}
+
+impl SearchLabels {
+    fn id(index: usize) -> LabelId {
+        LabelId::new(u32::try_from(index + 1).expect("routing search label count fits u32"))
+            .expect("routing label is one based")
+    }
+
+    fn state(&self, id: LabelId) -> SearchState {
+        self.states[id.get() as usize - 1]
+    }
+
+    fn assign(&mut self, state: SearchState) {
+        if let Some(&index) = self.by_node.get(&state.node) {
+            self.states[index.get() as usize - 1] = state;
+        } else {
+            self.by_node.insert(state.node, Self::id(self.states.len()));
+            self.states.push(state);
+        }
+    }
+
+    fn via(&mut self, transition: (Point, LayerSet)) -> LabelId {
+        let id = Self::id(self.vias.len());
+        self.vias.push(transition);
+        id
+    }
+
+    fn transition(&self, id: LabelId) -> (Point, LayerSet) {
+        self.vias[id.get() as usize - 1]
+    }
+}
 
 pub fn parse(command: &str) -> Result<(Option<&str>, Option<Point>)> {
     match command.split_whitespace().collect::<Vec<_>>().as_slice() {
@@ -519,26 +567,33 @@ impl Space<'_> {
             }
         };
         let mut queue = BinaryHeap::new();
-        let mut best = HashMap::new();
+        let mut best = SearchLabels::default();
         for (&node, path) in &starts {
             let cost = path_cost(path);
-            best.insert(node, (cost, None, None));
+            best.assign(SearchState {
+                node,
+                cost,
+                parent: None,
+                last_via: None,
+            });
             queue.push(Reverse((cost + heuristic(node.0), cost, node)));
         }
         let mut visited = 0;
         let mut nearest = None;
         while let Some(Reverse((priority, cost, node))) = queue.pop() {
-            if best[&node].0 != cost {
+            let index = best.by_node[&node];
+            let state = best.state(index);
+            if state.cost != cost {
                 continue;
             }
             if let Some(tail) = goals.get(&node) {
                 let mut path = vec![node];
-                let mut root = node;
-                while let Some(parent) = best[&root].1 {
-                    path.push(parent);
-                    root = parent;
+                let mut root = state;
+                while let Some(parent) = root.parent {
+                    root = best.state(parent);
+                    path.push(root.node);
                 }
-                path.extend(starts[&root].iter().rev().skip(1));
+                path.extend(starts[&root.node].iter().rev().skip(1));
                 path.reverse();
                 path.extend(tail.iter().rev().skip(1));
                 return Ok(path);
@@ -574,18 +629,30 @@ impl Space<'_> {
                     },
                 });
             }
-            let last_via = best[&node].2;
-            let mut add = |next: Node, step_cost, via| {
+            let last_via = state.last_via.map(|via| best.transition(via));
+            let mut add = |next: Node, step_cost, via: Option<(Point, LayerSet)>| {
                 let new_cost = cost + step_cost;
-                if best.get(&next).is_none_or(|&(prior, ..)| new_cost < prior) {
-                    best.insert(next, (new_cost, Some(node), via));
+                if best
+                    .by_node
+                    .get(&next)
+                    .is_none_or(|&prior| new_cost < best.state(prior).cost)
+                {
+                    let last_via = via
+                        .map(|transition| best.via(transition))
+                        .or(state.last_via);
+                    best.assign(SearchState {
+                        node: next,
+                        cost: new_cost,
+                        parent: Some(index),
+                        last_via,
+                    });
                     queue.push(Reverse((new_cost + heuristic(next.0), new_cost, next)));
                 }
             };
             for [dx, dy] in DIRECTIONS {
                 let q = [p[0] + dx * step, p[1] + dy * step];
                 if self.trace(p, q, side) {
-                    add((q, side), distance(p, q), last_via);
+                    add((q, side), distance(p, q), None);
                 }
             }
             let through = self.transitions.through && self.via(p, LayerSet::All);
@@ -1477,6 +1544,39 @@ mod tests {
             samples.push(expected);
         }
         assert_ne!(samples[0], samples[1]);
+    }
+
+    #[test]
+    fn compact_search_state_uses_less_storage_for_replay_labels() {
+        type PriorEntry = (Node, (i32, Option<Node>, Option<(Point, LayerSet)>));
+        let packed = std::mem::size_of::<(Node, LabelId)>() + std::mem::size_of::<SearchState>();
+        let prior = std::mem::size_of::<PriorEntry>();
+        assert!(
+            packed < prior,
+            "{packed} bytes per packed label vs {prior} previously"
+        );
+        let mut labels = SearchLabels::default();
+        let a = ([1000, 1000], CopperLayer::Top);
+        let b = ([1100, 1000], CopperLayer::Bottom);
+        labels.assign(SearchState {
+            node: a,
+            cost: 0,
+            parent: None,
+            last_via: None,
+        });
+        let via = labels.via((b.0, LayerSet::All));
+        labels.assign(SearchState {
+            node: b,
+            cost: 2600,
+            parent: Some(labels.by_node[&a]),
+            last_via: Some(via),
+        });
+        let current = labels.state(labels.by_node[&b]);
+        assert_eq!(labels.state(current.parent.unwrap()).node, a);
+        assert_eq!(
+            labels.transition(current.last_via.unwrap()),
+            (b.0, LayerSet::All)
+        );
     }
 
     #[test]
