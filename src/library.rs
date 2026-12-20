@@ -11,6 +11,7 @@ pub use compare::{Compatibility, ModelChange, PadChange, PadField, PinChange, Re
 mod dependencies;
 pub use dependencies::{Dependency, DependencyAudit, DependencyManifest, Drift};
 mod model;
+pub(crate) use model::read_model_text;
 pub use model::{Model, ModelFormat};
 mod pack;
 mod project;

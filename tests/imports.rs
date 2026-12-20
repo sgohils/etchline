@@ -3898,3 +3898,32 @@ fn kicad_variables_only_resolve_explicitly_configured_aliases() {
             .any(|reason| reason.contains("no configured model root KICAD9"))
     );
 }
+
+#[test]
+fn opted_in_native_models_are_bounded_before_json_decoding() {
+    let dir = Workspace::new();
+    let oversize = dir.0.join("big.json");
+    fs::File::create(oversize)
+        .unwrap()
+        .set_len(2 * 1024 * 1024 + 1)
+        .unwrap();
+    dir.asset("unsupported.step", "not a native mesh");
+    let fixture = board_with_models(&dir, &["big.json", "unsupported.step"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let details = result["preview"]["fallbacks"].as_array().unwrap();
+    assert!(details.iter().any(|entry| {
+        entry["reason"]
+            .as_str()
+            .unwrap()
+            .contains("model exceeds 2 MiB")
+    }));
+    assert!(details.iter().any(|entry| {
+        entry["reason"]
+            .as_str()
+            .unwrap()
+            .contains("unsupported model file type")
+    }));
+}

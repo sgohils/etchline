@@ -63,9 +63,13 @@ impl ModelRoots {
         let result = reference(source).and_then(|(alias, file)| {
             normalized(file).and_then(|file| self.contained(alias, &file))
         });
-        result
-            .err()
-            .map(|error| format!("invalid model reference {source:?}: {error}"))
+        match result.and_then(|path| checked_text(&path)) {
+            Ok(text) => Some(format!(
+                "local model reference {source:?} is within the {} byte import limit; model bytes are not embedded",
+                text.len()
+            )),
+            Err(error) => Some(format!("invalid model reference {source:?}: {error}")),
+        }
     }
 
     fn contained(&self, alias: &str, relative: &std::path::Path) -> Result<PathBuf> {
@@ -134,4 +138,16 @@ fn reference(source: &str) -> Result<(&str, &str)> {
         .or_else(|| rest.strip_prefix('\\'))
         .ok_or("model variable must be followed by a directory separator")?;
     Ok((alias, file))
+}
+
+fn checked_text(path: &std::path::Path) -> Result<String> {
+    if !path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    {
+        return Err(
+            "unsupported model file type; importer accepts Etchline native mesh JSON".into(),
+        );
+    }
+    crate::library::read_model_text(path)
 }

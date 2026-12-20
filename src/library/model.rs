@@ -257,6 +257,21 @@ fn validate_faces(len: usize, triangles: impl IntoIterator<Item = ModelTriangle>
     Ok(())
 }
 
+pub(crate) fn read_model_text(path: &std::path::Path) -> Result<String> {
+    let file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err("model path does not name a regular file".into());
+    }
+    if metadata.len() > MAX_MODEL_BYTES as u64 {
+        return Err("model exceeds 2 MiB".into());
+    }
+    Ok(String::from_utf8(super::catalog::read_limited(
+        file,
+        MAX_MODEL_BYTES,
+    )?)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
