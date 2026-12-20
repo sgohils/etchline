@@ -304,3 +304,21 @@ fn regulator_exposed_pad_is_ground_with_reduced_paste_aperture() {
     assert_eq!(symbol["pins"][8]["pad"], "9");
     assert_eq!(symbol["pins"][8]["kind"], "power_in");
 }
+
+#[test]
+fn i2c_translator_keeps_voltage_domains_and_enable_distinct() {
+    let symbol = sourced_symbol("PCA9306DCTR");
+    let pins = symbol["pins"].as_array().unwrap();
+    for (index, label, kind) in [
+        (1, "VREF1", "power_in"),
+        (6, "VREF2", "power_in"),
+        (7, "EN", "input"),
+        (2, "SCL1", "bidirectional"),
+        (5, "SCL2", "bidirectional"),
+        (3, "SDA1", "bidirectional"),
+        (4, "SDA2", "bidirectional"),
+    ] {
+        assert_eq!(pins[index]["label"], label);
+        assert_eq!(pins[index]["kind"], kind);
+    }
+}

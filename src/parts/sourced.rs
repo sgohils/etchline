@@ -3,7 +3,7 @@ use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Si
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
 pub(super) const ALL: &[Spec] = &[
-    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49,
+    T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306,
 ];
 type Terminal = (&'static str, Kind, Point, Point);
 
@@ -169,6 +169,28 @@ const TPS7A49: Spec = Spec {
     ],
     artwork: Artwork::Box,
     marks: &[([-1750, -1500], [-1430, -1500])],
+};
+
+const PCA9306: Spec = Spec {
+    id: "PCA9306DCTR",
+    package: "DCT SSOP-8",
+    description: "TI bidirectional I2C voltage translator, two reference domains and active-high enable",
+    source: "Texas Instruments PCA9306 data sheet and DCT pin table https://www.ti.com/lit/ds/symlink/pca9306.pdf",
+    land_reference: "Etchline nominal DCT SSOP-8 lands at 0.65 mm pitch",
+    body: [2000, 2950, 1100],
+    courtyard: [4600, 3450],
+    terminals: &[
+        ("GND", Kind::PowerIn, [-1650, -975], [1000, 350]),
+        ("VREF1", Kind::PowerIn, [-1650, -325], [1000, 350]),
+        ("SCL1", Kind::Bidirectional, [-1650, 325], [1000, 350]),
+        ("SDA1", Kind::Bidirectional, [-1650, 975], [1000, 350]),
+        ("SDA2", Kind::Bidirectional, [1650, 975], [1000, 350]),
+        ("SCL2", Kind::Bidirectional, [1650, 325], [1000, 350]),
+        ("VREF2", Kind::PowerIn, [1650, -325], [1000, 350]),
+        ("EN", Kind::Input, [1650, -975], [1000, 350]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1400, -1480], [-1090, -1480])],
 };
 
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
