@@ -203,6 +203,7 @@ fn full_tools() -> Value {
         "maximum_mask_contraction_mm":dimension,
         "check_foreign_mask_copper":boolean,
         "maximum_tented_via_drill_mm":dimension,
+        "minimum_silk_stroke_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties

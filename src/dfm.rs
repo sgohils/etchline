@@ -118,6 +118,8 @@ pub struct RuleOverrides {
     pub check_foreign_mask_copper: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maximum_tented_via_drill_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_silk_stroke_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -158,6 +160,7 @@ pub struct RuleOverridesInput {
     maximum_mask_contraction_mm: Option<f64>,
     check_foreign_mask_copper: Option<bool>,
     maximum_tented_via_drill_mm: Option<f64>,
+    minimum_silk_stroke_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -237,6 +240,7 @@ impl RuleOverridesInput {
             maximum_mask_contraction_um: self.maximum_mask_contraction_mm.map(size).transpose()?,
             check_foreign_mask_copper: self.check_foreign_mask_copper,
             maximum_tented_via_drill_um: self.maximum_tented_via_drill_mm.map(size).transpose()?,
+            minimum_silk_stroke_um: self.minimum_silk_stroke_mm.map(size).transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -261,6 +265,7 @@ impl RuleOverrides {
             || self.maximum_mask_contraction_um.is_some()
             || self.check_foreign_mask_copper.is_some()
             || self.maximum_tented_via_drill_um.is_some()
+            || self.minimum_silk_stroke_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -299,6 +304,7 @@ impl RuleOverrides {
             && self.maximum_mask_contraction_um.is_none()
             && self.check_foreign_mask_copper.is_none()
             && self.maximum_tented_via_drill_um.is_none()
+            && self.minimum_silk_stroke_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -364,6 +370,7 @@ impl RuleOverrides {
             self.maximum_mask_expansion_um,
             self.maximum_mask_contraction_um,
             self.maximum_tented_via_drill_um,
+            self.minimum_silk_stroke_um,
         ]
         .into_iter()
         .flatten()
@@ -669,6 +676,7 @@ fn evaluate_snapshot(
     drilled::evaluate(board, items, &mut issues);
     profile_rules::evaluate(board, &mut issues);
     surface::evaluate(board, items, &mut issues);
+    surface::silk_findings(board, &mut issues);
     issues.sort_by(|left, right| (&left.code, &left.items).cmp(&(&right.code, &right.items)));
     issues.dedup();
     issues

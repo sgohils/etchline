@@ -175,3 +175,21 @@ pub(super) fn tenting_eligibility(board: &Board, maximum: i32) -> serde_json::Va
         .collect();
     json!({"maximum_drill_um":maximum,"issue_count":issues.len(),"issues":issues})
 }
+
+pub(super) fn silk_findings(board: &Board, issues: &mut Vec<Issue>) {
+    let Some(minimum) = board.dfm_rules.minimum_silk_stroke_um else {
+        return;
+    };
+    for mark in crate::silk::artwork(board) {
+        for (index, line) in mark.lines.iter().enumerate() {
+            if line.width < minimum {
+                issues.push(Issue {
+                    code: "silk_stroke_width",
+                    items: vec![format!("silk/{}/stroke/{index}", mark.id)],
+                    actual_um: line.width,
+                    minimum_um: minimum,
+                });
+            }
+        }
+    }
+}

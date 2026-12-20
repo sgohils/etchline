@@ -949,3 +949,33 @@ fn tenting_eligibility_applies_only_to_the_faces_that_are_tented() {
         ])
     );
 }
+
+#[test]
+fn silk_stroke_limits_include_placed_footprint_legend_widths() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    let settings: Value =
+        serde_json::from_str(include_str!("../fixtures/imports/uart-test-options.json")).unwrap();
+    engine
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad","preview":false,
+        "path":"fixtures/imports/uart-test.kicad_mod","options":settings}),
+        )
+        .unwrap();
+    engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"place","id":"J","part":"UART-TEST-3","library_revision":1,"at":[9,8],"rotation":90,"side":"bottom"},
+        {"op":"dfm_rules","rules":{"minimum_silk_stroke_mm":0.16}}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"dfm"})).unwrap();
+    assert!(
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "silk_stroke_width"
+                && issue["items"][0] == "silk/J.silk.1/stroke/0"
+                && issue["actual_um"] == 150)
+    );
+}
