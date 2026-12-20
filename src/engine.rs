@@ -112,6 +112,7 @@ struct Selected {
     net: Option<String>,
     minimum_region_area_um2: Option<u64>,
     opening_width_um: Option<i32>,
+    ownership: Option<crate::pour::OwnershipQuery>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -448,6 +449,7 @@ impl Engine {
                     net,
                     minimum_region_area_um2,
                     opening_width_um,
+                    ownership,
                     movement,
                     against,
                     copper_diff,
@@ -466,6 +468,7 @@ impl Engine {
                         || net.is_some()
                         || minimum_region_area_um2.is_some()
                         || opening_width_um.is_some()
+                        || ownership.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -483,7 +486,9 @@ impl Engine {
                 }
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
-                    || ((minimum_region_area_um2.is_some() || opening_width_um.is_some())
+                    || ((minimum_region_area_um2.is_some()
+                        || opening_width_um.is_some()
+                        || ownership.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
@@ -535,8 +540,11 @@ impl Engine {
                                 board,
                                 revision,
                                 &path,
-                                minimum_region_area_um2,
-                                opening_width_um,
+                                crate::pour::ReportOptions {
+                                    minimum_region_area_um2,
+                                    opening_width_um,
+                                    ownership,
+                                },
                             );
                         }
                         Some(InspectView::Ratsnest) => {

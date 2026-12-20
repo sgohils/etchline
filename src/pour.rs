@@ -1476,13 +1476,88 @@ fn preview_opening(snapshot: &FillSnapshot, items: &[Item<'_>], width_um: i32) -
     json!({"width_um":width_um,"regions":regions})
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OwnershipQuery {
+    at: [f64; 2],
+    layer: String,
+}
+
+pub(crate) struct ReportOptions {
+    pub minimum_region_area_um2: Option<u64>,
+    pub opening_width_um: Option<i32>,
+    pub ownership: Option<OwnershipQuery>,
+}
+
+fn ownership_report(
+    board: &Board,
+    snapshot: &FillSnapshot,
+    query: OwnershipQuery,
+) -> Result<Value> {
+    let point = crate::model::point(query.at)?;
+    let (layer, _) = pour_layer::from_name(&query.layer, board)?;
+    let mut candidates = Vec::new();
+    let mut owners = Vec::new();
+    let mut owning_net: Option<&str> = None;
+    for (id, _, identity, priority, _, fill) in snapshot
+        .layers
+        .iter()
+        .filter(|(_, candidate_layer, _, _, _, _)| *candidate_layer == layer)
+    {
+        let config = id
+            .as_ref()
+            .and_then(|id| board.pours.get(id))
+            .or(board.pour.as_ref());
+        let Some(config) = config else {
+            continue;
+        };
+        let outer = config
+            .polygon
+            .clone()
+            .unwrap_or_else(|| corners(config.bounds).to_vec());
+        if !polygon::contains(&outer, point)
+            || config
+                .cutouts
+                .iter()
+                .any(|hole| polygon::contains(hole, point))
+        {
+            continue;
+        }
+        let region = fill.regions.iter().find(|region| {
+            polygon::contains(&region.contours_um[0], point)
+                && !region.contours_um[1..]
+                    .iter()
+                    .any(|hole| polygon::contains(hole, point))
+        });
+        let name = id.as_deref().unwrap_or("legacy");
+        let status = if let Some(region) = region {
+            owners.push(json!({"pour":name,"region":region.id}));
+            owning_net.get_or_insert(identity.as_str());
+            "filled"
+        } else if fill.failure.is_some() {
+            "failed"
+        } else if owning_net.is_some_and(|net| net != identity) {
+            "higher_priority_fill"
+        } else {
+            "unfilled"
+        };
+        candidates.push(json!({"pour":name,"net":config.net,"priority":priority,
+            "status":status,"region":region.map(|region| &region.id),"failure":fill.failure}));
+    }
+    Ok(json!({"at_um":point,"layer":query.layer,"owners":owners,"candidates":candidates}))
+}
+
 pub(crate) fn report(
     board: &Board,
     revision: u64,
     path: &Path,
-    minimum_region_area_um2: Option<u64>,
-    opening_width_um: Option<i32>,
+    options: ReportOptions,
 ) -> Result<Value> {
+    let ReportOptions {
+        minimum_region_area_um2,
+        opening_width_um,
+        ownership,
+    } = options;
     if minimum_region_area_um2 == Some(0) {
         return Err("minimum connected region area must be positive".into());
     }
@@ -1491,6 +1566,9 @@ pub(crate) fn report(
     }
     let items = geometry::items(board);
     let snapshot = FillSnapshot::evaluate(board, &items);
+    let ownership = ownership
+        .map(|query| ownership_report(board, &snapshot, query))
+        .transpose()?;
     let fill = snapshot.primary();
     let named_fills = snapshot.named_fills();
     let mut clearance_rules = BTreeMap::new();
@@ -1543,6 +1621,9 @@ pub(crate) fn report(
         if let Some(minimum) = minimum_region_area_um2 {
             result["minimum_region_area_um2"] = json!(minimum);
             result["undersized_regions"] = json!(small_regions(&items, fill, minimum));
+        }
+        if let Some(ownership) = ownership {
+            result["ownership"] = ownership;
         }
         if let Some(width) = opening_width_um {
             result["neck_opening"] = preview_opening(&snapshot, &items, width);

@@ -1126,6 +1126,24 @@ fn pour_priority_resolves_same_layer_overlap_with_net_clearance_and_stable_ties(
     assert!(!gerber_at(&ground, 9_000.0, 12_000.5));
     assert!(gerber_at(&power, 9_000.0, 12_000.5));
     assert_eq!(priority_b["pours_um"]["b-power"]["priority"], 5);
+    let ownership = report(
+        &session
+            .tool(
+                "inspect",
+                json!({
+                    "revision":2,"view":"pour","ownership":{"at":[9,12],"layer":"bottom"}
+                }),
+            )
+            .0,
+    )["ownership"]
+        .clone();
+    assert_eq!(ownership["at_um"], json!([9000, 12000]));
+    assert_eq!(ownership["owners"][0]["pour"], "b-power");
+    assert_eq!(ownership["candidates"][0]["status"], "filled");
+    assert_eq!(ownership["candidates"][0]["pour"], "b-power");
+    assert_eq!(ownership["candidates"][1]["pour"], "a-ground");
+    assert_eq!(ownership["candidates"][1]["status"], "higher_priority_fill");
+
     session.close();
 }
 
