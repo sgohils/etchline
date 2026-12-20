@@ -882,9 +882,12 @@ fn route_net(
     let identity = board.resolved_net_names().get(net).cloned();
     let dense = budget.dense && pads.len() <= 8;
     let inner_count = board.inner_copper_layers.len();
+    let trace_width = board.net_rules(net).trace_width;
+    // This net invocation only changes tracks and vias. The next invocation
+    // starts fresh so component poses, copper stacks and routing rules can change.
+    let mut pad_candidates = BTreeMap::new();
     loop {
         let copper = items(board);
-        let trace_width = board.net_rules(net).trace_width;
         let fills = crate::pour::FillSnapshot::evaluate(board, &copper);
         let connectivity = Connectivity::with_fill(&copper, fills.primary());
         let mut endpoints: Vec<_> = copper
@@ -895,12 +898,17 @@ fn route_net(
                     Some((
                         connectivity.root(i),
                         item.id.clone(),
-                        pad_access(
-                            board.pad(&item.id).expect("assigned pad exists"),
-                            item,
-                            trace_width,
-                            inner_count,
-                        ),
+                        pad_candidates
+                            .entry(item.id.clone())
+                            .or_insert_with(|| {
+                                pad_access(
+                                    board.pad(&item.id).expect("assigned pad exists"),
+                                    item,
+                                    trace_width,
+                                    inner_count,
+                                )
+                            })
+                            .clone(),
                     ))
                 } else {
                     None
@@ -1373,6 +1381,42 @@ mod tests {
                     ))
             );
         }
+    }
+
+    #[test]
+    fn a_new_routing_request_uses_rotated_and_mirrored_pad_accesses() {
+        use serde_json::json;
+
+        let mut samples = Vec::new();
+        for (side, rotation) in [("top", 0), ("bottom", 90)] {
+            let commands: Vec<crate::model::Edit> = serde_json::from_value(json!([
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"footprint","id":"PAD","revision":1,"description":"Offset routing pad","source":"test",
+                 "pads":{"1":{"at":[1,0],"diameter":0.8}}},
+                {"op":"place","id":"A","part":"PAD","library_revision":1,"at":[4,5],"rotation":rotation,"side":side},
+                {"op":"place","id":"B","part":"PAD","library_revision":1,"at":[16,5],"rotation":0,"side":side},
+                {"op":"connect","net":"N","pads":["A.1","B.1"]}
+            ])).unwrap();
+            let mut board = Board::default();
+            for change in commands {
+                crate::model::edit(&mut board, change, crate::parts::get).unwrap();
+            }
+            let expected = board.pad("A.1").unwrap().a;
+            let (unresolved, _, stats) = run(&mut board, "route", Options::default()).unwrap();
+            assert!(unresolved.is_empty());
+            let result = stats.search_stats();
+            let terminals = result["by_net"]["N"]["paths"][0]["terminals"]
+                .as_array()
+                .unwrap();
+            let from = terminals
+                .iter()
+                .find(|terminal| terminal["object"] == "A.1")
+                .unwrap();
+            assert_eq!(from["layer"], side);
+            assert_eq!(from["at_um"], json!(expected));
+            samples.push(expected);
+        }
+        assert_ne!(samples[0], samples[1]);
     }
 
     #[test]
