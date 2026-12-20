@@ -2714,3 +2714,30 @@ fn repeated_schematic_channels_export_distinct_kicad_nets_and_one_bom_group() {
         std::collections::BTreeSet::from(["J3.1".into(), "J4.1".into()])
     );
 }
+
+#[test]
+fn hierarchy_navigation_resolves_a_leaf_using_its_full_instance_path() {
+    let run = Run::new("instance-navigation", false);
+    let project = run.root.join("navigation.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"define_sheet_template","id":"leaf","name":"Leaf"},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"sample","template":"leaf"}]},
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"wrapper"},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"wrapper"}
+        ]),
+    );
+    let query = |path: &str| engine.call("inspect", json!({"view":"sheet_templates","sheet":path}));
+    let leaf = report(&query("root/U10/sample").unwrap());
+    assert_eq!(leaf["selected_instance"]["path"], "root/U10/sample");
+    assert_eq!(leaf["selected_instance"]["target"]["parent"], "root/U10");
+    assert_eq!(
+        leaf["navigation"]["root/U1"]["children"],
+        json!(["root/U1/sample"])
+    );
+    assert!(query("root/U/sample").is_err());
+}

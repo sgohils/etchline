@@ -534,7 +534,14 @@ impl Engine {
                     || ((max_placements.is_some() || sides.is_some() || rotations.is_some())
                         && !matches!(view, Some(InspectView::AutoPlace)))
                     || (sheet.is_some()
-                        && !matches!(view, Some(InspectView::Schematic | InspectView::Erc)))
+                        && !matches!(
+                            view,
+                            Some(
+                                InspectView::Schematic
+                                    | InspectView::Erc
+                                    | InspectView::SheetTemplates
+                            )
+                        ))
                 {
                     return Err("option is incompatible with the selected inspect view".into());
                 }
@@ -562,7 +569,11 @@ impl Engine {
                             );
                         }
                         Some(InspectView::SheetTemplates) => {
-                            let detail = crate::schematic::template_report(board, revision)?;
+                            let detail = crate::schematic::template_report(
+                                board,
+                                revision,
+                                sheet.as_deref(),
+                            )?;
                             let report = self.write_report(
                                 "sheet-templates",
                                 revision,

@@ -1,4 +1,5 @@
 mod erc;
+mod navigation;
 mod svg;
 mod symbols;
 mod templates;

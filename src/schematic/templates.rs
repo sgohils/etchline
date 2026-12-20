@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SheetTemplate {
-    name: String,
+    pub(super) name: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     ports: BTreeMap<String, Port>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -1478,7 +1478,20 @@ impl DeleteSheetTemplateInstance {
     }
 }
 
-pub(crate) fn template_report(board: &Board, revision: u64) -> Result<serde_json::Value> {
+pub(crate) fn template_report(
+    board: &Board,
+    revision: u64,
+    selected: Option<&str>,
+) -> Result<serde_json::Value> {
+    let navigation = super::navigation::instance_targets(&board.schematic)?;
+    let selected = selected
+        .map(|path| {
+            navigation
+                .get(path)
+                .map(|entry| (path, entry))
+                .ok_or_else(|| format!("unknown sheet instance {path}"))
+        })
+        .transpose()?;
     use serde_json::json;
     let instances = board
         .schematic
@@ -1488,6 +1501,8 @@ pub(crate) fn template_report(board: &Board, revision: u64) -> Result<serde_json
         .collect::<BTreeMap<_, _>>();
     Ok(json!({
         "revision":revision,
+        "navigation":navigation,
+        "selected_instance":selected.map(|(path,entry)|serde_json::json!({"path":path,"target":entry})),
         "definitions":board.schematic.templates,
         "instances":instances,
         "symbols":board.schematic.expanded_template_symbols()?,
