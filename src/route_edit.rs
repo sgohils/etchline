@@ -1,6 +1,7 @@
 use crate::model::{Board, Point, Result, Side, Track, TrackLayer, point};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -435,22 +436,84 @@ fn editable_track<'a>(board: &'a Board, id: &str) -> Result<&'a Track> {
     Ok(track)
 }
 
+pub(crate) fn centerline_lengths(board: &Board) -> BTreeMap<&str, f64> {
+    let mut lengths = BTreeMap::new();
+    for track in board.tracks.values() {
+        *lengths.entry(track.net.as_str()).or_default() += track.centerline_length_um();
+    }
+    lengths
+}
+
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct LengthDelta {
+    before: i64,
+    after: i64,
+    delta: i64,
+}
+
+impl LengthDelta {
+    pub(crate) fn new(before: Option<&f64>, after: Option<&f64>) -> Self {
+        let before = before.map_or(0, |length| length.round() as i64);
+        let after = after.map_or(0, |length| length.round() as i64);
+        Self {
+            before,
+            after,
+            delta: after - before,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct RoutingEditBlocked {
+    pub(crate) issues: Vec<crate::geometry::Issue>,
+    pub(crate) length_um_by_net: BTreeMap<String, LengthDelta>,
+}
+
+impl std::fmt::Display for RoutingEditBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let issue = &self.issues[0];
+        write!(
+            f,
+            "routing edit introduces {} on {}",
+            issue.code,
+            issue.items.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for RoutingEditBlocked {}
+
 fn routing_edit_check(before: &Board, after: &Board) -> Result<()> {
     let existing: std::collections::BTreeSet<_> = crate::geometry::check(before)
         .into_iter()
         .map(|issue| (issue.code, issue.items))
         .collect();
-    for issue in crate::geometry::check(after) {
-        if !existing.contains(&(issue.code, issue.items.clone())) {
-            return Err(format!(
-                "routing edit introduces {} on {}",
-                issue.code,
-                issue.items.join(", ")
-            )
-            .into());
-        }
+    let issues: Vec<_> = crate::geometry::check(after)
+        .into_iter()
+        .filter(|issue| !existing.contains(&(issue.code, issue.items.clone())))
+        .collect();
+    if issues.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let before_lengths = centerline_lengths(before);
+    let after_lengths = centerline_lengths(after);
+    let nets: std::collections::BTreeSet<_> = before_lengths
+        .keys()
+        .chain(after_lengths.keys())
+        .copied()
+        .collect();
+    let length_um_by_net = nets
+        .into_iter()
+        .filter_map(|net| {
+            let length = LengthDelta::new(before_lengths.get(net), after_lengths.get(net));
+            (length.delta != 0).then(|| (net.to_owned(), length))
+        })
+        .collect();
+    Err(RoutingEditBlocked {
+        issues,
+        length_um_by_net,
+    }
+    .into())
 }
 
 fn moved_endpoint(track: &Track, from: Point, to: Point) -> Result<Track> {

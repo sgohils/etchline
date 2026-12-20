@@ -259,14 +259,7 @@ pub(crate) fn drc_issues(
                         }
                     }
                 }
-                let length = track.arc.as_ref().map_or_else(
-                    || f64::from(track.a[0] - track.b[0]).hypot(f64::from(track.a[1] - track.b[1])),
-                    |arc| {
-                        crate::profile::circular_arc(track.a, arc.mid, track.b)
-                            .map_or(0.0, |circle| circle.radius * circle.sweep.abs())
-                    },
-                );
-                lengths[leg] += length;
+                lengths[leg] += track.centerline_length_um();
                 tracks[leg].push(item_id);
             }
             if tracks[leg].is_empty() {

@@ -1,6 +1,7 @@
 use super::{Engine, read_snapshot};
 use crate::model::Result;
 use crate::ratsnest::{Ratsnest, metrics};
+use crate::route_edit::{LengthDelta, centerline_lengths};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +24,7 @@ impl Engine {
         } else {
             (edits, None)
         };
-        let outcome = self.evaluate_apply(&mut after, revision, edits, command)?;
+        let outcome = self.evaluate_apply(&mut after, revision, edits, command, true)?;
         let old_nest = Ratsnest::new(before);
         let new_nest = Ratsnest::new(&after);
         let old_nets = old_nest.nets();
@@ -89,6 +90,8 @@ fn copper_delta_by_net(before: &crate::model::Board, after: &crate::model::Board
         .chain(before.vias.values().map(|via| via.net.as_str()))
         .chain(after.vias.values().map(|via| via.net.as_str()))
         .collect();
+    let before_lengths = centerline_lengths(before);
+    let after_lengths = centerline_lengths(after);
     let mut result = serde_json::Map::new();
     for net in nets {
         let tracks = object_delta_for_net("track", &before.tracks, &after.tracks, net, |track| {
@@ -100,7 +103,11 @@ fn copper_delta_by_net(before: &crate::model::Board, after: &crate::model::Board
         if tracks != json!({"added":[],"removed":[],"modified":[]})
             || vias != json!({"added":[],"removed":[],"modified":[]})
         {
-            result.insert(net.to_owned(), json!({"tracks":tracks,"vias":vias}));
+            let length = LengthDelta::new(before_lengths.get(net), after_lengths.get(net));
+            result.insert(
+                net.to_owned(),
+                json!({"tracks":tracks,"vias":vias,"length_um":length}),
+            );
         }
     }
     Value::Object(result)

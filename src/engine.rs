@@ -1350,6 +1350,7 @@ impl Engine {
         revision: u64,
         edits: Value,
         command: Value,
+        dry_run: bool,
     ) -> Result<ApplyOutcome> {
         let edits: Vec<Value> = args(edits).map_err(|error| {
             CallError::new("invalid_batch", error)
@@ -1387,6 +1388,14 @@ impl Engine {
                 error.edit_index = Some(index);
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                } else if dry_run
+                    && let Some(blocked) =
+                        cause.downcast_ref::<crate::route_edit::RoutingEditBlocked>()
+                {
+                    error.details = Some(json!({
+                        "drc":{"added":blocked.issues},
+                        "length_um_by_net":blocked.length_um_by_net
+                    }));
                 }
                 error
             })?;
@@ -1437,7 +1446,7 @@ impl Engine {
                 } else {
                     edits
                 };
-                self.evaluate_apply(board, revision, edits, command)
+                self.evaluate_apply(board, revision, edits, command, false)
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});

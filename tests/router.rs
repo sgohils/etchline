@@ -895,19 +895,43 @@ fn corner_drag_checks_direction_and_rolls_back_when_a_leg_hits_a_keepout() {
         {"op":"track","id":"second","net":"N","side":"top","from":[7,10],"to":[7,4],"width":0.25},
         {"op":"keepout","id":"block","min":[5,5.5],"max":[6,6.5]}
     ]})).unwrap();
-    let drag = |at| {
+    let drag = |at, dry_run| {
         engine.call(
             "apply",
-            json!({"revision":1,"edits":[
+            json!({"revision":1,"dry_run":dry_run,"edits":[
                 {"op":"drag_track_corner","tracks":["first","second"],"at":at}
             ]}),
         )
     };
     let before = std::fs::read(&project).unwrap();
-    assert!(drag([4, 5]).unwrap_err().to_string().contains("45 degree"));
-    assert!(drag([7, 8]).unwrap_err().to_string().contains("keepout"));
+    assert!(
+        drag([4, 5], false)
+            .unwrap_err()
+            .to_string()
+            .contains("45 degree")
+    );
+    assert!(
+        drag([7, 8], false)
+            .unwrap_err()
+            .to_string()
+            .contains("keepout")
+    );
     assert_eq!(std::fs::read(&project).unwrap(), before);
-    drag([3, 6]).unwrap();
+    let blocked = drag([7, 8], true).unwrap_err();
+    let blocked: serde_json::Value = serde_json::from_str(&blocked.to_string()).unwrap();
+    assert_eq!(blocked["details"]["drc"]["added"][0]["code"], "keepout");
+    assert_eq!(
+        blocked["details"]["length_um_by_net"]["N"],
+        json!({"before":10000,"after":7657,"delta":-2343})
+    );
+    let preview = drag([3, 6], true).unwrap();
+    assert_eq!(preview["drc"]["added"], json!([]));
+    assert_eq!(
+        preview["copper"]["by_net"]["N"]["length_um"],
+        json!({"before":10000,"after":7657,"delta":-2343})
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    drag([3, 6], false).unwrap();
     etchline::project::with_project(&project, false, |project| {
         let board = project.board(2)?;
         assert_eq!(board.tracks["first"].a, [3000, 4000]);

@@ -737,6 +737,16 @@ pub struct Track {
 }
 
 impl Track {
+    pub(crate) fn centerline_length_um(&self) -> f64 {
+        self.arc.as_ref().map_or_else(
+            || f64::from(self.a[0] - self.b[0]).hypot(f64::from(self.a[1] - self.b[1])),
+            |arc| {
+                crate::profile::circular_arc(self.a, arc.mid, self.b)
+                    .map_or(0.0, |circle| circle.radius * circle.sweep.abs())
+            },
+        )
+    }
+
     pub(crate) fn minimum_width(&self) -> i32 {
         self.taper_end_width_um
             .map_or(self.width, |end| self.width.min(end))
