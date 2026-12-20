@@ -531,10 +531,15 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
                     ));
                 }
             }
+            let layer = match face {
+                Side::Top => "top",
+                Side::Bottom => "bottom",
+            };
             for (name, keepout) in &board.keepouts {
-                if !keepout
-                    .restrictions()
-                    .restricts(crate::model::KeepoutClass::Component)
+                if !keepout.includes_layer(layer)
+                    || !keepout
+                        .restrictions()
+                        .restricts(crate::model::KeepoutClass::Component)
                 {
                     continue;
                 }

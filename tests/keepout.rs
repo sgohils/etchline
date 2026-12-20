@@ -1218,3 +1218,40 @@ fn scoped_keepout_clips_only_selected_copper_pour_layer() {
         assert_eq!(contains_region(&fill.regions, [5000, 5000]), expected);
     }
 }
+
+#[test]
+fn component_can_be_placed_on_the_face_outside_the_keepout() {
+    let dir = temporary("face-placement");
+    let path = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(path.clone(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"footprint","id":"COURT","revision":1,"description":"Face keepout test","source":"test",
+                 "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+                {"op":"add_component","id":"C1","part":"COURT","library_revision":1},
+                {"op":"keepout","id":"top","min":[8,8],"max":[12,12],"layers":["top"]}
+            ]}),
+        )
+        .unwrap();
+    let before = fs::read(&path).unwrap();
+    let place = |side| {
+        json!({"revision":1,"edits":[
+            {"op":"place_component","id":"C1","at":[10,10],"rotation":0,"side":side}
+        ]})
+    };
+    let error = engine.call("apply", place("top")).unwrap_err();
+    assert!(error.to_string().contains("keepout"), "{error}");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    engine.call("apply", place("bottom")).unwrap();
+    etchline::project::with_project(&path, false, |project| {
+        let board = project.board(2)?;
+        assert_eq!(board.components["C1"].side, Side::Bottom);
+        assert!(geometry::check(board).is_empty());
+        Ok(())
+    })
+    .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+}
