@@ -2627,3 +2627,90 @@ fn template_preview_apply_report_and_undo_match_on_cli_and_mcp() {
     assert_eq!(fs::read(&cli).unwrap(), fs::read(&managed).unwrap());
     session.close();
 }
+
+#[test]
+fn repeated_schematic_channels_export_distinct_kicad_nets_and_one_bom_group() {
+    use std::io::Read;
+
+    let run = Run::new("repeated-channel-fabrication", false);
+    let project = run.root.join("repeated.etch");
+    let engine = Engine::new(&project, None);
+    let mut edits = two_template_terminals();
+    let batch = edits.as_array_mut().unwrap();
+    batch
+        .iter_mut()
+        .find(|edit| edit["op"] == "set_sheet_template_symbols")
+        .unwrap()["symbols"] = json!([
+        {"local_ref":"J1","part":"C-0805","library_revision":1},
+        {"local_ref":"J2","part":"C-0805","library_revision":1}
+    ]);
+    batch
+        .iter_mut()
+        .find(|edit| edit["op"] == "set_sheet_template_pins")
+        .unwrap()["connections"] = json!([
+        {"pin":"J1.1","net":"POWER"},{"pin":"J2.1","net":"POWER"}
+    ]);
+    let projection = batch.pop().unwrap();
+    batch.push(json!({"op":"instantiate_sheet_template","path":"root/V","template":"source"}));
+    batch.push(projection);
+    apply(&engine, 0, edits);
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J3","at":[5,11],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J4","at":[16,11],"rotation":0,"side":"top"}
+        ]),
+    );
+    engine
+        .call("apply", json!({"revision":2,"route":"route"}))
+        .unwrap();
+    let fab = engine.call("export", json!({"format":"fab"})).unwrap();
+    assert_eq!(fab["check_status"], "pass", "{fab}");
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(fab["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let mut bom = String::new();
+    archive
+        .by_name("bom.csv")
+        .unwrap()
+        .read_to_string(&mut bom)
+        .unwrap();
+    let mut rows = bom.lines().skip(1);
+    let columns = rows.next().unwrap().split(',').collect::<Vec<_>>();
+    assert_eq!(columns[0], "C-0805");
+    assert_eq!(columns[4], "4");
+    assert_eq!(columns[5], "J1 J2 J3 J4");
+    assert!(rows.next().is_none());
+
+    let exported = engine
+        .call("export", json!({"format":"kicad_pcb"}))
+        .unwrap();
+    let imported = run.root.join("round-trip.etch");
+    Engine::new(&imported, None)
+        .call(
+            "import",
+            json!({
+                "revision":0,"format":"kicad_pcb","path":exported["kicad_pcb"]
+            }),
+        )
+        .unwrap();
+    let source = etchline::project::with_project(&project, false, |history| {
+        Ok(history.board(3)?.nets.clone())
+    })
+    .unwrap();
+    let round_trip = etchline::project::with_project(&imported, false, |history| {
+        Ok(history.board(1)?.nets.clone())
+    })
+    .unwrap();
+    assert_eq!(source, round_trip);
+    assert_eq!(
+        source["sheet-net-1"],
+        std::collections::BTreeSet::from(["J1.1".into(), "J2.1".into()])
+    );
+    assert_eq!(
+        source["sheet-net-2"],
+        std::collections::BTreeSet::from(["J3.1".into(), "J4.1".into()])
+    );
+}
