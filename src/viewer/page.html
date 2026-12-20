@@ -12,6 +12,10 @@ button { cursor:pointer }
 main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #breadcrumbs, #child-sheets { display:flex; flex-wrap:wrap; gap:.7rem; margin:.5rem 0; padding:0; list-style:none }
 #breadcrumbs li + li::before { content:"/"; margin-right:.7rem; color:#526c80 }
+#viewport { overflow:hidden }
+#viewport[data-schematic] { touch-action:none; cursor:grab }
+#viewport[data-schematic]:active { cursor:grabbing }
+#viewport[data-schematic] img { pointer-events:none }
 #view { width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
 </style>
 <header>
@@ -30,7 +34,12 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <ol id="breadcrumbs"></ol>
     <ul id="child-sheets" aria-label="Child sheets"></ul>
   </nav>
-  <div id="viewport">
+  <div id="viewport-tools" hidden>
+    <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+    <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+    <button type="button" id="fit-sheet">Fit</button>
+  </div>
+  <div id="viewport" tabindex="0" aria-label="Drawing viewport">
     <img id="view" alt="Etchline local project view">
   </div>
 </main>
@@ -41,6 +50,8 @@ const from = document.getElementById("from");
 const to = document.getElementById("to");
 const sheet = document.getElementById("sheet");
 const hierarchy = document.getElementById("hierarchy");
+const viewport = document.getElementById("viewport");
+const viewportTools = document.getElementById("viewport-tools");
 const crumbs = document.getElementById("breadcrumbs");
 const children = document.getElementById("child-sheets");
 const sheetAddress = /^(?:[A-Za-z0-9_-]{1,64}|root(?:\/[A-Za-z0-9_-]{1,64}){1,16})$/;
@@ -48,6 +59,106 @@ let mode = "copper";
 let head = null;
 let polling = false;
 let cachedHierarchy = null;
+
+function defaultViewport() {
+  return {scale:1, x:0, y:0};
+}
+
+function viewportKey(revision, path) {
+  return "etchline:schematic-viewport:" + revision + ":" + path;
+}
+
+let transform = defaultViewport();
+let viewportAddress = null;
+let drag = null;
+
+function clamp(value, low, high) {
+  return Math.min(high, Math.max(low, value));
+}
+
+function restoreViewport(revision, path) {
+  const key = viewportKey(revision, path);
+  if (key === viewportAddress) return;
+  viewportAddress = key;
+  transform = defaultViewport();
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    if (saved && [saved.scale, saved.x, saved.y].every(Number.isFinite)) {
+      transform = {scale:clamp(saved.scale,.25,8), x:clamp(saved.x,-5000,5000), y:clamp(saved.y,-5000,5000)};
+    }
+  } catch {
+    // Fit to the viewport when stored data is unavailable.
+  }
+}
+
+function paintViewport(save) {
+  view.style.transform = viewportAddress ?
+    "translate(" + transform.x + "px," + transform.y + "px) scale(" + transform.scale + ")" : "";
+  if (save && viewportAddress) {
+    try {
+      sessionStorage.setItem(viewportAddress, JSON.stringify(transform));
+    } catch {
+      // Zoom and pan remain available for the current view.
+    }
+  }
+}
+
+function zoom(factor, at = {x:0,y:0}) {
+  if (!viewportAddress) return;
+  const scale = clamp(transform.scale * factor, .25, 8);
+  const ratio = scale / transform.scale;
+  transform = {
+    scale,
+    x:clamp(at.x - (at.x - transform.x) * ratio,-5000,5000),
+    y:clamp(at.y - (at.y - transform.y) * ratio,-5000,5000)
+  };
+  paintViewport(true);
+}
+
+function pan(deltaX, deltaY) {
+  transform.x = clamp(transform.x + deltaX,-5000,5000);
+  transform.y = clamp(transform.y + deltaY,-5000,5000);
+  paintViewport(true);
+}
+
+function fit() {
+  transform = defaultViewport();
+  paintViewport(true);
+}
+
+document.getElementById("zoom-in").addEventListener("click", () => zoom(1.25));
+document.getElementById("zoom-out").addEventListener("click", () => zoom(.8));
+document.getElementById("fit-sheet").addEventListener("click", fit);
+viewport.addEventListener("wheel", event => {
+  if (!viewportAddress) return;
+  event.preventDefault();
+  const rect = viewport.getBoundingClientRect();
+  zoom(event.deltaY < 0 ? 1.1 : .91, {
+    x:event.clientX - rect.left - rect.width/2,
+    y:event.clientY - rect.top - rect.height/2
+  });
+}, {passive:false});
+viewport.addEventListener("pointerdown", event => {
+  if (!viewportAddress || event.button !== 0) return;
+  drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
+  viewport.setPointerCapture(event.pointerId);
+});
+viewport.addEventListener("pointermove", event => {
+  if (!drag || drag.id !== event.pointerId) return;
+  pan(event.clientX - drag.x, event.clientY - drag.y);
+  Object.assign(drag,{x:event.clientX,y:event.clientY});
+});
+viewport.addEventListener("lostpointercapture", () => { drag = null; });
+viewport.addEventListener("keydown", event => {
+  if (!viewportAddress) return;
+  const moves = {ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]};
+  if (moves[event.key]) pan(...moves[event.key]);
+  else if (event.key === "+" || event.key === "=") zoom(1.25);
+  else if (event.key === "-") zoom(.8);
+  else if (event.key === "0") fit();
+  else return;
+  event.preventDefault();
+});
 
 function selectedSheet() {
   const address = new URLSearchParams(location.search).get("sheet");
@@ -108,6 +219,14 @@ async function showHierarchy(path, revision) {
 
 function render() {
   hierarchy.hidden = true;
+  const schematic = mode === "schematic";
+  viewport.toggleAttribute("data-schematic",schematic);
+  viewportTools.hidden = !schematic;
+  if (!schematic) {
+    viewportAddress = null;
+    drag = null;
+    paintViewport(false);
+  }
   if (mode === "copper") {
     if (layer.value) view.src = "/copper.svg?layer=" + encodeURIComponent(layer.value);
     return;
@@ -116,6 +235,8 @@ function render() {
     const path = sheet.value;
     if (head === null || !sheetAddress.test(path)) return;
     view.src = "/schematic.svg?sheet=" + path + "&revision=" + head;
+    restoreViewport(head,path);
+    paintViewport(false);
     showHierarchy(path, head);
     return;
   }

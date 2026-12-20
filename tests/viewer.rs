@@ -341,3 +341,25 @@ fn hierarchy_viewer_navigates_three_levels_at_an_explicit_revision() {
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
+
+#[test]
+fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
+    let work = Workspace::new();
+    work.initialize();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("pan"), None);
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let page = request(
+        url,
+        &format!(
+            "GET / HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    );
+    assert!(page.contains("viewportKey(revision, path)"));
+    assert!(page.contains("sessionStorage.getItem(key)"));
+    assert!(page.contains("restoreViewport(head,path)"));
+    assert!(page.contains("aria-label=\"Zoom in\""));
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
+}
