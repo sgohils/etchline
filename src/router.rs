@@ -90,7 +90,7 @@ struct Space<'a> {
     holes: &'a BTreeMap<String, MechanicalHole>,
     locked_copper: &'a BTreeSet<String>,
     items: Vec<(Item<'a>, f64)>,
-    tiles: HashMap<Point, Vec<usize>>,
+    tiles: HashMap<(Point, CopperLayer), Vec<usize>>,
     net_identity: String,
     trace_width: i32,
     inner_count: usize,
@@ -202,17 +202,36 @@ fn tiles(copper: Copper, margin: f64) -> impl Iterator<Item = Point> {
     (min[0]..=max[0]).flat_map(move |x| (min[1]..=max[1]).map(move |y| [x, y]))
 }
 
+fn tile_layers(scope: LayerSet, inner_count: usize) -> impl Iterator<Item = CopperLayer> {
+    let index = |layer| match layer {
+        CopperLayer::Top => 0,
+        CopperLayer::Bottom => inner_count + 1,
+        CopperLayer::Inner(i) => i + 1,
+    };
+    let (first, last) = match scope {
+        LayerSet::All => (0, inner_count + 1),
+        LayerSet::Single(layer) => (index(layer), index(layer)),
+        LayerSet::Span { from, to } => (index(from), index(to)),
+    };
+    (first..=last).map(move |index| CopperLayer::at(index, inner_count + 2))
+}
+
 impl Space<'_> {
     fn index_items(&mut self) {
-        for (index, (item, clearance)) in self.items.iter().enumerate() {
-            for tile in item
-                .lands()
-                .flat_map(|land| tiles(land.clone(), *clearance))
-            {
-                let items = self.tiles.entry(tile).or_default();
-                if items.last() != Some(&index) {
-                    items.push(index);
+        let mut index_shape = |index: usize, shape: Copper, margin| {
+            let scope = shape.layers;
+            for tile in tiles(shape, margin) {
+                for layer in tile_layers(scope, self.inner_count) {
+                    let entries = self.tiles.entry((tile, layer)).or_default();
+                    if entries.last() != Some(&index) {
+                        entries.push(index);
+                    }
                 }
+            }
+        };
+        for (index, (item, clearance)) in self.items.iter().enumerate() {
+            for land in item.lands() {
+                index_shape(index, land.clone(), *clearance);
             }
             if let Some(bore) = item.bore() {
                 let margin = if item.has_layer_overrides() {
@@ -220,14 +239,52 @@ impl Space<'_> {
                 } else {
                     CLEARANCE
                 };
-                for tile in tiles(bore, margin) {
-                    let items = self.tiles.entry(tile).or_default();
-                    if items.last() != Some(&index) {
-                        items.push(index);
-                    }
-                }
+                index_shape(index, bore, margin);
             }
         }
+    }
+
+    fn indexed_indices(
+        &self,
+        copper: &Copper,
+        drill: Option<i32>,
+    ) -> impl Iterator<Item = usize> + '_ {
+        let margin = drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0));
+        let scope = copper.layers;
+        tiles(copper.clone(), margin).flat_map(move |tile| {
+            tile_layers(scope, self.inner_count)
+                .filter_map(move |layer| self.tiles.get(&(tile, layer)))
+                .flatten()
+                .copied()
+        })
+    }
+
+    fn item_rejection(
+        &self,
+        copper: &Copper,
+        drill: Option<i32>,
+        index: usize,
+    ) -> Option<Rejection> {
+        let (item, clearance) = &self.items[index];
+        let collision = item.slot.is_some_and(|slot| {
+            let bore = slot.bore();
+            copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7
+        }) || (drill.zip(item.bore()).is_some_and(|(diameter, bore)| {
+            bore.layers_overlap(copper)
+                && bore.gap(&Copper {
+                    land: None,
+                    radius: f64::from(diameter) / 2.0,
+                    ..copper.clone()
+                }) < CLEARANCE - 1e-7
+        })) || (item.net_identity.as_deref() != Some(&self.net_identity)
+            && item.blocks_copper(copper, *clearance));
+        collision.then(|| {
+            if self.locked_copper.contains(&item.id) {
+                Rejection::LockedCopper
+            } else {
+                Rejection::Clearance
+            }
+        })
     }
 
     fn allowed(&self, copper: Copper, drill: Option<i32>) -> bool {
@@ -257,41 +314,9 @@ impl Space<'_> {
         }) {
             return self.budget.reject(Rejection::Clearance);
         }
-        let blocked = tiles(
-            copper.clone(),
-            drill.map_or(0.0, |d| (f64::from(d) / 2.0 - copper.radius).max(0.0)),
-        )
-        .filter_map(|tile| self.tiles.get(&tile))
-        .flatten()
-        .find_map(|&index| {
-            let (item, clearance) = &self.items[index];
-            let slot_collision = item.slot.is_some_and(|slot| {
-                let bore = slot.bore();
-                copper.near(&bore, 0.0) && copper.gap(&bore) < -1e-7
-            });
-            let drill_collision = !slot_collision
-                && if let (Some(a), Some(b)) = (drill, item.bore()) {
-                    b.layers_overlap(&copper)
-                        && b.gap(&Copper {
-                            land: None,
-                            radius: f64::from(a) / 2.0,
-                            ..copper
-                        }) < CLEARANCE - 1e-7
-                } else {
-                    false
-                };
-            let overlaps_foreign_copper = !slot_collision
-                && !drill_collision
-                && item.net_identity.as_deref() != Some(&self.net_identity)
-                && item.blocks_copper(&copper, *clearance);
-            (slot_collision || drill_collision || overlaps_foreign_copper).then(|| {
-                if self.locked_copper.contains(&item.id) {
-                    Rejection::LockedCopper
-                } else {
-                    Rejection::Clearance
-                }
-            })
-        });
+        let blocked = self
+            .indexed_indices(&copper, drill)
+            .find_map(|index| self.item_rejection(&copper, drill, index));
         blocked.is_none_or(|rejection| self.budget.reject(rejection))
     }
 
@@ -1172,6 +1197,95 @@ mod tests {
                 json!({"extra_blockers":extra,"expanded_states":expanded,
                 "open_links":links,"elapsed_ms":elapsed.as_secs_f64()*1000.0})
             );
+        }
+    }
+
+    #[test]
+    fn layer_index_preserves_arc_bulges_and_suppressed_plated_bores() {
+        use serde_json::json;
+
+        let mut board = Board::default();
+        let edits: Vec<crate::model::Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["J1.POS"]},
+            {"op":"set_pad_stack","pad":"J1.POS","overrides":[{"layer":"signal","land":{"mode":"suppress"}}]},
+            {"op":"arc_track","id":"curve","net":"N","side":"top","from":[3,10],"mid":[8,15],"to":[13,10],"width":0.25},
+            {"op":"via","id":"blind","net":"N","at":[8,10],"diameter":0.6,"drill":0.3,
+             "span":{"from":"top","to":"signal"}}
+        ])).unwrap();
+        for edit in edits {
+            crate::model::edit(&mut board, edit, crate::parts::get).unwrap();
+        }
+        let transitions = ViaTransitions {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        let budget = Budget::new(100, usize::MAX, false);
+        let mut space = Space {
+            outline: board.outline.unwrap(),
+            profile: None,
+            keepouts: &board.keepouts,
+            holes: &board.holes,
+            locked_copper: &board.locked_copper,
+            items: items(&board)
+                .into_iter()
+                .map(|item| (item, CLEARANCE))
+                .collect(),
+            tiles: HashMap::new(),
+            net_identity: "PROBE".to_owned(),
+            trace_width: 200,
+            inner_count: 2,
+            inner_layers: &board.inner_copper_layers,
+            via: [600, 300],
+            transitions: &transitions,
+            budget: &budget,
+            dense: false,
+        };
+        space.index_items();
+        for (scope, drill) in [
+            (LayerSet::Single(CopperLayer::Top), None),
+            (LayerSet::Single(CopperLayer::Inner(0)), None),
+            (LayerSet::Single(CopperLayer::Bottom), None),
+            (
+                LayerSet::Span {
+                    from: CopperLayer::Inner(1),
+                    to: CopperLayer::Bottom,
+                },
+                Some(300),
+            ),
+            (LayerSet::All, Some(300)),
+        ] {
+            for at in [
+                [4000, 4000],
+                [8000, 10000],
+                [8000, 15000],
+                [8100, 14800],
+                [12000, 14000],
+            ] {
+                let copper = Copper {
+                    land: None,
+                    a: at,
+                    b: at,
+                    radius: 100.0,
+                    layers: scope,
+                };
+                let overlaps = |i| space.item_rejection(&copper, drill, i).is_some();
+                let expected: BTreeSet<_> =
+                    (0..space.items.len()).filter(|i| overlaps(*i)).collect();
+                let actual: BTreeSet<_> = space
+                    .indexed_indices(&copper, drill)
+                    .filter(|i| overlaps(*i))
+                    .collect();
+                assert_eq!(actual, expected, "{scope:?} at {at:?}");
+                if matches!(scope, LayerSet::Single(CopperLayer::Top)) && at == [8000, 15000] {
+                    assert!(actual.iter().any(|&i| space.items[i].0.id == "track/curve"));
+                }
+                if matches!(scope, LayerSet::Single(CopperLayer::Inner(0))) && at == [4000, 4000] {
+                    assert!(actual.iter().any(|&i| space.items[i].0.id == "J1.POS"));
+                }
+            }
         }
     }
 
