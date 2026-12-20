@@ -2741,3 +2741,48 @@ fn hierarchy_navigation_resolves_a_leaf_using_its_full_instance_path() {
     );
     assert!(query("root/U/sample").is_err());
 }
+
+#[test]
+fn template_instance_boxes_contain_long_labels_and_separate_port_rows() {
+    let run = Run::new("instance-boxes", false);
+    let project = run.root.join("boxes.etch");
+    let engine = Engine::new(&project, None);
+    let long = "Very_long_connector_port_that_requires_more_than_default_width";
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"define_sheet_template","id":"sample","name":"Sample","ports":[
+                {"name":long,"net":"SIGNAL","direction":"input"},{"name":"OUTPUT","net":"OUT","direction":"output"}
+            ]},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"leaf","template":"sample"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"wrapper"}
+        ]),
+    );
+    let output = engine
+        .call("export", json!({"format":"schematic","sheet":"root/U"}))
+        .unwrap();
+    let text = fs::read_to_string(output["svg"].as_str().unwrap()).unwrap();
+    let tree = roxmltree::Document::parse(&text).unwrap();
+    let group = tree
+        .descendants()
+        .find(|node| node.attribute("data-instance") == Some("root/U/leaf"))
+        .unwrap();
+    let width = group
+        .children()
+        .find(|node| node.has_tag_name("rect"))
+        .unwrap()
+        .attribute("width")
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    assert!(width > long.len() * 8);
+    let rows = group
+        .descendants()
+        .filter(|node| node.attribute("class") == Some("sheet-port"))
+        .map(|node| node.attribute("y").unwrap().parse::<i32>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].abs_diff(rows[1]) >= 24);
+}

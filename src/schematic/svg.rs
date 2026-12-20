@@ -746,6 +746,48 @@ pub(super) fn diagnostics(sheet: &Sheet<'_>) -> Value {
     json!({"overlap_count":count,"issues":issues})
 }
 
+fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: &mut String) {
+    let base = bounds.unwrap_or_else(|| Bounds::at([0, 0]));
+    let [x, _] = base.min;
+    let mut y = base.max[1] + 28;
+    for child in &sheet.boundaries {
+        let label = child.path.rsplit('/').next().unwrap_or(&child.path);
+        let title = format!("{label} · {}", child.title);
+        let width = child
+            .ports
+            .iter()
+            .map(|(name, _)| text_width(name, 12) + 44)
+            .chain([text_width(&title, 16) + 36, 170])
+            .max()
+            .unwrap();
+        let height = 44 + 24 * child.ports.len() as i32;
+        let mut drawing = Drawing::new([x, y], false);
+        let path = escape(&child.path);
+        writeln!(drawing.xml,r##"<g class="sheet-instance" data-instance="{path}"><rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#eef6f5" stroke="{NET}"/>"##).unwrap();
+        drawing.text([x + 14, y + 24], &title, 16, 1, INK, "reference");
+        for (row, (name, port)) in child.ports.iter().enumerate() {
+            let py = y + 45 + 24 * row as i32;
+            writeln!(
+                drawing.xml,
+                r#"<g class="boundary-pin" data-port="{}" data-direction="{}">"#,
+                escape(name),
+                direction_name(port.direction)
+            )
+            .unwrap();
+            drawing.line([x, py], [x + 8, py], NET);
+            drawing.text([x + 14, py + 4], name, 12, 1, NET, "sheet-port");
+            drawing.xml.push_str("</g>\n");
+        }
+        drawing.xml.push_str("</g>\n");
+        drawing.bounds.include([x + width, y + height]);
+        let area = bounds.get_or_insert(drawing.bounds);
+        area.include(drawing.bounds.min);
+        area.include(drawing.bounds.max);
+        artwork.push_str(&drawing.xml);
+        y += height + 20;
+    }
+}
+
 pub(super) fn render(sheet: &Sheet<'_>) -> String {
     let wires = wires(sheet);
     let mut bounds = None::<Bounds>;
@@ -777,6 +819,7 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
             artwork.push_str(&drawing.xml);
         }
     }
+    instance_boundaries(sheet, &mut bounds, &mut artwork);
     let Bounds {
         min: [x, y],
         max: [right, bottom],

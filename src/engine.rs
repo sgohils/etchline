@@ -1003,7 +1003,14 @@ impl Engine {
                     if matches!(format, Some(ExportFormat::Schematic)) {
                         let name = sheet.as_deref().map_or_else(
                             || format!("schematic-r{revision}.svg"),
-                            |sheet| format!("schematic-{sheet}-r{revision}.svg"),
+                            |sheet| {
+                                if sheet.starts_with("root/") {
+                                    let digest = Sha256::digest(sheet.as_bytes());
+                                    format!("schematic-instance-r{revision}-{digest:x}.svg")
+                                } else {
+                                    format!("schematic-{sheet}-r{revision}.svg")
+                                }
+                            },
                         );
                         let path = self.output_path(&name)?;
                         crate::schematic::save(project.board(revision)?, &path, sheet.as_deref())?;

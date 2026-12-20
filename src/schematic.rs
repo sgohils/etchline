@@ -165,6 +165,7 @@ struct Sheet<'a> {
     no_connects: BTreeSet<String>,
     data: &'a Schematic,
     nets: BTreeMap<String, Vec<&'a str>>,
+    boundaries: Vec<navigation::Boundary>,
 }
 
 impl<'a> Sheet<'a> {
@@ -218,6 +219,7 @@ impl<'a> Sheet<'a> {
             labels,
             no_connects,
             data: &board.schematic,
+            boundaries: Vec::new(),
             nets,
         };
         svg::arrange(&mut sheet);
@@ -857,10 +859,17 @@ pub(crate) fn no_connect(board: &mut Board, pin: String, marked: bool) -> Result
 }
 
 pub(crate) fn save(board: &Board, path: &Path, selected: Option<&str>) -> Result<()> {
-    svg::save(
-        &Sheet::selected(board, Some(selected.unwrap_or("root")))?,
-        path,
-    )
+    let address = selected.unwrap_or("root");
+    if address.starts_with("root/") {
+        let scene = navigation::instance_board(board, address)?;
+        let mut sheet = Sheet::new(&scene);
+        sheet.id = address.to_owned();
+        sheet.boundaries = navigation::child_boundaries(board, address)?;
+        return svg::save(&sheet, path);
+    }
+    let mut sheet = Sheet::selected(board, Some(address))?;
+    sheet.boundaries = navigation::child_boundaries(board, address)?;
+    svg::save(&sheet, path)
 }
 
 pub(crate) fn save_report(
@@ -875,6 +884,12 @@ pub(crate) fn save_report(
     } else {
         selected
     };
+    if let Some(address) = selected.filter(|path| path.starts_with("root/")) {
+        let scene = navigation::instance_board(board, address)?;
+        let mut sheet = Sheet::new(&scene);
+        sheet.id = address.to_owned();
+        return erc::report(&scene, &sheet, revision, view, path);
+    }
     erc::report(
         board,
         &Sheet::selected(board, selected)?,

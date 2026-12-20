@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct SheetTemplate {
     pub(super) name: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    ports: BTreeMap<String, Port>,
+    pub(super) ports: BTreeMap<String, Port>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     children: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

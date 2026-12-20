@@ -1,5 +1,5 @@
 use super::Schematic;
-use crate::model::Result;
+use crate::model::{Board, PartRef, Result};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -56,4 +56,91 @@ pub(super) fn instance_targets(
         }
     }
     Ok(targets)
+}
+
+#[derive(Debug)]
+pub(super) struct Boundary {
+    pub(super) path: String,
+    pub(super) title: String,
+    pub(super) ports: Vec<(String, super::Port)>,
+}
+
+pub(super) fn child_boundaries(board: &Board, path: &str) -> Result<Vec<Boundary>> {
+    if !board.schematic.has_template_instances() {
+        return Ok(Vec::new());
+    }
+    let index = instance_targets(&board.schematic)?;
+    let Some(target) = index.get(path) else {
+        return Ok(Vec::new());
+    };
+    Ok(target
+        .children
+        .iter()
+        .map(|child| {
+            let selected = &index[child];
+            let template =
+                &board.schematic.templates[selected.template.as_deref().expect("child template")];
+            Boundary {
+                path: child.clone(),
+                title: selected.title.clone(),
+                ports: template
+                    .ports
+                    .iter()
+                    .map(|(name, port)| (name.clone(), port.clone()))
+                    .collect(),
+            }
+        })
+        .collect())
+}
+
+pub(super) fn instance_board(board: &Board, path: &str) -> Result<Board> {
+    let index = instance_targets(&board.schematic)?;
+    let selected = index
+        .get(path)
+        .ok_or_else(|| format!("unknown sheet instance {path}"))?;
+    let template = selected
+        .template
+        .as_deref()
+        .ok_or("expected a template instance")?;
+    let mut scene = board.clone();
+    scene.schematic = Schematic::default();
+    scene
+        .components
+        .retain(|reference, _| selected.references.contains(reference));
+    scene
+        .unplaced
+        .retain(|reference, _| selected.references.contains(reference));
+    for symbol in board
+        .schematic
+        .expanded_template_symbols()?
+        .into_iter()
+        .filter(|symbol| symbol.path == path)
+    {
+        let reference = board
+            .schematic
+            .template_reference(path, &symbol.local_ref)
+            .ok_or_else(|| format!("missing reference for {path}/{}", symbol.local_ref))?;
+        if !scene.components.contains_key(reference) {
+            scene
+                .unplaced
+                .entry(reference.to_owned())
+                .or_insert(PartRef {
+                    part: symbol.part,
+                    library_revision: symbol.library_revision,
+                });
+        }
+    }
+    scene.nets.clear();
+    for pin in board.schematic.expanded_template_pins(board)? {
+        scene
+            .nets
+            .entry(pin.net)
+            .or_default()
+            .insert(format!("{}.{}", pin.reference, pin.pad));
+    }
+    scene.schematic.ports.insert(
+        path.to_owned(),
+        board.schematic.templates[template].ports.clone(),
+    );
+    Ok(scene)
 }
