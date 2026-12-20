@@ -284,6 +284,10 @@ fn full_tools() -> Value {
                 "name":name,"net":name,"direction":{"enum":["input","output","bidirectional"]}
             }), &["name","net","direction"])}
         }), &["id","name"]),
+        edit("set_sheet_template_children",json!({
+            "id":name,
+            "children":{"type":"array","items":object(json!({"name":name,"template":name}), &["name","template"])}
+        }), &["id","children"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

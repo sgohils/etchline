@@ -1428,6 +1428,9 @@ impl Engine {
                 error.edit_index = Some(index);
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
+                } else if let Some(cycle) = cause.downcast_ref::<crate::schematic::TemplateCycle>()
+                {
+                    error.details = Some(json!({"template_cycle":cycle.0}));
                 } else if dry_run
                     && let Some(blocked) =
                         cause.downcast_ref::<crate::route_edit::RoutingEditBlocked>()

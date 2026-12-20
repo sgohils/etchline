@@ -1340,6 +1340,7 @@ pub enum Edit {
     GenerateSchematic,
     RelayoutSchematic,
     DefineSheetTemplate(crate::schematic::DefineSheetTemplate),
+    SetSheetTemplateChildren(crate::schematic::SetSheetTemplateChildren),
     AddSchematicSheet {
         id: String,
         name: String,
@@ -1814,6 +1815,7 @@ pub(crate) fn edit_with_report(
         Edit::ViaStitch(edit) => edit.apply(board)?,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineSheetTemplate(template) => template.put(board)?,
+        Edit::SetSheetTemplateChildren(children) => children.put(board)?,
         Edit::AddSchematicSheet { id, name } => crate::schematic::add_sheet(board, id, name)?,
         Edit::RenameSchematicSheet { id, name } => {
             crate::schematic::rename_sheet(board, &id, name)?

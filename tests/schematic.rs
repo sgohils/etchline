@@ -1752,3 +1752,87 @@ fn sheet_template_definitions_round_trip_and_duplicate_ids_are_atomic() {
     })
     .unwrap();
 }
+
+#[test]
+fn sheet_template_children_reject_cycles_with_full_deterministic_path_atomically() {
+    let run = Run::new("sheet-template-cycle", false);
+    let project = run.root.join("templates.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"root-cell","name":"Root"},
+            {"op":"define_sheet_template","id":"branch-cell","name":"Branch"},
+            {"op":"define_sheet_template","id":"leaf-cell","name":"Leaf"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"set_sheet_template_children","id":"root-cell","children":[
+                {"name":"branch","template":"branch-cell"}]},
+            {"op":"set_sheet_template_children","id":"branch-cell","children":[
+                {"name":"leaf","template":"leaf-cell"}]}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"set_sheet_template_children","id":"leaf-cell","children":[
+                    {"name":"back","template":"root-cell"}]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        error.to_string().contains(
+            "schematic template cycle: branch-cell -> leaf-cell -> root-cell -> branch-cell"
+        ),
+        "{error}"
+    );
+    let structured: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(
+        structured["details"]["template_cycle"],
+        json!(["branch-cell", "leaf-cell", "root-cell", "branch-cell"])
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        2
+    );
+}
+
+#[test]
+fn template_dependency_validation_rejects_unknown_and_duplicate_children_atomically() {
+    let run = Run::new("sheet-template-invalid-child", false);
+    let project = run.root.join("templates.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"parent","name":"Parent"},
+            {"op":"define_sheet_template","id":"child","name":"Child"}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    for children in [
+        json!([{"name":"missing","template":"not-defined"}]),
+        json!([{"name":"dup","template":"child"},{"name":"dup","template":"child"}]),
+    ] {
+        assert!(
+            engine
+                .call(
+                    "apply",
+                    json!({"revision":1,"edits":[
+                        {"op":"set_sheet_template_children","id":"parent","children":children}
+                    ]})
+                )
+                .is_err()
+        );
+        assert_eq!(fs::read(&project).unwrap(), before);
+    }
+}
