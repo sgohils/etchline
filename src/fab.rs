@@ -376,3 +376,113 @@ mod tests {
         assert_eq!(frame.point([-3001, 7001]).map(mm), ["-0.001", "-0.001"]);
     }
 }
+
+#[cfg(test)]
+#[test]
+fn four_layer_coupon_plots_native_replaced_and_suppressed_lands() {
+    use crate::pad_geometry::{LayerLand, LayerLandOverride, PadLayerOverride};
+    use gerber_parser::gerber_types::{Aperture, Command, DCode, FunctionCode, Operation};
+
+    let mut board = Board {
+        inner_copper_layers: vec!["wide".into(), "bare".into()],
+        ..Default::default()
+    };
+    for edit in [
+        json!({"op":"outline","min":[0,0],"max":[25,20]}),
+        json!({"op":"place","id":"J1","part":"POWER-2","library_revision":1,
+               "at":[10,10],"rotation":0,"side":"top"}),
+    ] {
+        crate::model::edit(
+            &mut board,
+            serde_json::from_value(edit).unwrap(),
+            crate::parts::get,
+        )
+        .unwrap();
+    }
+    let pad = &board.components["J1"].pads["POS"];
+    let geometry = LayerLand {
+        diameter: 2600,
+        ..LayerLand::from(pad)
+    };
+    let overrides = PadLayerOverride::validate_all(
+        &[
+            PadLayerOverride {
+                layer: "wide".into(),
+                land: LayerLandOverride::Replace { geometry },
+            },
+            PadLayerOverride {
+                layer: "bare".into(),
+                land: LayerLandOverride::Suppress,
+            },
+        ],
+        &board,
+    )
+    .unwrap();
+    board
+        .components
+        .get_mut("J1")
+        .unwrap()
+        .pads
+        .get_mut("POS")
+        .unwrap()
+        .layer_overrides = overrides;
+
+    let bundle = Bundle::build(Snapshot {
+        revision: 0,
+        board: &board,
+    })
+    .unwrap();
+    let flashes = |name: &str| {
+        let plot =
+            gerber_parser::parse(std::io::BufReader::new(bundle.files[name].as_bytes())).unwrap();
+        assert!(plot.errors().is_empty(), "{name}: {:?}", plot.errors());
+        let mut width = None;
+        let mut found = BTreeMap::new();
+        for cmd in plot.commands() {
+            match cmd {
+                Command::FunctionCode(FunctionCode::DCode(DCode::SelectAperture(code))) => {
+                    let Aperture::Circle(circle) = &plot.apertures[code] else {
+                        panic!("expected circle")
+                    };
+                    width = Some((circle.diameter * 1000.0).round() as i32);
+                }
+                Command::FunctionCode(FunctionCode::DCode(DCode::Operation(Operation::Flash(
+                    Some(at),
+                )))) => {
+                    let mm_x: f64 = at.x.unwrap().into();
+                    let mm_y: f64 = at.y.unwrap().into();
+                    found.insert(
+                        [
+                            (mm_x * 1000.0).round() as i32,
+                            (mm_y * 1000.0).round() as i32,
+                        ],
+                        width.unwrap(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        found
+    };
+    let front = flashes("copper-top.gbr");
+    assert_eq!(
+        front,
+        BTreeMap::from([([10_000, 10_000], 1600), ([10_000, 7460], 1600)])
+    );
+    assert_eq!(flashes("copper-bottom.gbr"), front);
+    assert_eq!(
+        flashes("copper-L2.gbr"),
+        BTreeMap::from([([10_000, 10_000], 2600), ([10_000, 7460], 1600)])
+    );
+    assert_eq!(
+        flashes("copper-L3.gbr"),
+        BTreeMap::from([([10_000, 7460], 1600)])
+    );
+    let drill = &bundle.files["plated.drl"];
+    assert!(drill.contains("TF.FileFunction,Plated,1,4,PTH"));
+    assert!(drill.contains("C0.900"));
+    assert_eq!(
+        drill.lines().filter(|line| line.starts_with('X')).count(),
+        2
+    );
+}
