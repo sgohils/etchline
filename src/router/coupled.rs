@@ -852,6 +852,26 @@ pub fn compatible_pair_vias(board: &Board, pair: &DifferentialPair) -> Vec<Compa
     common
 }
 
+pub fn pair_via_pitch_um(board: &Board, pair: &DifferentialPair) -> Result<f64> {
+    use crate::model::{ANNULUS, CLEARANCE, MIN_DRILL};
+    for net in &pair.nets {
+        board.require_net(net)?;
+    }
+    let dimensions = pair.nets.each_ref().map(|net| board.routing_via(net));
+    for (net, [land, drill]) in pair.nets.iter().zip(dimensions) {
+        if drill < MIN_DRILL || land - drill < 2 * ANNULUS {
+            return Err(format!("invalid coupled via drill or annulus on {net}").into());
+        }
+    }
+    let [[land_p, drill_p], [land_n, drill_n]] = dimensions;
+    let edge_gap = board
+        .copper_clearance(Some(&pair.nets[0]), Some(&pair.nets[1]))
+        .max(f64::from(pair.spacing_um));
+    let copper_pitch = (f64::from(land_p) + f64::from(land_n)) / 2.0 + edge_gap;
+    let drill_pitch = (f64::from(drill_p) + f64::from(drill_n)) / 2.0 + CLEARANCE;
+    Ok(copper_pitch.max(drill_pitch))
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1259,6 +1279,38 @@ mod tests {
         assert_eq!(
             compatible_pair_vias(&board, &board.differential_pairs["BUS"]).len(),
             6
+        );
+    }
+
+    #[test]
+    fn pair_via_pitch_preserves_clearance_between_lands_and_validates_annuli() {
+        let mut board = board();
+        assert_eq!(
+            pair_via_pitch_um(&board, &board.differential_pairs["BUS"]).unwrap(),
+            850.0
+        );
+        for change in [
+            json!({"op":"net_class","name":"wide","revision":1,"trace_width":0.25,"clearance":0.4,
+                   "via_land":0.901,"via_drill":0.5}),
+            json!({"op":"assign_net_class","net":"DM","class":"wide"}),
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            pair_via_pitch_um(&board, &board.differential_pairs["BUS"]).unwrap(),
+            1150.5
+        );
+        board.net_classes.get_mut("wide").unwrap().via_land = 600;
+        assert!(
+            pair_via_pitch_um(&board, &board.differential_pairs["BUS"])
+                .unwrap_err()
+                .to_string()
+                .contains("annulus on DM")
         );
     }
 }
