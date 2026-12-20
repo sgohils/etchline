@@ -125,6 +125,8 @@ pub struct RuleOverrides {
     pub minimum_silk_profile_setback_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report_copper_balance: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) copper_density_windows: Option<coverage::WindowSettings>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -168,6 +170,7 @@ pub struct RuleOverridesInput {
     minimum_silk_stroke_mm: Option<f64>,
     minimum_silk_profile_setback_mm: Option<f64>,
     report_copper_balance: Option<bool>,
+    copper_density_windows: Option<coverage::WindowInput>,
 }
 
 impl RuleOverridesInput {
@@ -253,6 +256,10 @@ impl RuleOverridesInput {
                 .map(size)
                 .transpose()?,
             report_copper_balance: self.report_copper_balance,
+            copper_density_windows: self
+                .copper_density_windows
+                .map(coverage::WindowInput::native)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -280,6 +287,7 @@ impl RuleOverrides {
             || self.minimum_silk_stroke_um.is_some()
             || self.minimum_silk_profile_setback_um.is_some()
             || self.report_copper_balance.is_some()
+            || self.copper_density_windows.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -321,6 +329,7 @@ impl RuleOverrides {
             && self.minimum_silk_stroke_um.is_none()
             && self.minimum_silk_profile_setback_um.is_none()
             && self.report_copper_balance.is_none()
+            && self.copper_density_windows.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -345,6 +354,9 @@ impl RuleOverrides {
                 crate::model::id(component)?;
                 crate::model::id(pin)?;
             }
+        }
+        if let Some(settings) = &self.copper_density_windows {
+            settings.validate()?;
         }
         if self.maximum_drill_hits_per_tool == Some(0) {
             return Err("maximum drill hits per tool must be positive".into());
@@ -852,6 +864,7 @@ impl Preset {
             || rules.minimum_connected_pour_area_um2.is_some()
             || rules.minimum_thermal_spokes.is_some()
             || board.dfm_rules.report_copper_balance == Some(true)
+            || board.dfm_rules.copper_density_windows.is_some()
             || board.dfm_rules.check_foreign_mask_copper == Some(true)
             || board
                 .physical_stackup
@@ -968,8 +981,29 @@ impl Preset {
         if let Some(maximum) = board.dfm_rules.maximum_tented_via_drill_um {
             report["via_tenting_eligibility"] = surface::tenting_eligibility(board, maximum);
         }
-        if board.dfm_rules.report_copper_balance == Some(true) {
-            report["copper_balance"] = coverage::balance(board, items, fills);
+        let balance = board.dfm_rules.report_copper_balance == Some(true);
+        let windows = &board.dfm_rules.copper_density_windows;
+        if balance || windows.is_some() {
+            match coverage::coverage(board, items, fills) {
+                Some(coverage) => {
+                    if balance {
+                        report["copper_balance"] = coverage.balance();
+                    }
+                    if let (Some(settings), Some(outline)) = (windows, board.outline) {
+                        report["copper_density"] = coverage.density(outline, settings);
+                    }
+                }
+                None => {
+                    let diagnostic =
+                        json!({"diagnostic":"copper coverage requires a board outline"});
+                    if balance {
+                        report["copper_balance"] = diagnostic.clone();
+                    }
+                    if windows.is_some() {
+                        report["copper_density"] = diagnostic;
+                    }
+                }
+            }
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

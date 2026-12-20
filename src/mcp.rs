@@ -206,6 +206,10 @@ fn full_tools() -> Value {
         "minimum_silk_stroke_mm":dimension,
         "minimum_silk_profile_setback_mm":dimension,
         "report_copper_balance":boolean,
+        "copper_density_windows":object(json!({
+            "size_mm":{"type":"array","minItems":2,"maxItems":2,"items":dimension},
+            "step_mm":{"type":"array","minItems":2,"maxItems":2,"items":dimension}
+        }), &["size_mm","step_mm"]),
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties

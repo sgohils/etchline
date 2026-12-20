@@ -1039,3 +1039,31 @@ fn copper_balance_clips_routed_voids_and_unions_overlapping_copper() {
         0.0
     );
 }
+
+#[test]
+fn copper_density_normalizes_partial_edge_windows_by_clipped_board_area() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"outline","min":[0,0],"max":[10,7]}),
+        json!({"op":"footprint","id":"square","revision":1,"description":"Test geometry","source":"test",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[2,2]}}}}),
+        json!({"op":"place","id":"R","part":"square","library_revision":1,"at":[9,6],"rotation":0,"side":"top"}),
+        json!({"op":"dfm_rules","rules":{"copper_density_windows":{"size_mm":[4,4],"step_mm":[4,4]}}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    let density = &report["copper_density"];
+    assert_eq!(density["grid"], json!([3, 2]));
+    let edge = &density["cells"][5];
+    assert_eq!(edge["min_um"], json!([8000, 4000]));
+    assert_eq!(edge["board_area_um2"], 6_000_000.0);
+    assert_eq!(edge["layers"][0]["copper_area_um2"], 4_000_000.0);
+    assert_eq!(edge["layers"][0]["density_ppm"], 666667);
+}

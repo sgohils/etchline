@@ -7,7 +7,7 @@ use crate::pour::{
 use i_overlay::core::overlay_rule::OverlayRule::{Difference, Intersect, Subject};
 use serde_json::{Value, json};
 
-struct Coverage<'a> {
+pub(super) struct Coverage<'a> {
     board: Vec<Shape>,
     layers: Vec<(&'a str, Vec<Shape>)>,
 }
@@ -19,7 +19,7 @@ fn normalized(mut path: Path, positive: bool) -> Path {
     path
 }
 
-fn coverage<'a>(
+pub(super) fn coverage<'a>(
     board: &'a Board,
     items: &[Item<'_>],
     fills: Option<&FillSnapshot>,
@@ -90,15 +90,123 @@ fn density_ppm(copper: f64, board: f64) -> Option<i64> {
     (board > 0.0).then(|| (1_000_000.0 * copper / board).round() as i64)
 }
 
-pub(super) fn balance(board: &Board, items: &[Item<'_>], fills: Option<&FillSnapshot>) -> Value {
-    let Some(coverage) = coverage(board, items, fills) else {
-        return json!({"diagnostic":"copper balance requires a board outline"});
-    };
-    let board_area = area(&coverage.board);
-    let layers:Vec<_>=coverage.layers.iter().map(|(layer,shapes)|{
+impl Coverage<'_> {
+    pub(super) fn balance(&self) -> Value {
+        let board_area = area(&self.board);
+        let layers:Vec<_>=self.layers.iter().map(|(layer,shapes)|{
         let copper=area(shapes);
         json!({"layer":layer,"copper_area_um2":copper,"density_ppm":density_ppm(copper,board_area)})
     }).collect();
-    json!({"board_area_um2":board_area,"layers":layers,
+        json!({"board_area_um2":board_area,"layers":layers,
         "basis":"union of copper artwork clipped to the routed board, with drills removed from copper"})
+    }
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WindowInput {
+    size_mm: [f64; 2],
+    step_mm: [f64; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WindowSettings {
+    size_um: [i32; 2],
+    step_um: [i32; 2],
+}
+
+impl WindowInput {
+    pub(super) fn native(self) -> crate::model::Result<WindowSettings> {
+        let [width, height] = self.size_mm;
+        let [step_x, step_y] = self.step_mm;
+        Ok(WindowSettings {
+            size_um: [crate::model::size(width)?, crate::model::size(height)?],
+            step_um: [crate::model::size(step_x)?, crate::model::size(step_y)?],
+        })
+    }
+}
+
+impl WindowSettings {
+    pub(super) fn validate(&self) -> crate::model::Result<()> {
+        if self
+            .size_um
+            .iter()
+            .chain(&self.step_um)
+            .any(|v| !(1..=crate::model::LIMIT).contains(v))
+        {
+            return Err("copper density window dimensions and steps must be positive".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(serde::Serialize)]
+struct Cell<'a> {
+    index: [usize; 2],
+    min_um: [i32; 2],
+    max_um: [i32; 2],
+    board_area_um2: f64,
+    layers: Vec<Density<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct Density<'a> {
+    layer: &'a str,
+    copper_area_um2: f64,
+    density_ppm: Option<i64>,
+}
+
+impl Coverage<'_> {
+    pub(super) fn density(&self, bounds: crate::model::Rect, settings: &WindowSettings) -> Value {
+        let extent: [i32; 2] = std::array::from_fn(|i| bounds.max[i] - bounds.min[i]);
+        let count: [usize; 2] = std::array::from_fn(|i| {
+            ((i64::from(extent[i]) + i64::from(settings.step_um[i]) - 1)
+                / i64::from(settings.step_um[i])) as usize
+        });
+        const SAMPLE_LIMIT: usize = 4096;
+        if count[0]
+            .saturating_mul(count[1])
+            .saturating_mul(self.layers.len())
+            > SAMPLE_LIMIT
+        {
+            return json!({"settings":settings,"diagnostic":"copper density grid exceeds 4096 layer samples"});
+        }
+        let mut cells = Vec::new();
+        for row in 0..count[1] {
+            for column in 0..count[0] {
+                let indices = [column, row];
+                let min = std::array::from_fn(|i| {
+                    bounds.min[i] + indices[i] as i32 * settings.step_um[i]
+                });
+                let max = std::array::from_fn(|i| {
+                    min[i]
+                        .saturating_add(settings.size_um[i])
+                        .min(bounds.max[i])
+                });
+                let window = corners(crate::model::Rect { min, max }).to_vec();
+                let board_area = area(&boolean(self.board.iter().flatten(), [&window], Intersect));
+                let layers: Vec<_> = self
+                    .layers
+                    .iter()
+                    .map(|(layer, shapes)| {
+                        let copper = area(&boolean(shapes.iter().flatten(), [&window], Intersect));
+                        Density {
+                            layer,
+                            copper_area_um2: copper,
+                            density_ppm: density_ppm(copper, board_area),
+                        }
+                    })
+                    .collect();
+                cells.push(Cell {
+                    index: indices,
+                    min_um: min,
+                    max_um: max,
+                    board_area_um2: board_area,
+                    layers,
+                });
+            }
+        }
+        json!({"settings":settings,"grid":[count[0],count[1]],"cells":cells})
+    }
 }
