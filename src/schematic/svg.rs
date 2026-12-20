@@ -805,7 +805,7 @@ fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: 
         let mut drawing = Drawing::new([x, y], false);
         let path = escape(&child.path);
         let href = instance_href(sheet, &child.path);
-        writeln!(drawing.xml,r##"<g class="sheet-instance" data-instance="{path}"><rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#eef6f5" stroke="{NET}"/>"##).unwrap();
+        writeln!(drawing.xml,r##"<g class="sheet-instance" data-instance="{path}"><rect data-print-box="{x} {y} {width} {height}" x="{x}" y="{y}" width="{width}" height="{height}" fill="#eef6f5" stroke="{NET}"/>"##).unwrap();
         writeln!(
             drawing.xml,
             r#"<a class="instance-link" href="{href}" aria-label="Open {}">"#,

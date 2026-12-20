@@ -173,6 +173,8 @@ enum ExportFormat {
     Schematic,
     #[serde(rename = "schematic_hierarchy")]
     SchematicHierarchy,
+    #[serde(rename = "schematic_print")]
+    SchematicPrint,
     Glb,
     Stl,
     Obj,
@@ -920,7 +922,12 @@ impl Engine {
                 if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
                     return Err("render settings require GLB output".into());
                 }
-                if sheet.is_some() && !matches!(format, Some(ExportFormat::Schematic)) {
+                if sheet.is_some()
+                    && !matches!(
+                        format,
+                        Some(ExportFormat::Schematic | ExportFormat::SchematicPrint)
+                    )
+                {
                     return Err("sheet selection requires schematic output".into());
                 }
                 let board_preview = matches!(
@@ -1015,6 +1022,21 @@ impl Engine {
                         ))?;
                         crate::visual::svg::save_apertures(board, &path, side, layer, openings)?;
                         return Ok(json!({"revision":revision,"svg":path}));
+                    }
+                    if matches!(format, Some(ExportFormat::SchematicPrint)) {
+                        let suffix = sheet.as_ref().map_or(String::new(), |address| {
+                            format!("-{:x}", Sha256::digest(address.as_bytes()))
+                        });
+                        let path =
+                            self.output_path(&format!("schematic-print-r{revision}{suffix}.zip"))?;
+                        let pages = crate::schematic::save_print_tiles(
+                            project.board(revision)?,
+                            &path,
+                            sheet.as_deref(),
+                        )?;
+                        return Ok(
+                            json!({"revision":revision,"zip":path,"index":"print.html","pages":pages}),
+                        );
                     }
                     if matches!(format, Some(ExportFormat::SchematicHierarchy)) {
                         let path =

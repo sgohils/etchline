@@ -3041,3 +3041,52 @@ fn hierarchy_filenames_are_case_safe_and_stable_when_a_sibling_is_added() {
             .all(|(path, name)| after.get(path) == Some(name))
     );
 }
+
+#[test]
+fn printable_tiles_keep_each_boundary_box_in_its_page_margins() {
+    use std::io::Read;
+    let run = Run::new("sheet-print-tiles", false);
+    let project = run.root.join("print.etch");
+    let engine = Engine::new(&project, None);
+    let ports=(0..35).map(|index|json!({
+        "name":format!("LONG_BOUNDARY_LABEL_{index}"),"net":format!("P{index}"),"direction":"input"
+    })).collect::<Vec<_>>();
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"cell","name":"Cell","ports":ports},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"cell"}
+        ]),
+    );
+    let result = engine
+        .call("export", json!({"format":"schematic_print","sheet":"root"}))
+        .unwrap();
+    assert!(result["pages"].as_u64().unwrap() >= 2);
+    let mut zip =
+        zip::ZipArchive::new(fs::File::open(result["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let mut body = String::new();
+    let page = format!("page-{:03}.svg", result["pages"].as_u64().unwrap());
+    zip.by_name(&page)
+        .unwrap()
+        .read_to_string(&mut body)
+        .unwrap();
+    let tree = roxmltree::Document::parse(&body).unwrap();
+    let bounds = tree
+        .root_element()
+        .attribute("viewBox")
+        .unwrap()
+        .split_whitespace()
+        .map(|value| value.parse::<i32>().unwrap())
+        .collect::<Vec<_>>();
+    let boundary = tree
+        .descendants()
+        .find_map(|node| node.attribute("data-print-box"))
+        .unwrap()
+        .split_whitespace()
+        .map(|value| value.parse::<i32>().unwrap())
+        .collect::<Vec<_>>();
+    assert!(bounds[0] < boundary[0] && bounds[1] < boundary[1]);
+    assert!(bounds[0] + bounds[2] > boundary[0] + boundary[2]);
+    assert!(bounds[1] + bounds[3] > boundary[1] + boundary[3]);
+}

@@ -983,6 +983,101 @@ pub(crate) fn save_hierarchy(board: &Board, path: &Path) -> Result<usize> {
     Ok(files.len())
 }
 
+pub(crate) fn save_print_tiles(
+    board: &Board,
+    path: &Path,
+    selected: Option<&str>,
+) -> Result<usize> {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+
+    const TILE_WIDTH: i32 = 1000;
+    const TILE_HEIGHT: i32 = 690;
+    const OVERLAP: i32 = 24;
+    const MAX_PAGES: usize = 256;
+
+    let document = render_selected(board, selected, None, None, None)?;
+    let ([x, y, width, height], body) = svg_parts(&document)?;
+    let boxes = body
+        .split("data-print-box=\"")
+        .skip(1)
+        .map(|part| {
+            let text = part.split_once('"').ok_or("invalid print boundary")?.0;
+            let values = text
+                .split_whitespace()
+                .map(str::parse)
+                .collect::<std::result::Result<Vec<i32>, _>>()?;
+            let region: [i32; 4] = values
+                .try_into()
+                .map_err(|_| "invalid print boundary bounds")?;
+            Ok(region)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let finish = boxes
+        .iter()
+        .map(|region| region[1])
+        .min()
+        .unwrap_or(y + height);
+    let mut pages = Vec::new();
+    let mut top = y;
+    while top < finish {
+        let page_height = (finish - top).min(TILE_HEIGHT);
+        let mut left = x;
+        while left < x + width {
+            let page_width = (x + width - left).min(TILE_WIDTH);
+            pages.push([left, top, page_width, page_height]);
+            if pages.len() > MAX_PAGES {
+                return Err("schematic print export exceeds 256 tiles".into());
+            }
+            if page_width < TILE_WIDTH || left + page_width == x + width {
+                break;
+            }
+            left += TILE_WIDTH - OVERLAP;
+        }
+        if page_height < TILE_HEIGHT || top + page_height == finish {
+            break;
+        }
+        top += TILE_HEIGHT - OVERLAP;
+    }
+    pages.extend(boxes);
+    if pages.len() > MAX_PAGES {
+        return Err("schematic print export exceeds 256 tiles".into());
+    }
+    crate::project::publish_atomic(path, |out| {
+        let mut archive = zip::ZipWriter::new(out);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .last_modified_time(zip::DateTime::default())
+            .unix_permissions(0o644);
+        let mut index = String::from(
+            "<!doctype html><meta charset=\"utf-8\"><title>Etchline print tiles</title>\n<style>@page{size:A4 landscape;margin:10mm}img{display:block;width:100%;break-after:page}</style>\n",
+        );
+        for (number, &[left, top, width, height]) in pages.iter().enumerate() {
+            let name = format!("page-{:03}.svg", number + 1);
+            let fixed = [left - 24, top - 24, width + 48, height + 48];
+            let [x, y, w, h] = fixed;
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="277mm" height="190mm" viewBox="{x} {y} {w} {h}">
+<defs><clipPath id="print-tile"><rect x="{left}" y="{top}" width="{width}" height="{height}"/></clipPath></defs>
+<g clip-path="url(#print-tile)">{body}</g></svg>
+"#
+            );
+            archive.start_file(&name, options)?;
+            archive.write_all(svg.as_bytes())?;
+            writeln!(
+                index,
+                r#"<img src="{name}" alt="Schematic tile {}">"#,
+                number + 1
+            )?;
+        }
+        archive.start_file("print.html", options)?;
+        archive.write_all(index.as_bytes())?;
+        archive.finish()?;
+        Ok(())
+    })?;
+    Ok(pages.len())
+}
+
 pub(crate) fn save_report(
     board: &Board,
     revision: u64,
