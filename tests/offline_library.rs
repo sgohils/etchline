@@ -1766,3 +1766,64 @@ fn reduced_catalog_copy_keeps_history_and_can_place_every_retained_revision() {
     ]})).unwrap();
     assert_eq!(board_at(&replay_path).components.len(), 2);
 }
+
+#[test]
+fn clean_directory_replays_pinned_part_and_model_from_project_pack() {
+    let workshop = Workspace::new(None);
+    let catalog = workshop.path("original.json");
+    let model = workshop.path("local-mesh.json");
+    fs::write(
+        &model,
+        include_bytes!("../fixtures/library/uart-wire-model.json"),
+    )
+    .unwrap();
+    uart_revision(&workshop, &catalog, 1, fixture(), Some(&model));
+    uart_revision(&workshop, &catalog, 2, fixture(), Some(&model));
+    let original = workshop.path("original.etch");
+    let author = engine(&original, &[&catalog]);
+    author.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":2},
+        {"op":"place","id":"J2","part":PART,"library_revision":2,"at":[5,8],"side":"bottom","rotation":90}
+    ]})).unwrap();
+    let before = author
+        .call("library", json!({"action":"dependency_manifest"}))
+        .unwrap();
+    let transfer = Workspace::new(None);
+    let pack = transfer.path("dependencies.zip");
+    author
+        .call(
+            "library",
+            json!({"action":"export_project_pack","path":pack}),
+        )
+        .unwrap();
+    let restored = transfer.path("restored.etch");
+    fs::copy(original, &restored).unwrap();
+    drop(author);
+    drop(workshop);
+
+    let target = transfer.path("restored-catalog.json");
+    let replay = engine(&restored, &[&target]);
+    replay
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":pack}),
+        )
+        .unwrap();
+    let after = replay
+        .call("library", json!({"action":"dependency_manifest"}))
+        .unwrap();
+    assert_eq!(before["manifest"], after["manifest"]);
+    let audit = replay
+        .call(
+            "library",
+            json!({"action":"audit_dependencies","catalog":0}),
+        )
+        .unwrap();
+    assert_eq!(audit["dependencies"][0]["part"], "match");
+    assert_eq!(audit["dependencies"][0]["model"], "match");
+    assert_eq!(Catalog::open(&target).unwrap().parts().len(), 1);
+    let glb = replay.call("export", json!({"format":"glb"})).unwrap();
+    let report = json_at(&read_reply_path(&glb, "report"));
+    assert_eq!(report["exact_component_models"], json!(["J2"]));
+}
