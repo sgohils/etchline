@@ -1809,3 +1809,37 @@ fn fabrication_inspection_rejects_case_folded_archive_members_without_extracting
     assert!(failure.to_string().contains("case-folded"));
     assert!(!dir.path("copper-top.gbr").exists());
 }
+
+#[test]
+fn fabrication_inspection_limits_repeated_expansion_before_reading_members() {
+    use std::io::{Seek, SeekFrom, Write};
+    let dir = Workspace::new();
+    let path = dir.path("oversize.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    writer
+        .start_file("manifest.json", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(b"{}").unwrap();
+    writer.finish().unwrap();
+    let data = fs::read(&path).unwrap();
+    let directory = data
+        .windows(4)
+        .position(|marker| marker == b"PK\x01\x02")
+        .unwrap();
+    let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    file.seek(SeekFrom::Start((directory + 24) as u64)).unwrap();
+    file.write_all(&(33_u32 * 1024 * 1024).to_le_bytes())
+        .unwrap();
+    drop(file);
+    let engine = Engine::new(dir.path("unused.etch"), None);
+    let failure = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":path}),
+        )
+        .unwrap_err();
+    assert!(
+        failure.to_string().contains("expanded fabrication archive")
+            || failure.to_string().contains("invalid Zip")
+    );
+}

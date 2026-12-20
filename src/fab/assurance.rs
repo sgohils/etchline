@@ -6,6 +6,9 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 const MANIFEST: &str = "manifest.json";
+const MAX_EXPANDED_BYTES: usize = 128 * 1024 * 1024;
+const MAX_ENTRY_BYTES: usize = 32 * 1024 * 1024;
+const MAX_ENTRIES: usize = 4096;
 
 struct BundleContents {
     entries: BTreeMap<String, Vec<u8>>,
@@ -23,6 +26,10 @@ impl BundleContents {
         }
         let mut zip = zip::ZipArchive::new(Cursor::new(&archive))?;
         validate_directory(&archive, zip.len())?;
+        if zip.len() > MAX_ENTRIES {
+            return Err("fabrication archive has too many members".into());
+        }
+        let mut expanded = 0usize;
         let mut entries = BTreeMap::new();
         let mut names = BTreeSet::new();
         for index in 0..zip.len() {
@@ -34,11 +41,20 @@ impl BundleContents {
             if file.is_dir() {
                 continue;
             }
-            let mut bytes = Vec::new();
-            file.take(32 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-            if bytes.len() > 32 * 1024 * 1024 {
-                return Err(format!("fabrication member {name} exceeds 32 MiB").into());
+            let expected = usize::try_from(file.size())?;
+            let remaining = MAX_EXPANDED_BYTES - expanded;
+            if expected > MAX_ENTRY_BYTES || expected > remaining {
+                return Err(format!(
+                    "expanded fabrication archive would exceed its limit at {name}"
+                )
+                .into());
             }
+            let mut bytes = Vec::new();
+            file.take((expected + 1) as u64).read_to_end(&mut bytes)?;
+            if bytes.len() != expected {
+                return Err(format!("fabrication member {name} exceeds its declared size").into());
+            }
+            expanded += bytes.len();
             entries.insert(name, bytes);
         }
         let manifest = serde_json::from_slice(
