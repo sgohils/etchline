@@ -1992,3 +1992,58 @@ fn repeated_nested_templates_expand_symbols_with_distinct_local_identities() {
     assert!(duplicate.to_string().contains("duplicate template symbol"));
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn inserting_a_sibling_does_not_renumber_existing_template_references() {
+    let run = Run::new("stable-sheet-refs", false);
+    let project = run.root.join("references.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"define_sheet_template","id":"cell","name":"Cell"},
+            {"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                {"local_ref":"C1","part":"C-0805","library_revision":1}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U10","template":"cell"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"instantiate_sheet_template","path":"root/U1","template":"cell"}
+        ]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        assert_eq!(
+            project
+                .board(1)?
+                .schematic
+                .template_reference("root/U10", "C1"),
+            Some("C2")
+        );
+        let current = &project.board(2)?.schematic;
+        assert_eq!(current.template_reference("root/U10", "C1"), Some("C2"));
+        assert_eq!(current.template_reference("root/U1", "C1"), Some("C3"));
+        Ok(())
+    })
+    .unwrap();
+    let before = fs::read(&project).unwrap();
+    let conflict = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"add_component","id":"C2","part":"C-0805","library_revision":1}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        conflict
+            .to_string()
+            .contains("reserved by a sheet template")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

@@ -151,7 +151,7 @@ impl SetSheetTemplateChildren {
                 .children = previous;
             return Err(error);
         }
-        Ok(())
+        refresh_template_references(board)
     }
 }
 
@@ -272,7 +272,7 @@ impl InstantiateSheetTemplate {
             schematic.template_instances.remove(&self.path);
             return Err(error);
         }
-        Ok(())
+        refresh_template_references(board)
     }
 }
 
@@ -390,6 +390,72 @@ impl SetSheetTemplateSymbols {
                 .expect("known template")
                 .symbols = previous;
             return Err(error);
+        }
+        refresh_template_references(board)
+    }
+}
+
+fn refresh_template_references(board: &mut Board) -> Result<()> {
+    let symbols = board.schematic.expanded_template_symbols()?;
+    let mut allocated = board.schematic.template_references.clone();
+    let mut taken = board
+        .components
+        .keys()
+        .chain(board.unplaced.keys())
+        .cloned()
+        .chain(allocated.values().cloned())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut next = BTreeMap::<String, usize>::new();
+    for identity in symbols {
+        let key = format!("{}/{}", identity.path, identity.local_ref);
+        if let std::collections::btree_map::Entry::Vacant(entry) = allocated.entry(key) {
+            let letters = identity
+                .local_ref
+                .trim_end_matches(|ch: char| ch.is_ascii_digit());
+            let prefix = if letters.is_empty() { "U" } else { letters };
+            let limit = prefix.len().min(56);
+            let prefix = &prefix[..limit];
+            let serial = next.entry(prefix.to_owned()).or_insert(1);
+            loop {
+                let reference = format!("{prefix}{serial}");
+                *serial += 1;
+                if taken.insert(reference.clone()) {
+                    entry.insert(reference);
+                    break;
+                }
+            }
+        }
+    }
+    board.schematic.template_references = allocated;
+    Ok(())
+}
+
+impl super::Schematic {
+    pub fn template_reference(&self, path: &str, local_ref: &str) -> Option<&str> {
+        self.template_references
+            .get(&format!("{path}/{local_ref}"))
+            .map(String::as_str)
+    }
+
+    pub(crate) fn reserves_template_reference(&self, reference: &str) -> bool {
+        self.template_references
+            .values()
+            .any(|existing| existing == reference)
+    }
+
+    pub(super) fn validate_template_references(&self, board: &Board) -> Result<()> {
+        let mut references = std::collections::BTreeSet::new();
+        for (key, reference) in &self.template_references {
+            let (path, local_ref) = key.rsplit_once('/').ok_or("invalid template symbol key")?;
+            QualifiedSheetPath::try_from(path.to_owned())?;
+            id(local_ref)?;
+            id(reference)?;
+            if !references.insert(reference)
+                || board.components.contains_key(reference)
+                || board.unplaced.contains_key(reference)
+            {
+                return Err(format!("conflicting template board reference {reference}").into());
+            }
         }
         Ok(())
     }

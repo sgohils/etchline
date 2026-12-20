@@ -2219,6 +2219,12 @@ pub(crate) fn edit_with_report(
             part,
             library_revision,
         } => {
+            if board.schematic.reserves_template_reference(&id) && !board.unplaced.contains_key(&id)
+            {
+                return Err(
+                    format!("component reference {id} is reserved by a sheet template").into(),
+                );
+            }
             if board.components.contains_key(&id) {
                 return Err(format!("duplicate identifier {id}").into());
             }
@@ -2264,6 +2270,12 @@ pub(crate) fn edit_with_report(
             rotation,
             side,
         } => {
+            if board.schematic.reserves_template_reference(&id) && !board.unplaced.contains_key(&id)
+            {
+                return Err(
+                    format!("component reference {id} is reserved by a sheet template").into(),
+                );
+            }
             let at = point(at)?;
             let rotation_mdeg = crate::pad_geometry::orientation(rotation)?;
             let transform = ComponentTransform::from_mdeg(at, rotation_mdeg, side);

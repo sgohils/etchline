@@ -40,6 +40,8 @@ pub struct Schematic {
     templates: BTreeMap<String, templates::SheetTemplate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    template_references: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -263,6 +265,10 @@ impl Schematic {
         !self.templates.is_empty()
     }
 
+    pub(crate) fn has_template_references(&self) -> bool {
+        !self.template_references.is_empty()
+    }
+
     pub(crate) fn has_template_instances(&self) -> bool {
         !self.template_instances.is_empty()
     }
@@ -277,6 +283,7 @@ impl Schematic {
             self.validate_template_instance(path, template)?;
         }
         self.validate_template_symbol_count()?;
+        self.validate_template_references(board)?;
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
             check_sheet(sheet, name)?;
