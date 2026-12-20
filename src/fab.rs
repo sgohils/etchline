@@ -10,6 +10,7 @@ use std::path::Path;
 use zip::write::SimpleFileOptions;
 
 pub mod assembly;
+pub(crate) mod assurance;
 pub mod drill;
 pub mod gerber;
 

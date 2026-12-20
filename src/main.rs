@@ -16,6 +16,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     route PROJECT REVISION [NET [through X,Y]] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
+    fab-inspect BUNDLE\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
@@ -415,6 +416,12 @@ fn run() -> Result<()> {
             *path,
             tail.first().map(PathBuf::from),
             json!({"view":"compare","revision":revision(rev)?,"against":revision(against)?,"schematic_diff":true}),
+        ),
+        ["fab-inspect", path] => (
+            "inspect",
+            *path,
+            None,
+            json!({"view":"fabrication_bundle","bundle":path}),
         ),
         ["inspect", path, "--help-topic", topic] => {
             ("inspect", *path, None, json!({"topic":topic}))

@@ -106,6 +106,7 @@ struct NativeImport {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+    bundle: Option<PathBuf>,
     view: Option<InspectView>,
     variant: Option<String>,
     sheet: Option<String>,
@@ -163,6 +164,8 @@ enum InspectView {
     Stencil,
     #[serde(rename = "stencil_compare")]
     StencilCompare,
+    #[serde(rename = "fabrication_bundle")]
+    FabricationBundle,
     Assembly,
     Dfm,
     #[serde(rename = "dfm_compare")]
@@ -477,6 +480,7 @@ impl Engine {
             "inspect" => {
                 let Selected {
                     revision,
+                    bundle,
                     view,
                     variant,
                     sheet,
@@ -499,6 +503,15 @@ impl Engine {
                     sides,
                     rotations,
                 } = args(input)?;
+                if matches!(view, Some(InspectView::FabricationBundle)) {
+                    let path = bundle
+                        .as_deref()
+                        .ok_or("fabrication bundle inspection requires a ZIP path")?;
+                    return crate::fab::assurance::inspect(path);
+                }
+                if bundle.is_some() {
+                    return Err("bundle path requires fabrication_bundle inspection".into());
+                }
                 if variant.is_some()
                     && !matches!(view, Some(InspectView::Stencil | InspectView::Assembly))
                 {
@@ -787,6 +800,9 @@ impl Engine {
                                 result["paste_volume"] = stencil.paste_volume(thickness);
                             }
                             return Ok(result);
+                        }
+                        Some(InspectView::FabricationBundle) => {
+                            unreachable!("handled without opening a project")
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =

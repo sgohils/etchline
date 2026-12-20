@@ -1756,3 +1756,32 @@ fn two_variant_fabrication_archives_share_copper_and_keep_distinct_assembly_outp
     assert!(full["bom.csv"].contains("1 kΩ"));
     assert!(sensor["bom.csv"].contains("2 kΩ"));
 }
+
+#[test]
+fn fabrication_inspection_reads_an_archived_board_without_its_source_project() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[14,12]},
+                {"op":"hole","id":"fixture","at":[6,6],"diameter":0.9}
+            ]}),
+        )
+        .unwrap();
+    let result = engine.call("export", json!({"format":"fab"})).unwrap();
+    let bundle = result["zip"].as_str().unwrap();
+    let report = cli(&["fab-inspect", bundle]);
+    assert_eq!(report["source_revision"], 1);
+    assert_eq!(report["status"], "ready");
+    assert!(
+        report["layers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["function"] == "Copper,L1,Top")
+    );
+    assert_eq!(report["drills"][0]["tools"][0]["diameter_mm"], 0.9);
+}
