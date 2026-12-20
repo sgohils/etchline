@@ -1352,3 +1352,47 @@ fn metadata_upgrade_preserves_board_geometry_copper_and_prior_revision() {
         serde_json::to_value(after).unwrap()
     );
 }
+
+#[test]
+fn footprint_upgrade_refuses_locked_copper_then_redraws_the_placed_part_atomically() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["pads"]["TX"]["at"] = json!([0, 0.25]);
+    uart_revision(&root, &catalog, 2, edits, None);
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+        {"op":"connect","net":"TXD","pads":["J2.TX"]},
+        {"op":"track","id":"tx","net":"TXD","side":"top","from":[5,8],"to":[9,8],"width":0.25},
+        {"op":"lock_copper","objects":["track/tx"]}
+    ]})).unwrap();
+    let from = publish()["key"].clone();
+    let mut target = from.clone();
+    target["revision"] = json!(2);
+    let upgrade = json!({"op":"upgrade_part","reference":"J2","from":from,"target":target});
+    let before = fs::read(&path).unwrap();
+    let err = design
+        .call("apply", json!({"revision":1,"edits":[upgrade]}))
+        .unwrap_err();
+    assert!(err.to_string().contains("locked copper track/tx"), "{err}");
+    assert_eq!(before, fs::read(&path).unwrap());
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"unlock_copper","objects":["track/tx"]},
+                {"op":"delete_copper","id":"track/tx"},upgrade
+            ]}),
+        )
+        .unwrap();
+    let board = board_at(&path);
+    assert_eq!(board.components["J2"].library_revision, 2);
+    assert_eq!(board.components["J2"].at, [5000, 8000]);
+    assert_eq!(board.components["J2"].pads["TX"].a, [5000, 8250]);
+    assert_eq!(board.nets["TXD"].iter().next().unwrap(), "J2.TX");
+}

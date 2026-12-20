@@ -74,6 +74,7 @@ pub(super) struct UpgradePart {
     from: Key,
     target: Key,
     catalog: Option<usize>,
+    pin_map: Option<Vec<PinMapping>>,
 }
 
 #[derive(Deserialize)]
@@ -188,9 +189,10 @@ impl Engine {
             from,
             target,
             catalog,
+            pin_map,
         } = request;
         let target = self.upgrade_target(board, &target, catalog)?;
-        crate::library::UpgradePreview::apply_metadata(board, &reference, &from, target)
+        UpgradePreview::apply_upgrade(board, &reference, &from, target, pin_map.as_deref())
     }
 
     fn upgrade_target(&self, board: &Board, key: &Key, catalog: Option<usize>) -> Result<Part> {

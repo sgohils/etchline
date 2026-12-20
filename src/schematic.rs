@@ -1205,3 +1205,41 @@ fn svg_parts(svg: &str) -> Result<([i32; 4], &str)> {
 pub(crate) fn issues(board: &Board) -> Vec<serde_json::Value> {
     erc::collect(board, &Sheet::new(board)).issues
 }
+
+impl Schematic {
+    pub(crate) fn remap_pin_annotations(
+        &mut self,
+        reference: &str,
+        mapping: &[crate::library::PinMapping],
+    ) -> Result<()> {
+        let endpoints: BTreeMap<_, _> = mapping
+            .iter()
+            .map(|entry| {
+                (
+                    format!("{reference}.{}", entry.from),
+                    entry.to.as_ref().map(|to| format!("{reference}.{to}")),
+                )
+            })
+            .collect();
+        for (before, after) in &endpoints {
+            if after.is_none()
+                && (self.no_connects.contains(before) || self.labels.contains_key(before))
+            {
+                return Err(format!(
+                    "remove schematic annotations on {before} before dropping the pin"
+                )
+                .into());
+            }
+        }
+        let remap = |pin: String| endpoints.get(&pin).and_then(Clone::clone).unwrap_or(pin);
+        self.labels = std::mem::take(&mut self.labels)
+            .into_iter()
+            .map(|(pin, at)| (remap(pin), at))
+            .collect();
+        self.no_connects = std::mem::take(&mut self.no_connects)
+            .into_iter()
+            .map(remap)
+            .collect();
+        Ok(())
+    }
+}

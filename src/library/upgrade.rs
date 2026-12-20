@@ -300,13 +300,14 @@ fn validated_pad_map(
 }
 
 impl UpgradePreview {
-    pub(crate) fn apply_metadata(
+    pub(crate) fn apply_upgrade(
         board: &mut Board,
         reference: &str,
         from: &Key,
         target: super::Part,
+        pin_map: Option<&[PinMapping]>,
     ) -> Result<()> {
-        let upgrade = Self::new(board, reference, &target, None)?;
+        let upgrade = Self::new(board, reference, &target, pin_map)?;
         if &upgrade.comparison.from != from || upgrade.comparison.to == *from {
             return Err(
                 format!("{reference} needs a different pinned source and target revision").into(),
@@ -315,15 +316,36 @@ impl UpgradePreview {
         if upgrade.component_locked {
             return Err(format!("unlock component {reference} before upgrading it").into());
         }
-        if !matches!(
-            upgrade.comparison.compatibility,
-            super::Compatibility::Identical | super::Compatibility::MetadataOnly
-        ) {
-            return Err(format!("{reference} requires footprint or electrical review").into());
+        if upgrade.pin_map_required && upgrade.pad_map.is_none() {
+            return Err(format!("{reference} requires an explicit pin migration map").into());
+        }
+        if upgrade.comparison.compatibility == super::Compatibility::ElectricalReviewRequired {
+            return Err(format!("{reference} requires electrical review before migrating").into());
+        }
+        if pin_map.is_some() && !upgrade.pin_map_required {
+            return Err("pin maps apply to revisions with changed pin assignments".into());
+        }
+        if upgrade.pin_map_required && board.schematic.reserves_template_reference(reference) {
+            return Err(
+                format!("detach template component {reference} before remapping its pins").into(),
+            );
+        }
+        if let Some(item) = upgrade
+            .pad_movements
+            .iter()
+            .flat_map(|pad| &pad.copper)
+            .min_by_key(|item| (!item.locked, item.object.as_str()))
+        {
+            let reason = if item.locked {
+                "locked copper"
+            } else {
+                "attached copper"
+            };
+            return Err(format!("upgrade of {reference} affects {reason} {}", item.object).into());
         }
         let mut candidate = board.clone();
         let target_revision = target.key.revision;
-        candidate.embed_library_part(target)?;
+        candidate.embed_library_part(target.clone())?;
         candidate.schematic.revise_template_parts(
             &BTreeSet::from([reference]),
             from,
@@ -334,8 +356,138 @@ impl UpgradePreview {
         } else if let Some(component) = candidate.unplaced.get_mut(reference) {
             component.library_revision = target_revision;
         }
+        if (!upgrade.comparison.pads.is_empty() || upgrade.comparison.footprint_geometry_changed)
+            && let Some(component) = board.components.get(reference)
+        {
+            let source = source_part(board, reference)?.0;
+            redraw(&mut candidate, reference, component, source, &target)?;
+        }
+        if let Some(pads) = &upgrade.pad_map {
+            let remap = |pad: String| {
+                if let Some((part, name)) = pad.split_once('.')
+                    && part == reference
+                    && let Some(new) = pads.get(name)
+                {
+                    return format!("{reference}.{new}");
+                }
+                pad
+            };
+            for members in candidate.nets.values_mut() {
+                *members = std::mem::take(members).into_iter().map(&remap).collect();
+            }
+            for pair in candidate.differential_pairs.values_mut() {
+                if let Some(ends) = &mut pair.terminals {
+                    for endpoint in [
+                        &mut ends.start.positive,
+                        &mut ends.start.negative,
+                        &mut ends.goal.positive,
+                        &mut ends.goal.negative,
+                    ] {
+                        *endpoint = remap(std::mem::take(endpoint));
+                    }
+                }
+            }
+        }
+        if let Some(mapping) = pin_map {
+            candidate
+                .schematic
+                .remap_pin_annotations(reference, mapping)?;
+        }
+        for pad in candidate.nets.values().flatten() {
+            candidate.require_endpoint(pad, crate::parts::get)?;
+        }
+        candidate.validate_pairs()?;
+        if !upgrade.pad_movements.is_empty() || upgrade.comparison.footprint_geometry_changed {
+            crate::route_edit::routing_edit_check(board, &candidate)?;
+        }
         candidate.schematic.validate(&candidate)?;
         *board = candidate;
         Ok(())
     }
+}
+
+fn redraw(
+    board: &mut Board,
+    reference: &str,
+    old: &crate::model::Component,
+    source: &super::Part,
+    target: &super::Part,
+) -> Result<()> {
+    use crate::model::{Edit, edit};
+    let place = |revision| Edit::Place {
+        id: reference.into(),
+        part: old.part.clone(),
+        library_revision: revision,
+        at: old.at.map(|coordinate| f64::from(coordinate) / 1000.0),
+        rotation: f64::from(old.rotation_mdeg.unwrap_or(i32::from(old.rotation) * 1000)) / 1000.0,
+        side: old.side,
+    };
+    let generate = |revision| -> Result<Board> {
+        let mut generated = Board {
+            library: board.library.clone(),
+            inner_copper_layers: board.inner_copper_layers.clone(),
+            ..Board::default()
+        };
+        edit(&mut generated, place(revision), crate::parts::get)?;
+        Ok(generated)
+    };
+    let baseline = generate(source.key.revision)?;
+    let mut replacement = generate(target.key.revision)?;
+    let mut placed = replacement
+        .components
+        .remove(reference)
+        .expect("generated component");
+    for (name, pad) in &old.pads {
+        let previous = &baseline.components[reference].pads[name];
+        if !pad.aperture_overrides.is_empty() {
+            let updated = placed.pads.get_mut(name).ok_or_else(|| {
+                format!("resolve aperture settings on removed pad {reference}.{name}")
+            })?;
+            updated.aperture_overrides = pad.aperture_overrides;
+            if let Some(local) = &mut placed.local_geometry {
+                local.pads.get_mut(name).unwrap().aperture_overrides = pad.aperture_overrides;
+            }
+        }
+        if previous.layer_overrides != pad.layer_overrides {
+            return Err(format!(
+                "resolve local copper-layer overrides on {reference}.{name} before upgrading"
+            )
+            .into());
+        }
+    }
+    placed.metadata = old.metadata.clone();
+    placed.metadata_cleared = old.metadata_cleared.clone();
+    replace_generated(&mut board.holes, &baseline.holes, replacement.holes)?;
+    replace_generated(&mut board.silk, &baseline.silk, replacement.silk)?;
+    replace_generated(
+        &mut board.silk_text,
+        &baseline.silk_text,
+        replacement.silk_text,
+    )?;
+    board.components.insert(reference.into(), placed);
+    crate::placement::validate_keepout_placement(board, reference)
+}
+
+fn replace_generated<T: PartialEq>(
+    items: &mut BTreeMap<String, T>,
+    before: &BTreeMap<String, T>,
+    mut after: BTreeMap<String, T>,
+) -> Result<()> {
+    let keys: BTreeSet<_> = before.keys().chain(after.keys()).cloned().collect();
+    for key in keys {
+        if before.get(&key) == after.get(&key) {
+            continue;
+        }
+        if items.get(&key) != before.get(&key) {
+            return Err(
+                format!("resolve local edits to footprint asset {key} before upgrading").into(),
+            );
+        }
+        if let Some(item) = after.remove(&key) {
+            items.insert(key, item);
+        } else {
+            items.remove(&key);
+        }
+    }
+    Ok(())
 }
