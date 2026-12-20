@@ -14,6 +14,7 @@ pub(crate) struct Options {
     pub nodes: usize,
     pub retry: bool,
     pub manual: bool,
+    pub trace_bytes: Option<usize>,
 }
 
 impl Default for Options {
@@ -22,6 +23,7 @@ impl Default for Options {
             nodes: SEARCH_LIMIT,
             retry: true,
             manual: false,
+            trace_bytes: None,
         }
     }
 }
@@ -35,6 +37,17 @@ impl Options {
             match word {
                 "--no-retry" => options.retry = false,
                 "--allow-manual" => options.manual = true,
+                "--trace-bytes" => {
+                    let limit = words.next().ok_or("expected --trace-bytes N")?.parse()?;
+                    if !(2..=super::trace::MAX_BYTES).contains(&limit) {
+                        return Err(format!(
+                            "trace bytes must be between 2 and {}",
+                            super::trace::MAX_BYTES
+                        )
+                        .into());
+                    }
+                    options.trace_bytes = Some(limit);
+                }
                 "--search-nodes" => {
                     options.nodes = words.next().ok_or("expected --search-nodes N")?.parse()?;
                     if !(1..=SEARCH_LIMIT).contains(&options.nodes) {
@@ -76,6 +89,8 @@ pub(crate) struct RetryStats {
     frontiers: BTreeMap<String, super::Frontier>,
     #[serde(skip)]
     chosen_paths: BTreeMap<String, Vec<super::ChosenPath>>,
+    #[serde(skip)]
+    pub(crate) trace: Option<super::trace::Capture>,
 }
 
 impl RetryStats {
@@ -171,7 +186,8 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         .map(|net| resolved_names.get(&net).cloned().unwrap_or(net))
         .collect();
     let dense = nets.len() > 24;
-    let budget = Budget::new(options.nodes, usize::MAX, dense);
+    let budget = Budget::new(options.nodes, usize::MAX, dense)
+        .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
     let order = if dense {
         dense_order(board, &nets)
     } else {
@@ -230,6 +246,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
         rejections: budget.per_net_rejections.into_inner(),
         frontiers: budget.frontiers.into_inner(),
         chosen_paths: budget.chosen_paths.into_inner(),
+        trace: budget.trace,
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -256,7 +273,8 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
                 crate::copper_lock::clear_for_route(&mut trial, affected.clone(), options.manual)?;
             }
             stats.attempted += 1;
-            let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense);
+            let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense)
+                .with_trace(stats.trace.clone());
             let order = std::iter::once(net).chain(&neighbors);
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();
@@ -340,7 +358,8 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         .ok_or_else(|| format!("unknown differential pair {pair_id}"))?;
     let nets = pair.nets.iter().cloned().collect::<BTreeSet<_>>();
     let mut candidate = board.clone();
-    let budget = Budget::new(options.nodes, usize::MAX, false);
+    let budget = Budget::new(options.nodes, usize::MAX, false)
+        .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
     let mut reasons = route_selected(
         &mut candidate,
         outline,
@@ -381,6 +400,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
         rejections: budget.per_net_rejections.into_inner(),
         frontiers: budget.frontiers.into_inner(),
         chosen_paths: budget.chosen_paths.into_inner(),
+        trace: budget.trace,
         ..RetryStats::default()
     };
     stats.frontiers.retain(|net, _| reasons.contains_key(net));

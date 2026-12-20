@@ -8,6 +8,7 @@ use crate::model::{
 };
 mod diagnostics;
 mod plan;
+mod trace;
 
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
@@ -152,6 +153,7 @@ struct Budget {
     per_net_rejections: RefCell<BTreeMap<String, RejectionCounts>>,
     frontiers: RefCell<BTreeMap<String, Frontier>>,
     chosen_paths: RefCell<BTreeMap<String, Vec<ChosenPath>>>,
+    trace: Option<trace::Capture>,
     recovery: bool,
     dense: bool,
 }
@@ -166,9 +168,15 @@ impl Budget {
             per_net_rejections: RefCell::new(BTreeMap::new()),
             frontiers: RefCell::new(BTreeMap::new()),
             chosen_paths: RefCell::new(BTreeMap::new()),
+            trace: None,
             recovery: total != usize::MAX,
             dense,
         }
+    }
+
+    fn with_trace(mut self, trace: Option<trace::Capture>) -> Self {
+        self.trace = trace;
+        self
     }
 
     fn reject(&self, rejection: Rejection) -> bool {
@@ -453,6 +461,19 @@ impl Space<'_> {
                 nearest = Some(candidate);
             }
             let (p, side) = node;
+            if let Some(trace) = &self.budget.trace {
+                trace.borrow_mut().push(trace::Event {
+                    net: &self.net_identity,
+                    at_um: p,
+                    layer: layer_name(side, self.inner_layers),
+                    step_um: step,
+                    phase: if self.budget.recovery {
+                        "recovery"
+                    } else {
+                        "initial"
+                    },
+                });
+            }
             let last_via = best[&node].2;
             let mut add = |next: Node, step_cost, via| {
                 let new_cost = cost + step_cost;

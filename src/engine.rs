@@ -1414,6 +1414,13 @@ impl Engine {
                 result["initial_placement"] = summary;
             }
             if let Some((unresolved, retry, budget)) = unresolved {
+                if let Some(trace) = &retry.trace {
+                    let trace = trace.borrow();
+                    let document = trace.document();
+                    let path = self.write_report("route-trace", revision, &document)?;
+                    result["trace"] = json!({"path":path,"bytes":document.len(),"limit_bytes":trace.limit,
+                        "retained_events":trace.retained,"omitted_events":trace.omitted});
+                }
                 let search_stats = retry.search_stats();
                 let inline_stats = serde_json::to_vec(&search_stats)?.len() <= INLINE_REPORT_BYTES;
                 result["search_stats"] = if inline_stats {

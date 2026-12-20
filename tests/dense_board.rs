@@ -514,3 +514,36 @@ fn route_expansion_totals_reconcile_across_nets_and_budget_phases() {
     assert!(frontier["distance_um"].as_i64().unwrap() > 0, "{frontier}");
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn bounded_route_trace_keeps_a_valid_json_prefix_and_counts_omissions() {
+    let directory = std::env::temp_dir().join(format!("etchline-trace-cap-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let engine =
+        etchline::engine::Engine::new(directory.join("board.etch"), Some(directory.join("out")));
+    let edits: Value =
+        serde_json::from_str(include_str!("../fixtures/congested-routing.json")).unwrap();
+    let reply = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":edits,
+                 "route":"route CROSS --search-nodes 80 --no-retry --trace-bytes 256"
+            }),
+        )
+        .unwrap();
+    let trace = &reply["trace"];
+    let bytes = fs::read(trace["path"].as_str().unwrap()).unwrap();
+    assert_eq!(trace["bytes"], bytes.len());
+    assert!(bytes.len() <= 256);
+    let events: Vec<Value> = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(trace["retained_events"], events.len());
+    assert!(!events.is_empty());
+    assert_eq!(events[0]["net"], "CROSS");
+    let omitted = trace["omitted_events"].as_u64().unwrap();
+    assert!(omitted > 0);
+    assert_eq!(
+        reply["search_stats"]["expanded_states"],
+        events.len() as u64 + omitted
+    );
+    fs::remove_dir_all(directory).unwrap();
+}
