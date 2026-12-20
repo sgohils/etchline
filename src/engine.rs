@@ -221,6 +221,8 @@ struct Export {
     sheet: Option<String>,
     #[serde(default)]
     stencil: bool,
+    #[serde(default)]
+    member_digests: bool,
     uncoupled_pair: Option<String>,
     probe_pad: Option<String>,
     schematic_net: Option<String>,
@@ -1002,6 +1004,7 @@ impl Engine {
                     experimental,
                     ratsnest,
                     variant,
+                    member_digests,
                     stencil,
                     sheet,
                     uncoupled_pair,
@@ -1047,6 +1050,9 @@ impl Engine {
                 let aperture_preview =
                     matches!(format, Some(ExportFormat::Mask | ExportFormat::Paste));
                 let fab = matches!(format, Some(ExportFormat::Fab));
+                if member_digests && !fab {
+                    return Err("member digests require a fabrication export".into());
+                }
                 if stencil && !fab {
                     return Err("stencil requires a fabrication export".into());
                 }
@@ -1098,6 +1104,7 @@ impl Engine {
                     if fab {
                         let options = crate::fab::Options {
                             variant: variant.as_deref(),
+                            member_digests,
                             stencil,
                         };
                         let bundle = Bundle::build_with_options(

@@ -68,6 +68,44 @@ impl BundleContents {
         Ok(Self { entries, manifest })
     }
 
+    fn digests(&self) -> Result<Value> {
+        let Some(digests) = self.manifest.get("member_sha256") else {
+            return Ok(json!({"present":false}));
+        };
+        let digests = digests
+            .as_object()
+            .ok_or("invalid fabrication member digest inventory")?;
+        let mut mismatches = Vec::new();
+        for (name, expected) in digests {
+            let expected = expected
+                .as_str()
+                .ok_or("invalid fabrication member digest")?;
+            if expected.len() != 64
+                || !expected
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err(format!("invalid fabrication member digest for {name}").into());
+            }
+            if self
+                .entries
+                .get(name)
+                .is_none_or(|bytes| member_digest(bytes) != expected)
+            {
+                mismatches.push(name);
+            }
+        }
+        let missing: Vec<_> = self
+            .entries
+            .keys()
+            .filter(|name| name.as_str() != MANIFEST && !digests.contains_key(*name))
+            .collect();
+        Ok(
+            json!({"present":true,"matches":mismatches.is_empty() && missing.is_empty(),
+            "mismatches":mismatches,"missing":missing}),
+        )
+    }
+
     fn inventory(&self) -> Result<Value> {
         let declared = self.manifest["files"]
             .as_array()
@@ -113,7 +151,7 @@ impl BundleContents {
         }
         Ok(
             json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],
-            "checks":self.manifest["checks"],"inventory":self.inventory()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
+            "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
 }
@@ -138,6 +176,11 @@ fn validate_directory(bytes: &[u8], entries: usize) -> Result<()> {
         return Err("invalid fabrication ZIP directory or duplicate members".into());
     }
     Ok(())
+}
+
+pub(super) fn member_digest(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 pub(crate) fn inspect(path: &Path) -> Result<Value> {

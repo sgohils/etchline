@@ -1868,3 +1868,51 @@ fn fabrication_inventory_reports_both_missing_and_unexpected_members() {
     assert_eq!(report["inventory"]["unexpected"], json!(["extra.txt"]));
     assert_eq!(report["inventory"]["matches"], false);
 }
+
+#[test]
+fn fabrication_digest_check_detects_a_modified_drill_and_accepts_legacy_bundles() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[14,12]},
+                {"op":"hole","id":"fixture","at":[6,6],"diameter":0.9}
+            ]}),
+        )
+        .unwrap();
+    let legacy = engine.call("export", json!({"format":"fab"})).unwrap();
+    assert_eq!(
+        cli(&["fab-inspect", legacy["zip"].as_str().unwrap()])["digests"]["present"],
+        false
+    );
+    let sealed = cli(&[
+        "export",
+        project.to_str().unwrap(),
+        "--fab",
+        "--member-digests",
+    ]);
+    let bytes = fs::read(sealed["zip"].as_str().unwrap()).unwrap();
+    let mut input = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let changed = dir.path("changed.zip");
+    let mut output = zip::ZipWriter::new(fs::File::create(&changed).unwrap());
+    for index in 0..input.len() {
+        let mut member = input.by_index(index).unwrap();
+        let name = member.name().to_owned();
+        let mut text = String::new();
+        member.read_to_string(&mut text).unwrap();
+        if name == "non-plated.drl" {
+            text = text.replace("C0.900", "C0.800");
+        }
+        output
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        output.write_all(text.as_bytes()).unwrap();
+    }
+    output.finish().unwrap();
+    let report = cli(&["fab-inspect", changed.to_str().unwrap()]);
+    assert_eq!(report["digests"]["mismatches"], json!(["non-plated.drl"]));
+}

@@ -18,6 +18,7 @@ pub mod gerber;
 pub struct Options<'a> {
     pub variant: Option<&'a str>,
     pub stencil: bool,
+    pub member_digests: bool,
 }
 
 pub struct Snapshot<'a> {
@@ -302,6 +303,14 @@ impl Bundle {
                 "layers": stencil_layers,
                 "disabled_apertures": stencil.map_or_else(Vec::new, |stencil| stencil.omitted),
             });
+        }
+        if options.member_digests {
+            manifest["member_sha256"] = json!(
+                files
+                    .iter()
+                    .map(|(name, contents)| (name, assurance::member_digest(contents.as_bytes())))
+                    .collect::<BTreeMap<_, _>>()
+            );
         }
         files.insert(
             manifest_name.into(),

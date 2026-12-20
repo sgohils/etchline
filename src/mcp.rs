@@ -528,7 +528,7 @@ fn full_tools() -> Value {
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
-                "variant":name,"stencil":boolean,
+                "variant":name,"stencil":boolean,"member_digests":boolean,
             "sheet":name,
             "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
                     "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
@@ -610,7 +610,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("export") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"format":{"enum":["preview","fab","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
-                            "render":{"type":"object"},"variant":{"type":"string"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
+                            "render":{"type":"object"},"variant":{"type":"string"},"member_digests":{"type":"boolean"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
                         &[],
                     );
                 }
