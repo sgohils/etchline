@@ -395,3 +395,47 @@ fn initial_routing_uses_connected_solid_pour_as_existing_net_copper() {
     assert!(router::route(&mut board, "route SDA").unwrap().is_empty());
     assert!(board.tracks.is_empty());
 }
+
+#[test]
+fn route_tie_breaking_is_stable_when_net_and_obstacle_inputs_are_permuted() {
+    use serde_json::json;
+
+    let setup = json!([
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"footprint","id":"TEST","revision":1,"description":"Routing terminal","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"TEST","library_revision":1,"at":[4,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"TEST","library_revision":1,"at":[20,8],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"TEST","library_revision":1,"at":[4,2],"rotation":0,"side":"top"},
+        {"op":"place","id":"D","part":"TEST","library_revision":1,"at":[20,2],"rotation":0,"side":"top"}
+    ]);
+    let mut extra = [
+        json!({"op":"connect","net":"SIGNAL","pads":["A.1","B.1"]}),
+        json!({"op":"connect","net":"ALT","pads":["C.1","D.1"]}),
+        json!({"op":"keepout","id":"left","min":[9,6],"max":[11,10]}),
+        json!({"op":"keepout","id":"right","min":[13,6],"max":[15,10]}),
+    ];
+    let mut baseline = None;
+    for _ in 0..extra.len() {
+        let mut edits = setup.as_array().unwrap().clone();
+        edits.extend(extra.iter().cloned());
+        let mut sample = board(&serde_json::to_string(&edits).unwrap());
+        assert!(router::route(&mut sample, "route").unwrap().is_empty());
+        assert!(geometry::check(&sample).is_empty());
+        assert!(
+            sample
+                .tracks
+                .values()
+                .filter(|track| track.net == "SIGNAL")
+                .any(
+                    |track| track.a[1].min(track.b[1]) < 6000 || track.a[1].max(track.b[1]) > 10000
+                )
+        );
+        if let Some(expected) = &baseline {
+            assert_eq!(&sample, expected);
+        } else {
+            baseline = Some(sample);
+        }
+        extra.rotate_left(1);
+    }
+}
