@@ -4,7 +4,8 @@ mod symbols;
 mod templates;
 
 pub(crate) use templates::{
-    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, project_templates,
+    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, preview_template_changes,
+    project_templates,
 };
 pub use templates::{
     DefineSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, SetSheetTemplateBindings,

@@ -1082,12 +1082,23 @@ pub(crate) fn project_templates(board: &mut Board) -> Result<()> {
         }
         state.references.insert(reference.to_owned());
     }
+    for previous in state.nets.values() {
+        if let Some(endpoints) = candidate.nets.get_mut(&previous.name) {
+            endpoints.retain(|pad| !previous.pads.contains(pad));
+        }
+    }
     let mut desired = BTreeMap::<_, BTreeSet<_>>::new();
     for pin in pins {
         desired
             .entry(pin.net)
             .or_default()
             .insert(format!("{}.{}", pin.reference, pin.pad));
+    }
+    for (net, previous) in &mut state.nets {
+        if !desired.contains_key(net) && !previous.pads.is_empty() {
+            candidate.mark_route_stale(&previous.name);
+            previous.pads.clear();
+        }
     }
     let mut next = 1;
     let mut names = candidate
@@ -1142,4 +1153,98 @@ pub(crate) fn project_templates(board: &mut Board) -> Result<()> {
     candidate.schematic.template_projection = Some(state);
     *board = candidate;
     Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct TemplatePartImpact {
+    identity: TemplateSymbolIdentity,
+    pins: Vec<ExpandedTemplatePin>,
+}
+
+fn template_part_state(board: &Board) -> Result<BTreeMap<String, TemplatePartImpact>> {
+    let mut mapped = BTreeMap::<String, Vec<ExpandedTemplatePin>>::new();
+    for pin in board.schematic.expanded_template_pins(board)? {
+        mapped.entry(pin.reference.clone()).or_default().push(pin);
+    }
+    let mut parts = BTreeMap::new();
+    for identity in board.schematic.expanded_template_symbols()? {
+        if let Some(reference) = board
+            .schematic
+            .template_reference(&identity.path, &identity.local_ref)
+        {
+            parts.insert(
+                reference.to_owned(),
+                TemplatePartImpact {
+                    pins: mapped.remove(reference).unwrap_or_default(),
+                    identity,
+                },
+            );
+        }
+    }
+    Ok(parts)
+}
+
+pub(crate) fn preview_template_changes(
+    before: &Board,
+    after: &Board,
+) -> Result<Option<serde_json::Value>> {
+    use serde_json::json;
+    if !before.schematic.has_template_instances() && !after.schematic.has_template_instances() {
+        return Ok(None);
+    }
+    let earlier = template_part_state(before)?;
+    let later = template_part_state(after)?;
+    let refs = earlier.keys().chain(later.keys()).collect::<BTreeSet<_>>();
+    let mut parts = Vec::new();
+    let mut changed_groups = BTreeSet::new();
+    for reference in refs {
+        let old = earlier.get(reference);
+        let new = later.get(reference);
+        if old == new {
+            continue;
+        }
+        let impact = new.or(old).expect("reference came from either snapshot");
+        let change = match (old, new) {
+            (None, _) => "added",
+            (_, None) => "removed",
+            _ => "modified",
+        };
+        parts.push(json!({
+            "reference":reference,"instance":impact.identity.path,"local_ref":impact.identity.local_ref,
+            "change":change,
+        }));
+        for part in old.into_iter().chain(new) {
+            changed_groups.extend(part.pins.iter().map(|pin| pin.net.as_str()));
+        }
+    }
+    let first_rules = before.schematic.expanded_template_net_classes(before)?;
+    let final_rules = after.schematic.expanded_template_net_classes(after)?;
+    changed_groups.extend(
+        first_rules
+            .keys()
+            .chain(final_rules.keys())
+            .filter(|net| first_rules.get(*net) != final_rules.get(*net))
+            .map(String::as_str),
+    );
+    let projected = before
+        .schematic
+        .template_projection
+        .as_ref()
+        .into_iter()
+        .chain(after.schematic.template_projection.as_ref());
+    let mut stale = BTreeSet::new();
+    for state in projected {
+        for root in &changed_groups {
+            if let Some(net) = state.nets.get(*root)
+                && (before.tracks.values().any(|track| track.net == net.name)
+                    || before.vias.values().any(|via| via.net == net.name))
+            {
+                stale.insert(net.name.as_str());
+            }
+        }
+    }
+    if parts.is_empty() && stale.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(json!({"affected_parts":parts,"stale_routes":stale})))
 }

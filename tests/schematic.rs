@@ -2360,3 +2360,51 @@ fn projected_template_pads_participate_in_board_ratsnest_and_pour_connectivity()
     })
     .unwrap();
 }
+
+#[test]
+fn template_edit_preview_reports_affected_parts_and_stale_projected_routes() {
+    let run = Run::new("template-projection-preview", false);
+    let project = run.root.join("affected.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"}
+        ]),
+    );
+    engine
+        .call("apply", json!({"revision":2,"route":"route sheet-net-1"}))
+        .unwrap();
+    let before = fs::read(&project).unwrap();
+    let edits = json!([
+        {"op":"set_sheet_template_nets","id":"source","nets":["POWER","AUX"]},
+        {"op":"set_sheet_template_pins","id":"source","connections":[
+            {"pin":"J1.POS","net":"POWER"},{"pin":"J2.POS","net":"AUX"}
+        ]},
+        {"op":"project_sheet_templates"}
+    ]);
+    let preview = engine
+        .call("apply", json!({"revision":3,"edits":edits,"dry_run":true}))
+        .unwrap();
+    assert_eq!(
+        preview["template_changes"],
+        json!({
+            "affected_parts":[{"reference":"J2","instance":"root/U","local_ref":"J2","change":"modified"}],
+            "stale_routes":["sheet-net-1"]
+        })
+    );
+    assert_eq!(preview["stale_routes"]["added"], json!(["sheet-net-1"]));
+    assert_eq!(fs::read(&project).unwrap(), before);
+    apply(&engine, 3, edits);
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(4)?;
+        assert!(board.stale_routes.contains("sheet-net-1"));
+        assert!(board.nets["sheet-net-1"].contains("J1.POS"));
+        assert!(board.nets["sheet-net-2"].contains("J2.POS"));
+        Ok(())
+    })
+    .unwrap();
+}

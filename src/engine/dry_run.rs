@@ -78,6 +78,9 @@ impl Engine {
                 report["search_budget"] = budget;
             }
         }
+        if let Some(changes) = crate::schematic::preview_template_changes(before, &after)? {
+            report["template_changes"] = changes;
+        }
         if let Some(summary) = placement_summary {
             report["initial_placement"] = summary;
         }
