@@ -91,6 +91,10 @@ pub struct RuleOverrides {
     pub minimum_slot_web_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_drill_profile_setback_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plated_drill_tools_um: Option<Vec<i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mechanical_drill_tools_um: Option<Vec<i32>>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -119,6 +123,8 @@ pub struct RuleOverridesInput {
     minimum_slot_to_hole_web_mm: Option<f64>,
     minimum_slot_web_mm: Option<f64>,
     minimum_drill_profile_setback_mm: Option<f64>,
+    plated_drill_tools_mm: Option<Vec<f64>>,
+    mechanical_drill_tools_mm: Option<Vec<f64>>,
 }
 
 impl RuleOverridesInput {
@@ -177,6 +183,8 @@ impl RuleOverridesInput {
                 .minimum_drill_profile_setback_mm
                 .map(size)
                 .transpose()?,
+            plated_drill_tools_um: drilled::native_tools(self.plated_drill_tools_mm)?,
+            mechanical_drill_tools_um: drilled::native_tools(self.mechanical_drill_tools_mm)?,
         };
         rules.validate()?;
         Ok(rules)
@@ -189,6 +197,8 @@ impl RuleOverrides {
             || self.minimum_slot_to_hole_web_um.is_some()
             || self.minimum_slot_web_um.is_some()
             || self.minimum_drill_profile_setback_um.is_some()
+            || self.plated_drill_tools_um.is_some()
+            || self.mechanical_drill_tools_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -215,9 +225,17 @@ impl RuleOverrides {
             && self.minimum_slot_to_hole_web_um.is_none()
             && self.minimum_slot_web_um.is_none()
             && self.minimum_drill_profile_setback_um.is_none()
+            && self.plated_drill_tools_um.is_none()
+            && self.mechanical_drill_tools_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        for tools in [&self.plated_drill_tools_um, &self.mechanical_drill_tools_um]
+            .into_iter()
+            .flatten()
+        {
+            drilled::validate_tools(tools)?;
+        }
         if self
             .minimum_thermal_spokes
             .is_some_and(|minimum| !(1..=8).contains(&minimum))
@@ -803,6 +821,9 @@ impl Preset {
         }
         if let Some(review) = references {
             report["reference_planes"] = json!(review);
+        }
+        if let Some(tools) = drilled::tool_report(board, items) {
+            report["drill_tools"] = tools;
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

@@ -6,6 +6,7 @@ struct Drill {
     id: String,
     shape: Copper,
     slot: bool,
+    plated: bool,
 }
 
 fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
@@ -14,6 +15,7 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
             id: item.id.clone(),
             shape: item.bore()?,
             slot: item.slot.is_some(),
+            plated: true,
         })
     });
     plated
@@ -21,6 +23,7 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
             id: format!("hole/{id}"),
             shape: geometry::hole_extent(hole),
             slot: hole.slot.is_some(),
+            plated: false,
         }))
         .collect()
 }
@@ -77,4 +80,57 @@ pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue
             }
         }
     }
+}
+
+pub(super) fn native_tools(input: Option<Vec<f64>>) -> crate::model::Result<Option<Vec<i32>>> {
+    input
+        .map(|tools| {
+            let mut sizes = tools
+                .into_iter()
+                .map(crate::model::size)
+                .collect::<crate::model::Result<Vec<_>>>()?;
+            sizes.sort_unstable();
+            validate_tools(&sizes)?;
+            Ok(sizes)
+        })
+        .transpose()
+}
+
+pub(super) fn validate_tools(tools: &[i32]) -> crate::model::Result<()> {
+    if tools.is_empty()
+        || tools.len() > 256
+        || tools
+            .iter()
+            .any(|diameter| !(1..=crate::model::LIMIT).contains(diameter))
+        || tools.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err("drill tool lists require 1 to 256 unique positive native diameters".into());
+    }
+    Ok(())
+}
+
+pub(super) fn tool_report(board: &Board, items: &[Item<'_>]) -> Option<serde_json::Value> {
+    use serde_json::json;
+    let plated = board.dfm_rules.plated_drill_tools_um.as_deref();
+    let mechanical = board.dfm_rules.mechanical_drill_tools_um.as_deref();
+    if plated.is_none() && mechanical.is_none() {
+        return None;
+    }
+    let issues: Vec<_> = drills(board, items)
+        .into_iter()
+        .filter_map(|drill| {
+            let tools = if drill.plated { plated? } else { mechanical? };
+            let diameter = (drill.shape.radius * 2.0).round() as i32;
+            tools.binary_search(&diameter).is_err().then(|| {
+                json!({
+                    "id":drill.id,"kind":if drill.plated {"plated"} else {"mechanical"},
+                    "tool_um":diameter,"slotted":drill.slot
+                })
+            })
+        })
+        .collect();
+    Some(
+        json!({"plated_tools_um":plated,"mechanical_tools_um":mechanical,
+        "issue_count":issues.len(),"issues":issues}),
+    )
 }

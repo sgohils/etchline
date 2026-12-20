@@ -677,3 +677,39 @@ fn drill_profile_setback_includes_concave_edges_and_curved_cutouts() {
             .all(|issue| (137..=150).contains(&issue.actual_um))
     );
 }
+
+#[test]
+fn drill_tool_lists_distinguish_plated_and_mechanical_programs() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+        json!({"op":"hole","id":"round","at":[9,6],"diameter":0.9}),
+        json!({"op":"dfm_rules","rules":{"plated_drill_tools_mm":[0.9],"mechanical_drill_tools_mm":[0.8]}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(
+        report["drill_tools"]["issues"],
+        json!([
+            {"id":"hole/round","kind":"mechanical","tool_um":900,"slotted":false}
+        ])
+    );
+    assert!(
+        edit(
+            &mut board,
+            serde_json::from_value(json!({
+                "op":"dfm_rules","rules":{"plated_drill_tools_mm":[0.9,0.9001]}
+            }))
+            .unwrap(),
+            etchline::parts::get
+        )
+        .is_err()
+    );
+}
