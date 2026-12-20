@@ -365,7 +365,7 @@ impl Keepout {
             .is_none_or(|names| names.iter().any(|layer| layer == name))
     }
 
-    fn validate_layers(
+    pub(crate) fn validate_layers(
         layers: &[String],
         inner: &[String],
         restrictions: &KeepoutRestrictions,

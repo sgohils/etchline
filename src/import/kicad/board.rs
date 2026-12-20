@@ -665,11 +665,26 @@ fn finalize_keepouts(board: &mut Board, preview: &mut Preview, imported: Vec<Imp
     for ((points, _), (layers, mut source_indices, restrictions)) in groups {
         source_indices.sort_unstable();
         let first = source_indices[0];
-        if layers != all_layers {
-            let listed = layers.iter().cloned().collect::<Vec<_>>();
-            let message = format!(
-                "KiCad keepout zone {first} is scoped to layers {listed:?}; Etchline keepouts apply to every copper layer"
-            );
+        let scoped_layers = (layers != all_layers).then(|| {
+            let mut selected: Vec<_> = layers
+                .iter()
+                .map(|layer| match layer.as_str() {
+                    "Top" => "top".to_owned(),
+                    "Bottom" => "bottom".to_owned(),
+                    _ => layer.clone(),
+                })
+                .collect();
+            selected.sort_unstable();
+            selected
+        });
+        if let Some(selected) = &scoped_layers
+            && let Err(error) = crate::model::Keepout::validate_layers(
+                selected,
+                &board.inner_copper_layers,
+                &restrictions,
+            )
+        {
+            let message = format!("KiCad keepout zone {first}: {error}");
             preview.unsupported_geometry.push(message.clone());
             preview.fallback(
                 format!("KiCadKeepout{first}"),
@@ -694,7 +709,7 @@ fn finalize_keepouts(board: &mut Board, preview: &mut Preview, imported: Vec<Imp
             crate::model::Keepout::RestrictedPolygon {
                 polygon: polygon.clone(),
                 restrictions: restrictions.clone(),
-                layers: None,
+                layers: scoped_layers,
             },
         );
         preview.objects.push(json!({

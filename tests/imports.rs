@@ -1738,7 +1738,7 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
 }
 
 #[test]
-fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
+fn imports_global_and_layer_scoped_polygonal_kicad_keepouts() {
     let dir = Workspace::new();
     let project = dir.project();
     let engine = Engine::new(&project, None);
@@ -1848,29 +1848,63 @@ fn imports_global_polygonal_kicad_keepouts_and_reports_layer_scoping() {
     })
     .unwrap();
 
-    let top_only = dir.asset(
-        "scoped-keepout.kicad_pcb",
-        &format!(
-            "{}{})",
-            base,
-            zone("F.Cu", "33333333-3333-4333-8333-333333333333")
-        ),
+    let four_layer_board = base.replace(
+        r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+        r#"(0 "F.Cu" signal) (1 "In1.Cu" signal "signal") (2 "In2.Cu" signal "plane") (31 "B.Cu" signal)"#,
     );
-    let scoped = engine
-        .call("import", asset(1, "kicad_pcb", &top_only, true))
-        .unwrap();
-    assert_eq!(scoped["ready"], false, "{scoped}");
-    let scoped_report: Value =
-        serde_json::from_slice(&fs::read(scoped["report"].as_str().unwrap()).unwrap()).unwrap();
+    let inner_zone = zone("In1.Cu", "33333333-3333-4333-8333-333333333333");
+    let scoped_input = dir.asset(
+        "scoped-keepout.kicad_pcb",
+        &format!("{four_layer_board}{top_zone}{inner_zone})"),
+    );
+    let scoped_path = dir.0.join("scoped.etch");
+    let scoped_engine = Engine::new(&scoped_path, None);
+    let scoped = report::read(
+        scoped_engine
+            .call("import", asset(0, "kicad_pcb", &scoped_input, true))
+            .unwrap(),
+    );
+    assert_eq!(scoped["ready"], true, "{scoped}");
     assert!(
-        scoped_report["preview"]["unsupported_geometry"]
+        scoped["preview"]["objects"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|message| message
-                .as_str()
-                .unwrap()
-                .contains("apply to every copper layer"))
+            .any(|object| object["kind"] == "copper_keepout"
+                && object["layers"] == json!(["Top", "signal"]))
+    );
+    scoped_engine
+        .call("import", asset(0, "kicad_pcb", &scoped_input, false))
+        .unwrap();
+    with_project(&scoped_path, false, |project| {
+        let board = project.board(1)?;
+        assert_eq!(board.keepouts.len(), 1);
+        let keepout = board.keepouts.values().next().unwrap();
+        assert_eq!(
+            keepout.layer_names(),
+            Some(["signal".to_owned(), "top".to_owned()].as_slice())
+        );
+        Ok(())
+    })
+    .unwrap();
+
+    let ambiguous_input = dir.asset(
+        "ambiguous-component-keepout.kicad_pcb",
+        &format!(
+            "{four_layer_board}{})",
+            inner_zone.replace("footprints allowed", "footprints not_allowed")
+        ),
+    );
+    let ambiguous = report::read(
+        scoped_engine
+            .call("import", asset(1, "kicad_pcb", &ambiguous_input, true))
+            .unwrap(),
+    );
+    assert_eq!(ambiguous["ready"], false, "{ambiguous}");
+    assert!(
+        ambiguous["preview"]["unsupported_geometry"]
+            .to_string()
+            .contains("component keepout layers must include top or bottom")
     );
 
     let malformed_zone = zone("F.Cu", "44444444-4444-4444-8444-444444444444").replace(
