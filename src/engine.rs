@@ -195,6 +195,7 @@ enum Transaction {
     Format,
     History,
     Audit,
+    Storage,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -639,13 +640,19 @@ impl Engine {
                     &self.project,
                     !matches!(
                         transaction,
-                        Transaction::Status | Transaction::Format | Transaction::History
+                        Transaction::Status
+                            | Transaction::Format
+                            | Transaction::History
+                            | Transaction::Storage
                     ),
                     |p| {
                         match transaction {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::Storage => {
+                                return Ok(serde_json::to_value(p.storage_report()?)?);
+                            }
                             Transaction::Audit => {
                                 unreachable!("audit reads the saved file directly")
                             }

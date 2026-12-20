@@ -848,3 +848,123 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub(crate) struct StorageReport {
+    pub revision_count: usize,
+    /// Sum of serialized board payload bytes across every revision (not whole project bytes).
+    pub serialized_board_bytes: usize,
+    /// Sum of payload bytes for repeated serialized board payloads after the first occurrence.
+    pub repeated_board_bytes: usize,
+    /// Number of exact repeated serialized board payloads after the first occurrence.
+    pub repeated_board_snapshots: usize,
+    /// Distinct external model digests referenced by embedded board library parts.
+    pub referenced_model_count: usize,
+    /// Sum of declared model byte sizes, counting each unique digest once.
+    pub referenced_model_bytes: usize,
+}
+
+impl Project {
+    pub(crate) fn storage_report(&self) -> Result<StorageReport> {
+        use sha2::{Digest, Sha256};
+
+        let mut serialized_board_bytes = 0usize;
+        let mut repeated_board_bytes = 0usize;
+        let mut seen_board_digests = std::collections::BTreeSet::new();
+        let mut repeated_board_snapshots = 0usize;
+        let mut models = BTreeMap::<String, usize>::new();
+        for revision in &self.revisions {
+            let bytes = serde_json::to_vec(&revision.board)?;
+            serialized_board_bytes = serialized_board_bytes
+                .checked_add(bytes.len())
+                .ok_or("serialized board byte count overflow")?;
+            let digest = format!("{:x}", Sha256::digest(&bytes));
+            if !seen_board_digests.insert(digest) {
+                repeated_board_snapshots += 1;
+                repeated_board_bytes = repeated_board_bytes
+                    .checked_add(bytes.len())
+                    .ok_or("repeated board byte count overflow")?;
+            }
+            for versions in revision.board.library.values() {
+                for part in versions.values() {
+                    if let Some(model) = &part.model {
+                        models.entry(model.sha256.clone()).or_insert(model.bytes);
+                    }
+                }
+            }
+        }
+        let referenced_model_bytes = models.values().try_fold(0usize, |total, bytes| {
+            total
+                .checked_add(*bytes)
+                .ok_or("referenced model byte count overflow")
+        })?;
+        Ok(StorageReport {
+            revision_count: self.revisions.len(),
+            serialized_board_bytes,
+            repeated_board_bytes,
+            repeated_board_snapshots,
+            referenced_model_count: models.len(),
+            referenced_model_bytes,
+        })
+    }
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::*;
+
+    #[test]
+    fn reports_all_revision_payloads_repeats_and_external_models_once() {
+        let mut project = Project::default();
+        let initial = project.board(0).unwrap().clone();
+        project.append(initial.clone(), Some(0));
+        let mut changed = initial.clone();
+        use crate::library::{FootprintUnits, Key, Model, ModelFormat, Part};
+        let key = Key::parse("Test:R-0805", 1).unwrap();
+        let model = Model {
+            sha256: "a".repeat(64),
+            bytes: 250,
+            format: ModelFormat::EtchlineMeshV1,
+        };
+        let part = Part {
+            key: key.clone(),
+            footprint_units: FootprintUnits::Micrometers,
+            footprint: crate::parts::get("R-0805", 1).unwrap(),
+            symbol: serde_json::from_value(serde_json::json!({
+                "name": "Resistor",
+                "pins": [
+                    {"number": "1", "label": "1", "pad": "1", "at": [-1000, 0]},
+                    {"number": "2", "label": "2", "pad": "2", "at": [1000, 0]}
+                ]
+            }))
+            .unwrap(),
+            metadata: crate::library::Metadata {
+                package: "0805".into(),
+                ..Default::default()
+            },
+            model: Some(model),
+        };
+        changed.embed_library_part(part).unwrap();
+        changed.outline = Some(crate::model::Rect {
+            min: [0, 0],
+            max: [10_000, 10_000],
+        });
+        project.append(changed, Some(1));
+        let payload = serde_json::to_vec(project.board(2).unwrap()).unwrap().len();
+        let mut later = project.board(2).unwrap().clone();
+        later.thickness_um = Some(1700);
+        let later_bytes = serde_json::to_vec(&later).unwrap().len();
+        project.append(later, Some(2));
+        let report = project.storage_report().unwrap();
+        let snapshot_bytes = serde_json::to_vec(&initial).unwrap().len();
+        assert_eq!(report.revision_count, 4);
+        assert_eq!(
+            report.serialized_board_bytes,
+            snapshot_bytes * 2 + payload + later_bytes
+        );
+        assert_eq!(report.repeated_board_snapshots, 1);
+        assert_eq!(report.repeated_board_bytes, snapshot_bytes);
+        assert_eq!(report.referenced_model_count, 1);
+        assert_eq!(report.referenced_model_bytes, 250);
+    }
+}
