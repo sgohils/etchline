@@ -426,6 +426,16 @@ fn draw_symbol(
             "part",
         );
     }
+    if !symbol.placed {
+        draw.text(
+            [heading_x, draw.bounds.max[1] + 15],
+            "Unplaced",
+            11,
+            0,
+            MUTED,
+            "placement-status",
+        );
+    }
     if !measure {
         draw.xml.push_str("</g>\n");
     }

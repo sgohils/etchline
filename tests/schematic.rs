@@ -448,7 +448,17 @@ fn replay_usb_uart_schematic(bin: &OsStr, run: &Run) -> [Vec<u8>; 3] {
         zip_without_manifest(&authored_zip)
     );
     let (placed_svg, _) = mcp.tool("export", json!({"format":"schematic","revision":3}));
-    assert_eq!(svg, read(&placed_svg["svg"]));
+    let placed_svg = read(&placed_svg["svg"]);
+    assert!(
+        !std::str::from_utf8(&placed_svg)
+            .unwrap()
+            .contains("class=\"placement-status\"")
+    );
+    let (placed_report, _) = mcp.tool("inspect", json!({"revision":3,"view":"schematic"}));
+    svg_layout_and_connections(
+        &placed_svg,
+        &serde_json::from_slice(&read(&placed_report["report"])).unwrap(),
+    );
     mcp.close();
     assert_eq!(
         cli(&["tx", authored.to_str().unwrap(), "status"])["revision"],
@@ -2893,4 +2903,31 @@ fn nested_ports_return_to_their_exact_parent_with_prefix_sharing_siblings() {
         let href = format!("schematic.svg?sheet={parent}");
         assert_eq!(link.attribute("href"), Some(href.as_str()));
     }
+}
+
+#[test]
+fn schematic_placement_marker_disappears_after_the_symbol_is_placed() {
+    let run = Run::new("template-placement-markers", false);
+    let project = run.root.join("placement.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    let markers = || {
+        let out = engine
+            .call("export", json!({"format":"schematic","sheet":"root/U"}))
+            .unwrap();
+        fs::read_to_string(out["svg"].as_str().unwrap())
+            .unwrap()
+            .matches("class=\"placement-status\"")
+            .count()
+    };
+    assert_eq!(markers(), 2);
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"place_component","id":"J1","at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place_component","id":"J2","at":[16,5],"rotation":0,"side":"top"}
+        ]),
+    );
+    assert_eq!(markers(), 0);
 }
