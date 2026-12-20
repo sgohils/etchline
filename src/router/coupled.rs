@@ -65,6 +65,7 @@ pub fn pair_center_clearance_um(board: &Board, pair: &DifferentialPair) -> f64 {
 pub enum PairMoveBlock {
     InvalidGeometry,
     InsufficientGap,
+    PolarityInversion,
     ObstructedLeg(usize),
 }
 
@@ -79,6 +80,14 @@ pub struct PairTurn {
 
 fn cross([ax, ay]: Point, [bx, by]: Point) -> i32 {
     ax * by - ay * bx
+}
+
+fn lane_order(heading: Point, [positive, negative]: [Point; 2]) -> i32 {
+    cross(
+        heading,
+        std::array::from_fn(|axis| negative[axis] - positive[axis]),
+    )
+    .signum()
 }
 
 impl PairTurn {
@@ -164,6 +173,9 @@ impl<'a> CoupledSpace<'a> {
         {
             return Err(PairMoveBlock::InvalidGeometry);
         }
+        if lane_order([dx.signum(), dy.signum()], start) == 0 {
+            return Err(PairMoveBlock::PolarityInversion);
+        }
         self.legal_paths(layer, [&[start[0], end[0]], &[start[1], end[1]]])
     }
 
@@ -174,9 +186,11 @@ impl<'a> CoupledSpace<'a> {
     ) -> std::result::Result<(), PairMoveBlock> {
         for a in paths[0].windows(2) {
             for b in paths[1].windows(2) {
-                if crate::geometry::segment_distance(a[0], a[1], b[0], b[1])
-                    < self.min_clearance_um - 1e-7
-                {
+                let distance = crate::geometry::segment_distance(a[0], a[1], b[0], b[1]);
+                if distance <= 1e-7 {
+                    return Err(PairMoveBlock::PolarityInversion);
+                }
+                if distance < self.min_clearance_um - 1e-7 {
                     return Err(PairMoveBlock::InsufficientGap);
                 }
             }
@@ -239,6 +253,10 @@ pub fn check_pair_turn(
     let Some(path) = turn.points() else {
         return Ok(Err(PairMoveBlock::InvalidGeometry));
     };
+    let order = lane_order(turn.incoming, turn.start);
+    if order == 0 || order != lane_order(turn.outgoing, turn.end) {
+        return Ok(Err(PairMoveBlock::PolarityInversion));
+    }
     let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
     let transitions = ViaTransitions {
         through: false,
@@ -483,5 +501,35 @@ mod tests {
                     .is_ok()
             );
         }
+    }
+
+    #[test]
+    fn pair_moves_reject_a_polarity_swap_in_a_narrow_exit() {
+        let board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let turn = PairTurn {
+            layer: CopperLayer::Top,
+            start: [[6000, 4000], [6000, 5000]],
+            end: [[11000, 9000], [12000, 9000]],
+            incoming: [1, 0],
+            outgoing: [0, 1],
+        };
+        assert_eq!(
+            check_pair_turn(&board, pair, turn).unwrap(),
+            Err(PairMoveBlock::PolarityInversion)
+        );
+        let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
+        let transitions = ViaTransitions {
+            through: false,
+            partial: Default::default(),
+        };
+        let space = CoupledSpace::new(&board, pair, &budgets, &transitions).unwrap();
+        assert_eq!(
+            space.legal_paths(
+                CopperLayer::Top,
+                [&[[7000, 7000], [9000, 9000]], &[[7000, 9000], [9000, 7000]]]
+            ),
+            Err(PairMoveBlock::PolarityInversion)
+        );
     }
 }
