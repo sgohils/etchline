@@ -129,6 +129,22 @@ fn roundrect_radius(node: &Expr, diameter: i32) -> Result<i32> {
     Ok(((f64::from(diameter) * ratio).round() as i32).min(diameter / 2))
 }
 
+fn read_trapezoid_delta(node: &Expr, shape: &str) -> Result<Option<crate::model::Point>> {
+    let trapezoid_delta = node
+        .field("rect_delta")
+        .map(|values| -> Result<_> {
+            if values.len() != 3 {
+                return Err("rect_delta requires two coordinates".into());
+            }
+            Ok([um(number(values, 1)?)?, um(number(values, 2)?)?])
+        })
+        .transpose()?;
+    if (shape == "trapezoid") != trapezoid_delta.is_some() {
+        return Err("trapezoid pads require rect_delta; other pad shapes must omit it".into());
+    }
+    Ok(trapezoid_delta)
+}
+
 fn pad_stack(
     stack: &Expr,
     center: crate::model::Point,
@@ -182,6 +198,7 @@ fn pad_stack(
         if values[2..].iter().any(|field| match field.tag() {
             Some("shape" | "size") => false,
             Some("roundrect_rratio") if shape_name == "roundrect" => false,
+            Some("rect_delta") if shape_name == "trapezoid" => false,
             _ => true,
         }) {
             return Err(format!("unsupported padstack layer geometry on {name}").into());
@@ -192,7 +209,7 @@ fn pad_stack(
         let shape = match shape_name {
             "circle" if w == h => None,
             "oval" => None,
-            "rect" | "roundrect" => Some(crate::land::Land {
+            "rect" | "roundrect" | "trapezoid" => Some(crate::land::Land {
                 size: [w, h],
                 corner_radius: if shape_name == "roundrect" {
                     roundrect_radius(entry, diameter)?
@@ -200,11 +217,14 @@ fn pad_stack(
                     0
                 },
                 rotation_mdeg: rotation,
-                trapezoid_delta: None,
+                trapezoid_delta: read_trapezoid_delta(entry, shape_name)?,
                 polygon: None,
             }),
             shape => return Err(format!("unsupported padstack shape {shape} on {name}").into()),
         };
+        if let Some(land) = &shape {
+            land.validate()?;
+        }
         let half = if shape.is_none() {
             f64::from((w - h).abs()) / 2.0
         } else {
@@ -329,18 +349,7 @@ fn pad(
         return Err("KiCad pad primitives are supported only with the custom shape".into());
     }
     let diameter = width.min(height);
-    let trapezoid_delta = node
-        .field("rect_delta")
-        .map(|values| -> Result<_> {
-            if values.len() != 3 {
-                return Err("rect_delta requires two coordinates".into());
-            }
-            Ok([um(number(values, 1)?)?, um(number(values, 2)?)?])
-        })
-        .transpose()?;
-    if (shape == "trapezoid") != trapezoid_delta.is_some() {
-        return Err("trapezoid pads require rect_delta; other pad shapes must omit it".into());
-    }
+    let trapezoid_delta = read_trapezoid_delta(node, shape)?;
     let land = match shape {
         "circle" if width == height => None,
         "oval" => None,

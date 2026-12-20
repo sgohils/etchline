@@ -3092,3 +3092,40 @@ fn kicad_stacked_roundrect_keeps_corner_radius_on_a_bottom_footprint() {
     assert_eq!(shape["size"], json!([2000, 2600]));
     assert_eq!(shape["corner_radius"], 500);
 }
+
+#[test]
+fn kicad_stacked_trapezoid_keeps_delta_when_saved_and_reopened() {
+    let dir = Workspace::new();
+    let board = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .replace(r#"(0 "F.Cu" signal) (31 "B.Cu" signal)"#,
+            r#"(0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal)"#)
+        .replace(r#"(layer "F.Cu") (at 27 5 -90) (attr through_hole)"#,
+            r#"(layer "B.Cu") (at 27 5 -90) (attr through_hole)"#)
+        .replace(
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask"))"#,
+            r#"(pad "2" thru_hole circle (at 4 0) (size 1.7 1.7) (drill 0.9) (layers "*.Cu" "*.Mask")
+            (padstack (mode custom) (layer "In1.Cu" (shape trapezoid) (size 2.4 2.8) (rect_delta 0.2 0))))"#);
+    let input = dir.asset("stack-trapezoid.kicad_pcb", &board);
+    let engine = Engine::new(dir.project(), None);
+    let report = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], true, "{report}");
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(dir.project()).unwrap()).unwrap();
+    let pad = &saved["revisions"][1]["board"]["components"]["J1"]["pads"]["2"];
+    assert_eq!(pad["side"], "bottom");
+    let shape = &pad["layer_overrides"]["In1"]["geometry"]["shape"];
+    assert_eq!(shape["size"], json!([2400, 2800]));
+    assert_eq!(shape["trapezoid_delta"], json!([200, 0]));
+    assert_eq!(shape["corner_radius"], 0);
+    with_project(&dir.project(), false, |project| {
+        assert_eq!(project.head(), 1);
+        Ok(())
+    })
+    .unwrap();
+}
