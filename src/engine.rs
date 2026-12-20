@@ -110,6 +110,7 @@ struct Selected {
     sheet: Option<String>,
     topic: Option<String>,
     net: Option<String>,
+    minimum_region_area_um2: Option<u64>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -444,6 +445,7 @@ impl Engine {
                     sheet,
                     topic,
                     net,
+                    minimum_region_area_um2,
                     movement,
                     against,
                     copper_diff,
@@ -460,6 +462,7 @@ impl Engine {
                         || view.is_some()
                         || sheet.is_some()
                         || net.is_some()
+                        || minimum_region_area_um2.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -477,6 +480,8 @@ impl Engine {
                 }
                 if (net.is_some()
                     && !matches!(view, Some(InspectView::Ratsnest | InspectView::Copper)))
+                    || (minimum_region_area_um2.is_some()
+                        && !matches!(view, Some(InspectView::Pour)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
                         || copper_diff.is_some()
@@ -523,7 +528,12 @@ impl Engine {
                         }
                         Some(InspectView::Pour) => {
                             let path = self.output_path(&format!("pour-r{revision}.json"))?;
-                            return crate::pour::report(board, revision, &path);
+                            return crate::pour::report(
+                                board,
+                                revision,
+                                &path,
+                                minimum_region_area_um2,
+                            );
                         }
                         Some(InspectView::Ratsnest) => {
                             return self.ratsnest(board, revision, net.as_deref());

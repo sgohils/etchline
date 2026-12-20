@@ -1183,7 +1183,57 @@ fn region_contact_paths<'a>(
     paths
 }
 
-pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+#[derive(Debug, Serialize)]
+pub(crate) struct SmallRegion {
+    pub region: String,
+    pub area_um2: f64,
+    pub pins: BTreeSet<String>,
+}
+
+pub(crate) fn small_regions(
+    items: &[Item<'_>],
+    fill: Option<&Fill>,
+    minimum_area_um2: u64,
+) -> Vec<SmallRegion> {
+    let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) else {
+        return Vec::new();
+    };
+    let connectivity = Connectivity::with_fill(items, Some(fill));
+    let mut small: Vec<_> = fill
+        .regions
+        .iter()
+        .filter_map(|region| {
+            let area_um2 = polygon::shape_area2(&region.contours_um) as f64 / 2.0;
+            if area_um2 >= minimum_area_um2 as f64 {
+                return None;
+            }
+            let root = connectivity.root(*region.contacts.first()?);
+            let pins = items
+                .iter()
+                .enumerate()
+                .filter(|(index, item)| !item.id.contains('/') && connectivity.root(*index) == root)
+                .map(|(_, item)| item.id.clone())
+                .collect();
+            Some(SmallRegion {
+                region: region.id.clone(),
+                area_um2,
+                pins,
+            })
+        })
+        .collect();
+    small.sort_by(|left, right| left.region.cmp(&right.region));
+    small
+}
+
+pub(crate) fn report(
+    board: &Board,
+    revision: u64,
+    path: &Path,
+    minimum_region_area_um2: Option<u64>,
+) -> Result<Value> {
+    if minimum_region_area_um2 == Some(0) {
+        return Err("minimum connected region area must be positive".into());
+    }
     let items = geometry::items(board);
     let snapshot = FillSnapshot::evaluate(board, &items);
     let fill = snapshot.primary();
@@ -1234,6 +1284,10 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         }
         if let Some(fill) = fill.filter(|fill| !fill.regions.is_empty()) {
             result["contact_paths"] = json!(region_contact_paths(&items, fill));
+        }
+        if let Some(minimum) = minimum_region_area_um2 {
+            result["minimum_region_area_um2"] = json!(minimum);
+            result["undersized_regions"] = json!(small_regions(&items, fill, minimum));
         }
         if !clearance_rules.is_empty() {
             result["clearance_rules"] = json!(clearance_rules);

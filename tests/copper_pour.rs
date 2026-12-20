@@ -1771,3 +1771,42 @@ fn pour_discarded_area_counts_cutouts_clipping_and_islands_separately() {
         })
     );
 }
+
+#[test]
+fn pour_area_preview_reports_the_small_connected_region_and_its_pin() {
+    let run = Run::new("pour-small-area-preview");
+    let project = run.dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[3,7],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[15,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","min":[2,2],"max":[18,12],"connection":"solid"},
+        {"op":"keepout","id":"divider","min":[4,1],"max":[6,13]}
+    ]})).unwrap();
+    let before = fs::read(&project).unwrap();
+    let inspected = engine
+        .call(
+            "inspect",
+            json!({"view":"pour","minimum_region_area_um2":20_000_000}),
+        )
+        .unwrap();
+    assert_eq!(
+        report(&inspected)["undersized_regions"],
+        json!([
+            {"region":"pour/fill/region/1","area_um2":18_500_000.0,"pins":["A.1"]}
+        ])
+    );
+    assert!(
+        engine
+            .call(
+                "inspect",
+                json!({"view":"pour","minimum_region_area_um2":0})
+            )
+            .is_err()
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
