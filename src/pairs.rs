@@ -179,6 +179,58 @@ impl Board {
     }
 }
 
+pub(crate) fn length_breakdown(board: &Board) -> serde_json::Value {
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    let resolved = board.resolved_net_names();
+    let thickness = f64::from(board.thickness_um());
+    let count = board.inner_copper_layers.len() + 2;
+    let breakdown: BTreeMap<_, _> = board
+        .differential_pairs
+        .iter()
+        .map(|(id, pair)| {
+            let result: BTreeMap<_, _> = pair
+                .nets
+                .iter()
+                .map(|net| {
+                    let planar = board
+                        .tracks
+                        .values()
+                        .filter(|track| resolved.get(&track.net) == resolved.get(net))
+                        .map(crate::model::Track::centerline_length_um)
+                        .sum::<f64>();
+                    let vias: BTreeMap<_, _> = board
+                        .vias
+                        .iter()
+                        .filter(|(_, via)| resolved.get(&via.net) == resolved.get(net))
+                        .map(|(via_id, via)| {
+                            let depth = via
+                                .span
+                                .as_ref()
+                                .and_then(|span| span.indices(&board.inner_copper_layers).ok())
+                                .map_or(thickness, |(lo, hi)| {
+                                    thickness * (hi - lo) as f64 / (count - 1) as f64
+                                });
+                            (format!("via/{via_id}"), depth.round() as i64)
+                        })
+                        .collect();
+                    (
+                        net,
+                        json!({
+                            "planar_track_length_um":planar.round() as i64,
+                            "estimated_via_barrel_depth_um":vias.values().sum::<i64>(),
+                            "via_barrel_depths_um":vias,
+                        }),
+                    )
+                })
+                .collect();
+            (id, result)
+        })
+        .collect();
+    json!(breakdown)
+}
+
 pub(crate) fn drc_issues(
     board: &Board,
     items: &[crate::geometry::Item<'_>],

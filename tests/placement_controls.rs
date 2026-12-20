@@ -2002,3 +2002,42 @@ fn coupled_route_preserves_polarity_and_clearance_on_rotated_bottom_connectors()
     }
     assert!((routed[0] - routed[1]).abs() < 1e-7);
 }
+
+#[test]
+fn pair_length_report_keeps_arc_and_straight_lengths_separate_from_barrel_depth() {
+    let demo = Demo::new("pair-via-length", None);
+    let mut session = demo.connect();
+    let mut edits = coupled_terminal_board();
+    edits.as_array_mut().unwrap().extend([
+        json!({"op":"set_copper_layers","inner":["L2","L3"]}),
+        json!({"op":"track","id":"part","net":"DP","side":"top","from":[7,7],"to":[10,7],"width":0.25}),
+        json!({"op":"via","id":"blind","net":"DP","at":[7,7],"diameter":0.6,"drill":0.3,
+            "span":{"from":"top","to":"L2"}}),
+        json!({"op":"via","id":"through","net":"DM","at":[11,7],"diameter":0.6,"drill":0.3}),
+        json!({"op":"arc_track","id":"half","net":"DM","side":"top",
+            "from":[12,8],"mid":[13,9],"to":[14,8],"width":0.25}),
+    ]);
+    apply(&mut session, 0, edits);
+    let snapshot = demo.read();
+    let thickness = i64::from(snapshot.board(1).unwrap().thickness_um());
+    let cli = cli_inspect_report(&demo, &json!({"view":"rules"}));
+    let mcp = report::read(session.tool("inspect", json!({"view":"rules"})).0);
+    let key = "differential_pair_lengths";
+    assert_eq!(cli[key], mcp[key]);
+    assert_eq!(
+        cli[key]["BUS"]["DP"],
+        json!({
+            "planar_track_length_um":3000,
+            "estimated_via_barrel_depth_um":((thickness as f64)/3.0).round() as i64,
+            "via_barrel_depths_um":{"via/blind":((thickness as f64)/3.0).round() as i64}
+        })
+    );
+    assert_eq!(
+        cli[key]["BUS"]["DM"],
+        json!({
+            "planar_track_length_um":3142,"estimated_via_barrel_depth_um":thickness,
+            "via_barrel_depths_um":{"via/through":thickness}
+        })
+    );
+    session.close();
+}

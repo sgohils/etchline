@@ -201,6 +201,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues});
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
+        value["differential_pair_lengths"] = crate::pairs::length_breakdown(board);
     }
     crate::project::publish_atomic(path, |out| {
         serde_json::to_writer_pretty(out, &value)?;

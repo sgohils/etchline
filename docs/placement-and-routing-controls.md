@@ -149,6 +149,8 @@ Save the matches under `terminals.start` and `terminals.goal` in a `differential
 
 Run `etchline route PROJECT REVISION pair USB --coupled` or send `{"revision":3,"route":"route pair USB --coupled"}` to MCP `apply`. Add `--dry-run` on CLI or `"dry_run":true` in the request to preview both legs. Both legs follow a shared copper layer and change layers together through compatible via spans. A failed search or final rule check rejects the revision. The existing sequential `route pair ID` command remains available for all pair definitions.
 
+The rules report lists `planar_track_length_um` and `estimated_via_barrel_depth_um` separately for each pair net. Through vias use the saved board thickness. Partial vias use their fraction of the ordered copper stack and assume equally spaced layers. The estimate describes the physical barrels and does not change the planar length or skew checks.
+
 ## Repair a blocked track corner
 
 Run this example from an empty directory. Save the following edits as `corner.json`. Edit and selection coordinates are in millimeters.
