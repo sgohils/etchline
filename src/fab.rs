@@ -197,6 +197,21 @@ impl Bundle {
                 );
             }
         }
+        let fabrication_stackup = "stackup.json";
+        if let Some(stackup) = &board.physical_stackup
+            && let Some(conductors) = stackup.conductors(board)
+        {
+            let layers:Vec<_>=conductors.into_iter().zip(&copper_layers).map(|(layer,gerber)|json!({
+                "layer":layer.layer,"gerber":gerber["file"],"ordinal":gerber["index"],
+                "thickness_um":layer.thickness_um,"top_um":layer.top_um,"bottom_um":layer.bottom_um,
+            })).collect();
+            let mut text = serde_json::to_string_pretty(&json!({
+                "units":"um","z_reference":"board_midplane","total_thickness_um":board.thickness_um(),
+                "copper_layers":layers,"dielectric_intervals":stackup.dielectrics,
+            }))?;
+            text.push('\n');
+            files.insert(fabrication_stackup.into(), text);
+        }
         let manifest_name = "manifest.json";
         let names: Vec<_> = files
             .keys()
@@ -238,6 +253,9 @@ impl Bundle {
                 board
                     .dfm_preset
                     .report_with_fill(revision, board, &items, Some(&fills));
+        }
+        if files.contains_key(fabrication_stackup) {
+            manifest["fabrication_stackup"] = json!(fabrication_stackup);
         }
         if layer_count > 2 {
             manifest["copper_layers"] = json!(copper_layers);

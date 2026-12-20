@@ -1211,3 +1211,53 @@ fn stripline_diagnoses_asymmetry_between_two_explicit_return_planes() {
         "asymmetric stripline dielectric thickness or permittivity is unsupported"
     );
 }
+
+#[test]
+fn fabrication_stackup_reconciles_each_physical_conductor_with_its_real_gerber_member() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":["signal","plane"],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"signal","thickness_mm":0.018},
+                {"layer":"plane","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"signal","thickness_mm":0.12},
+                {"upper":"signal","lower":"plane","thickness_mm":1.154},
+                {"upper":"plane","lower":"bottom","thickness_mm":0.22}]}
+    ]})).unwrap();
+    let export = engine
+        .call("export", serde_json::json!({"format":"fab"}))
+        .unwrap();
+    let files = readers::zip(&artifact(&export, "zip"));
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    assert_eq!(manifest["fabrication_stackup"], "stackup.json");
+    let table: Value = serde_json::from_slice(&files["stackup.json"]).unwrap();
+    assert_eq!(table["total_thickness_um"], 1600);
+    let names = ["top", "signal", "plane", "bottom"];
+    let filenames = [
+        "copper-top.gbr",
+        "copper-L2.gbr",
+        "copper-L3.gbr",
+        "copper-bottom.gbr",
+    ];
+    for (index, (name, filename)) in names.into_iter().zip(filenames).enumerate() {
+        let row = &table["copper_layers"][index];
+        assert_eq!(row["layer"], name);
+        assert_eq!(row["gerber"], filename);
+        assert!(files.contains_key(filename));
+        assert_eq!(manifest["copper_layers"][index]["file"], filename);
+    }
+    assert_eq!(table["copper_layers"][1]["top_um"], 645.0);
+    assert_eq!(table["copper_layers"][2]["bottom_um"], -545.0);
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":1,"edits":[{"op":"clear_physical_stackup"}]}),
+        )
+        .unwrap();
+    let legacy = engine
+        .call("export", serde_json::json!({"format":"fab"}))
+        .unwrap();
+    let files = readers::zip(&artifact(&legacy, "zip"));
+    assert!(!files.contains_key("stackup.json"));
+}
