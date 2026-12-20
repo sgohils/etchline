@@ -1,8 +1,8 @@
 use crate::model::Result;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 const MANIFEST: &str = "manifest.json";
@@ -14,11 +14,23 @@ struct BundleContents {
 
 impl BundleContents {
     fn read(path: &Path) -> Result<Self> {
-        let mut zip = zip::ZipArchive::new(File::open(path)?)?;
+        let mut archive = Vec::new();
+        File::open(path)?
+            .take(64 * 1024 * 1024 + 1)
+            .read_to_end(&mut archive)?;
+        if archive.len() > 64 * 1024 * 1024 {
+            return Err("fabrication archive exceeds 64 MiB".into());
+        }
+        let mut zip = zip::ZipArchive::new(Cursor::new(&archive))?;
+        validate_directory(&archive, zip.len())?;
         let mut entries = BTreeMap::new();
+        let mut names = BTreeSet::new();
         for index in 0..zip.len() {
             let file = zip.by_index(index)?;
             let name = file.name().to_owned();
+            if !names.insert(name.to_ascii_lowercase()) {
+                return Err(format!("duplicate or case-folded fabrication member {name}").into());
+            }
             if file.is_dir() {
                 continue;
             }
@@ -65,6 +77,28 @@ impl BundleContents {
             "checks":self.manifest["checks"],"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
+}
+
+fn validate_directory(bytes: &[u8], entries: usize) -> Result<()> {
+    let eocd = bytes
+        .len()
+        .checked_sub(22)
+        .ok_or("invalid fabrication ZIP footer")?;
+    let start = eocd.saturating_sub(usize::from(u16::MAX));
+    let record = (start..=eocd)
+        .rev()
+        .find_map(|start| {
+            let footer = bytes.get(start..start + 22)?;
+            let comment = u16::from_le_bytes([footer[20], footer[21]]);
+            (footer.starts_with(b"PK\x05\x06") && start + 22 + usize::from(comment) == bytes.len())
+                .then_some(footer)
+        })
+        .ok_or("invalid fabrication ZIP directory")?;
+    let total = usize::from(u16::from_le_bytes([record[10], record[11]]));
+    if record[4..8] != [0, 0, 0, 0] || record[8..10] != record[10..12] || total != entries {
+        return Err("invalid fabrication ZIP directory or duplicate members".into());
+    }
+    Ok(())
 }
 
 pub(crate) fn inspect(path: &Path) -> Result<Value> {

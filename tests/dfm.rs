@@ -1785,3 +1785,27 @@ fn fabrication_inspection_reads_an_archived_board_without_its_source_project() {
     );
     assert_eq!(report["drills"][0]["tools"][0]["diameter_mm"], 0.9);
 }
+
+#[test]
+fn fabrication_inspection_rejects_case_folded_archive_members_without_extracting() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let path = dir.path("duplicate.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    for name in ["manifest.json", "copper-top.gbr", "COPPER-TOP.GBR"] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(b"{}").unwrap();
+    }
+    writer.finish().unwrap();
+    let engine = Engine::new(dir.path("unused.etch"), None);
+    let failure = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":path}),
+        )
+        .unwrap_err();
+    assert!(failure.to_string().contains("case-folded"));
+    assert!(!dir.path("copper-top.gbr").exists());
+}
