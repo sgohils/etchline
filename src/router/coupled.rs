@@ -388,6 +388,23 @@ pub struct CoupledPlan {
     pub paths_um: [Vec<Point>; 2],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairSearchStop {
+    BreakoutUnavailable,
+    NoCommonLayer,
+    SearchLimit,
+    NoPath,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairSearch {
+    pub plan: Option<CoupledPlan>,
+    pub expanded_states: usize,
+    pub stop: Option<PairSearchStop>,
+    pub nearest_remaining_um: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Previous {
     Pad([Point; 2]),
@@ -479,7 +496,8 @@ impl CoupledSpace<'_> {
         &self,
         starts: &[PairBreakout],
         targets: &[PairBreakout],
-    ) -> Option<CoupledPlan> {
+        max_nodes: usize,
+    ) -> PairSearch {
         let mut goals = BTreeMap::new();
         let mut layers = BTreeMap::<_, Vec<_>>::new();
         for terminal in targets {
@@ -518,24 +536,46 @@ impl CoupledSpace<'_> {
                 frontier.insert((cost + distance, cost, station));
             }
         }
-        let mut expanded = 0;
-        while let Some((_, cost, at)) = frontier.pop_first() {
+        let mut search = PairSearch {
+            plan: None,
+            expanded_states: 0,
+            stop: Some(PairSearchStop::NoPath),
+            nearest_remaining_um: None,
+        };
+        if starts.is_empty() || targets.is_empty() {
+            search.stop = Some(PairSearchStop::BreakoutUnavailable);
+            return search;
+        }
+        if frontier.is_empty() {
+            search.stop = Some(PairSearchStop::NoCommonLayer);
+            return search;
+        }
+        while let Some((score, cost, at)) = frontier.pop_first() {
             if labels[&at].cost != cost {
                 continue;
             }
+            let remaining = score - cost;
+            search.nearest_remaining_um = Some(
+                search
+                    .nearest_remaining_um
+                    .map_or(remaining, |best| best.min(remaining)),
+            );
             if let Some(&end) = goals.get(&at) {
                 let plan = rebuild_plan(at, end, &labels);
                 if self
                     .legal_paths(plan.layer, [&plan.paths_um[0], &plan.paths_um[1]])
                     .is_ok()
                 {
-                    return Some(plan);
+                    search.plan = Some(plan);
+                    search.stop = None;
+                    return search;
                 }
             }
-            if expanded == SEARCH_LIMIT {
+            if search.expanded_states == max_nodes {
+                search.stop = Some(PairSearchStop::SearchLimit);
                 break;
             }
-            expanded += 1;
+            search.expanded_states += 1;
             for (next, bends, length) in self.successors(at) {
                 let cost = cost + length;
                 if labels.get(&next).is_some_and(|label| label.cost <= cost) {
@@ -553,7 +593,7 @@ impl CoupledSpace<'_> {
                 }
             }
         }
-        None
+        search
     }
 }
 
@@ -590,6 +630,17 @@ fn rebuild_plan(
 }
 
 pub fn plan_coupled_pair(board: &Board, pair: &DifferentialPair) -> Result<Option<CoupledPlan>> {
+    Ok(search_coupled_pair(board, pair, SEARCH_LIMIT)?.plan)
+}
+
+pub fn search_coupled_pair(
+    board: &Board,
+    pair: &DifferentialPair,
+    max_nodes: usize,
+) -> Result<PairSearch> {
+    if !(1..=SEARCH_LIMIT).contains(&max_nodes) {
+        return Err(format!("pair search nodes must be between 1 and {SEARCH_LIMIT}").into());
+    }
     let [start, goal] = pair_pad_accesses(board, pair)?;
     let budgets = std::array::from_fn(|_| Budget::new(0, 0, false));
     let transitions = ViaTransitions {
@@ -599,7 +650,7 @@ pub fn plan_coupled_pair(board: &Board, pair: &DifferentialPair) -> Result<Optio
     let space = CoupledSpace::new(board, pair, &budgets, &transitions)?;
     let starts = space.breakouts(&start, 1, pair.max_breakout_um());
     let goals = space.breakouts(&goal, -1, pair.max_breakout_um());
-    Ok(space.search_corridor(&starts, &goals))
+    Ok(space.search_corridor(&starts, &goals, max_nodes))
 }
 
 pub fn pair_pad_accesses(
@@ -916,6 +967,26 @@ mod tests {
             assert!(path.iter().any(|point| point[1] < 2375 || point[1] > 6125));
         }
         assert_eq!(plan_coupled_pair(&board, pair).unwrap(), Some(plan));
+        assert!(board.tracks.is_empty());
+    }
+
+    #[test]
+    fn paired_search_reports_one_expansion_at_a_one_node_limit() {
+        let board = board();
+        let pair = &board.differential_pairs["BUS"];
+        let stalled = search_coupled_pair(&board, pair, 1).unwrap();
+        assert_eq!(stalled.expanded_states, 1);
+        assert_eq!(stalled.stop, Some(PairSearchStop::SearchLimit));
+        assert!(
+            stalled
+                .nearest_remaining_um
+                .is_some_and(|distance| distance > 0)
+        );
+        assert!(stalled.plan.is_none());
+        assert_eq!(search_coupled_pair(&board, pair, 1).unwrap(), stalled);
+        let complete = search_coupled_pair(&board, pair, 1000).unwrap();
+        assert!(complete.plan.is_some());
+        assert!(complete.expanded_states <= 1000);
         assert!(board.tracks.is_empty());
     }
 }
