@@ -164,6 +164,26 @@ impl Project {
         &self.checkpoints
     }
 
+    pub(crate) fn history_report(&self) -> serde_json::Value {
+        use serde_json::json;
+        let mut children = vec![Vec::new(); self.revisions.len()];
+        for (revision, entry) in self.revisions.iter().enumerate() {
+            if let Some(parent) = entry.parent {
+                children[parent as usize].push(revision);
+            }
+        }
+        let revisions: Vec<_> = self.revisions.iter().zip(children).enumerate()
+            .map(|(revision, (entry, children))| {
+                json!({"revision": revision, "parent": entry.parent, "children": children})
+            })
+            .collect();
+        json!({
+            "revision": self.head,
+            "revisions": revisions,
+            "checkpoints": self.checkpoints,
+        })
+    }
+
     pub fn selected(&self, revision: u64) -> Result<Self> {
         self.entry(revision)?;
         let mut selected = self.clone();
@@ -501,6 +521,31 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_reports_branches_created_after_undo() {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |_| Ok(())).unwrap();
+        project.checkpoint(1, "base".into()).unwrap();
+        project.apply(1, |_| Ok(())).unwrap();
+        project.undo(2).unwrap();
+        project.apply(3, |_| Ok(())).unwrap();
+        assert_eq!(
+            project.history_report(),
+            json!({
+                "revision": 4,
+                "checkpoints": {"base": 1},
+                "revisions": [
+                    {"revision": 0, "parent": null, "children": [1, 3]},
+                    {"revision": 1, "parent": 0, "children": [2]},
+                    {"revision": 2, "parent": 1, "children": []},
+                    {"revision": 3, "parent": 0, "children": [4]},
+                    {"revision": 4, "parent": 3, "children": []}
+                ]
+            })
+        );
+    }
 
     #[test]
     fn interrupted_replacements_keep_the_previous_project() {

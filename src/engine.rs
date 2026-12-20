@@ -193,6 +193,7 @@ struct Export {
 enum Transaction {
     Status,
     Format,
+    History,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -630,11 +631,15 @@ impl Engine {
                 let transaction: Transaction = args(input)?;
                 with_project(
                     &self.project,
-                    !matches!(transaction, Transaction::Status | Transaction::Format),
+                    !matches!(
+                        transaction,
+                        Transaction::Status | Transaction::Format | Transaction::History
+                    ),
                     |p| {
                         match transaction {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
+                            Transaction::History => return Ok(p.history_report()),
                             Transaction::Checkpoint { revision, name } => {
                                 p.checkpoint(revision, name)?
                             }
