@@ -199,6 +199,7 @@ enum Transaction {
     Snapshot { revision: u64 },
     Lineage { name: String },
     PrunePreview,
+    Compact,
     Checkpoint { revision: u64, name: String },
     Restore { revision: u64, name: String },
     Undo { revision: u64 },
@@ -650,6 +651,7 @@ impl Engine {
                             | Transaction::Snapshot { .. }
                             | Transaction::Lineage { .. }
                             | Transaction::PrunePreview
+                            | Transaction::Compact
                     ),
                     |p| {
                         match transaction {
@@ -684,6 +686,19 @@ impl Engine {
                                 })?;
                                 return Ok(json!({
                                     "source_revision":source_revision,"revision":lineage.head(),
+                                    "revision_map":revision_map,"native":path
+                                }));
+                            }
+                            Transaction::Compact => {
+                                let (copy, revision_map) = p.compacted_copy()?;
+                                let path =
+                                    self.output_path(&format!("compacted-r{}.etch", p.head()))?;
+                                publish_atomic(&path, |out| {
+                                    serde_json::to_writer(out, &copy)?;
+                                    Ok(())
+                                })?;
+                                return Ok(json!({
+                                    "source_revision":p.head(),"revision":copy.head(),
                                     "revision_map":revision_map,"native":path
                                 }));
                             }

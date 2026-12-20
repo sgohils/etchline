@@ -295,6 +295,11 @@ impl Project {
         }))
     }
 
+    pub(crate) fn compacted_copy(&self) -> Result<(Self, BTreeMap<u64, u64>)> {
+        let (_, retained) = self.pruning_roots()?;
+        self.retained_copy(self.head, &retained)
+    }
+
     pub fn selected(&self, revision: u64) -> Result<Self> {
         self.entry(revision)?;
         let mut selected = self.clone();
@@ -634,6 +639,52 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compacted_copy_preserves_checkpoint_branches_and_retained_boards() {
+        let dir = std::env::temp_dir().join(format!("etchline-compaction-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("original.etch");
+        let target = dir.join("compacted.etch");
+        with_project(&source, true, |p| {
+            p.apply(0, |board| {
+                board.thickness_um = Some(1300);
+                Ok(())
+            })?;
+            p.checkpoint(1, "protected".into())?;
+            p.apply(1, |board| {
+                board.thickness_um = Some(1400);
+                Ok(())
+            })?;
+            p.undo(2)?;
+            p.apply(3, |board| {
+                board.thickness_um = Some(1500);
+                Ok(())
+            })
+        })
+        .unwrap();
+        let original = fs::read(&source).unwrap();
+        let project = Project::read(&source).unwrap();
+        let (copy, mapping) = project.compacted_copy().unwrap();
+        write_atomic(&target, |out| {
+            serde_json::to_writer(out, &copy)?;
+            Ok(())
+        })
+        .unwrap();
+        let reopened = Project::read(&target).unwrap();
+        assert_eq!(mapping, BTreeMap::from([(0, 0), (1, 1), (3, 2), (4, 3)]));
+        assert_eq!(reopened.head(), 3);
+        assert_eq!(
+            reopened.checkpoints(),
+            &BTreeMap::from([("protected".into(), 1)])
+        );
+        assert_eq!(reopened.revisions[3].parent, Some(2));
+        for (old, new) in mapping {
+            assert_eq!(reopened.board(new).unwrap(), project.board(old).unwrap());
+        }
+        assert_eq!(fs::read(&source).unwrap(), original);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn pruning_preview_protects_checkpoint_ancestry_without_saving() {
