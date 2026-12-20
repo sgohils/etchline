@@ -96,7 +96,7 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
     );
     assert!(page.starts_with("HTTP/1.1 200 OK"));
     assert!(page.contains("Content-Security-Policy:"));
-    assert!(page.contains("setInterval(refreshHistory,2000)"));
+    assert!(page.contains("setInterval(refreshHistory, 2000)"));
     assert!(page.contains("href=\"/3d\""));
 
     let glb_page = request(
@@ -305,4 +305,39 @@ fn loopback_viewer_serves_current_board_and_rejects_untrusted_requests() {
         String::from_utf8_lossy(&cli.stderr)
     );
     assert!(String::from_utf8_lossy(&cli.stdout).contains("http://127.0.0.1:"));
+}
+
+#[test]
+fn hierarchy_viewer_navigates_three_levels_at_an_explicit_revision() {
+    let work = Workspace::new();
+    work.initialize();
+    let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("hierarchy"), None);
+    client.tool("apply",json!({"revision":3,"edits":[
+        {"op":"define_sheet_template","id":"outer","name":"Outer"},
+        {"op":"define_sheet_template","id":"inner","name":"Inner"},
+        {"op":"set_sheet_template_children","id":"outer","children":[{"name":"inner","template":"inner"}]},
+        {"op":"instantiate_sheet_template","path":"root/U","template":"outer"}
+    ]}));
+    let started = client.tool("viewer", json!({"action":"start","port":0})).0;
+    let url = started["url"].as_str().unwrap();
+    let get = |path: &str| {
+        request(
+            url,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+                url.trim_start_matches("http://")
+            ),
+        )
+    };
+    let tree = get("/hierarchy.json?revision=4");
+    let data: Value = serde_json::from_str(tree.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(data["targets"]["root/U/inner"]["parent"], "root/U");
+    assert_eq!(data["targets"]["root/U"]["parent"], "root");
+    let child = get("/schematic.svg?sheet=root/U/inner&revision=4");
+    assert!(child.starts_with("HTTP/1.1 200 OK"), "{child}");
+    assert!(child.contains("schematic.svg?sheet=root/U"));
+    assert!(get("/schematic.svg?sheet=root/U/inner&revision=3").starts_with("HTTP/1.1 404"));
+    assert!(get("/?sheet=root/U/inner").contains("Schematic hierarchy"));
+    client.tool("viewer", json!({"action":"stop"}));
+    client.close();
 }

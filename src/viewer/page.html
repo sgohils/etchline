@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Etchline local viewer</title>
+<style>
+body { font:15px system-ui; margin:0; color:#182532; background:#edf1f4 }
+header { display:flex; align-items:center; gap:1rem; padding:.8rem 1.2rem; background:#172637; color:white; flex-wrap:wrap }
+header a { color:#c5e4ff }
+button,input,select { border:1px solid #91a2af; border-radius:4px; padding:.45rem .8rem; background:white; color:#172637 }
+button { cursor:pointer }
+main { max-width:1200px; margin:1rem auto; padding:0 1rem }
+#breadcrumbs, #child-sheets { display:flex; flex-wrap:wrap; gap:.7rem; margin:.5rem 0; padding:0; list-style:none }
+#breadcrumbs li + li::before { content:"/"; margin-right:.7rem; color:#526c80 }
+#view { width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+</style>
+<header>
+  <strong>Etchline</strong>
+  <span>Local viewer</span>
+  <label>Copper <select id="layer"></select></label>
+  <label>Sheet <input id="sheet" value="root" maxlength="1050"></label>
+  <button id="show-sheet">Schematic</button>
+  <label>From <select id="from"></select></label>
+  <label>To <select id="to"></select></label>
+  <label>Diff <select id="kind"><option value="copper">Copper</option><option value="silkscreen">Silkscreen</option><option value="schematic">Schematic</option></select></label>
+  <button id="show-diff">Show diff</button>
+</header>
+<main>
+  <nav id="hierarchy" aria-label="Schematic hierarchy" hidden>
+    <ol id="breadcrumbs"></ol>
+    <ul id="child-sheets" aria-label="Child sheets"></ul>
+  </nav>
+  <div id="viewport">
+    <img id="view" alt="Etchline local project view">
+  </div>
+</main>
+<script>
+const view = document.getElementById("view");
+const layer = document.getElementById("layer");
+const from = document.getElementById("from");
+const to = document.getElementById("to");
+const sheet = document.getElementById("sheet");
+const hierarchy = document.getElementById("hierarchy");
+const crumbs = document.getElementById("breadcrumbs");
+const children = document.getElementById("child-sheets");
+const sheetAddress = /^(?:[A-Za-z0-9_-]{1,64}|root(?:\/[A-Za-z0-9_-]{1,64}){1,16})$/;
+let mode = "copper";
+let head = null;
+let polling = false;
+let cachedHierarchy = null;
+
+function selectedSheet() {
+  const address = new URLSearchParams(location.search).get("sheet");
+  return address && sheetAddress.test(address) ? address : null;
+}
+
+function selectSheet(path, push = true) {
+  if (!sheetAddress.test(path)) return;
+  sheet.value = path;
+  mode = "schematic";
+  if (push) history.pushState(null, "", "/?sheet=" + path);
+  render();
+}
+
+function copper() {
+  mode = "copper";
+  if (location.search) history.pushState(null, "", "/");
+  render();
+}
+
+function itemFor(path, entry, current = false) {
+  const item = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = "/?sheet=" + path;
+  link.textContent = path === "root" ? entry.title : path.split("/").at(-1) + " · " + entry.title;
+  if (current) link.setAttribute("aria-current", "page");
+  link.addEventListener("click", event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    selectSheet(path);
+  });
+  item.append(link);
+  return item;
+}
+
+async function showHierarchy(path, revision) {
+  try {
+    if (!cachedHierarchy || cachedHierarchy.revision !== revision) {
+      const response = await fetch("/hierarchy.json?revision=" + revision, {cache:"no-store"});
+      if (!response.ok) return;
+      cachedHierarchy = await response.json();
+    }
+    if (path !== sheet.value || revision !== head || mode !== "schematic") return;
+    const targets = cachedHierarchy.targets;
+    const current = targets[path];
+    hierarchy.hidden = !current || (!current.parent && !current.children.length);
+    crumbs.replaceChildren();
+    children.replaceChildren();
+    if (!current) return;
+    const ancestry = [];
+    for (let address = path; address; address = targets[address].parent) ancestry.unshift(address);
+    for (const address of ancestry) crumbs.append(itemFor(address, targets[address], address === path));
+    for (const child of current.children) children.append(itemFor(child, targets[child]));
+  } catch {
+    hierarchy.hidden = true;
+  }
+}
+
+function render() {
+  hierarchy.hidden = true;
+  if (mode === "copper") {
+    if (layer.value) view.src = "/copper.svg?layer=" + encodeURIComponent(layer.value);
+    return;
+  }
+  if (mode === "schematic") {
+    const path = sheet.value;
+    if (head === null || !sheetAddress.test(path)) return;
+    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head;
+    showHierarchy(path, head);
+    return;
+  }
+  const kind = document.getElementById("kind").value;
+  const query = new URLSearchParams({from:from.value, to:to.value, kind});
+  if (kind === "copper") query.set("layer", layer.value);
+  if (kind === "silkscreen") query.set("side", "top");
+  view.src = "/diff.svg?" + query;
+}
+
+function setHistory(history, changed) {
+  const oldFrom = from.value;
+  const oldTo = to.value;
+  for (const select of [from, to]) {
+    select.replaceChildren();
+    for (const revision of history.revisions) {
+      const option = document.createElement("option");
+      option.value = revision;
+      option.textContent = "r" + revision;
+      select.append(option);
+    }
+  }
+  from.value = changed ? Math.max(history.revisions[0], history.head - 1) : oldFrom;
+  to.value = changed ? history.head : oldTo;
+  if (!from.value) from.value = history.revisions[0];
+  if (!to.value) to.value = history.head;
+}
+
+async function refreshHistory() {
+  if (polling) return;
+  polling = true;
+  try {
+    const response = await fetch("/history.json", {cache:"no-store"});
+    if (!response.ok) return;
+    const data = await response.json();
+    const changed = head !== data.head;
+    setHistory(data, changed);
+    head = data.head;
+    if (changed) render();
+  } finally {
+    polling = false;
+  }
+}
+
+document.getElementById("show-sheet").addEventListener("click", () => selectSheet(sheet.value));
+sheet.addEventListener("keydown", event => {
+  if (event.key === "Enter") selectSheet(sheet.value);
+});
+document.getElementById("show-diff").addEventListener("click", () => {
+  mode = "diff";
+  render();
+});
+layer.addEventListener("change", copper);
+addEventListener("popstate", () => {
+  const address = selectedSheet();
+  if (address) selectSheet(address, false);
+  else copper();
+});
+fetch("/layers.json").then(response => response.json()).then(names => {
+  for (const name of names) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    layer.append(option);
+  }
+  const address = selectedSheet();
+  if (address) selectSheet(address, false);
+  return refreshHistory();
+});
+setInterval(refreshHistory, 2000);
+</script>
+</html>

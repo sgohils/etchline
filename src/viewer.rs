@@ -174,7 +174,11 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
         return;
     }
     let path = fields[1];
-    let response = if path == "/" {
+    let response = if path == "/"
+        || path
+            .strip_prefix("/?sheet=")
+            .is_some_and(valid_sheet_address)
+    {
         let page = PAGE.replace("</header>", "<a href=\"/3d\">3D preview</a></header>");
         respond(
             &mut stream,
@@ -219,6 +223,19 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             ),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some(revision) = path
+        .strip_prefix("/hierarchy.json?revision=")
+        .and_then(|revision| revision.parse::<u64>().ok())
+    {
+        match hierarchy(engine, revision) {
+            Ok(json) => respond(&mut stream, 200, "application/json; charset=utf-8", &json),
+            Err(_) => respond(
+                &mut stream,
+                404,
+                "text/plain",
+                b"schematic hierarchy unavailable",
+            ),
+        }
     } else if path.starts_with("/diff.svg?") {
         match diff_svg(engine, path) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
@@ -229,8 +246,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
-    } else if let Some(sheet) = schematic_sheet(path) {
-        match schematic_svg(engine, sheet) {
+    } else if let Some((sheet, revision)) = schematic_sheet(path) {
+        match schematic_svg(engine, sheet, revision) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,
@@ -260,26 +277,42 @@ fn board_svg(engine: &Engine, side: &str) -> Result<Vec<u8>> {
     Ok(std::fs::read(path)?)
 }
 
-fn schematic_sheet(path: &str) -> Option<&str> {
-    let sheet = if path == "/schematic.svg" {
+fn valid_sheet_address(sheet: &str) -> bool {
+    let segments = sheet.split('/').collect::<Vec<_>>();
+    segments.len() <= 17
+        && (segments.len() == 1 || segments[0] == "root")
+        && segments
+            .into_iter()
+            .all(|segment| crate::model::id(segment).is_ok())
+}
+
+fn schematic_sheet(path: &str) -> Option<(&str, Option<u64>)> {
+    let query = if path == "/schematic.svg" {
         "root"
     } else {
         path.strip_prefix("/schematic.svg?sheet=")?
     };
-    let segments = sheet.split('/').collect::<Vec<_>>();
-    let valid = segments.len() <= 17
-        && (segments.len() == 1 || segments[0] == "root")
-        && segments
-            .into_iter()
-            .all(|segment| crate::model::id(segment).is_ok());
-    valid.then_some(sheet)
+    let (sheet, revision) = if let Some((sheet, revision)) = query.split_once("&revision=") {
+        (sheet, Some(revision.parse().ok()?))
+    } else {
+        (query, None)
+    };
+    valid_sheet_address(sheet).then_some((sheet, revision))
 }
 
-fn schematic_svg(engine: &Engine, sheet: &str) -> Result<Vec<u8>> {
-    let status = engine.call("tx", json!({"action":"status"}))?;
-    let revision = status["revision"]
-        .as_u64()
-        .ok_or("project has no readable head revision")?;
+fn hierarchy(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    let result = engine.call(
+        "inspect",
+        json!({"revision":revision,"view":"sheet_templates"}),
+    )?;
+    let file = std::fs::File::open(result["report"].as_str().ok_or("no hierarchy report")?)?;
+    let detail: Value = serde_json::from_reader(file)?;
+    Ok(serde_json::to_vec(
+        &json!({"revision":revision,"targets":detail["navigation"]}),
+    )?)
+}
+
+fn schematic_svg(engine: &Engine, sheet: &str, revision: Option<u64>) -> Result<Vec<u8>> {
     let output = engine.call(
         "export",
         json!({"revision":revision,"format":"schematic","sheet":sheet}),
@@ -453,6 +486,6 @@ fn respond(
     stream.flush()
 }
 
-const PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline local viewer</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{display:flex;align-items:center;gap:1rem;padding:.8rem 1.2rem;background:#172637;color:white;flex-wrap:wrap}button,input,select{border:1px solid #91a2af;border-radius:4px;padding:.45rem .8rem;background:white;color:#172637}button{cursor:pointer}main{max-width:1200px;margin:1rem auto;padding:0 1rem}img{width:100%;height:calc(100vh - 145px);object-fit:contain;background:white;border:1px solid #c8d1d8}</style><header><strong>Etchline</strong><span>Local viewer</span><label>Copper <select id="layer"></select></label><label>Sheet ID <input id="sheet" value="root" maxlength="64"></label><button onclick="schematic()">Schematic</button><label>From <select id="from"></select></label><label>To <select id="to"></select></label><label>Diff <select id="kind"><option value="copper">Copper</option><option value="silkscreen">Silkscreen</option><option value="schematic">Schematic</option></select></label><button onclick="showDiff()">Show diff</button></header><main><img id="view" alt="Etchline local project view"></main><script>const view=document.getElementById('view'),layer=document.getElementById('layer'),from=document.getElementById('from'),to=document.getElementById('to');let mode='copper',head=null,polling=false;function copper(){mode='copper';render()}function schematic(){const id=document.getElementById('sheet').value;if(!/^[A-Za-z0-9_-]{1,64}$/.test(id))return;mode='schematic';render()}function showDiff(){mode='diff';render()}function render(){if(mode==='copper'){view.src='/copper.svg?layer='+encodeURIComponent(layer.value);return}if(mode==='schematic'){const id=document.getElementById('sheet').value;if(/^[A-Za-z0-9_-]{1,64}$/.test(id))view.src='/schematic.svg?sheet='+id;return}const kind=document.getElementById('kind').value,params=new URLSearchParams({from:from.value,to:to.value,kind});if(kind==='copper')params.set('layer',layer.value);if(kind==='silkscreen')params.set('side','top');view.src='/diff.svg?'+params}function setHistory(history,changed){const oldFrom=from.value,oldTo=to.value;for(const select of [from,to]){select.replaceChildren();for(const revision of history.revisions){const option=document.createElement('option');option.value=revision;option.textContent='r'+revision;select.append(option)}}from.value=changed?Math.max(history.revisions[0],history.head-1):oldFrom;to.value=changed?history.head:oldTo;if(!from.value)from.value=history.revisions[0];if(!to.value)to.value=history.head}async function refreshHistory(){if(polling)return;polling=true;try{const response=await fetch('/history.json',{cache:'no-store'});if(!response.ok)return;const history=await response.json(),changed=head!==null&&history.head!==head;setHistory(history,changed);head=history.head;if(changed)render()}finally{polling=false}}fetch('/layers.json',{cache:'no-store'}).then(r=>r.json()).then(names=>{for(const name of names){const option=document.createElement('option');option.value=name;option.textContent=name;layer.append(option)}layer.addEventListener('change',copper);return refreshHistory()}).then(copper);setInterval(refreshHistory,2000)</script></html>"#;
+const PAGE: &str = include_str!("viewer/page.html");
 
 const GLB_PAGE: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Etchline offline 3D</title><style>body{font:15px system-ui;margin:0;color:#182532;background:#edf1f4}header{padding:1rem;background:#172637;color:white}a{color:#b8e1ff}main{max-width:1200px;margin:1rem auto;padding:0 1rem}canvas{width:100%;height:calc(100vh - 90px);background:white;border:1px solid #c8d1d8}</style><header><a href="/">Etchline local viewer</a> · Offline GLB preview</header><main><canvas id="scene" aria-label="Three dimensional board preview"></canvas><p id="status">Loading current revision scene…</p></main><script>async function draw(){const canvas=document.getElementById('scene'),status=document.getElementById('status'),ctx=canvas.getContext('2d');try{const response=await fetch('/scene.glb',{cache:'no-store'});if(!response.ok)throw Error('GLB export failed');const buffer=await response.arrayBuffer(),header=new DataView(buffer);if(buffer.byteLength<20||header.getUint32(0,true)!==0x46546c67||header.getUint32(4,true)!==2)throw Error('Unsupported GLB header');let cursor=12,doc=null,bin=null;while(cursor+8<=buffer.byteLength){const length=header.getUint32(cursor,true),type=header.getUint32(cursor+4,true);cursor+=8;if(cursor+length>buffer.byteLength)throw Error('Invalid GLB chunk');if(type===0x4e4f534a)doc=JSON.parse(new TextDecoder().decode(buffer.slice(cursor,cursor+length)));if(type===0x004e4942)bin=buffer.slice(cursor,cursor+length);cursor+=length}if(!doc||!bin)throw Error('GLB is missing scene data');const data=new DataView(bin),triangles=[],bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity];for(const node of doc.nodes||[]){if(node.mesh===undefined)continue;if(node.matrix)throw Error('Transformed GLB nodes are not supported');for(const primitive of doc.meshes[node.mesh].primitives){if(primitive.mode!==undefined&&primitive.mode!==4)throw Error('Non-triangle GLB mesh is not supported');const a=doc.accessors[primitive.attributes.POSITION],v=doc.bufferViews[a.bufferView],stride=v.byteStride||12,start=(v.byteOffset||0)+(a.byteOffset||0),points=[];if(a.componentType!==5126||a.type!=='VEC3')throw Error('Unsupported GLB position format');for(let i=0;i<a.count;i++){const at=start+i*stride,p=[data.getFloat32(at,true),data.getFloat32(at+4,true),data.getFloat32(at+8,true)];for(let k=0;k<3;k++){bounds[k]=Math.min(bounds[k],p[k]);bounds[k+3]=Math.max(bounds[k+3],p[k])}points.push(p)}const color=doc.materials?.[primitive.material]?.pbrMetallicRoughness?.baseColorFactor||[.4,.45,.5,1];for(let i=0;i+2<points.length;i+=3)triangles.push({p:[points[i],points[i+1],points[i+2]],c:color,d:points[i][0]+points[i][1]+points[i][2]+points[i+1][0]+points[i+1][1]+points[i+1][2]+points[i+2][0]+points[i+2][1]+points[i+2][2]})}}if(!triangles.length)throw Error('GLB has no supported triangle meshes');const box=canvas.getBoundingClientRect(),ratio=window.devicePixelRatio||1;canvas.width=Math.max(1,box.width*ratio);canvas.height=Math.max(1,box.height*ratio);const center=[0,1,2].map(k=>(bounds[k]+bounds[k+3])/2),project=p=>[(p[0]-p[2])*.7071,(p[0]+p[2])*.4082-(p[1])*.8165],corners=[];for(const x of [bounds[0],bounds[3]])for(const y of [bounds[1],bounds[4]])for(const z of [bounds[2],bounds[5]])corners.push(project([x-center[0],y-center[1],z-center[2]]));const low=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1]))],high=[Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))],scale=Math.min(canvas.width/(high[0]-low[0]||1),canvas.height/(high[1]-low[1]||1))*.9;triangles.sort((a,b)=>a.d-b.d);for(const t of triangles){ctx.beginPath();for(let i=0;i<3;i++){const q=project(t.p[i].map((n,k)=>n-center[k])),x=(q[0]-(low[0]+high[0])/2)*scale+canvas.width/2,y=canvas.height/2-(q[1]-(low[1]+high[1])/2)*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();ctx.fillStyle='rgba('+t.c.slice(0,3).map(n=>Math.round(n*255)).join(',')+','+(t.c[3]??1)+')';ctx.fill();ctx.strokeStyle='rgba(20,30,40,.2)';ctx.stroke()}status.textContent='Current revision GLB preview. Flat shaded isometric view; external model extensions and transformed nodes are not supported.'}catch(error){status.textContent='Preview unavailable: '+error.message}}draw()</script></html>"#;
