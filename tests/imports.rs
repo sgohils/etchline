@@ -3927,3 +3927,24 @@ fn opted_in_native_models_are_bounded_before_json_decoding() {
             .contains("unsupported model file type")
     }));
 }
+
+#[test]
+fn invalid_native_model_coordinates_report_the_asset_and_triangle_index() {
+    let dir = Workspace::new();
+    dir.asset(
+        "triangles.json",
+        r#"{"units":"um","triangles":[[[0,0,0],[10,0,0],[0,10,1]],[[0,0,-2],[2,0,0],[0,2,0]]]}"#,
+    );
+    let fixture = board_with_models(&dir, &["triangles.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let error = result["preview"]["fallbacks"][0]["reason"]
+        .as_str()
+        .unwrap();
+    assert!(
+        error.contains("triangles.json") && error.contains("triangle 2"),
+        "{error}"
+    );
+}

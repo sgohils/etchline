@@ -68,7 +68,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 }
 
 impl Model {
-    pub(super) fn from_text(text: &str) -> Result<(Self, Body)> {
+    pub(crate) fn from_text(text: &str) -> Result<(Self, Body)> {
         let format = if serde_json::from_str::<Version>(text)?.version.is_some() {
             ModelFormat::EtchlineMeshV2
         } else {
@@ -205,9 +205,13 @@ fn rendered(bytes: &[u8]) -> Result<RenderModel> {
         model.faces.len(),
         model.faces.iter().map(|face| face.points),
     )?;
-    for face in &model.faces {
+    for (index, face) in model.faces.iter().enumerate() {
         if face.material >= model.materials.len() {
-            return Err("invalid V2 model material index".into());
+            return Err(format!(
+                "V2 model face {} references an invalid material index",
+                index + 1
+            )
+            .into());
         }
         if let Some(normals) = face.normals {
             let [a, b, c] = face.points.map(|point| point.map(f64::from));
@@ -225,7 +229,9 @@ fn rendered(bytes: &[u8]) -> Result<RenderModel> {
                         .sum::<f64>()
                         <= 0.0
             }) {
-                return Err("invalid V2 model corner normal".into());
+                return Err(
+                    format!("V2 model face {} has an invalid corner normal", index + 1).into(),
+                );
             }
         }
     }
@@ -236,13 +242,17 @@ fn validate_faces(len: usize, triangles: impl IntoIterator<Item = ModelTriangle>
     if !(1..=20_000).contains(&len) {
         return Err("model requires 1 to 20,000 triangles".into());
     }
-    for [a, b, c] in triangles {
+    for (index, [a, b, c]) in triangles.into_iter().enumerate() {
         if [a, b, c].into_iter().any(|[x, y, height]| {
             !(-LIMIT..=LIMIT).contains(&x)
                 || !(-LIMIT..=LIMIT).contains(&y)
                 || !(0..=LIMIT).contains(&height)
         }) {
-            return Err("model vertex is outside the local micrometer coordinate bounds".into());
+            return Err(format!(
+                "triangle {} has a vertex outside the local micrometer coordinate bounds",
+                index + 1
+            )
+            .into());
         }
         let u: [i64; 3] = std::array::from_fn(|i| i64::from(b[i] - a[i]));
         let v: [i64; 3] = std::array::from_fn(|i| i64::from(c[i] - a[i]));
@@ -251,7 +261,7 @@ fn validate_faces(len: usize, triangles: impl IntoIterator<Item = ModelTriangle>
             let k = (i + 2) % 3;
             u[j] * v[k] == u[k] * v[j]
         }) {
-            return Err("model contains a degenerate triangle".into());
+            return Err(format!("model triangle {}: degenerate triangle", index + 1).into());
         }
     }
     Ok(())

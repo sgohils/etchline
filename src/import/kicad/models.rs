@@ -63,10 +63,13 @@ impl ModelRoots {
         let result = reference(source).and_then(|(alias, file)| {
             normalized(file).and_then(|file| self.contained(alias, &file))
         });
-        match result.and_then(|path| checked_text(&path)) {
-            Ok(text) => Some(format!(
-                "local model reference {source:?} is within the {} byte import limit; model bytes are not embedded",
-                text.len()
+        match result
+            .and_then(|path| checked_text(&path))
+            .and_then(|text| crate::library::Model::from_text(&text).map(|(model, _)| model))
+        {
+            Ok(model) => Some(format!(
+                "local model reference {source:?} contains a valid {} byte native mesh; model bytes are not embedded",
+                model.bytes
             )),
             Err(error) => Some(format!("invalid model reference {source:?}: {error}")),
         }
