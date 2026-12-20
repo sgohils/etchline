@@ -376,6 +376,7 @@ pub(crate) struct CoupledRouteBlocked {
     pair: String,
     stop: super::PairSearchStop,
     expanded_states: usize,
+    via_candidates_considered: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     nearest_remaining_um: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -412,6 +413,7 @@ fn route_coupled_pair(board: &mut Board, id: &str, options: Options) -> Result<R
                 .stop
                 .expect("failed coupled search has a stop reason"),
             expanded_states: search.expanded_states,
+            via_candidates_considered: search.via_candidates_considered,
             nearest_remaining_um: search.nearest_remaining_um,
             blocker: search.blocker,
         }
@@ -425,7 +427,7 @@ fn route_coupled_pair(board: &mut Board, id: &str, options: Options) -> Result<R
             show_search_stats: options.search_stats,
             coupled: Some(serde_json::json!({
                 "pair":id,"expanded_states":search.expanded_states,
-                "layer":super::layer_name(plan.layer,&board.inner_copper_layers)
+                "layer":super::layer_name(plan.layer,&board.inner_copper_layers),"paired_transitions":plan.via_moves.len(),"via_candidates_considered":search.via_candidates_considered
             })),
             ..RetryStats::default()
         },

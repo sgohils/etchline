@@ -449,6 +449,14 @@ pub fn pair_breakouts(board: &Board, pair: &DifferentialPair) -> Result<[Vec<Pai
 pub struct CoupledPlan {
     pub layer: CopperLayer,
     pub paths_um: [Vec<Point>; 2],
+    pub via_moves: Vec<PairViaFanout>,
+    runs: Vec<PairRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PairRun {
+    layer: CopperLayer,
+    paths: [Vec<Point>; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -472,6 +480,7 @@ pub struct PairBlocker {
 pub struct PairSearch {
     pub plan: Option<CoupledPlan>,
     pub expanded_states: usize,
+    pub via_candidates_considered: usize,
     pub stop: Option<PairSearchStop>,
     pub nearest_remaining_um: Option<u64>,
     pub blocker: Option<PairBlocker>,
@@ -483,6 +492,7 @@ enum Previous {
     Station {
         from: PairStation,
         bends: Option<[Point; 2]>,
+        via: Option<(CompatiblePairVia, [Point; 2])>,
     },
 }
 
@@ -566,10 +576,12 @@ impl CoupledSpace<'_> {
 
     fn search_corridor(
         &self,
+        pair: &DifferentialPair,
         starts: &[PairBreakout],
         targets: &[PairBreakout],
         max_nodes: usize,
     ) -> PairSearch {
+        let spans = compatible_pair_vias(self.board, pair);
         let mut goals = BTreeMap::new();
         let mut layers = BTreeMap::<_, Vec<_>>::new();
         for terminal in targets {
@@ -585,10 +597,23 @@ impl CoupledSpace<'_> {
         let mut frontier = BTreeSet::new();
         let mut labels = BTreeMap::new();
         let heuristic = |station: PairStation| {
+            if spans.is_empty() {
+                return layers
+                    .get(&station.layer)?
+                    .iter()
+                    .map(|&end| paired_distance(station.points_um, end))
+                    .min();
+            }
             layers
-                .get(&station.layer)?
                 .iter()
-                .map(|&end| paired_distance(station.points_um, end))
+                .flat_map(|(&layer, goals)| {
+                    goals.iter().map(move |&end| {
+                        paired_traversal_cost(
+                            paired_distance(station.points_um, end),
+                            usize::from(layer != station.layer),
+                        )
+                    })
+                })
                 .min()
         };
         for terminal in starts {
@@ -605,12 +630,13 @@ impl CoupledSpace<'_> {
                     cost,
                     previous: Previous::Pad(terminal.contacts_um),
                 });
-                frontier.insert((cost + distance, cost, station));
+                frontier.insert((cost + distance, distance, station));
             }
         }
         let mut search = PairSearch {
             plan: None,
             expanded_states: 0,
+            via_candidates_considered: 0,
             stop: Some(PairSearchStop::NoPath),
             nearest_remaining_um: None,
             blocker: None,
@@ -625,11 +651,11 @@ impl CoupledSpace<'_> {
             return search;
         }
         self.blocker.take();
-        while let Some((score, cost, at)) = frontier.pop_first() {
+        while let Some((score, remaining, at)) = frontier.pop_first() {
+            let cost = score - remaining;
             if labels[&at].cost != cost {
                 continue;
             }
-            let remaining = score - cost;
             search.nearest_remaining_um = Some(
                 search
                     .nearest_remaining_um
@@ -637,10 +663,10 @@ impl CoupledSpace<'_> {
             );
             if let Some(&end) = goals.get(&at) {
                 let plan = rebuild_plan(at, end, &labels);
-                if self
-                    .legal_paths(plan.layer, [&plan.paths_um[0], &plan.paths_um[1]])
-                    .is_ok()
-                {
+                if plan.runs.iter().all(|run| {
+                    self.legal_paths(run.layer, [&run.paths[0], &run.paths[1]])
+                        .is_ok()
+                }) {
                     search.plan = Some(plan);
                     search.stop = None;
                     return search;
@@ -651,7 +677,27 @@ impl CoupledSpace<'_> {
                 break;
             }
             search.expanded_states += 1;
-            for (next, bends, length) in self.successors(at) {
+            let same_layer = self
+                .successors(at)
+                .map(|(next, bends, cost)| (next, bends, None, cost));
+            let mut via_considered = 0;
+            let layers = spans.iter().filter_map(|&span| {
+                if at.layer != span.from && at.layer != span.to {
+                    return None;
+                }
+                via_considered += 1;
+                let fanout = pair_via_fanout_for_pitch(
+                    at,
+                    span,
+                    pair_via_pitch_um(self.board, pair)
+                        .ok()?
+                        .max(self.min_clearance_um),
+                )
+                .ok()?;
+                self.legal_via_fanout(pair, fanout).ok()?;
+                Some((fanout.exit, None, Some(fanout), fanout.traversal_cost()))
+            });
+            for (next, bends, via, length) in same_layer.chain(layers) {
                 let cost = cost + length;
                 if labels.get(&next).is_some_and(|label| label.cost <= cost) {
                     continue;
@@ -660,13 +706,18 @@ impl CoupledSpace<'_> {
                     next,
                     Label {
                         cost,
-                        previous: Previous::Station { from: at, bends },
+                        previous: Previous::Station {
+                            from: at,
+                            bends,
+                            via: via.map(|fanout| (fanout.transition, fanout.via_centers_um)),
+                        },
                     },
                 );
                 if let Some(distance) = heuristic(next) {
-                    frontier.insert((cost + distance, cost, next));
+                    frontier.insert((cost + distance, distance, next));
                 }
             }
+            search.via_candidates_considered += via_considered;
         }
         search.blocker = self.blocker.take();
         search
@@ -694,31 +745,73 @@ fn rebuild_plan(
     goal: [Point; 2],
     labels: &BTreeMap<PairStation, Label>,
 ) -> CoupledPlan {
-    let layer = at.layer;
-    let mut paths_um = goal.map(|contact| vec![contact]);
-    loop {
-        for (path, point) in paths_um.iter_mut().zip(at.points_um) {
-            path.push(point);
-        }
+    let mut steps = Vec::new();
+    let contacts = loop {
         match labels[&at].previous {
-            Previous::Pad(contacts) => {
-                for (path, point) in paths_um.iter_mut().zip(contacts) {
-                    path.push(point);
-                    path.reverse();
-                    path.dedup();
-                    simplify_collinear(path);
-                }
-                return CoupledPlan { layer, paths_um };
-            }
-            Previous::Station { from, bends } => {
-                if let Some(bends) = bends {
-                    for (path, bend) in paths_um.iter_mut().zip(bends) {
-                        path.push(bend);
-                    }
-                }
+            Previous::Pad(contacts) => break contacts,
+            Previous::Station { from, bends, via } => {
+                let fanout = via.map(|(transition, via_centers_um)| PairViaFanout {
+                    entry: from,
+                    exit: at,
+                    via_centers_um,
+                    transition,
+                });
+                steps.push((at, bends, fanout));
                 at = from;
             }
         }
+    };
+    let pair_paths =
+        |start: [Point; 2], end: [Point; 2]| std::array::from_fn(|leg| vec![start[leg], end[leg]]);
+    let mut runs = Vec::new();
+    let mut via_moves = Vec::new();
+    let mut current = PairRun {
+        layer: at.layer,
+        paths: pair_paths(contacts, at.points_um),
+    };
+    for (station, bends, via) in steps.into_iter().rev() {
+        if let Some(via) = via {
+            for (path, center) in current.paths.iter_mut().zip(via.via_centers_um) {
+                path.push(center);
+            }
+            runs.push(current);
+            via_moves.push(via);
+            current = PairRun {
+                layer: station.layer,
+                paths: pair_paths(via.via_centers_um, station.points_um),
+            };
+            continue;
+        }
+        for (leg, path) in current.paths.iter_mut().enumerate() {
+            if let Some(bends) = bends {
+                path.push(bends[leg]);
+            }
+            path.push(station.points_um[leg]);
+        }
+    }
+    for (path, contact) in current.paths.iter_mut().zip(goal) {
+        path.push(contact);
+    }
+    runs.push(current);
+    for run in &mut runs {
+        for path in &mut run.paths {
+            path.dedup();
+            simplify_collinear(path);
+        }
+    }
+    let paths_um = std::array::from_fn(|leg| {
+        let mut path = runs
+            .iter()
+            .flat_map(|run| run.paths[leg].iter().copied())
+            .collect::<Vec<_>>();
+        path.dedup();
+        path
+    });
+    CoupledPlan {
+        layer: at.layer,
+        paths_um,
+        via_moves,
+        runs,
     }
 }
 
@@ -743,7 +836,7 @@ pub fn search_coupled_pair(
     let space = CoupledSpace::new(board, pair, &budgets, &transitions)?;
     let starts = space.breakouts(&start, 1, pair.max_breakout_um());
     let goals = space.breakouts(&goal, -1, pair.max_breakout_um());
-    Ok(space.search_corridor(&starts, &goals, max_nodes))
+    Ok(space.search_corridor(pair, &starts, &goals, max_nodes))
 }
 
 pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) -> Result<()> {
@@ -772,11 +865,17 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
     }
     let access = pair_pad_accesses(board, pair)?;
     for (end, groups) in access.iter().enumerate() {
+        let run = if end == 0 {
+            plan.runs.first()
+        } else {
+            plan.runs.last()
+        }
+        .ok_or("empty pair plan")?;
         let pads = groups
             .iter()
-            .find(|group| group.layer == plan.layer)
+            .find(|group| group.layer == run.layer)
             .ok_or("coupled plan layer has no common pad access")?;
-        for (path, points) in plan.paths_um.iter().zip(&pads.points_um) {
+        for (path, points) in run.paths.iter().zip(&pads.points_um) {
             let pad_point =
                 if end == 0 { path.first() } else { path.last() }.expect("nonempty pair path");
             if !points.contains(pad_point) {
@@ -790,12 +889,40 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
         through: false,
         partial: Default::default(),
     };
-    for (net, path) in pair.nets.iter().zip(&plan.paths_um) {
-        let nodes = path
-            .iter()
-            .map(|&point| (point, plan.layer))
-            .collect::<Vec<_>>();
-        super::append_path_geometry(&mut candidate, net, &nodes, &transitions);
+    for (after, run) in plan.runs.iter().enumerate() {
+        for (net, path) in pair.nets.iter().zip(&run.paths) {
+            let nodes = path
+                .iter()
+                .map(|&point| (point, run.layer))
+                .collect::<Vec<_>>();
+            super::append_path_geometry(&mut candidate, net, &nodes, &transitions);
+        }
+        if let Some(fanout) = plan.via_moves.get(after) {
+            let expected = pair_via_fanout(board, pair, fanout.entry, fanout.transition)?;
+            if &expected != fanout {
+                return Err("coupled plan contains an invalid via transition".into());
+            }
+            let exact = match fanout.transition.scope {
+                LayerSet::All => ViaTransitions {
+                    through: true,
+                    partial: Default::default(),
+                },
+                LayerSet::Span { from, to } => ViaTransitions {
+                    through: false,
+                    partial: BTreeSet::from([(from, to)]),
+                },
+                LayerSet::Single(_) => return Err("coupled via cannot span one layer".into()),
+            };
+            for (leg, net) in pair.nets.iter().enumerate() {
+                let at = fanout.via_centers_um[leg];
+                super::append_path_geometry(
+                    &mut candidate,
+                    net,
+                    &[(at, fanout.entry.layer), (at, fanout.exit.layer)],
+                    &exact,
+                );
+            }
+        }
     }
     let violations = super::plan::physical_issues(&candidate);
     if let Some(issue) = violations.difference(&baseline).next() {
@@ -890,9 +1017,24 @@ pub fn pair_via_fanout(
     if !native_points(entry.points_um) || !DIRECTIONS.contains(&entry.heading) {
         return Err("invalid pair station at via transition".into());
     }
+    if !compatible_pair_vias(board, pair).contains(&transition) {
+        return Err("via transition does not have a compatible scope".into());
+    }
+    pair_via_fanout_for_pitch(
+        entry,
+        transition,
+        pair_via_pitch_um(board, pair)?.max(pair_center_clearance_um(board, pair)),
+    )
+}
+
+fn pair_via_fanout_for_pitch(
+    entry: PairStation,
+    transition: CompatiblePairVia,
+    pitch: f64,
+) -> Result<PairViaFanout> {
     let order = lane_order(entry.heading, entry.points_um);
-    if order == 0 || !compatible_pair_vias(board, pair).contains(&transition) {
-        return Err("via transition does not preserve pair polarity or compatible scope".into());
+    if order == 0 {
+        return Err("via transition does not preserve pair polarity".into());
     }
     let target = if entry.layer == transition.from {
         transition.to
@@ -901,14 +1043,9 @@ pub fn pair_via_fanout(
     } else {
         return Err("pair station layer is outside via transition".into());
     };
-    let pitch = pair_via_pitch_um(board, pair)?;
     let old_offset: Point =
         std::array::from_fn(|axis| entry.points_um[1][axis] - entry.points_um[0][axis]);
-    let offset = station_offset(
-        entry.heading,
-        order,
-        pitch.max(pair_center_clearance_um(board, pair)),
-    );
+    let offset = station_offset(entry.heading, order, pitch);
     // Keep the widened station centered within half a micrometer per axis.
     let widen: Point = std::array::from_fn(|axis| (old_offset[axis] - offset[axis]).div_euclid(2));
     let run = STEP * (widen[0].abs().max(widen[1].abs()).div_euclid(STEP) + 1);
@@ -1524,5 +1661,26 @@ mod tests {
         assert_eq!(paired_traversal_cost(planar, 1), fanout.traversal_cost());
         assert!(paired_traversal_cost(planar, 0) < paired_traversal_cost(planar, 1));
         assert!(paired_traversal_cost(planar, 1) < paired_traversal_cost(planar, 2));
+    }
+
+    #[test]
+    fn coupled_vias_carry_both_legs_around_a_top_only_wall() {
+        let mut board = board();
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"wall","min":[10,0],"max":[13,20],"layers":["top"]
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(plan.via_moves.len(), 2);
+        assert_eq!(
+            plan.runs.iter().map(|run| run.layer).collect::<Vec<_>>(),
+            [CopperLayer::Top, CopperLayer::Bottom, CopperLayer::Top]
+        );
+        apply_coupled_plan(&mut board, "BUS", &plan).unwrap();
+        assert_eq!(board.vias.len(), 4);
+        assert!(crate::geometry::check(&board).is_empty());
     }
 }
