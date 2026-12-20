@@ -971,3 +971,40 @@ fn two_bend_detour_retains_original_terminal_coordinates() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn fillet_trims_to_the_requested_radius_and_rejects_an_overlong_radius() {
+    use serde_json::json;
+    let dir = std::env::temp_dir().join(format!("etchline-fillet-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,13],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"track","id":"first","net":"N","side":"top","from":[3,5],"to":[8,5],"width":0.25},
+        {"op":"track","id":"second","net":"N","side":"top","from":[8,5],"to":[8,10],"width":0.25}
+    ]})).unwrap();
+    let apply = |radius| {
+        engine.call("apply",json!({"revision":1,"edits":[
+        {"op":"fillet_track_corner","tracks":["first","second"],"new_id":"arc","radius_mm":radius}
+    ]}))
+    };
+    let before = std::fs::read(&project).unwrap();
+    assert!(apply(6).unwrap_err().to_string().contains("exceeds one"));
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    apply(2).unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(2)?;
+        let arc = &board.tracks["arc"];
+        assert_eq!(arc.a, [6000, 5000]);
+        assert_eq!(arc.arc.as_ref().unwrap().mid, [7414, 5586]);
+        assert_eq!(arc.b, [8000, 7000]);
+        assert_eq!(board.tracks["first"].b, arc.a);
+        assert_eq!(board.tracks["second"].a, arc.b);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

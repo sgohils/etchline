@@ -656,3 +656,91 @@ impl DetourTrack {
         Ok(())
     }
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilletTrackCorner {
+    tracks: [String; 2],
+    new_id: String,
+    radius_mm: f64,
+}
+
+impl FilletTrackCorner {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        require_new_track(board, &self.new_id)?;
+        let radius = f64::from(crate::model::size(self.radius_mm)?);
+        let (first, second, a, joint, b) = join_context(board, &self.tracks)?;
+        if first.arc.is_some() || second.arc.is_some() {
+            return Err("fillet_track_corner requires two straight tracks".into());
+        }
+        let toward = |at: Point| {
+            let v = std::array::from_fn::<_, 2, _>(|i| f64::from(at[i] - joint[i]));
+            let length = v[0].hypot(v[1]);
+            (length, v.map(|value| value / length))
+        };
+        let (left, u) = toward(a);
+        let (right, v) = toward(b);
+        let dot = (u[0] * v[0] + u[1] * v[1]).clamp(-1.0, 1.0);
+        if dot.abs() >= 1.0 - 1e-12 {
+            return Err("fillet requires a noncollinear corner".into());
+        }
+        let half = dot.acos() / 2.0;
+        let trim = radius / half.tan();
+        if trim >= left || trim >= right {
+            return Err("fillet radius exceeds one of the corner legs".into());
+        }
+        let p = f64_point(joint, u, trim);
+        let q = f64_point(joint, v, trim);
+        let tangent_a = project_segment(first, p)?.split_at_um;
+        let tangent_b = project_segment(second, q)?.split_at_um;
+        let distance = |grid: Point, target: [f64; 2]| {
+            (f64::from(grid[0]) - target[0]).hypot(f64::from(grid[1]) - target[1])
+        };
+        if [a, joint].contains(&tangent_a)
+            || [joint, b].contains(&tangent_b)
+            || distance(tangent_a, p) > 1.0
+            || distance(tangent_b, q) > 1.0
+        {
+            return Err("fillet tangents do not fit the straight-leg grid".into());
+        }
+        let bisector = [u[0] + v[0], u[1] + v[1]];
+        let length = bisector[0].hypot(bisector[1]);
+        let midpoint = f64_point(
+            joint,
+            bisector.map(|value| value / length),
+            radius / half.sin() - radius,
+        )
+        .map(|value| value.round() as i32);
+        let arc = crate::profile::circular_arc(tangent_a, midpoint, tangent_b)?;
+        if (arc.radius - radius).abs() > 2.0 {
+            return Err(
+                "fillet radius cannot be represented within the native arc tolerance".into(),
+            );
+        }
+        crate::profile::tessellate_arc(tangent_a, midpoint, tangent_b)?;
+        let a_track = moved_endpoint(first, joint, tangent_a)?;
+        let b_track = moved_endpoint(second, joint, tangent_b)?;
+        let arc_track = Track {
+            a: tangent_a,
+            b: tangent_b,
+            arc: Some(crate::model::TrackArc { mid: midpoint }),
+            ..first.clone()
+        };
+        let mut candidate = board.clone();
+        let [first_id, second_id] = self.tracks;
+        for (id, track) in [
+            (first_id, a_track),
+            (self.new_id, arc_track),
+            (second_id, b_track),
+        ] {
+            store_manual(&mut candidate, id, track);
+        }
+        routing_edit_check(board, &candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}
+
+fn f64_point(origin: Point, direction: [f64; 2], distance: f64) -> [f64; 2] {
+    std::array::from_fn(|i| f64::from(origin[i]) + direction[i] * distance)
+}
