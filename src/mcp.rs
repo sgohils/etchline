@@ -306,10 +306,11 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ]}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
+            "track_point":object(json!({"track":name,"at":point}), &["track","at"]),
             "ownership":object(json!({"at":point,"layer":name}), &["at","layer"]),
             "priority_swap":{"type":"array","minItems":2,"maxItems":2,"uniqueItems":true,"items":name},
             "opening_width_um":{"type":"integer","minimum":1,"maximum":crate::model::LIMIT,
@@ -409,7 +410,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+                        json!({"revision":{"type":"integer"},"view":{"type":"string"},"track_point":{"type":"object"},
                             "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},
@@ -479,7 +480,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "operations":operations.iter().map(|edit| &edit["properties"]["op"]["const"]).collect::<Vec<_>>(),
             "lookup":{"topic":"edit:place"}
         }),
-        "route" => json!({"schema":schema("apply")["properties"]["route"],
+        "route" => json!({
+            "neighbors":{"view":"route_neighbors","track_point":{"track":"trace-id","at":[5,8]}},"schema":schema("apply")["properties"]["route"],
             "example":{"revision":1,"route":"route"},
             "paired":{"revision":3,"route":"route pair USB"},
             "reroute":{"revision":4,"route":"reroute SDA SCL"},

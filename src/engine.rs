@@ -114,6 +114,7 @@ struct Selected {
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
+    track_point: Option<crate::route_edit::TrackPoint>,
     movement: Option<Move>,
     against: Option<u64>,
     copper_diff: Option<String>,
@@ -137,6 +138,8 @@ enum InspectView {
     Silkscreen,
     Rules,
     Pour,
+    #[serde(rename = "route_neighbors")]
+    RouteNeighbors,
     Ratsnest,
     Placement,
     #[serde(rename = "auto_place")]
@@ -452,6 +455,7 @@ impl Engine {
                     opening_width_um,
                     ownership,
                     priority_swap,
+                    track_point,
                     movement,
                     against,
                     copper_diff,
@@ -472,6 +476,7 @@ impl Engine {
                         || opening_width_um.is_some()
                         || ownership.is_some()
                         || priority_swap.is_some()
+                        || track_point.is_some()
                         || movement.is_some()
                         || against.is_some()
                         || copper_diff.is_some()
@@ -494,6 +499,7 @@ impl Engine {
                         || ownership.is_some()
                         || priority_swap.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
+                    || (track_point.is_some() && !matches!(view, Some(InspectView::RouteNeighbors)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || ((against.is_some()
                         || copper_diff.is_some()
@@ -551,6 +557,11 @@ impl Engine {
                                     priority_swap,
                                 },
                             );
+                        }
+                        Some(InspectView::RouteNeighbors) => {
+                            let query =
+                                track_point.ok_or("route_neighbors requires track_point")?;
+                            return crate::route_edit::neighbors(board, revision, query);
                         }
                         Some(InspectView::Ratsnest) => {
                             return self.ratsnest(board, revision, net.as_deref());

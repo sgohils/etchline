@@ -20,6 +20,7 @@ pub mod pour;
 pub mod profile;
 pub mod project;
 mod ratsnest;
+mod route_edit;
 pub mod router;
 pub mod rules;
 pub mod schematic;

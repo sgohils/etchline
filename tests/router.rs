@@ -479,3 +479,55 @@ fn route_trace_names_the_chosen_concave_pad_access() {
     assert!(terminals.iter().any(|entry| entry["object"] == "P2.1"));
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn inspect_route_neighbors_distinguishes_layer_crossings_and_via_junctions() {
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("etchline-neighbors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"set_copper_layers","inner":["signal"]},
+        {"op":"place","id":"A","part":"POWER-2","library_revision":1,"at":[2,3],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.POS"]},
+        {"op":"connect","net":"OTHER","pads":["A.GND"]},
+        {"op":"track","id":"main","net":"N","side":"top","from":[2,10],"to":[18,10],"width":0.25},
+        {"op":"track","id":"branch","net":"N","side":"top","from":[6,10],"to":[6,14],"width":0.25},
+        {"op":"inner_track","id":"inner-cross","net":"N","layer":"signal","from":[6,7],"to":[6,13],"width":0.25},
+        {"op":"track","id":"foreign","net":"OTHER","side":"top","from":[14,7],"to":[14,13],"width":0.25}
+    ]})).unwrap();
+    let inspect = |at| {
+        engine
+            .call(
+                "inspect",
+                json!({
+                    "view":"route_neighbors","track_point":{"track":"main","at":at}
+                }),
+            )
+            .unwrap()
+    };
+    let neighbors = inspect([6, 10]);
+    assert_eq!(neighbors["neighbors"][0]["track"], "branch");
+    assert_eq!(neighbors["neighbors"][0]["relationship"], "junction");
+    assert_eq!(neighbors["neighbors"][1]["track"], "inner-cross");
+    assert_eq!(neighbors["neighbors"][1]["relationship"], "crossing");
+    assert_eq!(
+        inspect([14, 10])["neighbors"][0]["relationship"],
+        "foreign_copper"
+    );
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"via","id":"bridge","net":"N","at":[6,10],"diameter":0.6,"drill":0.3,
+                 "span":{"from":"top","to":"signal"}}
+            ]}),
+        )
+        .unwrap();
+    let joined = inspect([6, 10]);
+    assert_eq!(joined["neighbors"][1]["relationship"], "junction");
+    assert_eq!(joined["neighbors"][1]["via"], "bridge");
+    std::fs::remove_dir_all(dir).unwrap();
+}
