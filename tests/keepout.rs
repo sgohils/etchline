@@ -1092,3 +1092,43 @@ fn scoped_via_keepout_uses_via_span_intersection() {
         BTreeSet::from(["via/signal-span".to_owned(), "via/through".to_owned()])
     );
 }
+
+#[test]
+fn pad_keepout_layer_scope_distinguishes_top_bottom_and_plated_pads() {
+    let board = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal"]},
+            {"op":"footprint","id":"fixture","revision":1,"description":"Scoped pad fixture","source":"Etchline tests","pads":{
+                "through":{"at":[0,0],"diameter":1,"drill":0.4},
+                "smd":{"at":[0,0],"diameter":1}
+            }},
+            {"op":"place","id":"P","part":"fixture","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"fixture","library_revision":1,"at":[10,10],"rotation":0,"side":"bottom"},
+            {"op":"set_pad_stack","pad":"P.through","overrides":[{"layer":"signal","land":{"mode":"suppress"}}]},
+            {"op":"keepout","id":"inner-only","min":[9,9],"max":[11,11],"layers":["signal"],"restrictions":{"tracks":false,"vias":false,"pads":true,"pours":false,"components":false}},
+            {"op":"keepout","id":"top-only","min":[9,9],"max":[11,11],"layers":["top"],"restrictions":{"tracks":false,"vias":false,"pads":true,"pours":false,"components":false}}
+        ]"#,
+    );
+
+    let issues = geometry::check(&board);
+    let flagged = |name: &str| -> BTreeSet<String> {
+        issues
+            .iter()
+            .filter(|issue| issue.code == "keepout" && issue.items[1] == name)
+            .map(|issue| issue.items[0].clone())
+            .collect()
+    };
+    assert_eq!(
+        flagged("top-only"),
+        BTreeSet::from([
+            "P.through".to_owned(),
+            "P.smd".to_owned(),
+            "B.through".to_owned()
+        ])
+    );
+    assert_eq!(
+        flagged("inner-only"),
+        BTreeSet::from(["B.through".to_owned()])
+    );
+}

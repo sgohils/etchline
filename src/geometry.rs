@@ -846,15 +846,23 @@ pub(crate) fn check_snapshot(
         }
         let keepout_class = item_keepout_class(first);
         for (name, keepout) in &board.keepouts {
-            let blocked = if matches!(keepout_class, KeepoutClass::Track | KeepoutClass::Via) {
-                intersects_keepout_on_layers(
+            let blocked = match (keepout_class, keepout.layer_names()) {
+                (KeepoutClass::Pad, Some(layers)) => {
+                    keepout.restrictions().restricts(KeepoutClass::Pad)
+                        && selected_keepout_layers(layers, &board.inner_copper_layers).any(
+                            |layer| {
+                                first
+                                    .copper_on_layer(layer)
+                                    .is_some_and(|land| intersects_keepout(land, keepout))
+                            },
+                        )
+                }
+                _ => intersects_keepout_on_layers(
                     copper,
                     keepout,
                     keepout_class,
                     &board.inner_copper_layers,
-                )
-            } else {
-                intersects_keepout_class(copper, keepout, keepout_class)
+                ),
             };
             if blocked {
                 add("keepout", first.net, vec![first.id.clone(), name.clone()]);
