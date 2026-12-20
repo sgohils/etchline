@@ -151,3 +151,46 @@ etchline inspect board.etch --request template-report.json
 MCP `apply` accepts the same array under `edits`. Send `{"view":"sheet_templates"}` to `inspect` to get definitions, expanded instance paths, pin assignments, and projected board references. The board receives the parts as unplaced components. Use their allocated references for placement and fabrication.
 
 For nested templates, define children with `set_sheet_template_children` and connect a child port to a parent net with `set_sheet_template_bindings`. An input named `SIGNAL` on two siblings creates separate nets unless both are explicitly wired to the same parent net.
+
+## Two channels with shared power
+
+Save this batch as `channels.json` in an empty directory. The parent connects both instances to `VBUS`. The `SIGNAL` net in each child remains local to that instance.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[24,16]},
+  {"op":"define_sheet_template","id":"channel","name":"Channel","ports":[
+    {"name":"POWER","net":"VCC","direction":"input"}
+  ]},
+  {"op":"set_sheet_template_nets","id":"channel","nets":["SIGNAL"]},
+  {"op":"set_sheet_template_symbols","id":"channel","symbols":[
+    {"local_ref":"R1","part":"R-0805","library_revision":1}
+  ]},
+  {"op":"set_sheet_template_pins","id":"channel","connections":[
+    {"pin":"R1.1","net":"SIGNAL"},{"pin":"R1.2","net":"VCC"}
+  ]},
+  {"op":"define_sheet_template","id":"receiver","name":"Receiver"},
+  {"op":"set_sheet_template_nets","id":"receiver","nets":["VBUS"]},
+  {"op":"set_sheet_template_children","id":"receiver","children":[
+    {"name":"left","template":"channel"},{"name":"right","template":"channel"}
+  ]},
+  {"op":"set_sheet_template_bindings","id":"receiver","bindings":[
+    {"child":"left","port":"POWER","parent_net":"VBUS"},
+    {"child":"right","port":"POWER","parent_net":"VBUS"}
+  ]},
+  {"op":"instantiate_sheet_template","path":"root/RX","template":"receiver"},
+  {"op":"project_sheet_templates"}
+]
+```
+
+```sh
+etchline apply receiver.etch 0 channels.json --dry-run
+etchline apply receiver.etch 0 channels.json
+printf '%s\n' '{"view":"sheet_templates"}' > hierarchy.json
+etchline inspect receiver.etch --request hierarchy.json
+etchline export receiver.etch 1 --schematic-hierarchy
+```
+
+Open the report returned by `inspect`. Under `net_groups`, `root/RX/left/VCC` and `root/RX/right/VCC` share the representative `root/RX/VBUS`. The two `SIGNAL` entries have different representatives. Under `references`, the two local `R1` symbols have board references `R1` and `R2`.
+
+Extract the hierarchy ZIP and open `index.html`. Follow the two child links and use **Parent sheet** to return to the receiver. In the loopback viewer, open the same hierarchy by running `etchline view receiver.etch`. On the hierarchy links, Right enters the first child, Left returns to the parent, Up and Down move between siblings, and Home returns to the root.
