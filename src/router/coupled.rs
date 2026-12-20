@@ -597,6 +597,22 @@ impl CoupledSpace<'_> {
     }
 }
 
+fn simplify_collinear(path: &mut Vec<Point>) {
+    let mut compact = Vec::<Point>::with_capacity(path.len());
+    for point in path.drain(..) {
+        if let [.., before, last] = compact.as_slice() {
+            let a: [i64; 2] = std::array::from_fn(|axis| i64::from(last[axis] - before[axis]));
+            let b: [i64; 2] = std::array::from_fn(|axis| i64::from(point[axis] - last[axis]));
+            if a[0] * b[1] == a[1] * b[0] && a[0] * b[0] + a[1] * b[1] > 0 {
+                *compact.last_mut().expect("at least two points") = point;
+                continue;
+            }
+        }
+        compact.push(point);
+    }
+    *path = compact;
+}
+
 fn rebuild_plan(
     mut at: PairStation,
     goal: [Point; 2],
@@ -614,6 +630,7 @@ fn rebuild_plan(
                     path.push(point);
                     path.reverse();
                     path.dedup();
+                    simplify_collinear(path);
                 }
                 return CoupledPlan { layer, paths_um };
             }
@@ -988,5 +1005,25 @@ mod tests {
         assert!(complete.plan.is_some());
         assert!(complete.expanded_states <= 1000);
         assert!(board.tracks.is_empty());
+    }
+
+    #[test]
+    fn pair_simplification_merges_only_collinear_forward_segments() {
+        let mut path = vec![
+            [0, 0],
+            [250, 0],
+            [500, 0],
+            [500, 250],
+            [500, 500],
+            [500, 250],
+            [750, 500],
+        ];
+        simplify_collinear(&mut path);
+        assert_eq!(path, [[0, 0], [500, 0], [500, 500], [500, 250], [750, 500]]);
+        let board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        assert!(plan.paths_um.iter().all(|path| path.len() <= 4));
     }
 }
