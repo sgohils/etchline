@@ -95,6 +95,8 @@ pub(crate) struct Dielectric {
     pub(crate) upper: String,
     pub(crate) lower: String,
     pub(crate) thickness_um: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) material: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,6 +105,7 @@ pub struct DielectricInput {
     upper: String,
     lower: String,
     thickness_mm: f64,
+    material: Option<String>,
 }
 
 fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> {
@@ -113,6 +116,7 @@ fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> 
                 upper: input.upper,
                 lower: input.lower,
                 thickness_um: size(input.thickness_mm)?,
+                material: input.material,
             })
         })
         .collect()
@@ -133,6 +137,13 @@ fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()>
                 adjacent[0], adjacent[1]
             )
             .into());
+        }
+        if let Some(material) = &interval.material
+            && (material.trim().is_empty()
+                || material.len() > 128
+                || material.chars().any(char::is_control))
+        {
+            return Err("dielectric material must contain printable text up to 128 bytes".into());
         }
         if !(1..=crate::model::LIMIT).contains(&interval.thickness_um) {
             return Err(format!(

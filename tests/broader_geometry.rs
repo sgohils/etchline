@@ -867,3 +867,36 @@ fn stackup_reports_the_signed_difference_between_laminate_and_board_thickness() 
     );
     assert_eq!(board.thickness_um(), 1600);
 }
+
+#[test]
+fn stackup_preserves_user_defined_dielectric_labels() {
+    let mut board = etchline::model::Board::default();
+    let apply = |board: &mut etchline::model::Board, edit| {
+        etchline::model::edit(
+            board,
+            serde_json::from_value(edit).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    apply(
+        &mut board,
+        serde_json::json!({"op":"set_copper_thicknesses","layers":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}
+        ]}),
+    )
+    .unwrap();
+    let interval = |material| {
+        serde_json::json!({"op":"set_dielectrics","intervals":[
+            {"upper":"top","lower":"bottom","thickness_mm":1.53,"material":material}
+        ]})
+    };
+    assert!(apply(&mut board, interval(" ")).is_err());
+    apply(&mut board, interval("FR-4 / lot β")).unwrap();
+    let saved = serde_json::to_value(&board).unwrap();
+    let reopened: etchline::model::Board = serde_json::from_value(saved.clone()).unwrap();
+    assert_eq!(reopened, board);
+    assert_eq!(
+        saved["physical_stackup"]["dielectrics"][0]["material"],
+        "FR-4 / lot β"
+    );
+}
