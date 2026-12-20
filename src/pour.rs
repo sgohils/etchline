@@ -61,6 +61,8 @@ pub struct Pour {
     pub priority: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clearance_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_width_um: Option<i32>,
     pub connection: Connection,
     pub thermal_gap: Option<i32>,
     pub spoke_width: Option<i32>,
@@ -82,6 +84,7 @@ pub struct PourEdit {
     #[serde(default)]
     priority: i32,
     clearance: Option<f64>,
+    minimum_width: Option<f64>,
     connection: Connection,
     thermal_gap: Option<f64>,
     spoke_width: Option<f64>,
@@ -147,6 +150,7 @@ impl PourEdit {
             cutouts,
             priority: self.priority,
             clearance_um: self.clearance.map(size).transpose()?,
+            minimum_width_um: self.minimum_width.map(size).transpose()?,
             connection: self.connection,
             thermal_gap: self.thermal_gap.map(size).transpose()?,
             spoke_width: self.spoke_width.map(size).transpose()?,
@@ -170,6 +174,12 @@ impl PourEdit {
 
 impl Pour {
     pub(crate) fn check_saved(&self, board: &Board) -> Result<()> {
+        if self
+            .minimum_width_um
+            .is_some_and(|width| !(1..=crate::model::LIMIT).contains(&width))
+        {
+            return Err("saved pour minimum width is out of range".into());
+        }
         if let Some(name) = &self.inner_layer_name {
             if !matches!(self.layer, CopperLayer::Inner(_)) {
                 return Err("saved inner pour has an invalid layer index".into());
@@ -1026,6 +1036,14 @@ fn compute(
     }
     let shapes = if let Some(paths) = &profile_paths {
         boolean(shapes.iter().flatten(), paths, OverlayRule::Intersect)
+    } else {
+        shapes
+    };
+    let shapes = if let Some(width_um) = config.minimum_width_um {
+        shapes
+            .iter()
+            .flat_map(|shape| polygon::open_necks(shape, width_um))
+            .collect()
     } else {
         shapes
     };

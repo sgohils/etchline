@@ -1888,3 +1888,41 @@ fn neck_opening_preview_reports_split_regions_and_lost_contacts() {
     assert_eq!(regions[0]["lost_contacts"], json!(["B.1"]));
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn saved_minimum_width_rechecks_pad_connectivity_after_opening() {
+    let run = Run::new("pour-minimum-width");
+    let project = run.dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(run.dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,10]},
+        {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":0.2}}},
+        {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[7,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"LAND","library_revision":1,"at":[11,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1","B.1","C.1"]},
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","connection":"solid",
+         "polygon":[[2,2],[5,2],[5,4.7],[9,4.7],[9,2],[12,2],[12,8],[9,8],[9,5.3],[5,5.3],[5,8],[2,8]]}
+    ]})).unwrap();
+    let original = engine.call("inspect", json!({"view":"pour"})).unwrap();
+    assert_eq!(
+        report(&original)["fill"]["connected_pads"],
+        json!(["A.1", "B.1", "C.1"])
+    );
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"copper_pour","id":"fill","net":"GND","layer":"top","connection":"solid",
+         "minimum_width":1.2,
+         "polygon":[[2,2],[5,2],[5,4.7],[9,4.7],[9,2],[12,2],[12,8],[9,8],[9,5.3],[5,5.3],[5,8],[2,8]]}
+    ]})).unwrap();
+    let opened = report(&engine.call("inspect", json!({"view":"pour"})).unwrap());
+    assert_eq!(opened["fill"]["regions"].as_array().unwrap().len(), 2);
+    assert_eq!(opened["fill"]["connected_pads"], json!(["A.1", "C.1"]));
+    let reopened = etchline::engine::Engine::new(project.clone(), Some(run.dir.join("out")));
+    assert_eq!(
+        report(&reopened.call("inspect", json!({"view":"pour"})).unwrap()),
+        opened
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
+    assert_eq!(saved["format"], 15);
+}

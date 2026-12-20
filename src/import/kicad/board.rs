@@ -908,6 +908,7 @@ fn zone(
                 cutouts: cutouts.clone(),
                 priority: priority.unwrap_or_default(),
                 clearance_um,
+                minimum_width_um: None,
                 connection,
                 thermal_gap,
                 spoke_width,

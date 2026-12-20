@@ -348,6 +348,11 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         .chain(board.pours.iter().map(|(id, pour)| (id.as_str(), pour)));
     for (id, pour) in pours {
         write_zone(&mut out, id, pour, board, &nets)?;
+        if pour.minimum_width_um.is_some() {
+            omissions.push(format!(
+                "Copper zone {id} minimum width opening is an Etchline fill option."
+            ));
+        }
         omissions.push(format!(
             "Copper zone {id} fill is recalculated by KiCad and may differ from Etchline's resolved fill."
         ));
