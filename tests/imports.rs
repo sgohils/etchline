@@ -3839,3 +3839,31 @@ fn opted_in_model_symlinks_must_stay_under_their_named_root() {
             .contains("outside its configured directory")
     );
 }
+
+#[test]
+fn opted_in_model_references_never_resolve_urls_or_network_shares() {
+    let dir = Workspace::new();
+    let fixture = board_with_models(
+        &dir,
+        &[
+            "https://example.invalid/model.json",
+            "//server/share/model.json",
+            "file:///model.json",
+        ],
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let reply = report::read(engine.call("import", request).unwrap());
+    let fallbacks = reply["preview"]["fallbacks"].as_array().unwrap();
+    assert_eq!(
+        fallbacks
+            .iter()
+            .filter(|item| item["reason"]
+                .as_str()
+                .unwrap()
+                .starts_with("remote model reference"))
+            .count(),
+        3
+    );
+}

@@ -55,6 +55,11 @@ impl ModelRoots {
         if self.0.is_empty() {
             return None;
         }
+        if remote(source) {
+            return Some(format!(
+                "remote model reference {source:?} is not supported"
+            ));
+        }
         let tail = source
             .strip_prefix("${")
             .and_then(|value| value.split_once('}'))
@@ -104,4 +109,17 @@ fn normalized(source: &str) -> Result<PathBuf> {
         return Err("model path must name a file".into());
     }
     Ok(path)
+}
+
+fn remote(source: &str) -> bool {
+    if source.starts_with("//") || source.starts_with("\\\\") {
+        return true;
+    }
+    source.split_once(':').is_some_and(|(prefix, _)| {
+        prefix.len() > 1
+            && prefix.starts_with(|ch: char| ch.is_ascii_alphabetic())
+            && prefix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
+    })
 }
