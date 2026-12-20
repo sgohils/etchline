@@ -1690,3 +1690,65 @@ fn nested_bindings_preserve_each_local_net_and_ignore_unbound_sibling_ports() {
     );
     assert_eq!(data["net_groups"]["ISOLATED_SUPPLY"], json!(["C4.1"]));
 }
+
+#[test]
+fn sheet_template_definitions_round_trip_and_duplicate_ids_are_atomic() {
+    let run = Run::new("sheet-template-definitions", false);
+    let project = run.root.join("templates.etch");
+    let engine = Engine::new(&project, None);
+    let definition = json!({"op":"define_sheet_template","id":"cell","name":"Cell","ports":[
+        {"name":"POWER","net":"VCC","direction":"input"}
+    ]});
+    let preview = engine
+        .call(
+            "apply",
+            json!({"revision":0,"dry_run":true,"edits":[definition]}),
+        )
+        .unwrap();
+    assert_eq!(preview["changed"], true);
+    assert!(!project.exists());
+    apply(&engine, 0, json!([definition]));
+    let bytes = fs::read(&project).unwrap();
+    let duplicate = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"define_sheet_template","id":"cell","name":"Overwrite"}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        duplicate
+            .to_string()
+            .contains("template cell already exists")
+    );
+    assert_eq!(fs::read(&project).unwrap(), bytes);
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        let schematic = serde_json::to_value(&board.schematic).unwrap();
+        assert_eq!(
+            schematic["templates"]["cell"]["ports"]["POWER"]["net"],
+            "VCC"
+        );
+        assert!(board.nets.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap()["format"],
+        22
+    );
+    engine
+        .call("tx", json!({"action":"undo","revision":1}))
+        .unwrap();
+    etchline::project::with_project(&project, false, |project| {
+        assert!(
+            serde_json::to_value(&project.board(2)?.schematic)
+                .unwrap()
+                .get("templates")
+                .is_none()
+        );
+        Ok(())
+    })
+    .unwrap();
+}

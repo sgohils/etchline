@@ -34,6 +34,7 @@ const PAD_POUR_OVERRIDE_FORMAT: u32 = 18;
 const VIA_POUR_RELIEF_FORMAT: u32 = 19;
 const TRACK_TAPER_FORMAT: u32 = 20;
 const PAIR_TERMINALS_FORMAT: u32 = 21;
+const SHEET_TEMPLATE_FORMAT: u32 = 22;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -67,7 +68,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 20] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 21] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -197,6 +198,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 20] {
                 .differential_pairs
                 .values()
                 .any(|pair| pair.terminals.is_some()),
+        ),
+        (
+            SHEET_TEMPLATE_FORMAT,
+            "schematic_templates",
+            board.schematic.has_templates(),
         ),
     ]
 }
@@ -513,6 +519,7 @@ impl Project {
                 | PAD_POUR_OVERRIDE_FORMAT
                 | VIA_POUR_RELIEF_FORMAT
                 | TRACK_TAPER_FORMAT
+                | SHEET_TEMPLATE_FORMAT
                 | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
@@ -719,6 +726,14 @@ impl Project {
             })
         {
             return Err("explicit pair terminals require Etchline project format 21".into());
+        }
+        if project.format < SHEET_TEMPLATE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_templates())
+        {
+            return Err("sheet templates require Etchline project format 22".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

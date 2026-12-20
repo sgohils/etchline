@@ -1,6 +1,9 @@
 mod erc;
 mod svg;
 mod symbols;
+mod templates;
+
+pub use templates::DefineSheetTemplate;
 
 use crate::model::{Board, Point, Result, id};
 use serde::{Deserialize, Serialize};
@@ -29,6 +32,8 @@ pub struct Schematic {
     bindings: BTreeSet<PortBinding>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     power_flags: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    templates: BTreeMap<String, templates::SheetTemplate>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -248,7 +253,14 @@ impl Schematic {
             .collect()
     }
 
+    pub(crate) fn has_templates(&self) -> bool {
+        !self.templates.is_empty()
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (id, template) in &self.templates {
+            template.validate(id)?;
+        }
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {
             check_sheet(sheet, name)?;

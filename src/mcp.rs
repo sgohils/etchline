@@ -279,6 +279,11 @@ fn full_tools() -> Value {
         }), &["priorities"]),
         edit("generate_schematic",json!({}), &[]),
         edit("relayout_schematic",json!({}), &[]),
+        edit("define_sheet_template",json!({
+            "id":name,"name":text,"ports":{"type":"array","items":object(json!({
+                "name":name,"net":name,"direction":{"enum":["input","output","bidirectional"]}
+            }), &["name","net","direction"])}
+        }), &["id","name"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),
