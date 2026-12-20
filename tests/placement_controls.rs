@@ -1743,3 +1743,75 @@ fn arbitrary_component_rotation_is_revisioned_and_used_for_pad_geometry() {
         session.close();
     }
 }
+
+#[test]
+fn mapped_pair_persists_terminal_order_and_breakout_through_reopen_and_undo() {
+    let demo = Demo::new("mapped-pair", None);
+    let mut session = demo.connect();
+    apply(
+        &mut session,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"DP","pins":["C1.1","C2.1"]},
+            {"op":"connect_pins","net":"DM","pins":["C1.2","C2.2"]}
+        ]),
+    );
+    let mut definition = json!({
+        "op":"differential_pair","id":"USB","nets":["DP","DM"],
+        "spacing_mm":0.2,"width_mm":0.25,"terminals":{
+            "start":{"positive":"C1.1","negative":"C1.2"},
+            "goal":{"positive":"C2.1","negative":"C2.2"}
+        }
+    });
+    let before = demo.bytes();
+    let mut swapped = definition.clone();
+    swapped["terminals"]["goal"] = json!({"positive":"C2.2","negative":"C2.1"});
+    let error = fail(&mut session, 1, json!([swapped]));
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("goal positive pad C2.2")
+    );
+    assert_eq!(demo.bytes(), before);
+    assert_eq!(cli_apply(&demo, 1, &json!([definition]))["revision"], 2);
+    let saved = demo.read();
+    let first = &saved.board(2).unwrap().differential_pairs["USB"];
+    assert_eq!(first.max_breakout_um(), 500);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&demo.bytes()).unwrap()["format"],
+        21
+    );
+    assert_eq!(
+        cli_inspect_report(&demo, &json!({"view":"rules"}))["differential_pairs"]["USB"]["terminals"],
+        definition["terminals"]
+    );
+
+    definition["max_breakout_mm"] = json!(0.75);
+    assert_eq!(
+        apply(
+            &mut session,
+            2,
+            json!([
+                {"op":"delete_differential_pair","id":"USB"}, definition
+            ])
+        )["revision"],
+        3
+    );
+    let changed = demo.read();
+    assert_eq!(
+        changed.board(3).unwrap().differential_pairs["USB"].max_breakout_um(),
+        750
+    );
+    assert_eq!(
+        session.tool("tx", json!({"action":"undo","revision":3})).0["revision"],
+        4
+    );
+    assert_eq!(
+        &demo.read().board(4).unwrap().differential_pairs["USB"],
+        first
+    );
+    session.close();
+}

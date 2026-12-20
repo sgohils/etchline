@@ -16,6 +16,10 @@ pub struct DifferentialPair {
     pub max_length_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_skew_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminals: Option<PairTerminals>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_breakout_um: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +31,8 @@ pub struct DifferentialPairEdit {
     width_mm: f64,
     max_length_mm: Option<f64>,
     max_skew_mm: Option<f64>,
+    terminals: Option<PairTerminals>,
+    max_breakout_mm: Option<f64>,
 }
 
 impl DifferentialPairEdit {
@@ -41,6 +47,8 @@ impl DifferentialPairEdit {
             width_um: size(self.width_mm)?,
             max_length_um: self.max_length_mm.map(route_length).transpose()?,
             max_skew_um: self.max_skew_mm.map(route_length).transpose()?,
+            terminals: self.terminals,
+            max_breakout_um: self.max_breakout_mm.map(route_length).transpose()?,
         };
         let mut assigned = board
             .differential_pairs
@@ -48,6 +56,9 @@ impl DifferentialPairEdit {
             .flat_map(|pair| pair.nets.iter().map(String::as_str))
             .collect();
         pair.validate(board, &mut assigned)?;
+        if let Some(terminals) = &pair.terminals {
+            terminals.validate(board, &pair.nets)?;
+        }
         board.differential_pairs.insert(self.id, pair);
         Ok(())
     }
@@ -64,6 +75,13 @@ fn route_length(mm: f64) -> Result<i32> {
 }
 
 impl DifferentialPair {
+    pub const DEFAULT_MAX_BREAKOUT_UM: i32 = 500;
+
+    pub fn max_breakout_um(&self) -> i32 {
+        self.max_breakout_um
+            .unwrap_or(Self::DEFAULT_MAX_BREAKOUT_UM)
+    }
+
     fn validate<'a>(&'a self, board: &Board, assigned: &mut BTreeSet<&'a str>) -> Result<()> {
         if !(1..=LIMIT).contains(&self.spacing_um)
             || !(1..=LIMIT).contains(&self.width_um)
@@ -71,6 +89,11 @@ impl DifferentialPair {
             || self.max_skew_um.is_some_and(|skew| skew < 0)
         {
             return Err("invalid differential-pair dimensions".into());
+        }
+        if self.max_breakout_um.is_some_and(|limit| limit < 0)
+            || (self.max_breakout_um.is_some() && self.terminals.is_none())
+        {
+            return Err("a nonnegative breakout limit requires explicit pair terminals".into());
         }
         if self.nets[0] == self.nets[1] {
             return Err("differential pair nets must be different".into());

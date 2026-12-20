@@ -33,6 +33,7 @@ const PAD_RELATIVE_THERMAL_FORMAT: u32 = 17;
 const PAD_POUR_OVERRIDE_FORMAT: u32 = 18;
 const VIA_POUR_RELIEF_FORMAT: u32 = 19;
 const TRACK_TAPER_FORMAT: u32 = 20;
+const PAIR_TERMINALS_FORMAT: u32 = 21;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -66,7 +67,7 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 19] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 20] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -188,6 +189,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 19] {
                 .tracks
                 .values()
                 .any(|track| track.taper_end_width_um.is_some()),
+        ),
+        (
+            PAIR_TERMINALS_FORMAT,
+            "differential_pair_terminals",
+            board
+                .differential_pairs
+                .values()
+                .any(|pair| pair.terminals.is_some()),
         ),
     ]
 }
@@ -504,6 +513,7 @@ impl Project {
                 | PAD_POUR_OVERRIDE_FORMAT
                 | VIA_POUR_RELIEF_FORMAT
                 | TRACK_TAPER_FORMAT
+                | PAIR_TERMINALS_FORMAT
         ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
             || project
                 .revisions
@@ -698,6 +708,17 @@ impl Project {
             })
         {
             return Err("tapered tracks require Etchline project format 20".into());
+        }
+        if project.format < PAIR_TERMINALS_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .differential_pairs
+                    .values()
+                    .any(|pair| pair.terminals.is_some())
+            })
+        {
+            return Err("explicit pair terminals require Etchline project format 21".into());
         }
         for entry in &project.revisions {
             if project.format < NATIVE_ARC_TRACK_FORMAT

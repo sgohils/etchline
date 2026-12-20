@@ -197,6 +197,10 @@ fn full_tools() -> Value {
         ]}}),
         &["layer", "land"],
     );
+    let pair_end = object(
+        json!({"positive":text,"negative":text}),
+        &["positive", "negative"],
+    );
     #[rustfmt::skip]
     let edit_shapes = vec![
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
@@ -254,7 +258,9 @@ fn full_tools() -> Value {
                 "description":"Two distinct known nets"}),
             "spacing_mm":dimension,"width_mm":dimension,
             "max_length_mm":dimension,
-            "max_skew_mm":json!({"type":"number","minimum":0})}),
+            "max_skew_mm":json!({"type":"number","minimum":0}),
+            "terminals":object(json!({"start":pair_end,"goal":pair_end}), &["start","goal"]),
+            "max_breakout_mm":{"type":"number","minimum":0,"default":0.5}}),
             &["id","nets","spacing_mm","width_mm"]),
         edit("delete_differential_pair",json!({"id":name}), &["id"]),
         copper_pour,
