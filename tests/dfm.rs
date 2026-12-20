@@ -779,3 +779,29 @@ fn board_ligament_measures_the_material_between_neighboring_cutouts() {
     assert_eq!(ligaments[0].items, ["profile/cutout/1", "profile/cutout/2"]);
     assert_eq!(ligaments[0].actual_um, 350);
 }
+
+#[test]
+fn panel_limits_consider_rotation_only_when_enabled() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, change| {
+        edit(
+            board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    apply(
+        &mut board,
+        json!({"op":"outline","min":[-1,2],"max":[9,22]}),
+    );
+    let panel = |allow| json!({"op":"dfm_rules","rules":{"panel_limit":{"width_mm":21,"height_mm":11,"allow_rotation":allow}}});
+    apply(&mut board, panel(false));
+    let rejected = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(rejected["panel_fit"]["fits"], false);
+    apply(&mut board, panel(true));
+    let fitted = etchline::dfm::Preset::Etchline.report(2, &board);
+    assert_eq!(fitted["panel_fit"]["board_um"], json!([10000, 20000]));
+    assert_eq!(fitted["panel_fit"]["rotation_deg"], 90);
+}

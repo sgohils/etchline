@@ -117,3 +117,55 @@ fn ligaments(profile: &profile::Profile, minimum: i32, issues: &mut Vec<Issue>) 
         }
     }
 }
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PanelLimitInput {
+    width_mm: f64,
+    height_mm: f64,
+    #[serde(default)]
+    allow_rotation: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PanelLimit {
+    width_um: i32,
+    height_um: i32,
+    allow_rotation: bool,
+}
+
+impl PanelLimitInput {
+    pub(super) fn native(self) -> crate::model::Result<PanelLimit> {
+        Ok(PanelLimit {
+            width_um: crate::model::size(self.width_mm)?,
+            height_um: crate::model::size(self.height_mm)?,
+            allow_rotation: self.allow_rotation,
+        })
+    }
+}
+
+impl PanelLimit {
+    pub(super) fn validate(&self) -> crate::model::Result<()> {
+        if [self.width_um, self.height_um]
+            .iter()
+            .any(|size| !(1..=crate::model::LIMIT).contains(size))
+        {
+            return Err("panel limits must have positive, representable width and height".into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn report(&self, board: &Board) -> serde_json::Value {
+        use serde_json::json;
+        let Some(outline) = board.outline else {
+            return json!({"fits":null,"diagnostic":"board has no outline","limit":self});
+        };
+        let width = outline.max[0] - outline.min[0];
+        let height = outline.max[1] - outline.min[1];
+        let upright = width <= self.width_um && height <= self.height_um;
+        let rotated = self.allow_rotation && height <= self.width_um && width <= self.height_um;
+        json!({"board_um":[width,height],"limit":self,"fits":upright || rotated,
+               "rotation_deg":if upright {Some(0)} else if rotated {Some(90)} else {None}})
+    }
+}

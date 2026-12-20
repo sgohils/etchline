@@ -192,6 +192,7 @@ fn full_tools() -> Value {
         "mechanical_drill_tools_mm":{"type":"array","minItems":1,"maxItems":256,"uniqueItems":true,"items":dimension},
         "minimum_inside_route_radius_mm":dimension,
         "minimum_board_ligament_mm":dimension,
+        "panel_limit":object(json!({"width_mm":dimension,"height_mm":dimension,"allow_rotation":boolean}), &["width_mm","height_mm"]),
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     let layer_land = object(

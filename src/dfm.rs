@@ -100,6 +100,8 @@ pub struct RuleOverrides {
     pub minimum_inside_route_radius_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_board_ligament_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) panel_limit: Option<profile_rules::PanelLimit>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -132,6 +134,7 @@ pub struct RuleOverridesInput {
     mechanical_drill_tools_mm: Option<Vec<f64>>,
     minimum_inside_route_radius_mm: Option<f64>,
     minimum_board_ligament_mm: Option<f64>,
+    panel_limit: Option<profile_rules::PanelLimitInput>,
 }
 
 impl RuleOverridesInput {
@@ -197,6 +200,10 @@ impl RuleOverridesInput {
                 .map(size)
                 .transpose()?,
             minimum_board_ligament_um: self.minimum_board_ligament_mm.map(size).transpose()?,
+            panel_limit: self
+                .panel_limit
+                .map(profile_rules::PanelLimitInput::native)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -213,6 +220,7 @@ impl RuleOverrides {
             || self.mechanical_drill_tools_um.is_some()
             || self.minimum_inside_route_radius_um.is_some()
             || self.minimum_board_ligament_um.is_some()
+            || self.panel_limit.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -243,6 +251,7 @@ impl RuleOverrides {
             && self.mechanical_drill_tools_um.is_none()
             && self.minimum_inside_route_radius_um.is_none()
             && self.minimum_board_ligament_um.is_none()
+            && self.panel_limit.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -251,6 +260,9 @@ impl RuleOverrides {
             .flatten()
         {
             drilled::validate_tools(tools)?;
+        }
+        if let Some(limit) = &self.panel_limit {
+            limit.validate()?;
         }
         if self
             .minimum_thermal_spokes
@@ -843,6 +855,9 @@ impl Preset {
         }
         if let Some(tools) = drilled::tool_report(board, items) {
             report["drill_tools"] = tools;
+        }
+        if let Some(limit) = &board.dfm_rules.panel_limit {
+            report["panel_fit"] = limit.report(board);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);
