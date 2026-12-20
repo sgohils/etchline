@@ -17,16 +17,29 @@ struct Attachment {
     transform: ModelTransform,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct ModelTransform {
     pub(crate) offset_um: [i32; 3],
     pub(crate) rotation_mdeg: [i32; 3],
+    pub(crate) scale_ppm: [u32; 3],
+}
+
+impl Default for ModelTransform {
+    fn default() -> Self {
+        Self {
+            offset_um: [0; 3],
+            rotation_mdeg: [0; 3],
+            scale_ppm: [1_000_000; 3],
+        }
+    }
 }
 
 impl ModelTransform {
     pub(crate) fn footprint_point(self, point: [i32; 3]) -> [f64; 3] {
-        let [mut x, mut y, mut z] = point.map(f64::from);
+        let [mut x, mut y, mut z] = std::array::from_fn(|axis| {
+            f64::from(point[axis]) * f64::from(self.scale_ppm[axis]) / 1_000_000.0
+        });
         y = -y;
         let radians = |index: usize| (-f64::from(self.rotation_mdeg[index]) / 1000.0).to_radians();
         [y, z] = rotate([y, z], radians(0));
@@ -86,6 +99,24 @@ impl ImportedModels {
                 return Err(format!("invalid imported model component {reference}").into());
             }
             for attachment in attachments {
+                let transform = attachment.transform;
+                if transform
+                    .offset_um
+                    .into_iter()
+                    .any(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&value))
+                    || transform
+                        .rotation_mdeg
+                        .into_iter()
+                        .any(|value| !(-360_000..=360_000).contains(&value))
+                    || transform
+                        .scale_ppm
+                        .into_iter()
+                        .any(|value| !(1..=1_000_000_000).contains(&value))
+                {
+                    return Err(
+                        format!("invalid saved imported model transform for {reference}").into(),
+                    );
+                }
                 let model = &attachment.model;
                 if let Some(previous) = verified.get(&model.sha256) {
                     if previous != &model {
@@ -141,6 +172,7 @@ mod tests {
         let transform = ModelTransform {
             offset_um: [125, -50, 1000],
             rotation_mdeg: [90000, 0, 90000],
+            ..ModelTransform::default()
         };
         assert_eq!(
             transform

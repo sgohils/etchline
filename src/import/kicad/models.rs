@@ -191,10 +191,25 @@ fn checked_text(path: &std::path::Path) -> Result<String> {
 pub(super) fn attachment_transform(node: &super::Expr) -> Result<crate::library::ModelTransform> {
     let mut offset = None;
     let mut rotation = None;
+    let mut factors = None;
     for child in node.list()? {
         let scale = match child.tag() {
             Some("offset") => 1000.0,
             Some("at") => 25_400.0,
+            Some("scale") => {
+                if factors.is_some() {
+                    return Err("model has duplicate scale entries".into());
+                }
+                let values = triple(child)?;
+                if values
+                    .into_iter()
+                    .any(|value| !(0.000001..=1000.0).contains(&value))
+                {
+                    return Err("model scale must be positive from one part per million through 1000; reflected models are unsupported".into());
+                }
+                factors = Some(values.map(|value| (value * 1_000_000.0).round() as u32));
+                continue;
+            }
             Some("rotate") => {
                 if rotation.is_some() {
                     return Err("model has duplicate rotation entries".into());
@@ -228,6 +243,7 @@ pub(super) fn attachment_transform(node: &super::Expr) -> Result<crate::library:
     Ok(crate::library::ModelTransform {
         offset_um: offset.unwrap_or_default(),
         rotation_mdeg: rotation.unwrap_or_default(),
+        scale_ppm: factors.unwrap_or([1_000_000; 3]),
     })
 }
 

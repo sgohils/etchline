@@ -4135,3 +4135,44 @@ fn kicad_model_offsets_support_millimeters_and_legacy_inches() {
         .collect::<Vec<_>>();
     assert_eq!(offsets, vec![json!([125, 200, 50]), json!([254, 508, 762])]);
 }
+
+#[test]
+fn kicad_model_scale_accepts_positive_factors_and_rejects_reflections() {
+    let dir = Workspace::new();
+    dir.asset(
+        "mesh.json",
+        include_str!("../fixtures/library/uart-wire-model.json"),
+    );
+    let fixture = board_with_model_transforms(
+        &dir,
+        r#"(model "mesh.json" (scale (xyz 1.25 .9 2)))
+        (model "mesh.json" (scale (xyz 1 -1 1))) (model "mesh.json" (scale (xyz 0 1 1)))"#,
+    );
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let models = result["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == "component_model")
+        .collect::<Vec<_>>();
+    assert_eq!(models.len(), 1);
+    assert_eq!(
+        models[0]["transform"]["scale_ppm"],
+        json!([1250000, 900000, 2000000])
+    );
+    assert_eq!(
+        result["preview"]["fallbacks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["reason"]
+                .as_str()
+                .unwrap()
+                .contains("model scale must be positive"))
+            .count(),
+        2
+    );
+}
