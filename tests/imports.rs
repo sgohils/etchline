@@ -3781,3 +3781,40 @@ fn board_model_options_validate_named_roots_before_import() {
     );
     assert!(!dir.project().exists());
 }
+
+fn board_with_models(dir: &Workspace, refs: &[&str]) -> std::path::PathBuf {
+    let source = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let models = refs
+        .iter()
+        .map(|value| format!(" (model \"{value}\")"))
+        .collect::<String>();
+    dir.asset(
+        "board-model-options.kicad_pcb",
+        &source.replacen(
+            "(footprint \"Fixture:Resistor\"",
+            &format!("(footprint \"Fixture:Resistor\"{models}"),
+            1,
+        ),
+    )
+}
+
+#[test]
+fn opt_in_model_paths_reject_traversal_and_empty_components() {
+    let dir = Workspace::new();
+    let fixture = board_with_models(&dir, &["../outside.json", "./pkg//asset.json"]);
+    let engine = Engine::new(dir.project(), None);
+    let mut request = asset(0, "kicad_pcb", &fixture, true);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    let result = report::read(engine.call("import", request).unwrap());
+    let fallbacks = result["preview"]["fallbacks"].as_array().unwrap();
+    assert_eq!(
+        fallbacks
+            .iter()
+            .filter(|value| value["reason"]
+                .as_str()
+                .unwrap()
+                .contains("empty or parent"))
+            .count(),
+        2
+    );
+}

@@ -19,15 +19,15 @@ pub(in crate::import) fn parse(
     path: &Path,
     options: Option<serde_json::Value>,
 ) -> Result<Plan> {
-    super::models::validate_options(options)?;
+    let models = super::models::ModelRoots::new(options)?;
     let root = sexpr::parse(text)?;
     if root.tag() != Some("kicad_pcb") {
         return Err("expected a KiCad board root (kicad_pcb)".into());
     }
-    parse_board(&root, path)
+    parse_board(&root, path, &models)
 }
 
-fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
+fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> Result<Plan> {
     let mut preview = Preview {
         units: Some("mm"),
         ..Preview::default()
@@ -142,7 +142,7 @@ fn parse_board(root: &Expr, path: &Path) -> Result<Plan> {
                 &mut preview,
                 &nets,
                 node,
-                path,
+                (path, models),
                 index,
                 apertures,
             ),
@@ -1179,7 +1179,7 @@ fn component(
     preview: &mut Preview,
     nets: &Nets,
     node: &Expr,
-    path: &Path,
+    (path, models): (&Path, &super::models::ModelRoots),
     index: usize,
     apertures: crate::apertures::Settings,
 ) -> Result<()> {
@@ -1224,6 +1224,10 @@ fn component(
             .get(1)
             .and_then(|value| value.atom().ok())
             .unwrap_or("<missing path>");
+        if let Some(reason) = models.diagnostic(source) {
+            preview.fallback(reference.clone(), "external_3d_model", "omitted", reason);
+            continue;
+        }
         preview.fallback(
             reference.clone(),
             "external_3d_model",
