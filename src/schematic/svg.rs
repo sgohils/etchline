@@ -1,12 +1,10 @@
 mod dense;
 
 use super::{Artwork, Kind, Pose, Sheet, Symbol};
-use crate::model::{Point, Result, Side, placed_point};
+use crate::model::{Point, Side, placed_point};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::io::Write as _;
-use std::path::Path;
 
 const INK: &str = "#172637";
 const NET: &str = "#006652";
@@ -171,7 +169,7 @@ impl Drawing {
     }
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     let mut xml = String::new();
     for c in value.chars() {
         match c {
@@ -781,6 +779,14 @@ pub(super) fn diagnostics(sheet: &Sheet<'_>) -> Value {
     json!({"overlap_count":count,"issues":issues})
 }
 
+fn instance_href(sheet: &Sheet<'_>, path: &str) -> String {
+    if let Some(file) = sheet.links.and_then(|files| files.get(path)) {
+        escape(file)
+    } else {
+        format!("schematic.svg?sheet={}", escape(path))
+    }
+}
+
 fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: &mut String) {
     let base = bounds.unwrap_or_else(|| Bounds::at([0, 0]));
     let [x, _] = base.min;
@@ -798,10 +804,11 @@ fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: 
         let height = 44 + 24 * child.ports.len() as i32;
         let mut drawing = Drawing::new([x, y], false);
         let path = escape(&child.path);
+        let href = instance_href(sheet, &child.path);
         writeln!(drawing.xml,r##"<g class="sheet-instance" data-instance="{path}"><rect x="{x}" y="{y}" width="{width}" height="{height}" fill="#eef6f5" stroke="{NET}"/>"##).unwrap();
         writeln!(
             drawing.xml,
-            r#"<a class="instance-link" href="schematic.svg?sheet={path}" aria-label="Open {}">"#,
+            r#"<a class="instance-link" href="{href}" aria-label="Open {}">"#,
             escape(&title)
         )
         .unwrap();
@@ -811,7 +818,7 @@ fn instance_boundaries(sheet: &Sheet<'_>, bounds: &mut Option<Bounds>, artwork: 
             let py = y + 45 + 24 * row as i32;
             writeln!(
                 drawing.xml,
-                r#"<a class="instance-link boundary-pin" href="schematic.svg?sheet={path}#port-{}" data-port="{}" data-direction="{}" aria-label="Open {} port {}">"#,
+                r#"<a class="instance-link boundary-pin" href="{href}#port-{}" data-port="{}" data-direction="{}" aria-label="Open {} port {}">"#,
                 escape(name), escape(name), direction_name(port.direction), escape(&title), escape(name)
             ).unwrap();
             let highlighted = sheet
@@ -888,8 +895,12 @@ pub(super) fn render(sheet: &Sheet<'_>) -> String {
         "legend",
     );
     if let Some(parent) = &sheet.parent_address {
-        let parent = escape(parent);
-        writeln!(legend.xml,r#"<a class="instance-parent" href="schematic.svg?sheet={parent}" aria-label="Open parent sheet">"#).unwrap();
+        let parent = instance_href(sheet, parent);
+        writeln!(
+            legend.xml,
+            r#"<a class="instance-parent" href="{parent}" aria-label="Open parent sheet">"#
+        )
+        .unwrap();
         legend.text([x, y - 63], "Parent sheet", 11, 1, NET, "ancestor-link");
         legend.xml.push_str("</a>\n");
     }
@@ -919,12 +930,4 @@ fn direction_name(direction: super::PortDirection) -> &'static str {
         super::PortDirection::Output => "output",
         super::PortDirection::Bidirectional => "bidirectional",
     }
-}
-
-pub(super) fn save(sheet: &Sheet<'_>, path: &Path) -> Result<()> {
-    let svg = render(sheet);
-    crate::project::publish_atomic(path, |out| {
-        out.write_all(svg.as_bytes())?;
-        Ok(())
-    })
 }

@@ -2931,3 +2931,60 @@ fn schematic_placement_marker_disappears_after_the_symbol_is_placed() {
     );
     assert_eq!(markers(), 0);
 }
+
+#[test]
+fn archived_hierarchy_links_open_every_sheet_without_a_viewer() {
+    use std::io::Read;
+    let run = Run::new("offline-sheet-index", false);
+    let project = run.root.join("offline.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"wrapper","name":"Wrapper"},
+            {"op":"define_sheet_template","id":"leaf","name":"Leaf","ports":[{"name":"VIN","net":"SUPPLY","direction":"input"}]},
+            {"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"leaf","template":"leaf"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"wrapper"}
+        ]),
+    );
+    let result = engine
+        .call("export", json!({"format":"schematic_hierarchy"}))
+        .unwrap();
+    assert_eq!(result["sheets"], 3);
+    let mut zip =
+        zip::ZipArchive::new(fs::File::open(result["zip"].as_str().unwrap()).unwrap()).unwrap();
+    let mut index = String::new();
+    zip.by_name("index.html")
+        .unwrap()
+        .read_to_string(&mut index)
+        .unwrap();
+    assert!(index.contains("root/U/leaf"));
+    let mut files = std::collections::BTreeMap::new();
+    for name in index
+        .split("href=\"")
+        .skip(1)
+        .map(|part| part.split('"').next().unwrap())
+    {
+        let mut svg = String::new();
+        zip.by_name(name).unwrap().read_to_string(&mut svg).unwrap();
+        files.insert(name.to_owned(), svg);
+    }
+    assert_eq!(files.len(), 3);
+    for svg in files.values() {
+        let tree = roxmltree::Document::parse(svg).unwrap();
+        for href in tree.descendants().filter_map(|node| node.attribute("href")) {
+            let (page, fragment) = href
+                .split_once('#')
+                .map_or((href, None), |(page, id)| (page, Some(id)));
+            let target = roxmltree::Document::parse(&files[page]).unwrap();
+            if let Some(id) = fragment {
+                assert!(
+                    target
+                        .descendants()
+                        .any(|node| node.attribute("id") == Some(id))
+                );
+            }
+        }
+    }
+}

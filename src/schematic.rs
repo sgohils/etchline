@@ -170,6 +170,7 @@ struct Sheet<'a> {
     parent_address: Option<String>,
     focus_net: Option<String>,
     focus_pin: Option<String>,
+    links: Option<&'a BTreeMap<String, String>>,
 }
 
 impl<'a> Sheet<'a> {
@@ -227,6 +228,7 @@ impl<'a> Sheet<'a> {
             parent_address: None,
             focus_net: None,
             focus_pin: None,
+            links: None,
             nets,
         };
         svg::arrange(&mut sheet);
@@ -872,6 +874,21 @@ pub(crate) fn save(
     focus: Option<&str>,
     erc_pin: Option<&str>,
 ) -> Result<()> {
+    use std::io::Write;
+    let document = render_selected(board, selected, focus, erc_pin, None)?;
+    crate::project::publish_atomic(path, |out| {
+        out.write_all(document.as_bytes())?;
+        Ok(())
+    })
+}
+
+fn render_selected(
+    board: &Board,
+    selected: Option<&str>,
+    focus: Option<&str>,
+    erc_pin: Option<&str>,
+    links: Option<&BTreeMap<String, String>>,
+) -> Result<String> {
     let focus = focus
         .map(|net| -> Result<String> {
             Ok(board
@@ -897,12 +914,55 @@ pub(crate) fn save(
         sheet.parent_address = navigation::instance_targets(&board.schematic)?
             .get(address)
             .and_then(|entry| entry.parent.clone());
-        return svg::save(&sheet, path);
+        sheet.links = links;
+        return Ok(svg::render(&sheet));
     }
     let mut sheet = Sheet::selected(board, Some(address))?;
     sheet.focus_net = focus;
     sheet.boundaries = navigation::child_boundaries(board, address)?;
-    svg::save(&sheet, path)
+    sheet.links = links;
+    Ok(svg::render(&sheet))
+}
+
+pub(crate) fn save_hierarchy(board: &Board, path: &Path) -> Result<usize> {
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    let targets = navigation::instance_targets(&board.schematic)?;
+    let files = targets
+        .keys()
+        .enumerate()
+        .map(|(index, key)| (key.clone(), format!("sheet-{index:04}.svg")))
+        .collect::<BTreeMap<_, _>>();
+    let mut index = String::from(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Etchline schematic hierarchy</title>\n<h1>Schematic hierarchy</h1>\n<ul>\n",
+    );
+    for (address, target) in &targets {
+        writeln!(
+            index,
+            r#"<li><a href="{}">{} · {}</a></li>"#,
+            files[address],
+            svg::escape(address),
+            svg::escape(&target.title)
+        )?;
+    }
+    index.push_str("</ul>\n");
+    crate::project::publish_atomic(path, |out| {
+        let mut archive = zip::ZipWriter::new(out);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .last_modified_time(zip::DateTime::default())
+            .unix_permissions(0o644);
+        archive.start_file("index.html", options)?;
+        archive.write_all(index.as_bytes())?;
+        for (address, name) in &files {
+            let document = render_selected(board, Some(address), None, None, Some(&files))?;
+            archive.start_file(name, options)?;
+            archive.write_all(document.as_bytes())?;
+        }
+        archive.finish()?;
+        Ok(())
+    })?;
+    Ok(files.len())
 }
 
 pub(crate) fn save_report(

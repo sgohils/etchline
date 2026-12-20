@@ -171,6 +171,8 @@ enum ExportFormat {
     Mask,
     Paste,
     Schematic,
+    #[serde(rename = "schematic_hierarchy")]
+    SchematicHierarchy,
     Glb,
     Stl,
     Obj,
@@ -1013,6 +1015,15 @@ impl Engine {
                         ))?;
                         crate::visual::svg::save_apertures(board, &path, side, layer, openings)?;
                         return Ok(json!({"revision":revision,"svg":path}));
+                    }
+                    if matches!(format, Some(ExportFormat::SchematicHierarchy)) {
+                        let path =
+                            self.output_path(&format!("schematic-hierarchy-r{revision}.zip"))?;
+                        let sheets =
+                            crate::schematic::save_hierarchy(project.board(revision)?, &path)?;
+                        return Ok(
+                            json!({"revision":revision,"zip":path,"index":"index.html","sheets":sheets}),
+                        );
                     }
                     if matches!(format, Some(ExportFormat::Schematic)) {
                         let name = sheet.as_deref().map_or_else(

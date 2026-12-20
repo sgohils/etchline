@@ -436,7 +436,7 @@ fn full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
-            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
+            "inputSchema":object(json!({"revision":revision, "format":{"enum":["preview","fab","schematic","schematic_hierarchy","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,
             "sheet":name,
             "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
@@ -479,7 +479,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("export") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"format":{"enum":["preview","fab","schematic","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
+                        json!({"revision":{"type":"integer"},"format":{"enum":["preview","fab","schematic","schematic_hierarchy","svg","mask","paste","glb","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
                             "render":{"type":"object"},"variant":{"type":"string"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
                         &[],
                     );

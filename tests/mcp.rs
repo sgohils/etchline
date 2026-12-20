@@ -202,6 +202,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "preview",
                 "fab",
                 "schematic",
+                "schematic_hierarchy",
                 "svg",
                 "mask",
                 "paste",
