@@ -13,9 +13,9 @@ mod trace;
 
 pub use coupled::{
     CoupledPlan, PairBreakout, PairMoveBlock, PairPadAccess, PairSearch, PairSearchStop,
-    PairStation, PairTurn, RankedPairAccess, check_pair_straight, check_pair_turn, pair_breakouts,
-    pair_center_clearance_um, pair_pad_accesses, plan_coupled_pair, rank_pair_accesses,
-    search_coupled_pair,
+    PairStation, PairTurn, RankedPairAccess, apply_coupled_plan, check_pair_straight,
+    check_pair_turn, pair_breakouts, pair_center_clearance_um, pair_pad_accesses,
+    plan_coupled_pair, rank_pair_accesses, search_coupled_pair,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
@@ -1024,8 +1024,6 @@ fn unique_id<T>(items: &BTreeMap<String, T>, next: &mut usize) -> String {
 }
 
 fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTransitions) {
-    let width = board.net_rules(net).trace_width;
-    let [diameter, drill] = board.routing_via(net);
     let mut index = 1;
     while index + 1 < path.len() {
         let [(a, s), (b, t), (c, u)] = [path[index - 1], path[index], path[index + 1]];
@@ -1038,6 +1036,12 @@ fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTrans
             index += 1;
         }
     }
+    append_path_geometry(board, net, &path, transitions);
+}
+
+fn append_path_geometry(board: &mut Board, net: &str, path: &[Node], transitions: &ViaTransitions) {
+    let width = board.net_rules(net).trace_width;
+    let [diameter, drill] = board.routing_via(net);
     let (mut track_id, mut via_id) = (board.tracks.len() + 1, board.vias.len() + 1);
     for pair in path.windows(2) {
         let [(a, side), (b, next_side)] = [pair[0], pair[1]];

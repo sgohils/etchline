@@ -670,6 +670,77 @@ pub fn search_coupled_pair(
     Ok(space.search_corridor(&starts, &goals, max_nodes))
 }
 
+pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) -> Result<()> {
+    let pair = board
+        .differential_pairs
+        .get(pair_id)
+        .ok_or_else(|| format!("unknown differential pair {pair_id}"))?;
+    let terminals = pair
+        .terminals
+        .as_ref()
+        .ok_or("coupled routing requires explicit pair terminals")?;
+    terminals.validate(board, &pair.nets)?;
+    if matches!(plan.layer, CopperLayer::Inner(index) if index >= board.inner_copper_layers.len()) {
+        return Err("undeclared copper layer for coupled routing".into());
+    }
+    if plan.paths_um.iter().any(|path| {
+        path.len() < 2
+            || path
+                .iter()
+                .flatten()
+                .any(|coordinate| !(-LIMIT..=LIMIT).contains(coordinate))
+    }) {
+        return Err(
+            "a coupled plan requires two nonempty paths in the native coordinate range".into(),
+        );
+    }
+    let access = pair_pad_accesses(board, pair)?;
+    for (end, groups) in access.iter().enumerate() {
+        let pads = groups
+            .iter()
+            .find(|group| group.layer == plan.layer)
+            .ok_or("coupled plan layer has no common pad access")?;
+        for (path, points) in plan.paths_um.iter().zip(&pads.points_um) {
+            let pad_point =
+                if end == 0 { path.first() } else { path.last() }.expect("nonempty pair path");
+            if !points.contains(pad_point) {
+                return Err("coupled plan endpoint is not on its matched pad access".into());
+            }
+        }
+    }
+    let baseline = super::plan::physical_issues(board);
+    let mut candidate = board.clone();
+    let transitions = ViaTransitions {
+        through: false,
+        partial: Default::default(),
+    };
+    for (net, path) in pair.nets.iter().zip(&plan.paths_um) {
+        let nodes = path
+            .iter()
+            .map(|&point| (point, plan.layer))
+            .collect::<Vec<_>>();
+        super::append_path_geometry(&mut candidate, net, &nodes, &transitions);
+    }
+    let violations = super::plan::physical_issues(&candidate);
+    if let Some(issue) = violations.difference(&baseline).next() {
+        let issue: serde_json::Value = serde_json::from_str(issue)?;
+        return Err(format!(
+            "coupled pair {pair_id} introduces {} on {}",
+            issue["code"], issue["items"]
+        )
+        .into());
+    }
+    let nest = crate::ratsnest::Ratsnest::new(&candidate);
+    for net in &pair.nets {
+        let detail = nest.net(net);
+        if !detail.links.is_empty() || !detail.missing_pads.is_empty() {
+            return Err(format!("coupled pair {pair_id} leaves net {net} incomplete").into());
+        }
+    }
+    *board = candidate;
+    Ok(())
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1025,5 +1096,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(plan.paths_um.iter().all(|path| path.len() <= 4));
+    }
+
+    #[test]
+    fn final_pair_plan_validation_rolls_back_both_legs_when_the_board_changes() {
+        let mut board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        let mut clear = board.clone();
+        apply_coupled_plan(&mut clear, "BUS", &plan).unwrap();
+        assert!(clear.tracks.values().any(|track| track.net == "DP"));
+        assert!(clear.tracks.values().any(|track| track.net == "DM"));
+        let change = serde_json::from_value(json!({
+            "op":"keepout","id":"new-constraint","min":[10,4],"max":[12,5]
+        }))
+        .unwrap();
+        edit(&mut board, change, crate::parts::get).unwrap();
+        let before = board.clone();
+        let error = apply_coupled_plan(&mut board, "BUS", &plan).unwrap_err();
+        assert!(error.to_string().contains("keepout"), "{error}");
+        assert_eq!(board, before);
     }
 }

@@ -474,7 +474,7 @@ fn quality(board: &Board) -> (usize, BTreeSet<String>) {
     (remaining, complete)
 }
 
-fn physical_issues(board: &Board) -> BTreeSet<String> {
+pub(super) fn physical_issues(board: &Board) -> BTreeSet<String> {
     crate::geometry::check(board)
         .into_iter()
         .filter(|issue| !matches!(issue.code, "unconnected" | "stale_route" | "unplaced_pad"))
