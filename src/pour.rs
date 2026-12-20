@@ -518,10 +518,6 @@ fn contains_rect(outer: Rect, inner: Rect) -> bool {
     (0..2).all(|i| outer.min[i] <= inner.min[i] && outer.max[i] >= inner.max[i])
 }
 
-fn layer(config: &Pour, item: &Item<'_>) -> bool {
-    item.copper.layers.includes(config.layer)
-}
-
 fn item_on_identity(item: &Item<'_>, identity: &str) -> bool {
     item.net_identity.as_deref() == Some(identity)
 }
@@ -533,6 +529,36 @@ fn pad_on_net(item: &Item<'_>, identity: &str) -> bool {
 fn bore(config: &Pour, item: &Item<'_>) -> Option<Copper> {
     item.bore()
         .filter(|hole| hole.layers.includes(config.layer))
+}
+
+fn foreign_land(config: &Pour, item: &Item<'_>) -> Option<Copper> {
+    item.copper_on_layer(config.layer).cloned().or_else(|| {
+        if item.has_layer_overrides() {
+            bore(config, item)
+        } else {
+            None
+        }
+    })
+}
+
+fn touches_clipped_barrel(shape: &Shape, hole: Copper) -> bool {
+    let rim = obstacle(hole, 0.0);
+    let aligned = |a: Point, b: Point, c: Point, d: Point| {
+        let cross = |p: Point| {
+            let ax = i64::from(b[0]) - i64::from(a[0]);
+            let ay = i64::from(b[1]) - i64::from(a[1]);
+            ax * (i64::from(p[1]) - i64::from(a[1])) - ay * (i64::from(p[0]) - i64::from(a[0]))
+        };
+        let axis = usize::from(a[0] == b[0]);
+        cross(c) == 0
+            && cross(d) == 0
+            && a[axis].max(b[axis]).min(c[axis].max(d[axis]))
+                > a[axis].min(b[axis]).max(c[axis].min(d[axis]))
+    };
+    shape
+        .iter()
+        .flat_map(|path| edges(path))
+        .any(|(a, b)| edges(&rim).any(|(c, d)| aligned(a, b, c, d)))
 }
 
 fn rules<'a>(
@@ -549,10 +575,11 @@ fn rules<'a>(
         .chain(
             items
                 .iter()
-                .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
-                .map(|item| {
+                .filter(|item| !item_on_identity(item, config_identity))
+                .filter_map(|item| Some((item, foreign_land(config, item)?)))
+                .map(|(item, land)| {
                     (
-                        item.copper.clone(),
+                        land,
                         copper_clearance(config, board, item.net, resolved_names),
                     )
                 }),
@@ -688,28 +715,26 @@ fn thermals(
     items: &[Item<'_>],
     area: Rect,
     hard: &[(Option<usize>, Obstacle)],
-    reliefs: &[(usize, Obstacle)],
+    reliefs: &[(usize, Copper, Obstacle)],
     width: i32,
     orientation: ThermalSpokes,
     report: &mut Fill,
 ) -> Vec<Contour> {
     let mut spokes = Vec::new();
-    for (index, relief) in reliefs {
+    for (index, copper, relief) in reliefs {
         let item = &items[*index];
         let mut count = 0;
         let mut candidates: Vec<_> = match orientation {
             ThermalSpokes::AxisAligned => Vec::new(),
-            ThermalSpokes::Diagonal => {
-                diagonal_spoke_paths(item.copper.clone(), relief.bounds, width)
-            }
-            ThermalSpokes::Both => diagonal_spoke_paths(item.copper.clone(), relief.bounds, width),
+            ThermalSpokes::Diagonal => diagonal_spoke_paths(copper.clone(), relief.bounds, width),
+            ThermalSpokes::Both => diagonal_spoke_paths(copper.clone(), relief.bounds, width),
         };
         if matches!(
             orientation,
             ThermalSpokes::AxisAligned | ThermalSpokes::Both
         ) {
             candidates.extend(
-                spoke_rects(item.copper.clone(), relief.bounds, width)
+                spoke_rects(copper.clone(), relief.bounds, width)
                     .map(|rect| corners(rect).to_vec()),
             );
         }
@@ -728,8 +753,8 @@ fn thermals(
                 .chain(
                     reliefs
                         .iter()
-                        .filter(|(owner, _)| owner != index)
-                        .map(|(_, relief)| relief),
+                        .filter(|(owner, _, _)| owner != index)
+                        .map(|(_, _, relief)| relief),
                 )
                 .filter(|obstacle| overlaps(obstacle.bounds, candidate_bounds))
                 .map(|obstacle| &obstacle.path);
@@ -858,10 +883,11 @@ fn compute(
         .chain(
             items
                 .iter()
-                .filter(|item| layer(config, item) && !item_on_identity(item, config_identity))
-                .map(|item| {
+                .filter(|item| !item_on_identity(item, config_identity))
+                .filter_map(|item| Some((item, foreign_land(config, item)?)))
+                .map(|(item, land)| {
                     obstacle(
-                        item.copper.clone(),
+                        land,
                         copper_clearance(config, board, item.net, resolved_names),
                     )
                 }),
@@ -923,12 +949,11 @@ fn compute(
         items
             .iter()
             .enumerate()
-            .filter(|(_, item)| layer(config, item) && pad_on_net(item, config_identity))
-            .map(|(i, item)| {
-                (
-                    i,
-                    Obstacle::new(obstacle(item.copper.clone(), f64::from(gap))),
-                )
+            .filter(|(_, item)| pad_on_net(item, config_identity))
+            .filter_map(|(i, item)| {
+                let copper = item.copper_on_layer(config.layer)?.clone();
+                let relief = Obstacle::new(obstacle(copper.clone(), f64::from(gap)));
+                Some((i, copper, relief))
             })
             .collect()
     } else {
@@ -937,7 +962,7 @@ fn compute(
     let hard_paths = || hard.iter().map(|(_, obstacle)| &obstacle.path);
     let base = boolean(
         domains.iter().flat_map(|shape| shape.iter()),
-        hard_paths().chain(reliefs.iter().map(|(_, relief)| &relief.path)),
+        hard_paths().chain(reliefs.iter().map(|(_, _, relief)| &relief.path)),
         OverlayRule::Difference,
     );
     let mut shapes = if let Some([_, width]) = thermal {
@@ -979,8 +1004,14 @@ fn compute(
             .enumerate()
             .filter(|(_, item)| {
                 item_on_identity(item, config_identity)
-                    && layer(config, item)
-                    && gap(&shape, extent, item.copper.clone(), 0.0) < -1e-7
+                    && match item.copper_on_layer(config.layer) {
+                        Some(land) => gap(&shape, extent, land.clone(), 0.0) < -1e-7,
+                        None => {
+                            item.has_layer_overrides()
+                                && bore(config, item)
+                                    .is_some_and(|hole| touches_clipped_barrel(&shape, hole))
+                        }
+                    }
             })
             .map(|(index, _)| index)
             .collect();
@@ -1114,6 +1145,45 @@ pub(crate) fn summary(fill: Option<&Fill>) -> Value {
 mod layer_identity_tests {
     use super::*;
     use crate::geometry::CopperLayer;
+
+    #[test]
+    fn inner_pour_keeps_foreign_barrel_antipad_and_contacts_same_net_wall() {
+        let mut board = Board {
+            inner_copper_layers: vec!["plane".into()],
+            ..Default::default()
+        };
+        let batch = serde_json::from_value::<Vec<crate::model::Edit>>(json!([
+            {"op":"outline","min":[0,0],"max":[26,20]},
+            {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["J1.POS"]},
+            {"op":"copper_pour","id":"plane","layer":"plane","net":"GND","min":[1,1],"max":[25,19],"connection":"solid"}
+        ])).unwrap();
+        for edit in batch {
+            crate::model::edit(&mut board, edit, crate::parts::get).unwrap();
+        }
+        let pads = &mut board.components.get_mut("J1").unwrap().pads;
+        for pad in pads.values_mut() {
+            pad.layer_overrides.insert(
+                "plane".into(),
+                crate::pad_geometry::LayerLandOverride::Suppress,
+            );
+        }
+        let foreign = pads["GND"].a;
+        let radius = pads["GND"].drill.unwrap() / 2;
+        let result = fill(&board).unwrap();
+        assert!(result.failure.is_none(), "{:?}", result.failure);
+        assert!(result.connected_pads.iter().any(|pad| pad == "J1.POS"));
+        let filled = |p| {
+            result.regions.iter().any(|region| {
+                polygon::contains(&region.contours_um[0], p)
+                    && !region.contours_um[1..]
+                        .iter()
+                        .any(|hole| polygon::contains(hole, p))
+            })
+        };
+        assert!(!filled([foreign[0] + radius + 50, foreign[1]]));
+        assert!(filled([foreign[0] + radius + 220, foreign[1]]));
+    }
 
     #[test]
     fn legacy_outer_layer_json_remains_unchanged() {
