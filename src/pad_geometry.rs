@@ -258,12 +258,26 @@ pub struct LayerLand {
     pub shape: Option<crate::land::Land>,
 }
 
+/// An explicit override of the land on a layer. An absent entry inherits the pad land.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LayerLandOverride {
+    Replace { geometry: LayerLand },
+    Suppress,
+}
+
+/// Resolved copper land and the independent bore of a plated pad.
+pub struct LayerPadGeometry {
+    pub land: Option<LayerLand>,
+    pub bore: Option<Copper>,
+}
+
 /// Editable list deliberately preserves duplicate names until validation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PadLayerOverride {
     pub layer: String,
-    pub land: LayerLand,
+    pub land: LayerLandOverride,
 }
 
 impl PadLayerOverride {
@@ -271,7 +285,7 @@ impl PadLayerOverride {
     pub fn validate_all(
         entries: &[Self],
         board: &crate::model::Board,
-    ) -> crate::model::Result<BTreeMap<String, LayerLand>> {
+    ) -> crate::model::Result<BTreeMap<String, LayerLandOverride>> {
         let mut resolved = BTreeMap::new();
         for entry in entries {
             if !board.copper_layer_names().any(|name| name == entry.layer) {
@@ -282,25 +296,84 @@ impl PadLayerOverride {
                     format!("duplicate pad override for copper layer {}", entry.layer).into(),
                 );
             }
-            if !(1..=LIMIT).contains(&entry.land.diameter)
-                || entry
-                    .land
-                    .a
-                    .into_iter()
-                    .chain(entry.land.b)
-                    .any(|coordinate| !(-LIMIT..=LIMIT).contains(&coordinate))
-            {
-                return Err(
-                    format!("pad override geometry out of range on {}", entry.layer).into(),
-                );
-            }
-            if let Some(shape) = &entry.land.shape {
-                shape.validate()?;
+            match &entry.land {
+                LayerLandOverride::Replace { geometry } => {
+                    if !(1..=LIMIT).contains(&geometry.diameter)
+                        || geometry
+                            .a
+                            .into_iter()
+                            .chain(geometry.b)
+                            .any(|coordinate| !(-LIMIT..=LIMIT).contains(&coordinate))
+                    {
+                        return Err(format!(
+                            "pad override geometry out of range on {}",
+                            entry.layer
+                        )
+                        .into());
+                    }
+                    if let Some(shape) = &geometry.shape {
+                        shape.validate()?;
+                    }
+                }
+                LayerLandOverride::Suppress if matches!(entry.layer.as_str(), "top" | "bottom") => {
+                    return Err(
+                        format!("cannot suppress an outer pad land on {}", entry.layer).into(),
+                    );
+                }
+                LayerLandOverride::Suppress => {}
             }
             resolved.insert(entry.layer.clone(), entry.land.clone());
         }
         Ok(resolved)
     }
+}
+
+/// Resolve one named layer without changing the pad's physical plating span.
+pub fn resolve_pad_layer(
+    board: &crate::model::Board,
+    pad: &crate::model::Pad,
+    layer: &str,
+    overrides: &BTreeMap<String, LayerLandOverride>,
+) -> Result<LayerPadGeometry> {
+    if !board.copper_layer_names().any(|name| name == layer) {
+        return Err(format!("unknown copper layer {layer}").into());
+    }
+    let plated = pad.drill.is_some() || pad.slot.is_some();
+    let on_pad_face = matches!(
+        (pad.side, layer),
+        (Side::Top, "top") | (Side::Bottom, "bottom")
+    );
+    let land = match overrides.get(layer) {
+        Some(_) if !plated && !on_pad_face => {
+            return Err(format!("surface mount pad has no land on {layer}").into());
+        }
+        Some(LayerLandOverride::Suppress) if plated && !matches!(layer, "top" | "bottom") => None,
+        Some(LayerLandOverride::Suppress) => {
+            return Err("only a plated inner land can be suppressed".into());
+        }
+        Some(LayerLandOverride::Replace { geometry }) => Some(geometry.clone()),
+        None if plated || on_pad_face => Some(LayerLand {
+            a: pad.a,
+            b: pad.b,
+            diameter: pad.diameter,
+            shape: pad.shape.clone(),
+        }),
+        None => None,
+    };
+    let bore = pad.slot.map(Slot::bore).or_else(|| {
+        pad.drill.map(|width| {
+            let offset = pad.drill_offset.unwrap_or_default();
+            let center = [pad.a[0] + offset[0], pad.a[1] + offset[1]];
+            Copper {
+                land: None,
+                a: center,
+                b: center,
+                radius: f64::from(width) / 2.0,
+                layers: crate::geometry::LayerSet::All,
+            }
+        })
+    });
+    Ok(LayerPadGeometry { land, bore })
 }
 
 #[cfg(test)]
@@ -310,13 +383,65 @@ mod layer_override_tests {
     fn entry(layer: &str) -> PadLayerOverride {
         PadLayerOverride {
             layer: layer.into(),
-            land: LayerLand {
-                a: [0, 0],
-                b: [0, 0],
-                diameter: 1000,
-                shape: None,
+            land: LayerLandOverride::Replace {
+                geometry: LayerLand {
+                    a: [0, 0],
+                    b: [0, 0],
+                    diameter: 1000,
+                    shape: None,
+                },
             },
         }
+    }
+
+    #[test]
+    fn suppressed_inner_land_keeps_the_plated_bore() {
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["in1".into(), "in2".into()],
+            ..Default::default()
+        };
+        let mut pad: crate::model::Pad = serde_json::from_value(serde_json::json!({
+            "a":[1000,2000], "b":[1000,2000], "diameter":1600,
+            "drill":800, "drill_offset":[50,0], "side":"top"
+        }))
+        .unwrap();
+        let overrides = PadLayerOverride::validate_all(
+            &[PadLayerOverride {
+                layer: "in1".into(),
+                land: LayerLandOverride::Suppress,
+            }],
+            &board,
+        )
+        .unwrap();
+        for layer in board.copper_layer_names() {
+            let resolved = resolve_pad_layer(&board, &pad, layer, &overrides).unwrap();
+            assert_eq!(resolved.land.is_none(), layer == "in1");
+            let bore = resolved.bore.unwrap();
+            assert_eq!(bore.a, [1050, 2000]);
+            assert_eq!(bore.radius, 400.0);
+            assert_eq!(bore.layers, crate::geometry::LayerSet::All);
+        }
+        pad.drill = None;
+        pad.drill_offset = None;
+        assert!(resolve_pad_layer(&board, &pad, "in1", &overrides).is_err());
+        assert!(
+            resolve_pad_layer(&board, &pad, "bottom", &BTreeMap::new())
+                .unwrap()
+                .land
+                .is_none()
+        );
+
+        pad.slot = Some(Slot {
+            center: [1050, 2000],
+            width: 800,
+            length: 1800,
+            rotation_mdeg: 0,
+        });
+        let slotted = resolve_pad_layer(&board, &pad, "in1", &overrides).unwrap();
+        assert!(slotted.land.is_none());
+        let bore = slotted.bore.unwrap();
+        assert_ne!(bore.a, bore.b);
+        assert_eq!(bore.layers, crate::geometry::LayerSet::All);
     }
 
     #[test]
