@@ -2170,3 +2170,57 @@ fn via_relief_is_configured_separately_from_pad_thermals() {
     assert_eq!(spokes.len(), 4, "{thermal}");
     assert!(spokes.iter().all(|spoke| spoke["pad"] == "via/drop"));
 }
+
+#[test]
+fn thermal_pour_outputs_agree_at_a_drill_relief_spokes_and_a_discarded_island() {
+    let run = Run::new("pour-renderer-samples");
+    let project = run.dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &run.dir.join("artifacts"), None);
+    let applied = session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"footprint","id":"TAB","revision":1,"description":"Ground tab","source":"test",
+         "pads":{"1":{"at":[0,0],"diameter":1.2}}},
+        {"op":"place","id":"A","part":"TAB","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["A.1"]},
+        {"op":"hole","id":"mount","at":[7,10],"diameter":1.2},
+        {"op":"keepout","id":"divider","min":[9,1],"max":[11,13]},
+        {"op":"copper_pour","id":"ground","net":"GND","layer":"top","min":[2,2],"max":[18,12],
+         "connection":"thermal","thermal_gap":0.4,"spoke_width":0.25}
+    ]})).0;
+    assert_eq!(applied["revision"], 1);
+    let fill = report(&session.tool("inspect", json!({"view":"pour"})).0);
+    assert_eq!(fill["fill"]["removed_islands"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        fill["fill"]["thermal_spoke_geometry"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    // The helper compares all vector contours from the native fill, SVG and Gerber.
+    let (_, gerber, png, board) = preview_and_fab(&mut session, 1, Side::Top, true);
+    for (point, copper) in [
+        ([5850, 7000], true),   // Relief spoke outside the pad.
+        ([5600, 7600], false),  // Gap between spokes.
+        ([7700, 10000], false), // Within the mechanical drill relief.
+        ([8100, 10000], true),  // Beyond the same drill relief.
+        ([14000, 7000], false), // Disconnected island.
+    ] {
+        assert_eq!(
+            gerber_at(
+                &gerber.regions,
+                f64::from(point[0]),
+                f64::from(point[1]) + 0.5
+            ),
+            copper,
+            "{point:?}"
+        );
+        let expected_color = if copper { [225, 161, 83] } else { [26, 52, 51] };
+        assert_eq!(
+            pixel(&png, &board, Side::Top, point),
+            expected_color,
+            "{point:?}"
+        );
+    }
+    session.close();
+}
