@@ -204,6 +204,7 @@ fn full_tools() -> Value {
         "check_foreign_mask_copper":boolean,
         "maximum_tented_via_drill_mm":dimension,
         "minimum_silk_stroke_mm":dimension,
+        "minimum_silk_profile_setback_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     dfm_rule_properties

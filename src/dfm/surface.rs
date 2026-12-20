@@ -177,18 +177,37 @@ pub(super) fn tenting_eligibility(board: &Board, maximum: i32) -> serde_json::Va
 }
 
 pub(super) fn silk_findings(board: &Board, issues: &mut Vec<Issue>) {
-    let Some(minimum) = board.dfm_rules.minimum_silk_stroke_um else {
+    let minimum_stroke = board.dfm_rules.minimum_silk_stroke_um;
+    let setback = board
+        .dfm_rules
+        .minimum_silk_profile_setback_um
+        .zip(board.outline);
+    if minimum_stroke.is_none() && setback.is_none() {
         return;
-    };
+    }
     for mark in crate::silk::artwork(board) {
         for (index, line) in mark.lines.iter().enumerate() {
-            if line.width < minimum {
+            let stroke = format!("silk/{}/stroke/{index}", mark.id);
+            if let Some(minimum) = minimum_stroke.filter(|&minimum| line.width < minimum) {
                 issues.push(Issue {
                     code: "silk_stroke_width",
-                    items: vec![format!("silk/{}/stroke/{index}", mark.id)],
+                    items: vec![stroke.clone()],
                     actual_um: line.width,
                     minimum_um: minimum,
                 });
+            }
+            if let Some((minimum, bounds)) = setback {
+                let shape = crate::silk::stroke_extent(line);
+                let actual =
+                    crate::geometry::edge_clearance(&shape, bounds, board.profile.as_ref());
+                if actual < f64::from(minimum) {
+                    issues.push(Issue {
+                        code: "silk_to_profile",
+                        items: vec![stroke],
+                        actual_um: actual.floor() as i32,
+                        minimum_um: minimum,
+                    });
+                }
             }
         }
     }

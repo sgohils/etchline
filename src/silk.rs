@@ -187,6 +187,8 @@ impl Text {
     }
 }
 
+pub(crate) use check::extent as stroke_extent;
+
 pub(crate) struct Marking<'a> {
     pub id: &'a str,
     pub lines: Vec<SilkLine>,

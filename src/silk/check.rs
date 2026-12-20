@@ -7,7 +7,7 @@ pub(super) const MIN_WIDTH: i32 = 150;
 const EDGE_GAP: f64 = 250.0;
 const MASK_GAP: f64 = 100.0;
 
-pub(super) fn extent(line: &SilkLine) -> Copper {
+pub(crate) fn extent(line: &SilkLine) -> Copper {
     Copper {
         land: None,
         a: line.a,

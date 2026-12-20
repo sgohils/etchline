@@ -979,3 +979,29 @@ fn silk_stroke_limits_include_placed_footprint_legend_widths() {
                 && issue["actual_um"] == 150)
     );
 }
+
+#[test]
+fn silk_profile_setback_measures_the_stroke_edge_near_a_routed_curve() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"outline","min":[0,0],"max":[16,13]}),
+        json!({"op":"add_rounded_cutout","center":[4,4],"width":2}),
+        json!({"op":"silk_line","id":"near-arc","side":"top","from":[5.15,4],"to":[8,4],"width":0.15}),
+        json!({"op":"dfm_rules","rules":{"minimum_silk_profile_setback_mm":0.1}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let issue = issues
+        .iter()
+        .find(|issue| issue.code == "silk_to_profile")
+        .unwrap();
+    assert_eq!(issue.items, ["silk/near-arc/stroke/0"]);
+    assert!((63..=75).contains(&issue.actual_um));
+}

@@ -120,6 +120,8 @@ pub struct RuleOverrides {
     pub maximum_tented_via_drill_um: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_silk_stroke_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_silk_profile_setback_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -161,6 +163,7 @@ pub struct RuleOverridesInput {
     check_foreign_mask_copper: Option<bool>,
     maximum_tented_via_drill_mm: Option<f64>,
     minimum_silk_stroke_mm: Option<f64>,
+    minimum_silk_profile_setback_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -241,6 +244,10 @@ impl RuleOverridesInput {
             check_foreign_mask_copper: self.check_foreign_mask_copper,
             maximum_tented_via_drill_um: self.maximum_tented_via_drill_mm.map(size).transpose()?,
             minimum_silk_stroke_um: self.minimum_silk_stroke_mm.map(size).transpose()?,
+            minimum_silk_profile_setback_um: self
+                .minimum_silk_profile_setback_mm
+                .map(size)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -266,6 +273,7 @@ impl RuleOverrides {
             || self.check_foreign_mask_copper.is_some()
             || self.maximum_tented_via_drill_um.is_some()
             || self.minimum_silk_stroke_um.is_some()
+            || self.minimum_silk_profile_setback_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -305,6 +313,7 @@ impl RuleOverrides {
             && self.check_foreign_mask_copper.is_none()
             && self.maximum_tented_via_drill_um.is_none()
             && self.minimum_silk_stroke_um.is_none()
+            && self.minimum_silk_profile_setback_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -371,6 +380,7 @@ impl RuleOverrides {
             self.maximum_mask_contraction_um,
             self.maximum_tented_via_drill_um,
             self.minimum_silk_stroke_um,
+            self.minimum_silk_profile_setback_um,
         ]
         .into_iter()
         .flatten()
