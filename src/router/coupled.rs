@@ -1,4 +1,4 @@
-use super::{Budget, Space, ViaTransitions, items, pad_access};
+use super::{Budget, DIRECTIONS, Space, ViaTransitions, items, pad_access};
 use crate::geometry::CopperLayer;
 use crate::model::{Board, LIMIT, Point, Result};
 use crate::pairs::{DifferentialPair, PairEnd};
@@ -77,24 +77,36 @@ pub struct PairTurn {
     pub outgoing: Point,
 }
 
+fn cross([ax, ay]: Point, [bx, by]: Point) -> i32 {
+    ax * by - ay * bx
+}
+
 impl PairTurn {
     fn points(self) -> Option<[[Point; 3]; 2]> {
-        let cardinal = |vector: Point| matches!(vector, [1, 0] | [-1, 0] | [0, 1] | [0, -1]);
-        if !cardinal(self.incoming)
-            || !cardinal(self.outgoing)
-            || self.incoming[0] * self.outgoing[0] + self.incoming[1] * self.outgoing[1] != 0
-        {
+        if !DIRECTIONS.contains(&self.incoming) || !DIRECTIONS.contains(&self.outgoing) {
             return None;
         }
-        let axis = usize::from(self.incoming[0] == 0);
+        let denominator = cross(self.incoming, self.outgoing);
+        let dot = self.incoming[0] * self.outgoing[0] + self.incoming[1] * self.outgoing[1];
+        if denominator == 0 || dot < 0 {
+            return None;
+        }
         let mut path = [[[0; 2]; 3]; 2];
         for (leg, points) in path.iter_mut().enumerate() {
             let [start, end] = [self.start[leg], self.end[leg]];
-            let mut bend = start;
-            bend[axis] = end[axis];
-            if (bend[axis] - start[axis]).signum() != self.incoming[axis]
-                || (end[1 - axis] - bend[1 - axis]).signum() != self.outgoing[1 - axis]
+            let between = std::array::from_fn(|axis| end[axis] - start[axis]);
+            let approach = cross(between, self.outgoing);
+            let escape = cross(self.incoming, between);
+            if approach.signum() != denominator.signum() || escape.signum() != denominator.signum()
             {
+                return None;
+            }
+            // Determinants of octilinear headings have magnitude one or two.
+            // Use an exact doubled vertex and round down both coordinates.
+            let bend = std::array::from_fn(|axis| {
+                (2 * start[axis] + self.incoming[axis] * (2 * approach / denominator)).div_euclid(2)
+            });
+            if bend == start || bend == end {
                 return None;
             }
             *points = [start, bend, end];
@@ -431,5 +443,45 @@ mod tests {
         .unwrap();
         edit(&mut board, change, crate::parts::get).unwrap();
         assert_eq!(movement(&board, turn), Err(PairMoveBlock::ObstructedLeg(1)));
+    }
+
+    #[test]
+    fn diagonal_turn_intersections_are_exact_or_within_half_a_grid_unit_per_axis() {
+        let turn = PairTurn {
+            layer: CopperLayer::Top,
+            start: [[6000, 4000], [6000, 5000]],
+            end: [[12000, 7000], [11500, 7900]],
+            incoming: [1, 0],
+            outgoing: [1, 1],
+        };
+        assert_eq!(
+            turn.points().unwrap().map(|leg| leg[1]),
+            [[9000, 4000], [8600, 5000]]
+        );
+        let half = PairTurn {
+            start: [[6000, 4000], [6000, 3000]],
+            end: [[9001, 4000], [9001, 3000]],
+            incoming: [1, 1],
+            outgoing: [1, -1],
+            ..turn
+        };
+        let corners = half.points().unwrap().map(|leg| leg[1]);
+        assert_eq!(corners, [[7500, 5500], [7500, 4500]]);
+        for (at, ideal) in corners
+            .into_iter()
+            .zip([[7500.5, 5500.5], [7500.5, 4500.5]])
+        {
+            for axis in 0..2 {
+                assert!((f64::from(at[axis]) - ideal[axis]).abs() <= 0.5);
+            }
+        }
+        let board = board();
+        for turn in [turn, half] {
+            assert!(
+                check_pair_turn(&board, &board.differential_pairs["BUS"], turn)
+                    .unwrap()
+                    .is_ok()
+            );
+        }
     }
 }
