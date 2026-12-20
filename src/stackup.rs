@@ -97,6 +97,8 @@ pub(crate) struct Dielectric {
     pub(crate) thickness_um: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) material: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) relative_permittivity_milli: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,6 +108,7 @@ pub struct DielectricInput {
     lower: String,
     thickness_mm: f64,
     material: Option<String>,
+    relative_permittivity: Option<f64>,
 }
 
 fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> {
@@ -117,9 +120,24 @@ fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> 
                 lower: input.lower,
                 thickness_um: size(input.thickness_mm)?,
                 material: input.material,
+                relative_permittivity_milli: input
+                    .relative_permittivity
+                    .map(permittivity_milli)
+                    .transpose()?,
             })
         })
         .collect()
+}
+
+fn permittivity_milli(value: f64) -> Result<i32> {
+    let scaled = (value * 1000.0).round();
+    if !(1001.0..=128_000.0).contains(&scaled) || value > 128.0 {
+        return Err(
+            "dielectric relative permittivity must be representable above 1 and no more than 128"
+                .into(),
+        );
+    }
+    Ok(scaled as i32)
 }
 
 fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()> {
@@ -144,6 +162,12 @@ fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()>
                 || material.chars().any(char::is_control))
         {
             return Err("dielectric material must contain printable text up to 128 bytes".into());
+        }
+        if interval
+            .relative_permittivity_milli
+            .is_some_and(|value| !(1001..=128_000).contains(&value))
+        {
+            return Err("invalid dielectric relative permittivity".into());
         }
         if !(1..=crate::model::LIMIT).contains(&interval.thickness_um) {
             return Err(format!(
