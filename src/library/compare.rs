@@ -1,4 +1,4 @@
-use super::{Catalog, Key, Part};
+use super::{Catalog, Key, Model, Part};
 use crate::model::{Footprint, PadSpec, Result};
 use crate::schematic::Pin;
 use serde::Serialize;
@@ -14,6 +14,7 @@ pub struct RevisionComparison {
     pub pin_mapping_permutations: Vec<Vec<String>>,
     pub footprint_geometry_changed: bool,
     pub assembly_type_changed: bool,
+    pub model: Option<ModelChange>,
 }
 
 #[derive(Debug, Serialize)]
@@ -44,6 +45,12 @@ pub enum PadField {
     Side,
     Apertures,
     LayerOverrides,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelChange {
+    pub before: Option<Model>,
+    pub after: Option<Model>,
 }
 
 fn compare_pads(before: &Footprint, after: &Footprint) -> Vec<PadChange> {
@@ -166,6 +173,10 @@ impl RevisionComparison {
             pads: compare_pads(&before.footprint, &after.footprint),
             footprint_geometry_changed: before.footprint.geometry != after.footprint.geometry,
             assembly_type_changed: before.footprint.assembly != after.footprint.assembly,
+            model: (before.model != after.model).then(|| ModelChange {
+                before: before.model.clone(),
+                after: after.model.clone(),
+            }),
             from: before.key.clone(),
             to: after.key.clone(),
             symbol_presentation_changed: before.symbol.name != after.symbol.name

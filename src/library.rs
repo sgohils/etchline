@@ -7,7 +7,7 @@ use std::fmt;
 mod catalog;
 pub use catalog::Catalog;
 mod compare;
-pub use compare::{PadChange, PadField, PinChange, RevisionComparison};
+pub use compare::{ModelChange, PadChange, PadField, PinChange, RevisionComparison};
 mod model;
 pub use model::{Model, ModelFormat};
 mod pack;

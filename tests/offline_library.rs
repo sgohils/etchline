@@ -1130,3 +1130,27 @@ fn catalog_comparison_reports_pin_swaps_with_equal_pin_counts() {
         json!([])
     );
 }
+
+#[test]
+fn catalog_comparison_uses_model_bytes_instead_of_source_paths() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let model = root.path("original.json");
+    let copy = root.path("renamed.json");
+    let bytes = include_bytes!("../fixtures/library/uart-wire-model.json");
+    fs::write(&model, bytes).unwrap();
+    fs::write(&copy, bytes).unwrap();
+    uart_revision(&root, &catalog, 1, fixture(), Some(&model));
+    uart_revision(&root, &catalog, 2, fixture(), Some(&copy));
+    let mut formatted = bytes.to_vec();
+    formatted.extend(b"\n");
+    fs::write(&copy, formatted).unwrap();
+    uart_revision(&root, &catalog, 3, fixture(), Some(&copy));
+
+    let design = engine(&root.path("unused.etch"), &[&catalog]);
+    assert!(compare_uart(&design, 1, 2).unwrap()["model"].is_null());
+    let change = compare_uart(&design, 2, 3).unwrap()["model"].clone();
+    assert_ne!(change["before"]["sha256"], change["after"]["sha256"]);
+    assert_eq!(change["before"]["bytes"], bytes.len());
+    assert_eq!(change["after"]["bytes"], bytes.len() + 1);
+}
