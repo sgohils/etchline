@@ -1418,7 +1418,19 @@ impl Engine {
                     let trace = trace.borrow();
                     let document = trace.document();
                     let path = self.write_report("route-trace", revision, &document)?;
-                    result["trace"] = json!({"path":path,"bytes":document.len(),"limit_bytes":trace.limit,
+                    let outline = p
+                        .board(revision)?
+                        .outline
+                        .expect("routing requires outline");
+                    let density = router::density_svg(&document, outline)?;
+                    let digest = Sha256::digest(density.as_bytes());
+                    let svg_path =
+                        self.output_path(&format!("route-density-r{revision}-{digest:x}.svg"))?;
+                    publish_atomic(&svg_path, |out| {
+                        out.write_all(density.as_bytes())?;
+                        Ok(())
+                    })?;
+                    result["trace"] = json!({"path":path,"density_svg":svg_path,"bytes":document.len(),"limit_bytes":trace.limit,
                         "retained_events":trace.retained,"omitted_events":trace.omitted});
                 }
                 let search_stats = retry.search_stats();

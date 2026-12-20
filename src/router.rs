@@ -15,6 +15,7 @@ pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
+pub(crate) use trace::density_svg;
 
 const STEP: i32 = 250;
 const TILE: i32 = 2000;

@@ -539,6 +539,14 @@ fn bounded_route_trace_keeps_a_valid_json_prefix_and_counts_omissions() {
     assert_eq!(trace["retained_events"], events.len());
     assert!(!events.is_empty());
     assert_eq!(events[0]["net"], "CROSS");
+    let svg = fs::read_to_string(trace["density_svg"].as_str().unwrap()).unwrap();
+    let doc = roxmltree::Document::parse(&svg).unwrap();
+    let visible = doc
+        .descendants()
+        .filter_map(|node| node.attribute("data-visits"))
+        .map(|visits| visits.parse::<usize>().unwrap())
+        .sum::<usize>();
+    assert_eq!(visible, events.len());
     let omitted = trace["omitted_events"].as_u64().unwrap();
     assert!(omitted > 0);
     assert_eq!(
