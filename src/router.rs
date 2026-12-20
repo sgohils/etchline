@@ -11,7 +11,7 @@ mod diagnostics;
 mod plan;
 mod trace;
 
-pub use coupled::{PairPadAccess, pair_pad_accesses};
+pub use coupled::{PairPadAccess, RankedPairAccess, pair_pad_accesses, rank_pair_accesses};
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{Options, RetryStats, run};
 use std::cell::{Cell, RefCell};

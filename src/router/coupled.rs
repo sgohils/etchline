@@ -11,6 +11,42 @@ pub struct PairPadAccess {
     pub centers_um: [Point; 2],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RankedPairAccess {
+    pub displacement_score: u64,
+    pub layer: CopperLayer,
+    pub contacts_um: [Point; 2],
+}
+
+pub fn rank_pair_accesses(accesses: &[PairPadAccess], limit: usize) -> Vec<RankedPairAccess> {
+    let mut best = std::collections::BinaryHeap::new();
+    for access in accesses {
+        let cost = |at: Point, leg: usize| -> u64 {
+            let center = access.centers_um[leg];
+            u64::from(at[0].abs_diff(center[0]))
+                .pow(2)
+                .saturating_add(u64::from(at[1].abs_diff(center[1])).pow(2))
+        };
+        for &positive in &access.points_um[0] {
+            for &negative in &access.points_um[1] {
+                let candidate = RankedPairAccess {
+                    displacement_score: cost(positive, 0).saturating_add(cost(negative, 1)),
+                    layer: access.layer,
+                    contacts_um: [positive, negative],
+                };
+                if best.len() < limit {
+                    best.push(candidate);
+                } else if let Some(mut worst) = best.peek_mut()
+                    && candidate < *worst
+                {
+                    *worst = candidate;
+                }
+            }
+        }
+    }
+    best.into_sorted_vec()
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -104,5 +140,30 @@ mod tests {
             );
         }
         assert!(board.tracks.is_empty());
+    }
+
+    #[test]
+    fn equal_cost_pair_accesses_use_layer_then_labeled_pad_coordinates() {
+        let first = PairPadAccess {
+            layer: CopperLayer::Top,
+            points_um: [vec![[1, 0], [-1, 0]], vec![[0, 11], [0, 9]]],
+            centers_um: [[0, 0], [0, 10]],
+        };
+        let later = PairPadAccess {
+            layer: CopperLayer::Bottom,
+            ..first.clone()
+        };
+        let ranked = rank_pair_accesses(&[later, first], 3);
+        assert_eq!(
+            ranked
+                .iter()
+                .map(|access| (access.layer, access.contacts_um))
+                .collect::<Vec<_>>(),
+            [
+                (CopperLayer::Top, [[-1, 0], [0, 9]]),
+                (CopperLayer::Top, [[-1, 0], [0, 11]]),
+                (CopperLayer::Top, [[1, 0], [0, 9]]),
+            ]
+        );
     }
 }
