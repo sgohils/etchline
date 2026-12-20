@@ -380,7 +380,7 @@ fn full_tools() -> Value {
     ];
     let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
     let selected = object(
-        json!({"revision":revision,"view":{"enum":["board","schematic","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
+        json!({"revision":revision,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stackup","dfm"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},

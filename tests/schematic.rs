@@ -2559,3 +2559,71 @@ fn template_histories_keep_legacy_snapshots_at_their_original_format() {
     );
     assert_eq!(fs::read(&project).unwrap(), current);
 }
+
+#[test]
+fn template_preview_apply_report_and_undo_match_on_cli_and_mcp() {
+    let run = Run::new("template-transports", false);
+    let cli = run.root.join("cli.etch");
+    let managed = run.root.join("mcp.etch");
+    let edits = two_template_terminals();
+    let batch = run.root.join("template.json");
+    fs::write(&batch, serde_json::to_vec(&edits).unwrap()).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &managed, &run.root.join("mcp-artifacts"), None);
+    let call_cli = |command: &str, args: &[&str]| {
+        let output = Command::new(BIN)
+            .arg(command)
+            .arg(&cli)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let path = batch.to_str().unwrap();
+    assert_eq!(
+        call_cli("apply", &["0", path, "--dry-run"]),
+        session
+            .tool(
+                "apply",
+                json!({
+                    "revision":0,"edits":edits,"dry_run":true
+                })
+            )
+            .0
+    );
+    assert!(!cli.exists());
+    assert!(!managed.exists());
+    assert_eq!(
+        call_cli("apply", &["0", path]),
+        session
+            .tool(
+                "apply",
+                json!({
+                    "revision":0,"edits":edits
+                })
+            )
+            .0
+    );
+    let request = run.root.join("inspect.json");
+    fs::write(&request, br#"{"view":"sheet_templates"}"#).unwrap();
+    let left = report(&call_cli(
+        "inspect",
+        &["--request", request.to_str().unwrap()],
+    ));
+    let right = report(&session.tool("inspect", json!({"view":"sheet_templates"})).0);
+    assert_eq!(left, right);
+    assert_eq!(
+        left["references"],
+        json!({"root/U/J1":"J1","root/U/J2":"J2"})
+    );
+    assert_eq!(
+        call_cli("tx", &["undo", "1"]),
+        session.tool("tx", json!({"action":"undo","revision":1})).0
+    );
+    assert_eq!(fs::read(&cli).unwrap(), fs::read(&managed).unwrap());
+    session.close();
+}

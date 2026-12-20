@@ -1477,3 +1477,24 @@ impl DeleteSheetTemplateInstance {
         Ok(())
     }
 }
+
+pub(crate) fn template_report(board: &Board, revision: u64) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let instances = board
+        .schematic
+        .expand_template_instances()?
+        .into_iter()
+        .map(|(path, template)| (String::from(path), template))
+        .collect::<BTreeMap<_, _>>();
+    Ok(json!({
+        "revision":revision,
+        "definitions":board.schematic.templates,
+        "instances":instances,
+        "symbols":board.schematic.expanded_template_symbols()?,
+        "references":board.schematic.template_references,
+        "net_groups":board.schematic.resolved_template_nets()?,
+        "pins":board.schematic.expanded_template_pins(board)?,
+        "net_classes":board.schematic.expanded_template_net_classes(board)?,
+        "projection":board.schematic.template_projection,
+    }))
+}

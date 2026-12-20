@@ -135,6 +135,8 @@ struct Selected {
 enum InspectView {
     Board,
     Schematic,
+    #[serde(rename = "sheet_templates")]
+    SheetTemplates,
     Erc,
     Silkscreen,
     Rules,
@@ -558,6 +560,15 @@ impl Engine {
                             return Ok(
                                 json!({"revision":revision,"markings":markings,"report":path}),
                             );
+                        }
+                        Some(InspectView::SheetTemplates) => {
+                            let detail = crate::schematic::template_report(board, revision)?;
+                            let report = self.write_report(
+                                "sheet-templates",
+                                revision,
+                                &serde_json::to_vec_pretty(&detail)?,
+                            )?;
+                            return Ok(json!({"revision":revision,"report":report}));
                         }
                         Some(InspectView::Rules) => {
                             let path = self.output_path(&format!("rules-r{revision}.json"))?;

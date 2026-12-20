@@ -120,3 +120,34 @@ The current scope is one label-based sheet. It has basic ERC and no physical ele
 Etchline selects the minimum format required by the project's saved revisions. Template definitions require format 22. Instance declarations require format 23, saved board references require format 24, and materialized template nets and components require format 25.
 
 Run `etchline tx PROJECT format` to see which features require a newer format and the first revision that uses each one. A snapshot of a flat revision can keep its original format even when the full history contains reusable sheets.
+
+## Define and instantiate reusable sheets
+
+Save the following batch as `channel.json`. Two instances of the channel allocate separate board references and nets.
+
+```json
+[
+  {"op":"define_sheet_template","id":"channel","name":"Channel"},
+  {"op":"set_sheet_template_nets","id":"channel","nets":["SIGNAL"]},
+  {"op":"set_sheet_template_symbols","id":"channel","symbols":[
+    {"local_ref":"J1","part":"POWER-2","library_revision":1}
+  ]},
+  {"op":"set_sheet_template_pins","id":"channel","connections":[
+    {"pin":"J1.POS","net":"SIGNAL"}
+  ]},
+  {"op":"instantiate_sheet_template","path":"root/A","template":"channel"},
+  {"op":"instantiate_sheet_template","path":"root/B","template":"channel"},
+  {"op":"project_sheet_templates"}
+]
+```
+
+```sh
+etchline apply board.etch 0 channel.json --dry-run
+etchline apply board.etch 0 channel.json
+printf '%s\n' '{"view":"sheet_templates"}' > template-report.json
+etchline inspect board.etch --request template-report.json
+```
+
+MCP `apply` accepts the same array under `edits`. Send `{"view":"sheet_templates"}` to `inspect` to get definitions, expanded instance paths, pin assignments, and projected board references. The board receives the parts as unplaced components. Use their allocated references for placement and fabrication.
+
+For nested templates, define children with `set_sheet_template_children` and connect a child port to a parent net with `set_sheet_template_bindings`. An input named `SIGNAL` on two siblings creates separate nets unless both are explicitly wired to the same parent net.
