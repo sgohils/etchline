@@ -15,6 +15,8 @@ pub struct RevisionComparison {
     pub footprint_geometry_changed: bool,
     pub assembly_type_changed: bool,
     pub model: Option<ModelChange>,
+    pub metadata_changed: bool,
+    pub compatibility: Compatibility,
 }
 
 #[derive(Debug, Serialize)]
@@ -51,6 +53,17 @@ pub enum PadField {
 pub struct ModelChange {
     pub before: Option<Model>,
     pub after: Option<Model>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Compatibility {
+    Identical,
+    MetadataOnly,
+    PresentationOnly,
+    FootprintReviewRequired,
+    ElectricalReviewRequired,
+    PinMigrationRequired,
 }
 
 fn compare_pads(before: &Footprint, after: &Footprint) -> Vec<PadChange> {
@@ -169,18 +182,47 @@ impl RevisionComparison {
                 })
             })
             .collect();
+        let pads = compare_pads(&before.footprint, &after.footprint);
+        let footprint_geometry_changed = before.footprint.geometry != after.footprint.geometry;
+        let assembly_type_changed = before.footprint.assembly != after.footprint.assembly;
+        let symbol_presentation_changed = before.symbol.name != after.symbol.name
+            || before.symbol.artwork != after.symbol.artwork;
+        let metadata_changed = before.metadata != after.metadata
+            || before.footprint.metadata != after.footprint.metadata
+            || before.footprint.description != after.footprint.description
+            || before.footprint.source != after.footprint.source;
+        let compatibility = if pins
+            .iter()
+            .any(|pin| pin.mapping_changed || pin.before.is_none() || pin.after.is_none())
+        {
+            Compatibility::PinMigrationRequired
+        } else if pins.iter().any(|pin| pin.electrical_changed)
+            || before.metadata.electrical != after.metadata.electrical
+        {
+            Compatibility::ElectricalReviewRequired
+        } else if !pads.is_empty() || footprint_geometry_changed || assembly_type_changed {
+            Compatibility::FootprintReviewRequired
+        } else if !pins.is_empty() || symbol_presentation_changed || before.model != after.model {
+            Compatibility::PresentationOnly
+        } else if metadata_changed {
+            Compatibility::MetadataOnly
+        } else {
+            Compatibility::Identical
+        };
+
         Self {
-            pads: compare_pads(&before.footprint, &after.footprint),
-            footprint_geometry_changed: before.footprint.geometry != after.footprint.geometry,
-            assembly_type_changed: before.footprint.assembly != after.footprint.assembly,
+            pads,
+            footprint_geometry_changed,
+            assembly_type_changed,
+            metadata_changed,
+            compatibility,
             model: (before.model != after.model).then(|| ModelChange {
                 before: before.model.clone(),
                 after: after.model.clone(),
             }),
             from: before.key.clone(),
             to: after.key.clone(),
-            symbol_presentation_changed: before.symbol.name != after.symbol.name
-                || before.symbol.artwork != after.symbol.artwork,
+            symbol_presentation_changed,
             pin_mapping_permutations: mapping_permutations(&pins),
             pins,
         }

@@ -1154,3 +1154,33 @@ fn catalog_comparison_uses_model_bytes_instead_of_source_paths() {
     assert_eq!(change["before"]["bytes"], bytes.len());
     assert_eq!(change["after"]["bytes"], bytes.len() + 1);
 }
+
+#[test]
+fn catalog_comparison_classifies_metadata_separately_from_electrical_and_physical_changes() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let mut edits = fixture();
+    edits.push(uart_symbol());
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["description"] = json!("Three soldered UART test wires, verified drawing");
+    uart_revision(&root, &catalog, 2, edits.clone(), None);
+    edits[1]["pads"]["TX"]["at"] = json!([0, 0.1]);
+    uart_revision(&root, &catalog, 3, edits.clone(), None);
+    let symbol = edits.last_mut().unwrap();
+    symbol["pins"][0]["pad"] = json!("RX");
+    symbol["pins"][1]["pad"] = json!("TX");
+    uart_revision(&root, &catalog, 4, edits, None);
+
+    let design = engine(&root.path("unused.etch"), &[&catalog]);
+    for (revision, expected) in [
+        (1, "identical"),
+        (2, "metadata_only"),
+        (3, "footprint_review_required"),
+        (4, "pin_migration_required"),
+    ] {
+        assert_eq!(
+            compare_uart(&design, 1, revision).unwrap()["compatibility"],
+            expected
+        );
+    }
+}
