@@ -20,6 +20,13 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    ExportProjectPack {
+        revision: Option<u64>,
+        path: PathBuf,
+        catalog: Option<usize>,
+        #[serde(default)]
+        preview: bool,
+    },
     AuditDependencies {
         revision: Option<u64>,
         catalog: usize,
@@ -154,6 +161,30 @@ impl Engine {
                 Ok(
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
+                )
+            }
+            Request::ExportProjectPack {
+                revision,
+                path,
+                catalog,
+                preview,
+            } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let catalogs = if let Some(index) = catalog {
+                    vec![(index, Catalog::open(self.catalog_path(index)?)?)]
+                } else {
+                    self.open_catalogs()?
+                };
+                let path = self.pack_destination(&path)?;
+                let (count, bytes) = Catalog::export_project_pack(
+                    project.board(revision)?,
+                    catalogs.iter().map(|(_, local)| local),
+                    &path,
+                    preview,
+                )?;
+                Ok(
+                    json!({"revision":revision,"pack":path,"count":count,"bytes":bytes,"preview":preview}),
                 )
             }
             Request::AuditDependencies { revision, catalog } => {

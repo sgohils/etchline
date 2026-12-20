@@ -1520,3 +1520,57 @@ fn offline_dependency_audit_detects_exact_revision_and_model_drift() {
     assert_eq!(audit["dependencies"][1]["part"], "missing");
     assert_eq!(fs::read(&catalog).unwrap(), bytes);
 }
+
+#[test]
+fn project_dependency_pack_excludes_unused_catalog_revisions() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    for revision in 1..=3 {
+        uart_revision(&root, &catalog, revision, fixture(), Some(&model));
+    }
+    let path = root.path("design.etch");
+    let design = engine(&path, &[&catalog]);
+    design
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"use_part","part":PART,"library_revision":1},
+                {"op":"use_part","part":PART,"library_revision":3},
+                {"op":"add_component","id":"J1","part":PART,"library_revision":1},
+                {"op":"add_component","id":"J2","part":PART,"library_revision":3}
+            ]}),
+        )
+        .unwrap();
+    let pack = root.path("deps.zip");
+    let mut request = json!({"action":"export_project_pack","path":pack,"preview":true});
+    assert_eq!(design.call("library", request.clone()).unwrap()["count"], 2);
+    assert!(!pack.exists());
+    request["preview"] = json!(false);
+    let offline = engine(&path, &[]);
+    assert!(
+        offline
+            .call("library", request.clone())
+            .unwrap_err()
+            .to_string()
+            .contains("no matching model")
+    );
+    assert!(!pack.exists());
+    design.call("library", request).unwrap();
+    let packed = Catalog::read_pack(&pack).unwrap();
+    assert_eq!(
+        packed
+            .parts()
+            .iter()
+            .map(|part| part.key.revision)
+            .collect::<Vec<_>>(),
+        [1, 3]
+    );
+    let zip = zip::ZipArchive::new(File::open(pack).unwrap()).unwrap();
+    assert_eq!(
+        zip.file_names()
+            .filter(|name| name.starts_with("models/"))
+            .count(),
+        1
+    );
+}

@@ -457,6 +457,8 @@ fn full_tools() -> Value {
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,
                     "component":name,"key":key,"metadata":metadata,"model":text,"preview":boolean}),
                     &["action","catalog","revision","component","key"]),
+                object(json!({"action":{"const":"export_project_pack"},"revision":revision,"catalog":catalog,
+                    "path":text,"preview":boolean}), &["action","path"]),
                 object(json!({"action":{"const":"audit_dependencies"},"revision":revision,"catalog":catalog}),
                     &["action","catalog"]),
                 object(json!({"action":{"const":"dependency_manifest"},"revision":revision,"path":text}),
@@ -498,7 +500,12 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
             .retain(|action| {
                 matches!(
                     action["properties"]["action"]["const"].as_str(),
-                    Some("consumers" | "preview_upgrade" | "dependency_manifest")
+                    Some(
+                        "consumers"
+                            | "preview_upgrade"
+                            | "dependency_manifest"
+                            | "export_project_pack"
+                    )
                 )
             });
     }

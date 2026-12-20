@@ -103,3 +103,43 @@ impl DependencyManifest {
             .collect()
     }
 }
+
+impl Catalog {
+    pub fn export_project_pack<'a>(
+        board: &Board,
+        catalogs: impl Iterator<Item = &'a Catalog>,
+        path: &std::path::Path,
+        preview: bool,
+    ) -> Result<(usize, usize)> {
+        let manifest = DependencyManifest::new(board)?;
+        let catalogs: Vec<_> = catalogs.collect();
+        let mut pack = Catalog::default();
+        let mut keys = Vec::new();
+        for dependency in manifest.dependencies {
+            let part = board
+                .library_part(&dependency.key.qualified(), dependency.key.revision)
+                .ok_or_else(|| format!("project dependency {} is missing", dependency.key))?;
+            if let Some(model) = &part.model
+                && !pack.models.contains_key(&model.sha256)
+            {
+                let text = catalogs
+                    .iter()
+                    .find_map(|source| {
+                        let text = source.models.get(&model.sha256)?;
+                        (digest(text.as_bytes()) == model.sha256 && text.len() == model.bytes)
+                            .then_some(text)
+                    })
+                    .ok_or_else(|| {
+                        format!(
+                            "no matching model bytes for {} ({})",
+                            part.key, model.sha256
+                        )
+                    })?;
+                pack.models.insert(model.sha256.clone(), text.clone());
+            }
+            keys.push(dependency.key);
+            pack.parts.push(part.clone());
+        }
+        Ok((keys.len(), pack.export_pack(&keys, path, preview)?))
+    }
+}
