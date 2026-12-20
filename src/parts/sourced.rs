@@ -4,6 +4,7 @@ use crate::schematic::{Artwork, Definition, Kind, Pin};
 
 pub(super) const ALL: &[Spec] = &[
     T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N, TPS736, TPS7A49, PCA9306, SN65, JST_PH2,
+    ARM_SWD,
 ];
 type Terminal = (&'static str, Kind, Point, Point);
 
@@ -246,6 +247,31 @@ const JST_PH2: Spec = Spec {
     ],
 };
 
+const ARM_SWD: Spec = Spec {
+    id: "CORTEX-SWD-10",
+    drill: Some(650),
+    package: "Cortex Debug 2×5 1.27 mm",
+    description: "Arm Cortex Debug connector, through-hole implementation with position 7 keyed",
+    source: "Arm Cortex Debug Connector specification KAN339 https://documentation-service.arm.com/static/5fce6c49e167456a35b36af1",
+    land_reference: "Etchline nominal through-hole lands at Arm's 1.27 mm contact pitch",
+    body: [4780, 6350, 5500],
+    courtyard: [5300, 6900],
+    terminals: &[
+        ("VTref", Kind::PowerIn, [-635, -2540], [1000, 1000]),
+        ("SWDIO", Kind::Bidirectional, [635, -2540], [1000, 1000]),
+        ("GND", Kind::PowerIn, [-635, -1270], [1000, 1000]),
+        ("SWDCLK", Kind::Input, [635, -1270], [1000, 1000]),
+        ("GND", Kind::PowerIn, [-635, 0], [1000, 1000]),
+        ("SWO", Kind::Output, [635, 0], [1000, 1000]),
+        ("KEY", Kind::NoConnect, [-635, 1270], [0, 0]),
+        ("NC/TDI", Kind::Input, [635, 1270], [1000, 1000]),
+        ("GNDDetect", Kind::PowerIn, [-635, 2540], [1000, 1000]),
+        ("nRESET", Kind::Bidirectional, [635, 2540], [1000, 1000]),
+    ],
+    artwork: Artwork::Connector,
+    marks: &[([-1100, -3020], [-500, -3020])],
+};
+
 pub(crate) fn spec(id: &str) -> Option<&'static Spec> {
     ALL.iter().find(|spec| spec.id == id)
 }
@@ -279,6 +305,7 @@ impl Spec {
             .terminals
             .iter()
             .enumerate()
+            .filter(|(_, (_, _, _, size))| *size != [0, 0])
             .map(|(index, (_, _, at, size))| {
                 let mut spec = super::pad(*at, size[0].min(size[1]), self.drill);
                 spec.shape = Some(Land {
@@ -326,10 +353,10 @@ impl Spec {
             .terminals
             .iter()
             .enumerate()
-            .map(|(index, (label, kind, _, _))| {
+            .map(|(index, (label, kind, _, size))| {
                 let number = (index + 1).to_string();
                 Pin {
-                    pad: Some(number.clone()),
+                    pad: (*size != [0, 0]).then(|| number.clone()),
                     number,
                     label: (*label).into(),
                     at: [

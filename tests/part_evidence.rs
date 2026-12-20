@@ -348,3 +348,18 @@ fn keyed_jst_ph_header_keeps_pin_one_and_two_millimeter_plated_hole_pitch() {
             .all(|mark| mark.a[0] < 0 && mark.b[0] < 0)
     );
 }
+
+#[test]
+fn cortex_debug_header_keeps_odd_even_mating_view_numbering_and_key() {
+    let part = parts::get("CORTEX-SWD-10", 1).unwrap();
+    for row in [0, 1, 2, 4] {
+        let odd = part.pads[&(2 * row + 1).to_string()].a;
+        let even = part.pads[&(2 * row + 2).to_string()].a;
+        assert_eq!(odd, [-635, -2540 + 1270 * row]);
+        assert_eq!(even, [635, odd[1]]);
+    }
+    assert!(!part.pads.contains_key("7"));
+    let symbol = sourced_symbol("CORTEX-SWD-10");
+    assert_eq!(symbol["pins"][6]["kind"], "no_connect");
+    assert!(symbol["pins"][6]["pad"].is_null());
+}
