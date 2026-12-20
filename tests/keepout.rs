@@ -821,3 +821,65 @@ fn component_restriction_controls_courtyard_drc_and_initial_placement() {
         fs::remove_dir_all(cli_dir).unwrap();
     }
 }
+
+#[test]
+fn legacy_global_keepouts_block_each_class_with_a_named_inner_layer() {
+    let base = board(
+        r#"[
+            {"op":"outline","min":[0,0],"max":[20,20]},
+            {"op":"set_copper_layers","inner":["signal","plane"]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Keepout test land","source":"test",
+             "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":1}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[2,2],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[9,9],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+            {"op":"inner_track","id":"cross","net":"GND","layer":"signal","from":[5,12],"to":[15,12],"width":0.2},
+            {"op":"via","id":"cross","net":"GND","at":[12,12],"diameter":0.6,"drill":0.3},
+            {"op":"copper_pour","net":"GND","layer":"top","min":[0,0],"max":[20,20],"connection":"solid"}
+        ]"#,
+    );
+    for legacy in [
+        json!({"min":[8000,8000],"max":[14000,14000]}),
+        json!({"polygon":[[8000,8000],[14000,8000],[14000,14000],[8000,14000]]}),
+    ] {
+        for (class, expected) in [
+            ("tracks", Some(("keepout", "track/cross", "scope"))),
+            ("vias", Some(("keepout", "via/cross", "scope"))),
+            ("pads", Some(("keepout", "B.1", "scope"))),
+            (
+                "components",
+                Some(("courtyard_keepout", "B", "keepout/scope")),
+            ),
+            ("pours", None),
+        ] {
+            let mut enabled = base.clone();
+            enabled.keepouts.insert(
+                "scope".into(),
+                serde_json::from_value(legacy.clone()).unwrap(),
+            );
+            let mut input = legacy.clone();
+            input["restrictions"] = json!({class:false});
+            let mut disabled = base.clone();
+            disabled
+                .keepouts
+                .insert("scope".into(), serde_json::from_value(input).unwrap());
+            if let Some((code, item, region)) = expected {
+                let blocks = |board: &Board| {
+                    geometry::check(board)
+                        .iter()
+                        .any(|issue| issue.code == code && issue.items == [item, region])
+                };
+                assert!(blocks(&enabled), "{class} {legacy}");
+                assert!(!blocks(&disabled), "{class} {legacy}");
+            } else {
+                let fills = |board: &Board| {
+                    let fill = pour::fill(board).unwrap();
+                    assert!(fill.failure.is_none(), "{:?}", fill.failure);
+                    contains_region(&fill.regions, [11_000, 11_000])
+                };
+                assert!(!fills(&enabled), "{legacy}");
+                assert!(fills(&disabled), "{legacy}");
+            }
+        }
+    }
+}
