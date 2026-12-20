@@ -1513,3 +1513,73 @@ pub(crate) fn template_report(
         "projection":board.schematic.template_projection,
     }))
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RenameSheetTemplate {
+    id: String,
+    name: String,
+}
+
+impl RenameSheetTemplate {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        check_sheet(&self.id, &self.name)?;
+        board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?
+            .name = self.name;
+        Ok(())
+    }
+}
+
+pub(crate) fn instance_connectivity_diff(
+    before: &Board,
+    after: &Board,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let index_before = super::navigation::instance_targets(&before.schematic)?;
+    let index_after = super::navigation::instance_targets(&after.schematic)?;
+    let renamed = index_before
+        .iter()
+        .filter_map(|(path, old)| {
+            let new = index_after.get(path)?;
+            (old.title != new.title)
+                .then(|| json!({"path":path,"before":old.title,"after":new.title}))
+        })
+        .collect::<Vec<_>>();
+    let port_bindings =
+        |schematic: &super::Schematic| -> Result<BTreeMap<(String, String), String>> {
+            let mut result = BTreeMap::new();
+            for (path, template) in schematic.expand_template_instances()? {
+                let path = String::from(path);
+                for (child, ports) in &schematic.templates[template].child_port_bindings {
+                    for (port, net) in ports {
+                        result.insert(
+                            (format!("{path}/{child}"), port.clone()),
+                            format!("{path}/{net}"),
+                        );
+                    }
+                }
+            }
+            Ok(result)
+        };
+    let old = port_bindings(&before.schematic)?;
+    let new = port_bindings(&after.schematic)?;
+    let ports = old.keys().chain(new.keys()).collect::<BTreeSet<_>>();
+    let ports = ports
+        .into_iter()
+        .filter_map(|key| {
+            let before = old.get(key);
+            let after = new.get(key);
+            (before != after)
+                .then(|| json!({"instance":key.0,"port":key.1,"before":before,"after":after}))
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "renamed_instances":renamed,"port_reassignments":ports,
+        "added_instances":index_after.keys().filter(|key|!index_before.contains_key(*key)).collect::<Vec<_>>(),
+        "removed_instances":index_before.keys().filter(|key|!index_after.contains_key(*key)).collect::<Vec<_>>(),
+    }))
+}

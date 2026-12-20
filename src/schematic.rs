@@ -11,9 +11,9 @@ pub(crate) use templates::{
 };
 pub use templates::{
     DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate, ExpandedTemplatePin,
-    InstantiateSheetTemplate, SetSheetTemplateBindings, SetSheetTemplateChildren,
-    SetSheetTemplateNetClasses, SetSheetTemplateNets, SetSheetTemplatePins,
-    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    InstantiateSheetTemplate, RenameSheetTemplate, SetSheetTemplateBindings,
+    SetSheetTemplateChildren, SetSheetTemplateNetClasses, SetSheetTemplateNets,
+    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};
@@ -1111,8 +1111,15 @@ pub(crate) fn diff(
     after: &Board,
     after_revision: u64,
 ) -> Result<(String, serde_json::Value)> {
-    let before_svg = svg::render(&Sheet::new(before));
-    let after_svg = svg::render(&Sheet::new(after));
+    let picture = |board: &Board| -> Result<String> {
+        if board.schematic.has_template_instances() {
+            render_selected(board, Some("root"), None, None, None)
+        } else {
+            Ok(svg::render(&Sheet::new(board)))
+        }
+    };
+    let before_svg = picture(before)?;
+    let after_svg = picture(after)?;
     let (before_view, before_body) = svg_parts(&before_svg)?;
     let (after_view, after_body) = svg_parts(&after_svg)?;
     let width = before_view[2] + after_view[2] + 80;
@@ -1162,15 +1169,16 @@ pub(crate) fn diff(
             _ => {}
         }
     }
-    Ok((
-        output,
-        serde_json::json!({
+    let mut report = serde_json::json!({
             "before_revision":before_revision,"after_revision":after_revision,
             "symbols":{"added":added_symbols,"removed":removed_symbols,"modified":modified_symbols},
             "nets":{"added":added_nets,"removed":removed_nets,"modified":modified_nets},
             "schematic_layout_changed":before.schematic != after.schematic
-        }),
-    ))
+    });
+    if before.schematic.has_template_instances() || after.schematic.has_template_instances() {
+        report["instances"] = templates::instance_connectivity_diff(before, after)?;
+    }
+    Ok((output, report))
 }
 
 fn svg_parts(svg: &str) -> Result<([i32; 4], &str)> {

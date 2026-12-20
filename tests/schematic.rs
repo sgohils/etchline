@@ -3090,3 +3090,51 @@ fn printable_tiles_keep_each_boundary_box_in_its_page_margins() {
     assert!(bounds[0] + bounds[2] > boundary[0] + boundary[2]);
     assert!(bounds[1] + bounds[3] > boundary[1] + boundary[3]);
 }
+
+#[test]
+fn schematic_history_diff_separates_port_reassignments_from_template_renames() {
+    let run = Run::new("template-connectivity-diff", false);
+    let project = run.root.join("diff.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"parent","name":"Parent"},
+            {"op":"define_sheet_template","id":"cell","name":"Cell","ports":[{"name":"IN","net":"SIGNAL","direction":"input"}]},
+            {"op":"set_sheet_template_nets","id":"parent","nets":["OLD","NEW"]},
+            {"op":"set_sheet_template_children","id":"parent","children":[{"name":"sample","template":"cell"}]},
+            {"op":"set_sheet_template_bindings","id":"parent","bindings":[{"child":"sample","port":"IN","parent_net":"OLD"}]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"parent"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"rename_sheet_template","id":"cell","name":"Renamed"},
+            {"op":"set_sheet_template_bindings","id":"parent","bindings":[{"child":"sample","port":"IN","parent_net":"NEW"}]}
+        ]),
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"compare","revision":2,"against":1,"schematic_diff":true
+            }),
+        )
+        .unwrap();
+    let data = report(&result);
+    assert_eq!(
+        data["schematic_diff"]["instances"]["renamed_instances"],
+        json!([
+            {"path":"root/U/sample","before":"Cell","after":"Renamed"}
+        ])
+    );
+    assert_eq!(
+        data["schematic_diff"]["instances"]["port_reassignments"],
+        json!([
+            {"instance":"root/U/sample","port":"IN","before":"root/U/OLD","after":"root/U/NEW"}
+        ])
+    );
+}

@@ -317,6 +317,7 @@ fn full_tools() -> Value {
         edit("delete_sheet_template_instance",json!({
             "path":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"}
         }), &["path"]),
+        edit("rename_sheet_template",json!({"id":name,"name":text}), &["id","name"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),
