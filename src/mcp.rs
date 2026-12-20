@@ -187,6 +187,7 @@ fn full_tools() -> Value {
         "minimum_hole_web_mm":dimension,
         "minimum_slot_to_hole_web_mm":dimension,
         "minimum_slot_web_mm":dimension,
+        "minimum_drill_profile_setback_mm":dimension,
         "maximum_drill_aspect_ratio":{"type":"number","exclusiveMinimum":0}
     });
     let layer_land = object(

@@ -643,3 +643,37 @@ fn adjacent_slots_find_crossing_and_parallel_centerlines() {
         400
     );
 }
+
+#[test]
+fn drill_profile_setback_includes_concave_edges_and_curved_cutouts() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"board_profile","outer":[[0,0],[12,0],[12,12],[7,12],[7,8],[5,8],[5,12],[0,12],[0,0]]}),
+        json!({"op":"add_rounded_cutout","center":[3,3],"width":2}),
+        json!({"op":"hole","id":"near-notch","at":[4.65,10],"diameter":0.4}),
+        json!({"op":"hole","id":"near-curve","at":[4.35,3],"diameter":0.4}),
+        json!({"op":"hole","id":"far","at":[10,4],"diameter":0.4}),
+        json!({"op":"dfm_rules","rules":{"minimum_drill_profile_setback_mm":0.2}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let issues = etchline::dfm::evaluate(&board, etchline::dfm::Preset::Etchline);
+    let edges: Vec<_> = issues
+        .iter()
+        .filter(|issue| issue.code == "drill_to_profile")
+        .collect();
+    assert_eq!(edges.len(), 2);
+    assert_eq!(edges[0].items, ["hole/near-curve"]);
+    assert_eq!(edges[1].items, ["hole/near-notch"]);
+    assert!(
+        edges
+            .iter()
+            .all(|issue| (137..=150).contains(&issue.actual_um))
+    );
+}

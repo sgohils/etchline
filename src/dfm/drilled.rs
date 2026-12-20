@@ -27,13 +27,30 @@ fn drills(board: &Board, items: &[Item<'_>]) -> Vec<Drill> {
 
 pub(super) fn evaluate(board: &Board, items: &[Item<'_>], issues: &mut Vec<Issue>) {
     let rules = &board.dfm_rules;
-    if rules.minimum_hole_web_um.is_none()
-        && rules.minimum_slot_to_hole_web_um.is_none()
-        && rules.minimum_slot_web_um.is_none()
-    {
+    let check_webs = rules.minimum_hole_web_um.is_some()
+        || rules.minimum_slot_to_hole_web_um.is_some()
+        || rules.minimum_slot_web_um.is_some();
+    let setback = rules.minimum_drill_profile_setback_um.zip(board.outline);
+    if !check_webs && setback.is_none() {
         return;
     }
     let drilled = drills(board, items);
+    if let Some((minimum, bounds)) = setback {
+        for drill in &drilled {
+            let actual = geometry::edge_clearance(&drill.shape, bounds, board.profile.as_ref());
+            if actual < f64::from(minimum) {
+                issues.push(Issue {
+                    code: "drill_to_profile",
+                    items: vec![drill.id.clone()],
+                    actual_um: actual.floor() as i32,
+                    minimum_um: minimum,
+                });
+            }
+        }
+    }
+    if !check_webs {
+        return;
+    }
     for (index, first) in drilled.iter().enumerate() {
         for second in &drilled[..index] {
             let (rule, code) = match (first.slot, second.slot) {
