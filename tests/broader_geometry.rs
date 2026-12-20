@@ -1147,4 +1147,20 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         .unwrap();
     assert_eq!(report["reference_planes"]["S"][0]["layer"], "bottom");
     assert_eq!(report["reference_planes"]["S"][0]["covered"], true);
+    let derived = &report["microstrip_impedance_estimates"];
+    assert_eq!(derived["geometry_source"], "physical_stackup");
+    assert_eq!(derived["tracks"][0]["reference_plane_distance_um"], 1530);
+    let impedance = derived["tracks"][0]["characteristic_impedance_milli_ohm"].clone();
+    engine.call("apply",serde_json::json!({"revision":2,"edits":[
+        {"op":"dfm_rules","rules":{"microstrip_reference_plane_distance_mm":1.53,"microstrip_relative_permittivity":4.2}}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"dfm"}))
+        .unwrap();
+    let manual = &report["microstrip_impedance_estimates"];
+    assert_eq!(manual["geometry_source"], "manual");
+    assert_eq!(
+        manual["tracks"][0]["characteristic_impedance_milli_ohm"],
+        impedance
+    );
 }

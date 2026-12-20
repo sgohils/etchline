@@ -749,12 +749,13 @@ impl Preset {
                 temperature_rise_milli_c,
             );
         }
-        if let (Some(plane_distance_um), Some(relative_permittivity_milli)) = (
-            rules.microstrip_reference_plane_distance_um,
-            rules.microstrip_relative_permittivity_milli,
-        ) {
+        let references = crate::stackup::reference_review(board, fills);
+        let microstrip = rules
+            .microstrip_reference_plane_distance_um
+            .zip(rules.microstrip_relative_permittivity_milli);
+        if microstrip.is_some() || references.is_some() {
             report["microstrip_impedance_estimates"] =
-                microstrip_estimates(board, plane_distance_um, relative_permittivity_milli);
+                microstrip_estimates(board, microstrip, references.as_ref());
         }
         if let (Some(plane_separation_um), Some(relative_permittivity_milli)) = (
             rules.stripline_plane_separation_um,
@@ -763,7 +764,7 @@ impl Preset {
             report["stripline_impedance_estimates"] =
                 stripline_estimates(board, plane_separation_um, relative_permittivity_milli);
         }
-        if let Some(review) = crate::stackup::reference_review(board, fills) {
+        if let Some(review) = references {
             report["reference_planes"] = json!(review);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
@@ -934,32 +935,46 @@ fn hammerstad_microstrip(width_um: i32, height_um: i32, epsilon_r: f64) -> Optio
     Some((impedance_air / effective_epsilon.sqrt(), effective_epsilon))
 }
 
-fn microstrip_estimates(board: &Board, plane_distance_um: i32, epsilon_r_milli: i32) -> Value {
-    let epsilon_r = f64::from(epsilon_r_milli) / 1000.0;
+fn microstrip_estimates(
+    board: &Board,
+    manual: Option<(i32, i32)>,
+    references: Option<&crate::stackup::ReferenceReview<'_>>,
+) -> Value {
     let mut tracks = Vec::new();
     let mut diagnostics = Vec::new();
     for (id, track) in &board.tracks {
-        match &track.layer {
-            crate::model::TrackLayer::Inner { .. } => diagnostics.push(json!({
-                "track":id,"reason":"microstrip estimate applies to outer-surface tracks only"
-            })),
-            crate::model::TrackLayer::Outer { .. } => {
-                if let Some((impedance, effective_epsilon)) =
-                    hammerstad_microstrip(track.width, plane_distance_um, epsilon_r)
-                {
-                    tracks.push(json!({"track":id,"width_um":track.width,
-                        "width_to_plane_distance_milli":(1000.0*f64::from(track.width)/f64::from(plane_distance_um)).round() as i64,
-                        "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64,
-                        "effective_relative_permittivity_milli":(effective_epsilon*1000.0).round() as i64}));
-                } else {
-                    diagnostics.push(json!({"track":id,
-                        "reason":"track width to reference-plane distance must be between 0.01 and 100"}));
-                }
+        if track.layer.face().is_none() {
+            diagnostics.push(json!({"track":id,"reason":"microstrip estimate applies to outer-surface tracks only"}));
+            continue;
+        }
+        let derived =
+            || crate::stackup::microstrip_interval(board, track, references?.get(id.as_str())?);
+        let Some((plane_distance_um, epsilon_r_milli)) = manual.or_else(derived) else {
+            diagnostics.push(json!({"track":id,"reason":"a uniform trace needs one covered, adjacent reference plane and a dielectric permittivity"}));
+            continue;
+        };
+        if let Some((impedance, effective_epsilon)) = hammerstad_microstrip(
+            track.width,
+            plane_distance_um,
+            f64::from(epsilon_r_milli) / 1000.0,
+        ) {
+            let mut row = json!({"track":id,"width_um":track.width,
+                "width_to_plane_distance_milli":(1000.0*f64::from(track.width)/f64::from(plane_distance_um)).round() as i64,
+                "characteristic_impedance_milli_ohm":(impedance*1000.0).round() as i64,
+                "effective_relative_permittivity_milli":(effective_epsilon*1000.0).round() as i64});
+            if manual.is_none() {
+                row["reference_plane_distance_um"] = json!(plane_distance_um);
+                row["relative_permittivity_milli"] = json!(epsilon_r_milli);
             }
+            tracks.push(row);
+        } else {
+            diagnostics.push(json!({"track":id,"reason":"track width to reference-plane distance must be between 0.01 and 100"}));
         }
     }
     json!({"model":"Hammerstad zero-thickness microstrip approximation",
-        "reference_plane_distance_um":plane_distance_um,"relative_permittivity_milli":epsilon_r_milli,
+        "reference_plane_distance_um":manual.map(|parameters|parameters.0),
+        "relative_permittivity_milli":manual.map(|parameters|parameters.1),
+        "geometry_source":if manual.is_some() {"manual"} else {"physical_stackup"},
         "assumptions":["single homogeneous dielectric","continuous reference plane directly beneath the trace",
             "zero conductor thickness and quasi-static fields"],
         "limitations":["does not include copper thickness, solder mask, frequency dispersion, roughness, loss, nearby traces or discontinuities",

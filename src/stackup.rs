@@ -408,10 +408,42 @@ pub(crate) struct PlaneEvidence<'a> {
     pub(crate) covered: bool,
 }
 
+pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
+
+pub(crate) fn microstrip_interval(
+    board: &Board,
+    track: &crate::model::Track,
+    planes: &[PlaneEvidence<'_>],
+) -> Option<(i32, i32)> {
+    let stack = board.physical_stackup.as_ref()?;
+    if track.taper_end_width_um.is_some() {
+        return None;
+    }
+    let signal = track.layer.conductor_name();
+    let interval = match signal {
+        "top" => stack.dielectrics.first()?,
+        "bottom" => stack.dielectrics.last()?,
+        _ => return None,
+    };
+    let adjacent = if signal == "top" {
+        interval.lower.as_str()
+    } else {
+        interval.upper.as_str()
+    };
+    let mut candidates = planes
+        .iter()
+        .filter(|plane| plane.covered && plane.layer == Some(adjacent));
+    candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    Some((interval.thickness_um, interval.relative_permittivity_milli?))
+}
+
 pub(crate) fn reference_review<'a>(
     board: &'a Board,
     fills: Option<&crate::pour::FillSnapshot>,
-) -> Option<BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>> {
+) -> Option<ReferenceReview<'a>> {
     let stack = board
         .physical_stackup
         .as_ref()
