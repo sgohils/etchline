@@ -1629,3 +1629,39 @@ fn pack_conflict_preview_reports_all_existing_revision_collisions() {
     assert_eq!(result["added"], 0);
     assert_eq!(fs::read(&target).unwrap(), before);
 }
+
+#[test]
+fn pack_v6_deduplicates_identical_land_geometry_and_restores_exact_parts() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    uart_revision(&root, &catalog, 1, fixture(), None);
+    let mut changed = fixture();
+    changed[1]["description"] = json!("Document correction");
+    uart_revision(&root, &catalog, 2, changed.clone(), None);
+    changed[1]["pads"]["TX"]["at"] = json!([0, 0.2]);
+    uart_revision(&root, &catalog, 3, changed, None);
+    let source = Catalog::open(&catalog).unwrap();
+    let keys = source
+        .parts()
+        .iter()
+        .map(|part| part.key.clone())
+        .collect::<Vec<_>>();
+    let path = root.path("shared.zip");
+    source.export_pack(&keys, &path, false).unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+    assert_eq!(
+        zip.file_names()
+            .filter(|path| path.starts_with("geometry/"))
+            .count(),
+        1
+    );
+    let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["version"], 6);
+    assert_eq!(
+        manifest["parts"][0]["geometry_sha256"],
+        manifest["parts"][1]["geometry_sha256"]
+    );
+    assert!(manifest["parts"][2]["geometry_sha256"].is_null());
+    let reconstructed = Catalog::read_pack(&path).unwrap();
+    assert_eq!(reconstructed.parts(), source.parts());
+}

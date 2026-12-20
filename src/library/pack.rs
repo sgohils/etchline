@@ -1,9 +1,10 @@
 use super::catalog::{MAX_BYTES, MAX_ENTRIES, read_limited};
 use super::model::{MAX_MODEL_BYTES, digest};
 use super::{Catalog, Key, Part};
-use crate::model::Result;
+use crate::model::{FootprintGeometry, PadSpec, Result};
 use crate::project::publish_atomic;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Cursor, Write};
@@ -21,6 +22,8 @@ struct Manifest {
     version: u32,
     parts: Vec<Entry>,
     models: Vec<Member>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    geometry: Vec<Member>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -28,6 +31,8 @@ struct Manifest {
 struct Entry {
     key: Key,
     file: Member,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    geometry_sha256: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -36,6 +41,32 @@ struct Member {
     path: String,
     bytes: usize,
     sha256: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Geometry {
+    pads: BTreeMap<String, PadSpec>,
+    drawing: FootprintGeometry,
+}
+
+fn shareable_geometry(part: &Part) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&Geometry {
+        pads: part.footprint.pads.clone(),
+        drawing: part.footprint.geometry.clone(),
+    })?)
+}
+
+fn part_with_geometry(mut value: Value, geometry: &Geometry) -> Result<Part> {
+    let footprint = value["footprint"]
+        .as_object_mut()
+        .ok_or("missing footprint")?;
+    if footprint.contains_key("pads") || footprint.contains_key("geometry") {
+        return Err("library pack contains both inline and shared geometry".into());
+    }
+    footprint.insert("pads".into(), serde_json::to_value(&geometry.pads)?);
+    footprint.insert("geometry".into(), serde_json::to_value(&geometry.drawing)?);
+    Ok(serde_json::from_value(value)?)
 }
 
 impl Member {
@@ -85,12 +116,20 @@ impl Catalog {
         check_directory(&bytes, &mut zip)?;
         let manifest: Manifest =
             serde_json::from_slice(&member(&mut zip, MANIFEST, MANIFEST_LIMIT)?)?;
-        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=5) {
+        if manifest.format != "etchline-library-pack" || !matches!(manifest.version, 1..=6) {
             return Err("unsupported library pack format or version".into());
         }
         if !(1..=MAX_ENTRIES).contains(&manifest.parts.len())
             || manifest.models.len() > manifest.parts.len()
-            || zip.len() != 1 + manifest.parts.len() + manifest.models.len()
+            || manifest.geometry.len() > manifest.parts.len() / 2
+            || zip.len()
+                != 1 + manifest.parts.len() + manifest.models.len() + manifest.geometry.len()
+            || (manifest.version < 6
+                && (!manifest.geometry.is_empty()
+                    || manifest
+                        .parts
+                        .iter()
+                        .any(|part| part.geometry_sha256.is_some())))
         {
             return Err("library pack has missing or unexpected members".into());
         }
@@ -98,16 +137,48 @@ impl Catalog {
         let mut parts = Vec::new();
         let mut models = BTreeMap::new();
         let mut expanded = 0;
+        let mut stored_geometry = BTreeMap::<String, (Geometry, usize)>::new();
+        for member in manifest.geometry {
+            let name = geometry_name(&member.sha256);
+            if !valid_digest(&member.sha256) || !expected.insert(name.clone()) {
+                return Err("invalid or duplicate pack geometry SHA-256".into());
+            }
+            count_bytes(&mut expanded, member.bytes)?;
+            let asset: Geometry =
+                serde_json::from_slice(&member.read(&mut zip, &name, PART_LIMIT)?)?;
+            stored_geometry.insert(member.sha256, (asset, 0));
+        }
+        let mut reconstructed = 0;
         for (index, entry) in manifest.parts.into_iter().enumerate() {
             let name = part_name(index);
             expected.insert(name.clone());
             count_bytes(&mut expanded, entry.file.bytes)?;
-            let part: Part =
-                serde_json::from_slice(&entry.file.read(&mut zip, &name, PART_LIMIT)?)?;
+            let data = entry.file.read(&mut zip, &name, PART_LIMIT)?;
+            let part: Part = if let Some(hash) = entry.geometry_sha256 {
+                let (geometry, uses) = stored_geometry
+                    .get_mut(&hash)
+                    .ok_or_else(|| format!("missing shared geometry {hash} for {}", entry.key))?;
+                *uses += 1;
+                part_with_geometry(serde_json::from_slice(&data)?, geometry)?
+            } else {
+                serde_json::from_slice(&data)?
+            };
+            let bytes = if manifest.version < 6 {
+                data.len()
+            } else {
+                serde_json::to_vec(&part)?.len()
+            };
+            if bytes > PART_LIMIT {
+                return Err("reconstructed library pack part exceeds 1 MiB".into());
+            }
+            count_bytes(&mut reconstructed, bytes)?;
             if part.key != entry.key {
                 return Err(format!("part identity differs from manifest for {name}").into());
             }
             parts.push(part);
+        }
+        if stored_geometry.values().any(|(_, uses)| *uses < 2) {
+            return Err("library pack geometry must be referenced by multiple parts".into());
         }
         for model in manifest.models {
             let name = model_name(&model.sha256);
@@ -115,6 +186,7 @@ impl Catalog {
                 return Err("invalid or duplicate pack model SHA-256".into());
             }
             count_bytes(&mut expanded, model.bytes)?;
+            count_bytes(&mut reconstructed, model.bytes)?;
             let text = String::from_utf8(model.read(&mut zip, &name, MAX_MODEL_BYTES)?)?;
             models.insert(model.sha256, text);
         }
@@ -144,23 +216,65 @@ impl Catalog {
             version: pack.format_version(),
             parts: Vec::new(),
             models: Vec::new(),
+            geometry: Vec::new(),
         };
         let mut files = BTreeMap::new();
-        for (index, part) in pack.parts.iter().enumerate() {
+        let mut assets = BTreeMap::<String, (Vec<u8>, usize)>::new();
+        let mut identities = Vec::new();
+        for part in &pack.parts {
+            let data = shareable_geometry(part)?;
+            let hash = digest(&data);
+            let (stored, count) = assets
+                .entry(hash.clone())
+                .or_insert_with(|| (data.clone(), 0));
+            if *stored != data {
+                return Err("shared library geometry digest conflict".into());
+            }
+            *count += 1;
+            identities.push(hash);
+        }
+        for (hash, (bytes, count)) in &assets {
+            if *count < 2 {
+                continue;
+            }
+            let name = geometry_name(hash);
+            manifest.geometry.push(Member::new(name.clone(), bytes));
+            files.insert(name, bytes.clone());
+        }
+        if !manifest.geometry.is_empty() {
+            manifest.version = 6;
+        }
+        let mut reconstructed = 0;
+        for (index, (part, hash)) in pack.parts.iter().zip(identities).enumerate() {
             let data = serde_json::to_vec(part)?;
             if data.len() > PART_LIMIT {
                 return Err("library pack part exceeds 1 MiB".into());
             }
+            count_bytes(&mut reconstructed, data.len())?;
+            let share = assets[&hash].1 >= 2;
+            let data = if share {
+                let mut record: Value = serde_json::from_slice(&data)?;
+                let footprint = record["footprint"]
+                    .as_object_mut()
+                    .expect("encoded footprint");
+                footprint.remove("pads");
+                footprint.remove("geometry");
+                serde_json::to_vec(&record)?
+            } else {
+                data
+            };
             let name = part_name(index);
             manifest.parts.push(Entry {
                 key: part.key.clone(),
                 file: Member::new(name.clone(), &data),
+                geometry_sha256: share.then_some(hash),
             });
             files.insert(name, data);
         }
         for (digest, text) in pack.models {
             let name = model_name(&digest);
             let data = text.into_bytes();
+            count_bytes(&mut reconstructed, data.len())?;
             manifest.models.push(Member::new(name.clone(), &data));
             files.insert(name, data);
         }
@@ -196,6 +310,10 @@ fn part_name(index: usize) -> String {
     format!("parts/{index:04}.json")
 }
 
+fn geometry_name(hash: &str) -> String {
+    format!("geometry/{hash}.json")
+}
+
 fn model_name(hash: &str) -> String {
     format!("models/{hash}.json")
 }
@@ -225,7 +343,7 @@ fn check_directory(bytes: &[u8], zip: &mut ZipArchive<Cursor<&[u8]>>) -> Result<
     let directory_size = u32::from_le_bytes(footer[12..16].try_into()?);
     let directory_start = zip.central_directory_start();
     if directory_start + u64::from(directory_size) != (bytes.len() - footer.len()) as u64
-        || zip.len() > 1 + 2 * MAX_ENTRIES
+        || zip.len() > 1 + 2 * MAX_ENTRIES + MAX_ENTRIES / 2
     {
         return Err("invalid library pack ZIP directory bounds".into());
     }
