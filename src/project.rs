@@ -483,6 +483,25 @@ pub(crate) fn read_snapshot(path: &Path) -> Result<Project> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opens_minimal_projects_from_every_supported_format() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-format-baseline-{}.etch",
+            std::process::id()
+        ));
+        let project = Project::default();
+        let mut saved: serde_json::Value = serde_json::to_value(project).unwrap();
+        for format in TWO_LAYER_FORMAT..=SCOPED_KEEPOUT_FORMAT {
+            saved["format"] = serde_json::json!(format);
+            fs::write(&path, serde_json::to_vec(&saved).unwrap()).unwrap();
+            let opened = Project::read(&path).unwrap();
+            assert_eq!(opened.format, format);
+            assert_eq!(opened.head(), 0);
+            assert_eq!(opened.board(0).unwrap(), &Board::default());
+        }
+        fs::remove_file(path).unwrap();
+    }
     use crate::model::{Keepout, KeepoutRestrictions, Rect};
 
     #[test]
