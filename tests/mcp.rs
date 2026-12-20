@@ -209,6 +209,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
                 "paste",
                 "glb",
                 "mechanical_glb",
+                "stackup_svg",
                 "stl",
                 "obj",
                 "3mf",

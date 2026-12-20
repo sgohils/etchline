@@ -179,6 +179,8 @@ enum ExportFormat {
     Glb,
     #[serde(rename = "mechanical_glb")]
     MechanicalGlb,
+    #[serde(rename = "stackup_svg")]
+    StackupSvg,
     Stl,
     Obj,
     #[serde(rename = "3mf")]
@@ -1132,6 +1134,15 @@ impl Engine {
                         Some(index) => format!("-copper-L{}", index + 2),
                         None => suffix,
                     };
+                    if matches!(format, Some(ExportFormat::StackupSvg)) {
+                        let svg = crate::stackup::cross_section(project.board(revision)?)?;
+                        let path = self.output_path(&format!("stackup-r{revision}.svg"))?;
+                        crate::project::publish_atomic(&path, |out| {
+                            std::io::Write::write_all(out, svg.as_bytes())?;
+                            Ok(())
+                        })?;
+                        return Ok(json!({"revision":revision,"svg":path}));
+                    }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
                         let pair_suffix = uncoupled_pair

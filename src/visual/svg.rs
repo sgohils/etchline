@@ -10,7 +10,7 @@ fn mm(um: f64) -> f64 {
     um / 1000.0
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('"', "&quot;")

@@ -26,7 +26,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil]\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
@@ -218,6 +218,7 @@ fn run() -> Result<()> {
                         format = Some("schematic_hierarchy")
                     }
                     "--schematic-print" if format.is_none() => format = Some("schematic_print"),
+                    "--stackup-svg" if format.is_none() => format = Some("stackup_svg"),
                     "--mechanical-glb" if format.is_none() => format = Some("mechanical_glb"),
                     "--kicad" | "--kicad-pcb" if format.is_none() => format = Some("kicad_pcb"),
                     "--kicad-footprints" if format.is_none() => format = Some("kicad_footprints"),

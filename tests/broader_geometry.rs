@@ -1058,3 +1058,31 @@ fn cli_and_mcp_share_the_physical_stackup_layer_table() {
     );
     assert!(latest.get("physical_stackup").is_none());
 }
+
+#[test]
+fn cross_section_preserves_conductor_and_dielectric_order_and_dimensions() {
+    let dir = Workspace::new();
+    let project = dir.path.join("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[{
+        "op":"set_physical_stackup","inner":["return"],
+        "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"return","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+        "dielectrics":[{"upper":"top","lower":"return","thickness_mm":0.12,"material":"Core & prepreg"},
+            {"upper":"return","lower":"bottom","thickness_mm":1.392}]
+    }]})).unwrap();
+    let response = cli("export", &project, &["--stackup-svg"]);
+    let svg = String::from_utf8(artifact(&response, "svg")).unwrap();
+    let mut previous = 0;
+    for label in [
+        "top · 35 µm",
+        "Core &amp; prepreg · 120 µm",
+        "return · 18 µm",
+        "Dielectric · 1392 µm",
+        "bottom · 35 µm",
+    ] {
+        let index = svg.find(label).unwrap();
+        assert!(index > previous);
+        previous = index;
+    }
+    assert!(svg.contains("Total 1600 µm"));
+}

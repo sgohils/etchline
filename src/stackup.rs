@@ -296,6 +296,52 @@ impl Replacement {
     }
 }
 
+pub(crate) fn cross_section(board: &Board) -> Result<String> {
+    use std::fmt::Write as _;
+    let stack = board
+        .physical_stackup
+        .as_ref()
+        .ok_or("a dimensioned cross-section requires a physical stackup")?;
+    let conductors = stack
+        .conductors(board)
+        .ok_or("a dimensioned cross-section requires dielectric intervals")?;
+    let rows = conductors.len() + stack.dielectrics.len();
+    let height = 52 + 24 * rows;
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 {height}" role="img" aria-label="Physical stackup cross-section">
+    <rect width="680" height="{height}" fill="white"/>
+    <g font-family="sans-serif" font-size="14" fill="#171719">"##
+    );
+    writeln!(
+        svg,
+        r#"<text x="16" y="29" font-weight="bold">Total {} µm</text>"#,
+        board.thickness_um()
+    )?;
+    for (index, conductor) in conductors.iter().enumerate() {
+        let y = 46 + 48 * index;
+        let layer = crate::visual::svg::escape(conductor.layer);
+        writeln!(
+            svg,
+            r##"<rect x="16" y="{y}" width="130" height="24" fill="#b87333"/><text x="160" y="{}">{layer} · {} µm</text>"##,
+            y + 17,
+            conductor.thickness_um
+        )?;
+        if let Some(interval) = stack.dielectrics.get(index) {
+            let y = y + 24;
+            let material =
+                crate::visual::svg::escape(interval.material.as_deref().unwrap_or("Dielectric"));
+            writeln!(
+                svg,
+                r##"<rect x="16" y="{y}" width="130" height="24" fill="#ebddbc"/><text x="160" y="{}">{material} · {} µm</text>"##,
+                y + 17,
+                interval.thickness_um
+            )?;
+        }
+    }
+    svg.push_str("</g></svg>\n");
+    Ok(svg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
