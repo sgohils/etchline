@@ -63,6 +63,38 @@ pub(super) fn get<'a>(board: &'a Board, reference: &str) -> Result<Symbol<'a>> {
     })
 }
 
+pub(super) fn template_pin(
+    board: &Board,
+    part: &str,
+    revision: u32,
+    number: &str,
+) -> Result<String> {
+    let footprint = board.footprint(part, revision, crate::parts::get)?;
+    let pads = electrical(footprint.pads.keys(), &footprint.geometry.mechanical_pads);
+    let definition = board.library_part(part, revision).map_or_else(
+        || builtin(part, revision, &pads),
+        |part| part.symbol.clone(),
+    );
+    let symbol = Symbol {
+        reference: "",
+        part,
+        library_revision: revision,
+        placed: false,
+        electrical_pads: pads,
+        definition,
+    };
+    let pin = symbol
+        .definition
+        .pins
+        .iter()
+        .find(|pin| pin.number == number)
+        .ok_or_else(|| format!("unknown template pin {part}.{number}"))?;
+    symbol
+        .mapped_pad(pin)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("template pin {part}.{number} has no unique electrical pad").into())
+}
+
 fn electrical<'a>(
     pads: impl Iterator<Item = &'a String>,
     mechanical: &BTreeSet<String>,

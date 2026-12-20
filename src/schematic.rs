@@ -4,9 +4,9 @@ mod symbols;
 mod templates;
 
 pub use templates::{
-    DefineSheetTemplate, InstantiateSheetTemplate, SetSheetTemplateBindings,
-    SetSheetTemplateChildren, SetSheetTemplateNets, SetSheetTemplateSymbols, TemplateNetIdentity,
-    TemplateSymbolIdentity,
+    DefineSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, SetSheetTemplateBindings,
+    SetSheetTemplateChildren, SetSheetTemplateNets, SetSheetTemplatePins, SetSheetTemplateSymbols,
+    TemplateNetIdentity, TemplateSymbolIdentity,
 };
 pub(crate) use templates::{IncompatibleTemplateDrivers, TemplateCycle};
 
@@ -286,6 +286,7 @@ impl Schematic {
         }
         self.validate_template_symbol_count()?;
         self.validate_template_directions()?;
+        self.validate_template_pins(board)?;
         self.validate_template_references(board)?;
         let mut names = BTreeSet::from(["root".to_owned()]);
         for (sheet, name) in &self.sheets {

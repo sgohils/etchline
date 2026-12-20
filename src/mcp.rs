@@ -304,6 +304,9 @@ fn full_tools() -> Value {
                 "child":name,"port":name,"parent_net":name
             }), &["child","port","parent_net"])}
         }), &["id","bindings"]),
+        edit("set_sheet_template_pins",json!({
+            "id":name,"connections":{"type":"array","items":object(json!({"pin":text,"net":name}), &["pin","net"])}
+        }), &["id","connections"]),
         edit("add_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("rename_schematic_sheet",json!({"id":name,"name":text}), &["id","name"]),
         edit("set_schematic_sheet_parent",json!({"id":name,"parent":name}), &["id","parent"]),

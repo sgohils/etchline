@@ -2178,3 +2178,49 @@ fn conflicting_outputs_identify_both_ports_inside_a_nested_instance() {
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn repeated_connector_pins_expand_to_separate_parent_nets_and_references() {
+    let run = Run::new("template-pins", false);
+    let project = run.root.join("pins.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"connector","name":"Connector","ports":[
+                {"name":"POWER","net":"VCC","direction":"input"}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"connector","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_pins","id":"connector","connections":[
+                {"pin":"J1.POS","net":"VCC"}
+            ]},
+            {"op":"define_sheet_template","id":"parent","name":"Parent"},
+            {"op":"set_sheet_template_nets","id":"parent","nets":["SUPPLY_A","SUPPLY_B"]},
+            {"op":"set_sheet_template_children","id":"parent","children":[
+                {"name":"front","template":"connector"},{"name":"rear","template":"connector"}
+            ]},
+            {"op":"set_sheet_template_bindings","id":"parent","bindings":[
+                {"child":"front","port":"POWER","parent_net":"SUPPLY_A"},
+                {"child":"rear","port":"POWER","parent_net":"SUPPLY_B"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/U","template":"parent"}
+        ]),
+    );
+    etchline::project::with_project(&project, false, |project| {
+        let board = project.board(1)?;
+        let expanded = board.schematic.expanded_template_pins(board)?;
+        let nets = board.schematic.resolved_template_nets()?;
+        assert_eq!(expanded[0].reference, "J1");
+        assert_eq!(expanded[1].reference, "J2");
+        for (pin, parent) in expanded.iter().zip(["SUPPLY_A", "SUPPLY_B"]) {
+            assert_eq!(pin.pad, "POS");
+            assert_eq!(pin.net, nets[&format!("root/U/{parent}")]);
+        }
+        assert_ne!(expanded[0].net, expanded[1].net);
+        Ok(())
+    })
+    .unwrap();
+}

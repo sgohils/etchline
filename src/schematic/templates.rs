@@ -17,6 +17,8 @@ pub(super) struct SheetTemplate {
     local_nets: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     child_port_bindings: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pin_nets: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -113,6 +115,7 @@ impl DefineSheetTemplate {
             symbols: BTreeMap::new(),
             local_nets: BTreeSet::new(),
             child_port_bindings: BTreeMap::new(),
+            pin_nets: BTreeMap::new(),
         };
         template.validate(&self.id)?;
         templates.insert(self.id, template);
@@ -404,7 +407,11 @@ impl SetSheetTemplateSymbols {
             .get_mut(&self.id)
             .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
         let previous = std::mem::replace(&mut template.symbols, symbols);
-        if let Err(error) = board.schematic.validate_template_symbol_count() {
+        if let Err(error) = board
+            .schematic
+            .validate_template_symbol_count()
+            .and_then(|()| board.schematic.validate_template_pins(board))
+        {
             board
                 .schematic
                 .templates
@@ -549,7 +556,11 @@ impl SetSheetTemplateNets {
             .get_mut(&self.id)
             .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
         let prior = std::mem::replace(&mut template.local_nets, nets);
-        if let Err(error) = board.schematic.validate_template_bindings() {
+        if let Err(error) = board
+            .schematic
+            .validate_template_bindings()
+            .and_then(|()| board.schematic.validate_template_pins(board))
+        {
             board
                 .schematic
                 .templates
@@ -752,5 +763,122 @@ impl super::Schematic {
             }
         }
         Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplatePins {
+    id: String,
+    connections: Vec<PinConnection>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinConnection {
+    pin: String,
+    net: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ExpandedTemplatePin {
+    pub path: String,
+    pub reference: String,
+    pub pin: String,
+    pub pad: String,
+    pub net: String,
+}
+
+impl SetSheetTemplatePins {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let mut connections = BTreeMap::new();
+        for binding in self.connections {
+            if connections
+                .insert(binding.pin.clone(), binding.net)
+                .is_some()
+            {
+                return Err(format!("duplicate template pin {}", binding.pin).into());
+            }
+        }
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        let previous = std::mem::replace(&mut template.pin_nets, connections);
+        if let Err(error) = board.schematic.validate_template_pins(board) {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .pin_nets = previous;
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
+impl SheetTemplate {
+    fn pin_pad(&self, board: &Board, pin: &str) -> Result<(String, String)> {
+        let (local_ref, number) = pin
+            .split_once('.')
+            .ok_or("template pin requires REFERENCE.PIN")?;
+        let symbol = self
+            .symbols
+            .get(local_ref)
+            .ok_or_else(|| format!("unknown template symbol {local_ref}"))?;
+        let pad =
+            super::symbols::template_pin(board, &symbol.part, symbol.library_revision, number)?;
+        Ok((local_ref.to_owned(), pad))
+    }
+}
+
+impl super::Schematic {
+    pub(super) fn validate_template_pins(&self, board: &Board) -> Result<()> {
+        for (id, template) in &self.templates {
+            let local = template.local_net_names();
+            let mut used = BTreeSet::new();
+            for (pin, net) in &template.pin_nets {
+                if !local.contains(net.as_str()) {
+                    return Err(
+                        format!("template {id} pin {pin} uses unknown local net {net}").into(),
+                    );
+                }
+                let target = template.pin_pad(board, pin)?;
+                if !used.insert(target) {
+                    return Err(
+                        format!("template {id} pin {pin} duplicates an assigned pad").into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn expanded_template_pins(&self, board: &Board) -> Result<Vec<ExpandedTemplatePin>> {
+        let nets = self.resolved_template_nets()?;
+        let mut found = Vec::new();
+        for (path, template) in self.expand_template_instances()? {
+            let path = String::from(path);
+            let definition = &self.templates[template];
+            for (pin, net) in &definition.pin_nets {
+                let (local, pad) = definition.pin_pad(board, pin)?;
+                let reference = self.template_reference(&path, &local).ok_or_else(|| {
+                    format!("sheet instance {path} has no board reference for {local}")
+                })?;
+                let net = nets
+                    .get(&format!("{path}/{net}"))
+                    .ok_or("unresolved template net")?;
+                found.push(ExpandedTemplatePin {
+                    path: path.clone(),
+                    reference: reference.to_owned(),
+                    pin: pin.clone(),
+                    pad,
+                    net: net.clone(),
+                });
+            }
+        }
+        Ok(found)
     }
 }
