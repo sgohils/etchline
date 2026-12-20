@@ -2,7 +2,7 @@ use crate::land::Land;
 use crate::model::{Assembly, Body, Footprint, FootprintGeometry, Point, Rect, Side, SilkLine};
 use crate::schematic::{Artwork, Definition, Kind, Pin};
 
-pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904];
+pub(super) const ALL: &[Spec] = &[T491B, MBR0520, PESD5V, TPD4, MMBT3904, BSS138N];
 type Terminal = (&'static str, Kind, Point, Point);
 
 pub(crate) struct Spec {
@@ -105,6 +105,23 @@ const MMBT3904: Spec = Spec {
         ("B", Kind::Input, [-1050, -950], [950, 800]),
         ("E", Kind::Passive, [-1050, 950], [950, 800]),
         ("C", Kind::Passive, [1050, 0], [950, 800]),
+    ],
+    artwork: Artwork::Box,
+    marks: &[([-1050, -1510], [-750, -1510])],
+};
+
+const BSS138N: Spec = Spec {
+    id: "BSS138N",
+    package: "PG-SOT-23",
+    description: "Infineon N-channel logic-level MOSFET",
+    source: "Infineon BSS138N data sheet, PG-SOT-23 https://www.infineon.com/assets/row/public/documents/24/49/infineon-bss138n-ds-en.pdf",
+    land_reference: "Etchline nominal SOT-23 land pattern, 1.9 mm pitch on the paired leads",
+    body: [1300, 2900, 1000],
+    courtyard: [3400, 3400],
+    terminals: &[
+        ("G", Kind::Input, [-1050, -950], [950, 800]),
+        ("S", Kind::Passive, [-1050, 950], [950, 800]),
+        ("D", Kind::Passive, [1050, 0], [950, 800]),
     ],
     artwork: Artwork::Box,
     marks: &[([-1050, -1510], [-750, -1510])],

@@ -242,3 +242,13 @@ fn sot23_npn_maps_base_emitter_and_collector_by_documented_pin_number() {
     assert_eq!(part.pads["2"].a[1] - part.pads["1"].a[1], 1900);
     assert_eq!(part.pads["3"].a[0], -part.pads["1"].a[0]);
 }
+
+#[test]
+fn logic_mosfet_has_gate_source_drain_mapping_at_the_package_pins() {
+    let result = parts::find(&Board::default(), "BSS138N");
+    assert_eq!(result[0]["pins"], serde_json::json!(["1:G", "2:S", "3:D"]));
+    let footprint = parts::get("BSS138N", 1).unwrap();
+    assert_eq!(footprint.pads["1"].a, [-1050, -950]);
+    assert_eq!(footprint.pads["2"].a, [-1050, 950]);
+    assert_eq!(footprint.pads["3"].a, [1050, 0]);
+}
