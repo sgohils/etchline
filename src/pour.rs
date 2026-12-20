@@ -267,6 +267,7 @@ impl Pour {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Region {
+    pub id: String,
     pub contours_um: Shape,
     #[serde(skip)]
     pub(crate) gerber_regions: Vec<Contour>,
@@ -1056,6 +1057,7 @@ fn compute(
         connected_roots.insert(connectivity.root(contacts[0]));
         let gerber_regions = polygon::gerber_regions(&shape)?;
         report.regions.push(Region {
+            id: String::new(),
             contours_um: shape,
             gerber_regions,
             contacts,
@@ -1064,6 +1066,7 @@ fn compute(
     if report.regions.is_empty() {
         return Err("no filled copper connects to a pad on the selected net");
     }
+    index_regions(&mut report.regions, config.id.as_deref());
     report.connected_pads = items
         .iter()
         .enumerate()
@@ -1073,6 +1076,29 @@ fn compute(
         .map(|(_, item)| item.id.clone())
         .collect();
     Ok(())
+}
+
+fn index_regions(regions: &mut [Region], pour_id: Option<&str>) {
+    // Sort indices so assigning stable IDs leaves contour and render order intact.
+    let mut indices: Vec<_> = (0..regions.len()).collect();
+    indices.sort_by_cached_key(|&index| {
+        let outer = &regions[index].contours_um[0];
+        let start = outer
+            .iter()
+            .enumerate()
+            .min_by_key(|(_, point)| *point)
+            .map(|(index, _)| index)
+            .expect("a filled region has an outer contour");
+        outer[start..]
+            .iter()
+            .chain(&outer[..start])
+            .copied()
+            .collect::<Vec<_>>()
+    });
+    let prefix = pour_id.map_or_else(|| "legacy-pour".to_owned(), |id| format!("pour/{id}"));
+    for (number, index) in indices.into_iter().enumerate() {
+        regions[index].id = format!("{prefix}/region/{}", number + 1);
+    }
 }
 
 pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
@@ -1225,6 +1251,7 @@ mod layer_identity_tests {
     fn fill_snapshot_keeps_same_geometry_separate_by_ordered_layer() {
         let mut snapshot = FillSnapshot::default();
         let region = Region {
+            id: "pour/test/region/1".to_owned(),
             contours_um: vec![vec![[0, 0], [1000, 0], [1000, 1000], [0, 1000]]],
             gerber_regions: Vec::new(),
             contacts: Vec::new(),

@@ -1671,3 +1671,46 @@ fn solid_pour_preserves_one_micrometer_necks_but_splits_at_tangency() {
         assert_eq!(fill.regions.len(), regions, "{neck_um} µm");
     }
 }
+
+#[test]
+fn pour_region_ids_are_stable_under_contour_rotation() {
+    use etchline::model::{Edit, edit};
+    use etchline::{parts, pour};
+
+    let mut vertices = [[2, 2], [18, 2], [18, 12], [2, 12]];
+    for _ in 0..vertices.len() {
+        let edits: Vec<Edit> = serde_json::from_value(json!([
+            {"op":"outline","min":[0,0],"max":[20,14]},
+            {"op":"footprint","id":"LAND","revision":1,"description":"Pour contact","source":"test",
+             "pads":{"1":{"at":[0,0],"diameter":0.8}}},
+            {"op":"place","id":"A","part":"LAND","library_revision":1,"at":[5,7],"rotation":0,"side":"top"},
+            {"op":"place","id":"B","part":"LAND","library_revision":1,"at":[15,7],"rotation":0,"side":"top"},
+            {"op":"connect","net":"GND","pads":["A.1","B.1"]},
+            {"op":"copper_pour","id":"fill","net":"GND","layer":"top","polygon":vertices,"connection":"solid"},
+            {"op":"keepout","id":"slot","min":[9,1],"max":[11,13]}
+        ])).unwrap();
+        let mut board = Board::default();
+        for change in edits {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        let fill = pour::fill(&board).unwrap();
+        assert!(fill.failure.is_none(), "{:?}", fill.failure);
+        let ids: BTreeMap<_, _> = fill
+            .regions
+            .iter()
+            .map(|region| {
+                let x = region.contours_um[0]
+                    .iter()
+                    .map(|point| point[0])
+                    .min()
+                    .unwrap();
+                (x, region.id.as_str())
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            BTreeMap::from([(2000, "pour/fill/region/1"), (11150, "pour/fill/region/2")])
+        );
+        vertices.rotate_left(1);
+    }
+}
