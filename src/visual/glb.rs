@@ -149,20 +149,38 @@ pub(crate) fn save(
         "omitted_board_drills":geometry.omitted_drills,
         "omitted_copper":geometry.omitted_copper
     });
+    let has_physical_depths = board
+        .physical_stackup
+        .as_ref()
+        .is_some_and(|stack| !stack.dielectrics.is_empty());
     if !board.inner_copper_layers.is_empty() {
         report_json["inner_copper_layers"] = json!(scene::inner_layers(board)
             .map(|(name, center, thickness)| json!({"name":name,"center_y_m":center,"thickness_m":thickness}))
             .collect::<Vec<_>>());
+        report_json["inner_copper_depth_source"] = json!(if has_physical_depths {
+            "physical_stackup"
+        } else {
+            "nominal_spacing"
+        });
+        if !has_physical_depths {
+            report_json["approximations"]
+                .as_array_mut()
+                .expect("approximation list")
+                .push(json!(
+                    "inner copper depths are evenly spaced between the substrate faces"
+                ));
+        }
+    }
+    if board.vias.values().any(|via| via.span.is_some()) {
+        let description = if has_physical_depths {
+            "blind and buried bores use physical inner endpoint elevations"
+        } else {
+            "blind and buried bores terminate at the outer edges of their nominal endpoint copper foils"
+        };
         report_json["approximations"]
             .as_array_mut()
             .expect("approximation list")
-            .push(json!(
-                "inner copper depths are evenly spaced between the substrate faces"
-            ));
-    }
-    if board.vias.values().any(|via| via.span.is_some()) {
-        report_json["approximations"].as_array_mut().expect("approximation list")
-            .push(json!("blind and buried bores terminate at the outer edges of their nominal endpoint copper foils"));
+            .push(json!(description));
     }
     if !board.imported_models.omissions.is_empty() {
         report_json["imported_model_omissions"] = json!(board.imported_models.omissions);

@@ -1117,3 +1117,50 @@ fn router_uses_inner_copper_when_both_outer_faces_are_blocked() {
     .unwrap();
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn glb_inner_copper_bounds_match_physical_inspection_elevations() {
+    let directory =
+        std::env::temp_dir().join(format!("etchline-physical-inner-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let mut client = mcp::Session::spawn(
+        env!("CARGO_BIN_EXE_etchline"),
+        &project,
+        &directory.join("mcp"),
+        None,
+    );
+    client.tool("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,14]},
+        {"op":"set_physical_stackup","inner":["signal"],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"signal","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"signal","thickness_mm":0.12},{"upper":"signal","lower":"bottom","thickness_mm":1.392}]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,9],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["P.POS"]},
+        {"op":"inner_track","id":"route","net":"N","layer":"signal","from":[8,6],"to":[16,6],"width":0.2}
+    ]}));
+    let inspection = client.tool("inspect", json!({"view":"stackup"})).0;
+    let conductor = &inspection["physical_stackup"]["conductors"][1];
+    let bottom = (conductor["bottom_um"].as_f64().unwrap() / 1000.0) as f32;
+    let top = (conductor["top_um"].as_f64().unwrap() / 1000.0) as f32;
+    let (glb, _) = client.tool("export", json!({"format":"glb"}));
+    let mesh = Glb::open(Path::new(glb["glb"].as_str().unwrap()));
+    mesh.bounds_mm(
+        "inner/signal/track/route",
+        [7.9, bottom, 5.9],
+        [16.1, top, 6.1],
+    );
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(glb["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["inner_copper_depth_source"], "physical_stackup");
+    assert!(
+        (report["inner_copper_layers"][0]["thickness_m"]
+            .as_f64()
+            .unwrap()
+            - 0.000018)
+            .abs()
+            < 1e-12
+    );
+    client.close();
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -15,6 +15,25 @@ pub(super) fn board_half_m(board: &Board) -> f64 {
 }
 
 pub(super) fn inner_layers(board: &Board) -> impl Iterator<Item = (&str, f64, f64)> {
+    if let Some(layers) = board
+        .physical_stackup
+        .as_ref()
+        .and_then(|stack| stack.conductors(board))
+    {
+        return layers
+            .into_iter()
+            .skip(1)
+            .take(board.inner_copper_layers.len())
+            .map(|layer| {
+                (
+                    layer.layer,
+                    metres((layer.top_um + layer.bottom_um) / 2.0),
+                    metres(f64::from(layer.thickness_um)),
+                )
+            })
+            .collect::<Vec<_>>()
+            .into_iter();
+    }
     let half = board_half_m(board);
     let pitch = 2.0 * half / (board.inner_copper_layers.len() + 1) as f64;
     let thickness = COPPER.min(pitch / 2.0);
@@ -26,6 +45,8 @@ pub(super) fn inner_layers(board: &Board) -> impl Iterator<Item = (&str, f64, f6
             let center = half - pitch * (index + 1) as f64;
             (name.as_str(), center, thickness)
         })
+        .collect::<Vec<_>>()
+        .into_iter()
 }
 
 mod bodies;
