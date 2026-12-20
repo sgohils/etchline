@@ -1,6 +1,7 @@
 use crate::geometry::Copper;
 use crate::model::{ANNULUS, LIMIT, MIN_DRILL, PadSpec, Point, Result, Side, point, size};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -243,5 +244,100 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+/// A copper land definition used as the resolved geometry for one named board layer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LayerLand {
+    pub a: crate::model::Point,
+    pub b: crate::model::Point,
+    pub diameter: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<crate::land::Land>,
+}
+
+/// Editable list deliberately preserves duplicate names until validation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PadLayerOverride {
+    pub layer: String,
+    pub land: LayerLand,
+}
+
+impl PadLayerOverride {
+    /// Validate against the board's exact layer names and return stable ordered lookup data.
+    pub fn validate_all(
+        entries: &[Self],
+        board: &crate::model::Board,
+    ) -> crate::model::Result<BTreeMap<String, LayerLand>> {
+        let mut resolved = BTreeMap::new();
+        for entry in entries {
+            if !board.copper_layer_names().any(|name| name == entry.layer) {
+                return Err(format!("unknown copper layer {} in pad override", entry.layer).into());
+            }
+            if resolved.contains_key(&entry.layer) {
+                return Err(
+                    format!("duplicate pad override for copper layer {}", entry.layer).into(),
+                );
+            }
+            if !(1..=LIMIT).contains(&entry.land.diameter)
+                || entry
+                    .land
+                    .a
+                    .into_iter()
+                    .chain(entry.land.b)
+                    .any(|coordinate| !(-LIMIT..=LIMIT).contains(&coordinate))
+            {
+                return Err(
+                    format!("pad override geometry out of range on {}", entry.layer).into(),
+                );
+            }
+            if let Some(shape) = &entry.land.shape {
+                shape.validate()?;
+            }
+            resolved.insert(entry.layer.clone(), entry.land.clone());
+        }
+        Ok(resolved)
+    }
+}
+
+#[cfg(test)]
+mod layer_override_tests {
+    use super::*;
+
+    fn entry(layer: &str) -> PadLayerOverride {
+        PadLayerOverride {
+            layer: layer.into(),
+            land: LayerLand {
+                a: [0, 0],
+                b: [0, 0],
+                diameter: 1000,
+                shape: None,
+            },
+        }
+    }
+
+    #[test]
+    fn pad_layer_override_requires_unique_known_exact_names_and_returns_sorted_map() {
+        let board = crate::model::Board {
+            inner_copper_layers: vec!["inner_a".into(), "inner_b".into()],
+            ..crate::model::Board::default()
+        };
+        let valid = PadLayerOverride::validate_all(
+            &[entry("bottom"), entry("inner_b"), entry("top")],
+            &board,
+        )
+        .unwrap();
+        assert_eq!(
+            valid.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["bottom", "inner_b", "top"]
+        );
+        assert!(
+            PadLayerOverride::validate_all(&[entry("inner_a"), entry("inner_a")], &board).is_err()
+        );
+        assert!(PadLayerOverride::validate_all(&[entry("TOP")], &board).is_err());
+        assert!(PadLayerOverride::validate_all(&[entry("inner_c")], &board).is_err());
     }
 }
