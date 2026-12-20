@@ -12,10 +12,11 @@ mod plan;
 mod trace;
 
 pub use coupled::{
-    CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock, PairPadAccess, PairSearch,
-    PairSearchStop, PairStation, PairTurn, RankedPairAccess, apply_coupled_plan,
-    check_pair_straight, check_pair_turn, pair_breakouts, pair_center_clearance_um,
-    pair_pad_accesses, plan_coupled_pair, rank_pair_accesses, search_coupled_pair,
+    CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairMoveBlock, PairPadAccess,
+    PairSearch, PairSearchStop, PairStation, PairTurn, RankedPairAccess, apply_coupled_plan,
+    check_pair_straight, check_pair_turn, compatible_pair_vias, pair_breakouts,
+    pair_center_clearance_um, pair_pad_accesses, plan_coupled_pair, rank_pair_accesses,
+    search_coupled_pair,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{CoupledRouteBlocked, Options, RetryStats, run};
@@ -64,6 +65,30 @@ struct ViaTransitions {
 }
 
 impl ViaTransitions {
+    fn for_net(board: &Board, net: &str) -> Self {
+        let mut transitions = Self {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        if let Some(spans) = board.via_spans.get(net) {
+            transitions.through = false;
+            for span in spans {
+                let count = board.inner_copper_layers.len() + 2;
+                let (lo, hi) = span
+                    .indices(&board.inner_copper_layers)
+                    .expect("validated routing span");
+                if lo == 0 && hi + 1 == count {
+                    transitions.through = true;
+                } else {
+                    transitions
+                        .partial
+                        .insert((CopperLayer::at(lo, count), CopperLayer::at(hi, count)));
+                }
+            }
+        }
+        transitions
+    }
+
     fn scope(&self, from: CopperLayer, to: CopperLayer) -> Option<LayerSet> {
         let (from, to) = (from.min(to), from.max(to));
         if from == to {
@@ -1207,26 +1232,7 @@ fn route_net(
             return None;
         }
         pairs.sort_unstable();
-        let mut transitions = ViaTransitions {
-            through: true,
-            partial: BTreeSet::new(),
-        };
-        if let Some(spans) = board.via_spans.get(net) {
-            transitions.through = false;
-            for span in spans {
-                let count = inner_count + 2;
-                let (lo, hi) = span
-                    .indices(&board.inner_copper_layers)
-                    .expect("validated routing span");
-                if lo == 0 && hi + 1 == count {
-                    transitions.through = true;
-                } else {
-                    transitions
-                        .partial
-                        .insert((CopperLayer::at(lo, count), CopperLayer::at(hi, count)));
-                }
-            }
-        }
+        let transitions = ViaTransitions::for_net(board, net);
         let space = Space::for_net(board, outline, net, copper, &transitions, budget, dense);
         space.index_items();
         let mut path = None;

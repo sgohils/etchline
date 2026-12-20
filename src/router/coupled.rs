@@ -816,6 +816,42 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompatiblePairVia {
+    pub from: CopperLayer,
+    pub to: CopperLayer,
+    pub scope: LayerSet,
+}
+
+pub fn compatible_pair_vias(board: &Board, pair: &DifferentialPair) -> Vec<CompatiblePairVia> {
+    let [positive, negative] = pair
+        .nets
+        .each_ref()
+        .map(|net| ViaTransitions::for_net(board, net));
+    let count = board.inner_copper_layers.len() + 2;
+    let mut common = Vec::new();
+    for i in 0..count {
+        for j in i + 1..count {
+            let (from, to) = (CopperLayer::at(i, count), CopperLayer::at(j, count));
+            if positive.partial.contains(&(from, to)) && negative.partial.contains(&(from, to)) {
+                common.push(CompatiblePairVia {
+                    from,
+                    to,
+                    scope: LayerSet::Span { from, to },
+                });
+            }
+            if positive.through && negative.through {
+                common.push(CompatiblePairVia {
+                    from,
+                    to,
+                    scope: LayerSet::All,
+                });
+            }
+        }
+    }
+    common
+}
+
 pub fn pair_pad_accesses(
     board: &Board,
     pair: &DifferentialPair,
@@ -1192,5 +1228,37 @@ mod tests {
         let error = apply_coupled_plan(&mut board, "BUS", &plan).unwrap_err();
         assert!(error.to_string().contains("keepout"), "{error}");
         assert_eq!(board, before);
+    }
+
+    #[test]
+    fn paired_via_scopes_must_be_allowed_by_both_members() {
+        let mut board = board();
+        board.inner_copper_layers = vec!["L2".into(), "L3".into()];
+        for (net, last) in [("DP", "L3"), ("DM", "bottom")] {
+            let change = serde_json::from_value(json!({
+                "op":"set_via_spans","net":net,"spans":[
+                    {"from":"top","to":"L2"},{"from":"L2","to":last}
+                ]
+            }))
+            .unwrap();
+            edit(&mut board, change, crate::parts::get).unwrap();
+        }
+        let pair = &board.differential_pairs["BUS"];
+        let [common]: [CompatiblePairVia; 1] =
+            compatible_pair_vias(&board, pair).try_into().unwrap();
+        assert_eq!(common.from, CopperLayer::Top);
+        assert_eq!(common.to, CopperLayer::Inner(0));
+        assert_eq!(
+            common.scope,
+            LayerSet::Span {
+                from: CopperLayer::Top,
+                to: CopperLayer::Inner(0)
+            }
+        );
+        board.via_spans.clear();
+        assert_eq!(
+            compatible_pair_vias(&board, &board.differential_pairs["BUS"]).len(),
+            6
+        );
     }
 }
