@@ -1086,3 +1086,36 @@ fn cross_section_preserves_conductor_and_dielectric_order_and_dimensions() {
     }
     assert!(svg.contains("Total 1600 µm"));
 }
+
+#[test]
+fn trace_current_uses_layer_copper_unless_explicitly_overridden() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,10]},
+        {"op":"set_copper_thicknesses","layers":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.018}]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["P.POS"]},
+        {"op":"track","id":"TOP","net":"N","side":"top","from":[5,5],"to":[10,5],"width":0.25},
+        {"op":"track","id":"BOTTOM","net":"N","side":"bottom","from":[5,5],"to":[10,5],"width":0.25},
+        {"op":"dfm_rules","rules":{"trace_current_temperature_rise_c":10}}
+    ]})).unwrap();
+    let report = || {
+        engine
+            .call("inspect", serde_json::json!({"view":"dfm"}))
+            .unwrap()
+    };
+    let physical = report();
+    let estimate = &physical["trace_current_estimates"];
+    assert_eq!(estimate["copper_source"], "physical_stackup");
+    assert_eq!(estimate["tracks"][0]["copper_thickness_um"], 18);
+    assert_eq!(estimate["tracks"][1]["copper_thickness_um"], 35);
+    engine.call("apply",serde_json::json!({"revision":1,"edits":[
+        {"op":"dfm_rules","rules":{"trace_current_temperature_rise_c":10,"trace_current_copper_thickness_mm":0.05}}
+    ]})).unwrap();
+    let manual = report();
+    let estimate = &manual["trace_current_estimates"];
+    assert_eq!(estimate["copper_source"], "manual");
+    assert_eq!(estimate["tracks"][0]["copper_thickness_um"], 50);
+    assert_eq!(estimate["tracks"][1]["copper_thickness_um"], 50);
+}

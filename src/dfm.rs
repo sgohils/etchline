@@ -226,11 +226,10 @@ impl RuleOverrides {
             );
         }
         if self.trace_current_copper_thickness_um.is_some()
-            != self.trace_current_temperature_rise_milli_c.is_some()
+            && self.trace_current_temperature_rise_milli_c.is_none()
         {
             return Err(
-                "trace-current copper thickness and temperature rise must be configured together"
-                    .into(),
+                "trace-current copper thickness requires an explicit temperature rise".into(),
             );
         }
         if self.microstrip_reference_plane_distance_um.is_some()
@@ -739,12 +738,12 @@ impl Preset {
                     .collect::<serde_json::Map<_, _>>()
             );
         }
-        if let (Some(copper_thickness_um), Some(temperature_rise_milli_c)) = (
-            rules.trace_current_copper_thickness_um,
-            rules.trace_current_temperature_rise_milli_c,
-        ) {
-            report["trace_current_estimates"] =
-                trace_current_estimates(board, copper_thickness_um, temperature_rise_milli_c);
+        if let Some(temperature_rise_milli_c) = rules.trace_current_temperature_rise_milli_c {
+            report["trace_current_estimates"] = trace_current_estimates(
+                board,
+                rules.trace_current_copper_thickness_um,
+                temperature_rise_milli_c,
+            );
         }
         if let (Some(plane_distance_um), Some(relative_permittivity_milli)) = (
             rules.microstrip_reference_plane_distance_um,
@@ -857,14 +856,15 @@ fn stencil_area_ratio_report(board: &Board, thickness_um: i32, minimum_ratio_mil
 
 fn trace_current_estimates(
     board: &Board,
-    copper_thickness_um: i32,
+    copper_override_um: Option<i32>,
     temperature_rise_milli_c: i32,
 ) -> Value {
     let temperature_rise_c = f64::from(temperature_rise_milli_c) / 1000.0;
+    let mut diagnostics = Vec::new();
     let estimates: Vec<_> = board
         .tracks
         .iter()
-        .map(|(id, track)| {
+        .filter_map(|(id, track)| {
             let (layer, coefficient) = match &track.layer {
                 crate::model::TrackLayer::Outer { side } => (
                     match side {
@@ -875,28 +875,37 @@ fn trace_current_estimates(
                 ),
                 crate::model::TrackLayer::Inner { layer } => (format!("inner/{layer}"), 0.024),
             };
+            let thickness=copper_override_um.or_else(|| {
+                board.physical_stackup.as_ref()?.copper_um.get(track.layer.conductor_name()).copied()
+            });
+            let Some(copper_thickness_um)=thickness else {
+                diagnostics.push(json!({"track":id,"reason":"configure physical layer copper thickness or a trace-current override"}));
+                return None;
+            };
             let width_mil = f64::from(track.width) / 25.4;
             let thickness_mil = f64::from(copper_thickness_um) / 25.4;
             let area_mil2 = width_mil * thickness_mil;
             let current_a = coefficient * temperature_rise_c.powf(0.44) * area_mil2.powf(0.725);
-            json!({"track":id,"layer":layer,"width_um":track.width,
+            Some(json!({"track":id,"layer":layer,"width_um":track.width,
+                "copper_thickness_um":copper_thickness_um,
                 "cross_section_mil2_milli":(area_mil2 * 1000.0).round() as i64,
-                "estimated_current_a_milli":(current_a * 1000.0).round() as i64})
+                "estimated_current_a_milli":(current_a * 1000.0).round() as i64}))
         })
         .collect();
     json!({
         "model":"IPC-2221A empirical curve fit",
         "formula":"I = k * temperature_rise_C^0.44 * cross_section_mil2^0.725",
-        "copper_thickness_um":copper_thickness_um,
+        "copper_thickness_um":copper_override_um,
+        "copper_source":if copper_override_um.is_some() {"manual"} else {"physical_stackup"},
         "temperature_rise_milli_c":temperature_rise_milli_c,
         "units":{"current":"mA","cross_section":"mil^2"},
         "coefficients":{"outer":0.048,"inner":0.024},
         "reference":"https://www-eng.lbl.gov/~shuman/NEXT/CURRENT_DESIGN/TP/MATERIALS/IPC-2221A%28L%29.pdf#page=50",
         "limitations":["Historical empirical estimate, not a current rating or certification.",
-            "Uses one supplied copper thickness for every layer.",
+            "A manual copper thickness overrides every physical layer.",
             "Does not model cooling, nearby copper, vias, board materials, current waveform, or temperature-dependent resistance."],
         "track_count":estimates.len(),
-        "tracks":estimates
+        "tracks":estimates,"diagnostics":diagnostics
     })
 }
 
@@ -1337,7 +1346,7 @@ mod tests {
         );
         assert!(
             serde_json::from_value::<RuleOverridesInput>(
-                json!({"trace_current_temperature_rise_c":10})
+                json!({"trace_current_copper_thickness_mm":0.035})
             )
             .unwrap()
             .native()

@@ -714,6 +714,14 @@ pub enum TrackLayer {
 }
 
 impl TrackLayer {
+    pub(crate) fn conductor_name(&self) -> &str {
+        match self {
+            Self::Outer { side: Side::Top } => "top",
+            Self::Outer { side: Side::Bottom } => "bottom",
+            Self::Inner { layer } => layer,
+        }
+    }
+
     pub fn face(&self) -> Option<Side> {
         match self {
             Self::Outer { side } => Some(*side),
