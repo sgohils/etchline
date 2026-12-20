@@ -134,3 +134,34 @@ pub(super) fn tool_report(board: &Board, items: &[Item<'_>]) -> Option<serde_jso
         "issue_count":issues.len(),"issues":issues}),
     )
 }
+
+pub(super) fn paste_clearance(
+    board: &Board,
+    items: &[Item<'_>],
+    minimum: i32,
+) -> serde_json::Value {
+    use serde_json::json;
+    let stencil = match crate::apertures::Stencil::build(board, None) {
+        Ok(stencil) => stencil,
+        Err(error) => {
+            return json!({"minimum_um":minimum,"issue_count":0,"issues":[],"diagnostic":error.to_string()});
+        }
+    };
+    let drills = drills(board, items);
+    let mut issues = Vec::new();
+    for (side, openings) in stencil.layers {
+        for opening in openings {
+            for drill in &drills {
+                if drill.shape.layers.includes_face(side)
+                    && opening.shape.near(&drill.shape, f64::from(minimum))
+                {
+                    let gap = opening.shape.gap(&drill.shape);
+                    if gap < f64::from(minimum) {
+                        issues.push(json!({"pad":opening.id,"side":side,"drill":drill.id,"actual_um":gap.round() as i32}));
+                    }
+                }
+            }
+        }
+    }
+    json!({"minimum_um":minimum,"issue_count":issues.len(),"issues":issues})
+}

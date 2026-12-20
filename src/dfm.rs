@@ -131,6 +131,8 @@ pub struct RuleOverrides {
     pub maximum_copper_density_gradient_ppm: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_paste_aperture_width_um: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_paste_hole_clearance_um: Option<i32>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -177,6 +179,7 @@ pub struct RuleOverridesInput {
     copper_density_windows: Option<coverage::WindowInput>,
     maximum_copper_density_gradient: Option<f64>,
     minimum_paste_aperture_width_mm: Option<f64>,
+    minimum_paste_hole_clearance_mm: Option<f64>,
 }
 
 impl RuleOverridesInput {
@@ -274,6 +277,10 @@ impl RuleOverridesInput {
                 .minimum_paste_aperture_width_mm
                 .map(size)
                 .transpose()?,
+            minimum_paste_hole_clearance_um: self
+                .minimum_paste_hole_clearance_mm
+                .map(size)
+                .transpose()?,
         };
         rules.validate()?;
         Ok(rules)
@@ -304,6 +311,7 @@ impl RuleOverrides {
             || self.copper_density_windows.is_some()
             || self.maximum_copper_density_gradient_ppm.is_some()
             || self.minimum_paste_aperture_width_um.is_some()
+            || self.minimum_paste_hole_clearance_um.is_some()
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -348,6 +356,7 @@ impl RuleOverrides {
             && self.copper_density_windows.is_none()
             && self.maximum_copper_density_gradient_ppm.is_none()
             && self.minimum_paste_aperture_width_um.is_none()
+            && self.minimum_paste_hole_clearance_um.is_none()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -426,6 +435,7 @@ impl RuleOverrides {
             self.minimum_silk_stroke_um,
             self.minimum_silk_profile_setback_um,
             self.minimum_paste_aperture_width_um,
+            self.minimum_paste_hole_clearance_um,
         ]
         .into_iter()
         .flatten()
@@ -1078,6 +1088,9 @@ impl Preset {
         }
         if let Some(minimum) = board.dfm_rules.minimum_paste_aperture_width_um {
             report["paste_aperture_width"] = paste_aperture_width_report(board, minimum);
+        }
+        if let Some(minimum) = board.dfm_rules.minimum_paste_hole_clearance_um {
+            report["paste_hole_clearance"] = drilled::paste_clearance(board, items, minimum);
         }
         if let Some(maximum_ratio_milli) = rules.maximum_drill_aspect_ratio_milli {
             report["drill_aspect_ratio"] = drill_aspect_ratio_report(board, maximum_ratio_milli);

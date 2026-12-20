@@ -1269,3 +1269,33 @@ fn stencil_minimum_width_catches_a_narrow_connection_between_wide_sections() {
         )
     );
 }
+
+#[test]
+fn paste_hole_clearance_measures_slot_endcaps_near_an_aperture_corner() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for change in [
+        json!({"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"shape":{"size":[2,2]}}}}),
+        json!({"op":"place","id":"P","part":"plate","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+        json!({"op":"board_slot","id":"slot","slot":{"center":[7.7,6.3],"width":0.4,"length":3,"rotation":0}}),
+        json!({"op":"dfm_rules","rules":{"minimum_paste_hole_clearance_mm":0.35}}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(change).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    let report = etchline::dfm::Preset::Etchline.report(1, &board);
+    assert_eq!(report["paste_hole_clearance"]["issues"][0]["pad"], "P.1");
+    assert_eq!(
+        report["paste_hole_clearance"]["issues"][0]["drill"],
+        "hole/slot"
+    );
+    assert_eq!(
+        report["paste_hole_clearance"]["issues"][0]["actual_um"],
+        300
+    );
+}
