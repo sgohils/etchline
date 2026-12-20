@@ -21,7 +21,7 @@ fn part_digest(part: &Part) -> Result<String> {
 }
 
 impl Board {
-    pub(super) fn external_part_revisions(&self) -> Result<BTreeSet<Key>> {
+    pub(crate) fn external_part_revisions(&self) -> Result<BTreeSet<Key>> {
         self.components
             .values()
             .map(|component| (component.part.as_str(), component.library_revision))

@@ -1685,3 +1685,15 @@ mod storage_tests {
         assert_eq!(report.referenced_model_bytes, 250);
     }
 }
+
+impl Project {
+    pub(crate) fn retained_library_use(&self) -> Result<BTreeMap<crate::library::Key, Vec<u64>>> {
+        let mut used = BTreeMap::<_, Vec<_>>::new();
+        for (revision, entry) in self.revisions.iter().enumerate() {
+            for key in entry.board.external_part_revisions()? {
+                used.entry(key).or_default().push(revision as u64);
+            }
+        }
+        Ok(used)
+    }
+}

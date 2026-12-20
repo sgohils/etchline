@@ -20,6 +20,9 @@ pub(super) enum Request {
         #[serde(default)]
         preview: bool,
     },
+    UnusedRevisions {
+        revision: Option<u64>,
+    },
     ExportProjectPack {
         revision: Option<u64>,
         path: PathBuf,
@@ -162,6 +165,30 @@ impl Engine {
                     json!({"catalog":catalog,"part":key.qualified(),"library_revision":key.revision,
                     "preview":preview,"added":added}),
                 )
+            }
+            Request::UnusedRevisions { revision } => {
+                let project = read_snapshot(&self.project)?;
+                let revision = revision.unwrap_or(project.head());
+                let board = project.board(revision)?;
+                let active = board.external_part_revisions()?;
+                let history = project.retained_library_use()?;
+                let mut unused = Vec::new();
+                let mut retained = Vec::new();
+                for part in board
+                    .library
+                    .values()
+                    .flat_map(|revisions| revisions.values())
+                {
+                    if active.contains(&part.key) {
+                        continue;
+                    }
+                    if let Some(revisions) = history.get(&part.key) {
+                        retained.push(json!({"key":part.key,"project_revisions":revisions}));
+                    } else {
+                        unused.push(&part.key);
+                    }
+                }
+                Ok(json!({"revision":revision,"unused":unused,"retained_by_history":retained}))
             }
             Request::ExportProjectPack {
                 revision,

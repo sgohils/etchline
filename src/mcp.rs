@@ -459,6 +459,7 @@ fn full_tools() -> Value {
                     &["action","catalog","revision","component","key"]),
                 object(json!({"action":{"const":"export_project_pack"},"revision":revision,"catalog":catalog,
                     "path":text,"preview":boolean}), &["action","path"]),
+                object(json!({"action":{"const":"unused_revisions"},"revision":revision}), &["action"]),
                 object(json!({"action":{"const":"audit_dependencies"},"revision":revision,"catalog":catalog}),
                     &["action","catalog"]),
                 object(json!({"action":{"const":"dependency_manifest"},"revision":revision,"path":text}),
@@ -505,6 +506,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                             | "preview_upgrade"
                             | "dependency_manifest"
                             | "export_project_pack"
+                            | "unused_revisions"
                     )
                 )
             });
