@@ -379,6 +379,8 @@ pub struct Pad {
     pub aperture_defaults: crate::apertures::Settings,
     #[serde(default, skip_serializing_if = "crate::apertures::Settings::is_empty")]
     pub aperture_overrides: crate::apertures::Settings,
+    #[serde(skip)]
+    pub(crate) layer_overrides: BTreeMap<String, crate::pad_geometry::LayerLandOverride>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -2022,6 +2024,7 @@ pub(crate) fn edit_with_report(
                                 slot: pad.slot,
                                 shape: pad.shape.clone(),
                                 aperture_defaults: pad.apertures,
+                                layer_overrides: Default::default(),
                                 aperture_overrides: Default::default(),
                                 side: if pad.opposite == Some(true) {
                                     Side::Bottom
@@ -2089,6 +2092,7 @@ pub(crate) fn edit_with_report(
                                 shape
                             }),
                             aperture_defaults: p.apertures,
+                            layer_overrides: Default::default(),
                             aperture_overrides: Default::default(),
                             side: if p.opposite == Some(true) {
                                 side.other()

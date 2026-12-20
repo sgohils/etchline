@@ -625,6 +625,7 @@ fn route_net(
                                 shape: item.copper.land.clone(),
                                 side: item.copper.layers.face().unwrap_or(Side::Top),
                                 aperture_defaults: Default::default(),
+                                layer_overrides: Default::default(),
                                 aperture_overrides: Default::default(),
                             },
                             trace_width,

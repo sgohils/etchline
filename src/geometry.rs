@@ -153,6 +153,7 @@ pub struct Item<'a> {
     pub drill: Option<i32>,
     pub drill_offset: Option<crate::model::Point>,
     pub slot: Option<crate::pad_geometry::Slot>,
+    layer_copper: BTreeMap<CopperLayer, Option<Copper>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,7 +175,10 @@ fn item_keepout_class(item: &Item<'_>) -> KeepoutClass {
 
 impl Item<'_> {
     pub(crate) fn copper_on_layer(&self, layer: CopperLayer) -> Option<&Copper> {
-        self.copper.layers.includes(layer).then_some(&self.copper)
+        self.layer_copper.get(&layer).map_or_else(
+            || self.copper.layers.includes(layer).then_some(&self.copper),
+            Option::as_ref,
+        )
     }
 
     pub(crate) fn bore(&self) -> Option<Copper> {
@@ -213,6 +217,64 @@ pub(crate) fn pad_copper(pad: &Pad) -> Copper {
     }
 }
 
+fn resolve_pad_copper(board: &Board, pad: &Pad) -> BTreeMap<CopperLayer, Option<Copper>> {
+    if pad.layer_overrides.is_empty() {
+        return BTreeMap::new();
+    }
+    let count = board.inner_copper_layers.len() + 2;
+    board
+        .copper_layer_names()
+        .enumerate()
+        .map(|(index, name)| {
+            let layer = CopperLayer::at(index, count);
+            let geometry =
+                crate::pad_geometry::resolve_pad_layer(board, pad, name, &pad.layer_overrides)
+                    .expect("validated pad stack");
+            let copper = geometry.land.map(|land| Copper {
+                radius: land
+                    .shape
+                    .as_ref()
+                    .map_or(f64::from(land.diameter) / 2.0, |shape| {
+                        f64::from(shape.corner_radius)
+                    }),
+                land: land.shape,
+                a: land.a,
+                b: land.b,
+                layers: LayerSet::Single(layer),
+            });
+            (layer, copper)
+        })
+        .collect()
+}
+
+fn copper_clearance_gap(board: &Board, a: &Item<'_>, b: &Item<'_>, clearance: f64) -> Option<f64> {
+    let gap = |a: &Copper, b: &Copper| a.near(b, clearance).then(|| a.gap(b));
+    if a.layer_copper.is_empty() && b.layer_copper.is_empty() {
+        return a
+            .copper
+            .layers_overlap(&b.copper)
+            .then(|| gap(&a.copper, &b.copper))
+            .flatten();
+    }
+
+    // Through plating stays physical even where an annular land was suppressed.
+    let a_bore = a.bore();
+    let b_bore = b.bore();
+    let count = board.inner_copper_layers.len() + 2;
+    (0..count)
+        .filter_map(|index| {
+            let layer = CopperLayer::at(index, count);
+            let a = a
+                .copper_on_layer(layer)
+                .or_else(|| a_bore.as_ref().filter(|bore| bore.layers.includes(layer)))?;
+            let b = b
+                .copper_on_layer(layer)
+                .or_else(|| b_bore.as_ref().filter(|bore| bore.layers.includes(layer)))?;
+            gap(a, b)
+        })
+        .min_by(f64::total_cmp)
+}
+
 pub fn items(board: &Board) -> Vec<Item<'_>> {
     let resolved = board.resolved_net_names();
     let assignments: BTreeMap<_, _> = board
@@ -232,6 +294,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                     .cloned(),
                 id,
                 copper: pad_copper(pad),
+                layer_copper: resolve_pad_copper(board, pad),
                 drill: pad.drill,
                 drill_offset: pad.drill_offset,
                 slot: pad.slot,
@@ -277,6 +340,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                 drill: None,
                 drill_offset: None,
                 slot: None,
+                layer_copper: BTreeMap::new(),
             });
         }
     }
@@ -300,6 +364,7 @@ pub fn items(board: &Board) -> Vec<Item<'_>> {
                 }
             }),
         },
+        layer_copper: BTreeMap::new(),
         drill: Some(via.drill),
         drill_offset: None,
         slot: None,
@@ -779,10 +844,8 @@ pub(crate) fn check_snapshot(
             }
             let clearance = board.copper_clearance_resolved(first.net, second.net, &resolved_names);
             if (first.net_identity.is_none() || first.net_identity != second.net_identity)
-                && copper.layers_overlap(&second.copper)
-                && copper.near(&second.copper, clearance)
+                && let Some(gap) = copper_clearance_gap(board, first, second, clearance)
             {
-                let gap = copper.gap(&second.copper);
                 if let (Some(first_net), Some(second_net)) = (first.net, second.net)
                     && let Some((pair_id, spacing)) =
                         board.paired_spacing_resolved(first_net, second_net, &resolved_names)
@@ -866,6 +929,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clearance_uses_oversized_land_only_on_its_inner_layer() {
+        use crate::model::{Track, TrackLayer, edit};
+        use crate::pad_geometry::{LayerLand, LayerLandOverride, validate_pad_layer_rings};
+        let mut board = Board {
+            inner_copper_layers: vec!["alarm".into(), "spare".into()],
+            ..Default::default()
+        };
+        let placement = serde_json::from_str(
+            r#"{"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"}"#,
+        ).unwrap();
+        edit(&mut board, placement, crate::parts::get).unwrap();
+        let pad = &board.components["J1"].pads["POS"];
+        let [x, y] = pad.a;
+        let mut track = Track {
+            a: [x - 2100, y - 600],
+            b: [x - 2100, y + 600],
+            arc: None,
+            layer: TrackLayer::Inner {
+                layer: "alarm".into(),
+            },
+            width: 100,
+            net: "N".into(),
+        };
+        board.nets.insert("N".into(), Default::default());
+        board.tracks.insert("T1".into(), track.clone());
+        let collision = |board: &Board| {
+            let items = items(board);
+            check_snapshot(board, &[], &items, None)
+                .into_iter()
+                .find(|issue| {
+                    issue.code == "clearance"
+                        && issue.items.iter().any(|id| id == "J1.POS")
+                        && issue.items.iter().any(|id| id == "track/T1")
+                })
+        };
+        assert!(collision(&board).is_none());
+        let pad = &board.components["J1"].pads["POS"];
+        let overrides = BTreeMap::from([(
+            "alarm".into(),
+            LayerLandOverride::Replace {
+                geometry: LayerLand {
+                    diameter: 4000,
+                    ..LayerLand::from(pad)
+                },
+            },
+        )]);
+        validate_pad_layer_rings(&board, pad, &overrides).unwrap();
+        board
+            .components
+            .get_mut("J1")
+            .unwrap()
+            .pads
+            .get_mut("POS")
+            .unwrap()
+            .layer_overrides = overrides;
+        assert_eq!(collision(&board).unwrap().layer.as_deref(), Some("alarm"));
+        track.layer = TrackLayer::Inner {
+            layer: "spare".into(),
+        };
+        board.tracks.insert("T1".into(), track);
+        assert!(collision(&board).is_none());
+    }
+
+    #[test]
     fn unassigned_copper_on_disjoint_layers_skips_clearance_check() {
         let board = Board::default();
         let items = [
@@ -883,6 +1010,7 @@ mod tests {
                 drill: None,
                 drill_offset: None,
                 slot: None,
+                layer_copper: BTreeMap::new(),
             },
             Item {
                 id: "inner-track".into(),
@@ -898,6 +1026,7 @@ mod tests {
                 drill: None,
                 drill_offset: None,
                 slot: None,
+                layer_copper: BTreeMap::new(),
             },
         ];
         let issues = check_snapshot(&board, &[], &items, None);
