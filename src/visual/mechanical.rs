@@ -92,12 +92,40 @@ pub(super) fn component_envelopes(
         .collect())
 }
 
+fn height_issues(board: &Board, components: &BTreeMap<String, ComponentEnvelope>) -> Vec<Value> {
+    let mut issues = Vec::new();
+    for (name, region) in &board.mechanical.height_regions {
+        for (reference, component) in components {
+            if component.side != region.side {
+                continue;
+            }
+            let Some(bounds) = component.bounds else {
+                continue;
+            };
+            let height = component.height_above_face_um.expect("bounded height");
+            if (0..2).all(|axis| {
+                bounds.min_um[axis] < f64::from(region.bounds.max[axis])
+                    && bounds.max_um[axis] > f64::from(region.bounds.min[axis])
+            }) && height > f64::from(region.max_height_um)
+            {
+                issues.push(json!({"id":format!("height_region/{name}/{reference}"),
+                    "code":"height_region_exceeded","region":name,"reference":reference,
+                    "side":component.side,"height_um":height,"allowed_um":region.max_height_um,
+                    "excess_um":height-f64::from(region.max_height_um)}));
+            }
+        }
+    }
+    issues
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     let half = f64::from(board.thickness_um()) / 2.0;
+    let components = component_envelopes(board, catalogs)?;
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
-        "components":component_envelopes(board,catalogs)?,
+        "components":components,
+        "issues":height_issues(board,&components),
         "height_regions":board.mechanical.height_regions,
     }))
 }

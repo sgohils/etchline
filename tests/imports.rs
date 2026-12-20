@@ -4589,3 +4589,25 @@ fn mechanical_height_regions_are_versioned_and_reject_contradictory_overlaps() {
     assert_eq!(detail["height_regions"]["LID"]["max_height_um"], 2000);
     assert_eq!(detail["height_regions"]["BAR"]["side"], "bottom");
 }
+
+#[test]
+fn mechanical_height_rule_reports_exact_excess_for_the_selected_face() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"bottom"},
+        {"op":"set_height_region","id":"LID","side":"top","min":[0,0],"max":[10,10],"max_height_mm":0.5}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        detail["issues"],
+        json!([{"id":"height_region/LID/R1","code":"height_region_exceeded",
+        "region":"LID","reference":"R1","side":"top","height_um":585.0,"allowed_um":500,"excess_um":85.0}])
+    );
+}
