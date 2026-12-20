@@ -3547,3 +3547,107 @@ fn standalone_and_board_kicad_padstacks_match_with_selected_stackup() {
         imported["layer_overrides"]["bottom"]
     );
 }
+
+#[test]
+#[ignore = "requires KiCad CLI 9.0.2; set KICAD_CLI if it is not on PATH"]
+fn kicad_9_0_2_plots_each_exported_pad_stack_land() {
+    use gerber_parser::gerber_types::{
+        Aperture, Command as Gerber, DCode, FunctionCode, Operation,
+    };
+    use std::io::BufReader;
+
+    let executable = std::env::var_os("KICAD_CLI").unwrap_or_else(|| "kicad-cli".into());
+    let version = Command::new(&executable)
+        .arg("version")
+        .output()
+        .unwrap_or_else(|error| panic!("could not run KiCad CLI 9.0.2 at {executable:?}: {error}"));
+    assert!(
+        version.status.success(),
+        "{}",
+        String::from_utf8_lossy(&version.stderr)
+    );
+    let version = String::from_utf8(version.stdout).unwrap();
+    assert_eq!(
+        version.trim().split(['-', '+']).next(),
+        Some("9.0.2"),
+        "KiCad CLI version: {version}"
+    );
+
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), Some(dir.0.join("etchline")));
+    let replace = |layer, diameter| {
+        json!({
+            "layer":layer,"land":{"mode":"replace","geometry":{"a":[10,10],"b":[10,10],"diameter":diameter}}
+        })
+    };
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,20]},
+        {"op":"set_copper_layers","inner":["wide","wider"]},
+        {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+        {"op":"set_pad_stack","pad":"J1.POS","overrides":[replace("wide",2.1),replace("wider",2.3),replace("bottom",2.5)]}
+    ]})).unwrap();
+    let result = engine
+        .call("export", json!({"format":"kicad_pcb"}))
+        .unwrap();
+    let output = dir.0.join("kicad-gerber");
+    fs::create_dir(&output).unwrap();
+    let plotted = Command::new(&executable)
+        .args([
+            "pcb",
+            "export",
+            "gerbers",
+            "--layers",
+            "F.Cu,In1.Cu,In2.Cu,B.Cu",
+            "--output",
+        ])
+        .arg(&output)
+        .arg(result["kicad_pcb"].as_str().unwrap())
+        .output()
+        .unwrap();
+    assert!(
+        plotted.status.success(),
+        "{}
+{}",
+        String::from_utf8_lossy(&plotted.stdout),
+        String::from_utf8_lossy(&plotted.stderr)
+    );
+    let plots: Vec<_> = fs::read_dir(output)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect();
+    for (layer, mut expected) in [
+        (1, vec![1600, 1600]),
+        (2, vec![1600, 2100]),
+        (3, vec![1600, 2300]),
+        (4, vec![1600, 2500]),
+    ] {
+        let function = format!("%TF.FileFunction,Copper,L{layer},");
+        let plot = plots
+            .iter()
+            .find(|text| text.contains(&function))
+            .unwrap_or_else(|| panic!("missing {function}"));
+        let parsed = gerber_parser::parse(BufReader::new(plot.as_bytes())).unwrap();
+        assert!(parsed.errors().is_empty(), "{:?}", parsed.errors());
+        let mut aperture = None;
+        let mut flashes = Vec::new();
+        for item in parsed.commands() {
+            match item {
+                Gerber::FunctionCode(FunctionCode::DCode(DCode::SelectAperture(code))) => {
+                    aperture = Some(*code);
+                }
+                Gerber::FunctionCode(FunctionCode::DCode(DCode::Operation(Operation::Flash(
+                    _,
+                )))) => {
+                    let Aperture::Circle(circle) = &parsed.apertures[&aperture.unwrap()] else {
+                        panic!("expected circular flash on L{layer}");
+                    };
+                    flashes.push((circle.diameter * 1000.0).round() as i32);
+                }
+                _ => {}
+            }
+        }
+        flashes.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(flashes, expected, "copper layer {layer}");
+    }
+}
