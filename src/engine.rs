@@ -125,6 +125,7 @@ struct Selected {
     rule_layer: Option<String>,
     rule_class: Option<String>,
     rule_net: Option<String>,
+    rule_trace: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -843,6 +844,7 @@ impl Engine {
                     rule_layer,
                     rule_class,
                     rule_net,
+                    rule_trace,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -1082,10 +1084,13 @@ impl Engine {
                                 board,
                                 revision,
                                 &path,
-                                rule_point,
-                                rule_layer.as_deref(),
-                                rule_class.as_deref(),
-                                rule_net.as_deref(),
+                                crate::rules::Probe {
+                                    point: rule_point,
+                                    layer: rule_layer.as_deref(),
+                                    class: rule_class.as_deref(),
+                                    net: rule_net.as_deref(),
+                                    trace: rule_trace.as_deref(),
+                                },
                             );
                         }
                         Some(InspectView::Pour) => {

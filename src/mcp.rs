@@ -621,7 +621,7 @@ fn build_full_tools() -> Value {
                 "description":"With the pour view, preview connected regions smaller than this area in square micrometers."},
             "rule_point":{"type":"array","prefixItems":[{"type":"number"},{"type":"number"}],
                 "minItems":2,"maxItems":2,"description":"With the rules view, resolve regional clearance at this board point in millimeters."},
-            "rule_layer":name,"rule_class":name,"rule_net":name,
+            "rule_layer":name,"rule_class":name,"rule_net":name,"rule_trace":name,
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
             "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
             "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},

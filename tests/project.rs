@@ -273,6 +273,44 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
 }
 
 #[test]
+fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("trace-region.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"rule_region","id":"tight-band","polygon":[[8,2],[12,2],[12,8],[8,8]],"clearance_mm":0.6},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1","R2.1"]},
+            {"op":"track","id":"T1","net":"N","side":"top","from":[2,5],"to":[18,5],"width":0.3}
+        ]}))
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"rules","rule_trace":"T1"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(report["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let segments = report["regional_trace_segments"].as_array().unwrap();
+    assert_eq!(segments.len(), 3, "{segments:?}");
+    assert!(segments.iter().all(|segment| segment["track_id"] == "T1"));
+    assert_eq!(segments[0]["from_um"], json!([2000, 5000]));
+    assert_eq!(segments[0]["to_um"], json!([8000, 5000]));
+    assert_eq!(segments[1]["region"], "tight-band");
+    assert_eq!(segments[1]["clearance_um"], 600);
+    assert_eq!(segments[1]["from_um"], json!([8000, 5000]));
+    assert_eq!(segments[1]["to_um"], json!([12000, 5000]));
+    assert_eq!(segments[2]["from_um"], json!([12000, 5000]));
+    assert_eq!(segments[2]["to_um"], json!([18000, 5000]));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

@@ -168,6 +168,59 @@ pub fn regional_clearance(
     }
 }
 
+fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
+    let track = board
+        .tracks
+        .get(id)
+        .ok_or_else(|| format!("unknown track {id}"))?;
+    if track.arc.is_some() {
+        return Err("rule trace boundary probe currently requires a straight track".into());
+    }
+    let a = track.a;
+    let b = track.b;
+    let delta = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+    let cross = |first: [f64; 2], second: [f64; 2]| first[0] * second[1] - first[1] * second[0];
+    let mut cuts = vec![0.0, 1.0];
+    for region in board.rule_regions.values() {
+        for index in 0..region.polygon.len() {
+            let start = region.polygon[index];
+            let end = region.polygon[(index + 1) % region.polygon.len()];
+            let edge = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
+            let offset = [f64::from(start[0] - a[0]), f64::from(start[1] - a[1])];
+            let denominator = cross(delta, edge);
+            if denominator.abs() < f64::EPSILON {
+                continue;
+            }
+            let t = cross(offset, edge) / denominator;
+            let u = cross(offset, delta) / denominator;
+            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                cuts.push(t);
+            }
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|left, right| (*left - *right).abs() < 1e-10);
+    let layer = track.layer.conductor_name();
+    let class = board.class_name(&track.net);
+    let segments: Vec<_> = cuts
+        .windows(2)
+        .filter(|pair| pair[1] - pair[0] > 1e-10)
+        .map(|pair| {
+            let point = |t: f64| {
+                [
+                    (f64::from(a[0]) + delta[0] * t).round() as i32,
+                    (f64::from(a[1]) + delta[1] * t).round() as i32,
+                ]
+            };
+            let midpoint = point((pair[0] + pair[1]) / 2.0);
+            let rule = regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
+            json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
+                "region":rule.selected_region,"clearance_um":rule.clearance_um,"source":rule.source})
+        })
+        .collect();
+    Ok(json!(segments))
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NetClass {
     pub revision: u32,
@@ -326,15 +379,15 @@ impl Board {
     }
 }
 
-pub(crate) fn report(
-    board: &Board,
-    revision: u64,
-    path: &Path,
-    rule_point: Option<crate::model::Point>,
-    rule_layer: Option<&str>,
-    rule_class: Option<&str>,
-    rule_net: Option<&str>,
-) -> Result<Value> {
+pub(crate) struct Probe<'a> {
+    pub point: Option<crate::model::Point>,
+    pub layer: Option<&'a str>,
+    pub class: Option<&'a str>,
+    pub net: Option<&'a str>,
+    pub trace: Option<&'a str>,
+}
+
+pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>) -> Result<Value> {
     let nets: BTreeMap<_, _> = board
         .nets
         .keys()
@@ -371,9 +424,12 @@ pub(crate) fn report(
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions});
-    if let Some(point) = rule_point {
-        value["regional_clearance"] = json!({"at_um":point,"layer":rule_layer,"net_class":rule_class,"net":rule_net,
-                "resolution":regional_clearance(board, point, rule_layer, rule_class, rule_net)});
+    if let Some(point) = probe.point {
+        value["regional_clearance"] = json!({"at_um":point,"layer":probe.layer,"net_class":probe.class,"net":probe.net,
+                "resolution":regional_clearance(board, point, probe.layer, probe.class, probe.net)});
+    }
+    if let Some(id) = probe.trace {
+        value["regional_trace_segments"] = trace_regional_segments(board, id)?;
     }
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
