@@ -1,4 +1,4 @@
-use super::{Catalog, Key, Model, Part};
+use super::{Catalog, Key, Lifecycle, Model, Part};
 use crate::model::{Footprint, PadSpec, Result};
 use crate::schematic::Pin;
 use serde::Serialize;
@@ -17,6 +17,22 @@ pub struct RevisionComparison {
     pub model: Option<ModelChange>,
     pub metadata_changed: bool,
     pub compatibility: Compatibility,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InventoryChange {
+    pub status: InventoryStatus,
+    pub key: Key,
+    pub changed_fields: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InventoryStatus {
+    Added,
+    Retired,
+    Substituted,
+    Modified,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,6 +152,53 @@ fn mapping_permutations(pins: &[PinChange]) -> Vec<Vec<String>> {
 }
 
 impl Catalog {
+    /// Compares exact revision identities across two offline inventories.
+    pub fn compare_inventory(&self, other: &Catalog) -> Vec<InventoryChange> {
+        let before: BTreeMap<_, _> = self.parts.iter().map(|part| (&part.key, part)).collect();
+        let after: BTreeMap<_, _> = other.parts.iter().map(|part| (&part.key, part)).collect();
+        let keys: BTreeSet<_> = before.keys().chain(after.keys()).copied().collect();
+        keys.into_iter()
+            .filter_map(|key| match (before.get(key), after.get(key)) {
+                (None, Some(_)) => Some(InventoryChange {
+                    status: InventoryStatus::Added,
+                    key: key.clone(),
+                    changed_fields: vec!["revision".into()],
+                }),
+                (Some(_), None) => Some(InventoryChange {
+                    status: InventoryStatus::Retired,
+                    key: key.clone(),
+                    changed_fields: vec!["revision_removed".into()],
+                }),
+                (Some(old), Some(new)) if old == new => None,
+                (Some(old), Some(new))
+                    if old.metadata.lifecycle != new.metadata.lifecycle
+                        && new.metadata.lifecycle != Lifecycle::Active =>
+                {
+                    Some(InventoryChange {
+                        status: InventoryStatus::Retired,
+                        key: key.clone(),
+                        changed_fields: vec!["lifecycle".into()],
+                    })
+                }
+                (Some(old), Some(new))
+                    if old.metadata.replacements != new.metadata.replacements =>
+                {
+                    Some(InventoryChange {
+                        status: InventoryStatus::Substituted,
+                        key: key.clone(),
+                        changed_fields: vec!["replacements".into()],
+                    })
+                }
+                (Some(_), Some(_)) => Some(InventoryChange {
+                    status: InventoryStatus::Modified,
+                    key: key.clone(),
+                    changed_fields: vec!["part_data".into()],
+                }),
+                (None, None) => None,
+            })
+            .collect()
+    }
+
     pub fn compare(&self, from: &Key, to: &Key) -> Result<RevisionComparison> {
         from.validate()?;
         to.validate()?;

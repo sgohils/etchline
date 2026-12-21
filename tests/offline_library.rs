@@ -1378,6 +1378,57 @@ fn library_pack_preserves_substitution_recommendations_for_offline_search() {
 }
 
 #[test]
+fn inventory_comparison_classifies_added_retired_substituted_and_modified_revisions() {
+    let root = Workspace::new(None);
+    let source_path = root.path("inventory-source.json");
+    let project = root.path("inventory-source.etch");
+    let design = engine(&project, &[&source_path]);
+    seed(&design);
+    design.call("library", publish()).unwrap();
+    let source = Catalog::open(&source_path).unwrap();
+    let empty = Catalog::default();
+    let added = empty.compare_inventory(&source);
+    assert_eq!(added.len(), 1);
+    assert_eq!(added[0].status, etchline::library::InventoryStatus::Added);
+    let retired = source.compare_inventory(&empty);
+    assert_eq!(
+        retired[0].status,
+        etchline::library::InventoryStatus::Retired
+    );
+
+    let mut modified_snapshot = json_at(&source_path);
+    modified_snapshot["catalog"]["parts"][0]["metadata"]["supplier_sku"] = json!("SKU-NEW");
+    let modified_path = root.path("inventory-modified.json");
+    fs::write(
+        &modified_path,
+        serde_json::to_vec(&modified_snapshot).unwrap(),
+    )
+    .unwrap();
+    let modified = Catalog::open(&modified_path).unwrap();
+    assert_eq!(
+        source.compare_inventory(&modified)[0].status,
+        etchline::library::InventoryStatus::Modified
+    );
+
+    let mut substituted_snapshot = json_at(&source_path);
+    substituted_snapshot["catalog"]["parts"][0]["metadata"]["replacements"] = json!([{
+        "key":{"namespace":"etchline-ref","part":"UART-ALT-3","revision":1},
+        "reason":"qualified alternate","package_compatible":true,"pin_compatible":true
+    }]);
+    let substituted_path = root.path("inventory-substituted.json");
+    fs::write(
+        &substituted_path,
+        serde_json::to_vec(&substituted_snapshot).unwrap(),
+    )
+    .unwrap();
+    let substituted = Catalog::open(&substituted_path).unwrap();
+    assert_eq!(
+        source.compare_inventory(&substituted)[0].status,
+        etchline::library::InventoryStatus::Substituted
+    );
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");

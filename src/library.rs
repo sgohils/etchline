@@ -7,7 +7,10 @@ use std::fmt;
 mod catalog;
 pub use catalog::{Catalog, PackConflicts};
 mod compare;
-pub use compare::{Compatibility, ModelChange, PadChange, PadField, PinChange, RevisionComparison};
+pub use compare::{
+    Compatibility, InventoryChange, InventoryStatus, ModelChange, PadChange, PadField, PinChange,
+    RevisionComparison,
+};
 mod dependencies;
 pub use dependencies::{Dependency, DependencyAudit, DependencyManifest, Drift};
 mod model;
