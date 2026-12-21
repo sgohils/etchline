@@ -16,6 +16,10 @@ pub struct RuleRegion {
     pub net_class: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_via_diameter_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_via_drill_um: Option<i32>,
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,6 +44,12 @@ impl RuleRegion {
         if let Some(class) = &self.net_class {
             id(class)?;
         }
+        if self.minimum_via_drill_um.is_some_and(|drill| {
+            self.minimum_via_diameter_um
+                .is_none_or(|diameter| drill >= diameter)
+        }) {
+            return Err("regional via drill minimum must be below its diameter minimum".into());
+        }
         if let Some(net) = &self.net {
             id(net)?;
         }
@@ -56,6 +66,8 @@ pub struct RegionEdit {
     layers: std::collections::BTreeSet<String>,
     net_class: Option<String>,
     net: Option<String>,
+    minimum_via_diameter_mm: Option<f64>,
+    minimum_via_drill_mm: Option<f64>,
     #[serde(default)]
     precedence: i32,
     clearance_mm: Option<f64>,
@@ -74,10 +86,19 @@ impl RegionEdit {
             layers: self.layers,
             net_class: self.net_class,
             net: self.net,
+            minimum_via_diameter_um: self.minimum_via_diameter_mm.map(size).transpose()?,
+            minimum_via_drill_um: self.minimum_via_drill_mm.map(size).transpose()?,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
         };
         region.validate()?;
+        if region.minimum_via_drill_um.is_some_and(|drill| {
+            region
+                .minimum_via_diameter_um
+                .is_none_or(|diameter| drill >= diameter)
+        }) {
+            return Err("regional via drill minimum must be below its diameter minimum".into());
+        }
         if region.layers.iter().any(|layer| {
             layer != "top" && layer != "bottom" && !board.inner_copper_layers.contains(layer)
         }) {
@@ -101,6 +122,79 @@ pub struct RegionalClearance {
     pub clearance_um: Option<i32>,
     pub source: String,
     pub tied_regions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegionalViaConstraint {
+    pub via_id: String,
+    pub span_layers: Vec<String>,
+    pub selected_region: Option<String>,
+    pub minimum_diameter_um: Option<i32>,
+    pub minimum_drill_um: Option<i32>,
+    pub diameter_ok: bool,
+    pub drill_ok: bool,
+    pub tied_regions: Vec<String>,
+}
+
+pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaConstraint> {
+    let via = board
+        .vias
+        .get(id)
+        .ok_or_else(|| format!("unknown via {id}"))?;
+    let stack = std::iter::once("top")
+        .chain(board.inner_copper_layers.iter().map(String::as_str))
+        .chain(std::iter::once("bottom"))
+        .collect::<Vec<_>>();
+    let (first, last) = via
+        .span
+        .as_ref()
+        .map(|span| span.indices(&board.inner_copper_layers))
+        .transpose()?
+        .unwrap_or((0, stack.len() - 1));
+    let span_layers: Vec<_> = stack[first..=last]
+        .iter()
+        .map(|layer| (*layer).to_owned())
+        .collect();
+    let mut matches: Vec<_> = board
+        .rule_regions
+        .iter()
+        .filter(|(_, region)| {
+            (region.minimum_via_diameter_um.is_some() || region.minimum_via_drill_um.is_some())
+                && (region.layers.is_empty()
+                    || span_layers
+                        .iter()
+                        .any(|layer| region.layers.contains(layer)))
+                && crate::profile::contains(&region.polygon, via.at)
+        })
+        .collect();
+    let precedence = matches.iter().map(|(_, region)| region.precedence).max();
+    if let Some(precedence) = precedence {
+        matches.retain(|(_, region)| region.precedence == precedence);
+    }
+    let tied_regions = if matches.len() > 1 {
+        matches.iter().map(|(name, _)| (*name).clone()).collect()
+    } else {
+        Vec::new()
+    };
+    let selected = (matches.len() == 1).then(|| matches[0]);
+    let (selected_region, minimum_diameter_um, minimum_drill_um) =
+        selected.map_or((None, None, None), |(name, region)| {
+            (
+                Some(name.clone()),
+                region.minimum_via_diameter_um,
+                region.minimum_via_drill_um,
+            )
+        });
+    Ok(RegionalViaConstraint {
+        via_id: id.into(),
+        span_layers,
+        selected_region,
+        minimum_diameter_um,
+        minimum_drill_um,
+        diameter_ok: minimum_diameter_um.is_none_or(|minimum| via.diameter >= minimum),
+        drill_ok: minimum_drill_um.is_none_or(|minimum| via.drill >= minimum),
+        tied_regions,
+    })
 }
 
 pub fn regional_clearance(
@@ -417,6 +511,7 @@ pub(crate) struct Probe<'a> {
     pub class: Option<&'a str>,
     pub net: Option<&'a str>,
     pub trace: Option<&'a str>,
+    pub via: Option<&'a str>,
 }
 
 pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>) -> Result<Value> {
@@ -463,6 +558,9 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>
     if let Some(id) = probe.trace {
         value["regional_trace_segments"] = trace_regional_segments(board, id)?;
     }
+    if let Some(id) = probe.via {
+        value["regional_via_constraint"] = json!(regional_via_constraint(board, id)?);
+    }
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
         value["differential_pair_lengths"] = crate::pairs::length_breakdown(board);
@@ -497,6 +595,8 @@ mod regional_tests {
                 layers: std::collections::BTreeSet::new(),
                 net_class: None,
                 net: None,
+                minimum_via_diameter_um: None,
+                minimum_via_drill_um: None,
                 precedence: 10,
                 clearance_um: Some(400),
             },
@@ -508,6 +608,8 @@ mod regional_tests {
                 layers: std::collections::BTreeSet::new(),
                 net_class: None,
                 net: None,
+                minimum_via_diameter_um: None,
+                minimum_via_drill_um: None,
                 precedence: 20,
                 clearance_um: Some(750),
             },

@@ -343,6 +343,47 @@ fn regional_rule_probe_uses_analytic_arc_boundary_crossings() {
 }
 
 #[test]
+fn regional_via_check_uses_only_layers_in_its_selected_span() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("via-region.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"set_copper_layers","inner":["L1","L2"]},
+            {"op":"rule_region","id":"untraversed-L1","polygon":[[5,5],[15,5],[15,12],[5,12]],"layers":["L1"],"precedence":100,"minimum_via_diameter_mm":2.0,"minimum_via_drill_mm":0.5},
+            {"op":"rule_region","id":"traversed-L2","polygon":[[5,5],[15,5],[15,12],[5,12]],"layers":["L2"],"precedence":20,"minimum_via_diameter_mm":1.0,"minimum_via_drill_mm":0.3},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1"]},
+            {"op":"via","id":"V1","net":"N","at":[10,8],"diameter":0.8,"drill":0.3,"span":{"from":"L2","to":"bottom"}}
+        ]}))
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"rules","rule_via":"V1"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(report["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["regional_via_constraint"]["span_layers"],
+        json!(["L2", "bottom"])
+    );
+    assert_eq!(
+        report["regional_via_constraint"]["selected_region"],
+        "traversed-L2"
+    );
+    assert_eq!(
+        report["regional_via_constraint"]["minimum_diameter_um"],
+        1000
+    );
+    assert_eq!(report["regional_via_constraint"]["diameter_ok"], false);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

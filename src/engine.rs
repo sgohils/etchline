@@ -126,6 +126,7 @@ struct Selected {
     rule_class: Option<String>,
     rule_net: Option<String>,
     rule_trace: Option<String>,
+    rule_via: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -845,6 +846,7 @@ impl Engine {
                     rule_class,
                     rule_net,
                     rule_trace,
+                    rule_via,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -1090,6 +1092,7 @@ impl Engine {
                                     class: rule_class.as_deref(),
                                     net: rule_net.as_deref(),
                                     trace: rule_trace.as_deref(),
+                                    via: rule_via.as_deref(),
                                 },
                             );
                         }
