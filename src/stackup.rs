@@ -10,6 +10,8 @@ pub(crate) struct Stackup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fabrication_profile_version: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fabrication_profile_layers: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) via_capability_um: Option<ViaCapability>,
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -74,6 +76,7 @@ pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         fabrication_profile: None,
         fabrication_profile_version: None,
+        fabrication_profile_layers: None,
         via_capability_um: None,
         copper_um: BTreeMap::new(),
         total_tolerance_um: 0,
@@ -244,6 +247,22 @@ impl Stackup {
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         let expected: Vec<_> = board.copper_layer_names().collect();
+        if self.fabrication_profile.is_some()
+            && self
+                .fabrication_profile_layers
+                .as_ref()
+                .is_some_and(|layers| {
+                    layers
+                        .iter()
+                        .map(String::as_str)
+                        .ne(expected.iter().copied())
+                })
+        {
+            return Err(
+                "fabrication profile layer schema does not match the controlled project layers"
+                    .into(),
+            );
+        }
         for layer in &expected {
             let thickness = self
                 .copper_um
@@ -577,20 +596,34 @@ impl Replacement {
             .materials = self.materials;
         let profile_defaults = match self.fabrication_profile.as_deref() {
             None => None,
-            Some("prototype") => Some(("prototype".to_owned(), 1, 5)),
+            Some("prototype") => Some((
+                "prototype".to_owned(),
+                1,
+                5,
+                vec!["top".to_owned(), "bottom".to_owned()],
+            )),
             Some(name) => return Err(format!("unknown fabrication profile {name}").into()),
         };
         candidate
             .physical_stackup
             .as_mut()
             .expect("set_copper creates physical stackup")
-            .fabrication_profile = profile_defaults.as_ref().map(|(name, _, _)| name.clone());
+            .fabrication_profile = profile_defaults
+            .as_ref()
+            .map(|(name, _, _, _)| name.clone());
         candidate
             .physical_stackup
             .as_mut()
             .expect("set_copper creates physical stackup")
             .fabrication_profile_version =
-            profile_defaults.as_ref().map(|(_, version, _)| *version);
+            profile_defaults.as_ref().map(|(_, version, _, _)| *version);
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .fabrication_profile_layers = profile_defaults
+            .as_ref()
+            .map(|(_, _, _, layers)| layers.clone());
         candidate
             .physical_stackup
             .as_mut()
@@ -609,9 +642,15 @@ impl Replacement {
             .thickness_tolerance_mm
             .map(|value| if value == 0.0 { Ok(0) } else { size(value) })
             .transpose()?
-            .or_else(|| profile_defaults.map(|(_, _, tolerance)| tolerance))
+            .or_else(|| profile_defaults.map(|(_, _, tolerance, _)| tolerance))
             .unwrap_or(0);
         set_dielectrics(&mut candidate, self.dielectrics)?;
+        let stackup = candidate
+            .physical_stackup
+            .as_ref()
+            .expect("set_copper creates physical stackup");
+        stackup.validate(&candidate)?;
+        stackup.validate_total(candidate.thickness_um())?;
         *board = candidate;
         Ok(())
     }

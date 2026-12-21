@@ -1124,6 +1124,27 @@ fn stackup_revision_comparison_classifies_layer_interval_and_material_changes() 
 }
 
 #[test]
+fn fabrication_profile_rejects_a_mismatched_copper_layer_schema() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-profile-layer-schema.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":["L2"],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"L2","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"L2","thickness_mm":0.8},{"upper":"L2","lower":"bottom","thickness_mm":0.712}],
+            "thickness_mm":1.6,"fabrication_profile":"prototype"}
+    ]})).unwrap_err();
+    assert!(
+        engine
+            .call("inspect", json!({"view":"stackup","revision":0}))
+            .is_ok()
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
