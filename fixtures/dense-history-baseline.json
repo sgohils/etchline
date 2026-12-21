@@ -1,0 +1,16 @@
+{
+  "history": {
+    "branch_points": 1,
+    "head": 14,
+    "head_lineage_length": 13,
+    "native_bytes": 198436
+  },
+  "storage": {
+    "referenced_model_bytes": 0,
+    "referenced_model_count": 0,
+    "repeated_board_bytes": 155496,
+    "repeated_board_snapshots": 11,
+    "revision_count": 15,
+    "serialized_board_bytes": 198034
+  }
+}

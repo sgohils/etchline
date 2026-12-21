@@ -1,0 +1,105 @@
+use etchline::engine::Engine;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+fn workspace() -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-history-{}-{nonce}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir(&directory).unwrap();
+    directory
+}
+
+fn dense_series(project: &Path) -> Engine {
+    let engine = Engine::new(project, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/dense-render.json")).unwrap();
+    let outcome = engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let mut head = outcome["revision"].as_u64().unwrap();
+    let thickness = |head, mm| {
+        engine
+            .call(
+                "apply",
+                json!({"revision":head,"edits":[
+                    {"op":"set_board_thickness","thickness_mm":mm}
+                ]}),
+            )
+            .unwrap()["revision"]
+            .as_u64()
+            .unwrap()
+    };
+    head = thickness(head, 1.6);
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":head,"name":"baseline"}),
+        )
+        .unwrap();
+    for _ in 0..4 {
+        head = thickness(head, 1.6);
+    }
+    head = thickness(head, 1.8);
+    head = engine
+        .call("tx", json!({"action":"undo","revision":head}))
+        .unwrap()["revision"]
+        .as_u64()
+        .unwrap();
+    head = thickness(head, 2.0);
+    head = engine
+        .call(
+            "tx",
+            json!({"action":"restore","revision":head,"name":"baseline"}),
+        )
+        .unwrap()["revision"]
+        .as_u64()
+        .unwrap();
+    for _ in 0..4 {
+        head = thickness(head, 1.6);
+    }
+    assert_eq!(head, 14);
+    engine
+}
+
+#[test]
+fn dense_revision_series_records_deterministic_storage_and_replay_work() {
+    let directory = workspace();
+    let project = directory.join("dense.etch");
+    let engine = dense_series(&project);
+    let baseline: Value =
+        serde_json::from_str(include_str!("../fixtures/dense-history-baseline.json")).unwrap();
+    let history = engine.call("tx", json!({"action":"history"})).unwrap();
+    let rows = history["revisions"].as_array().unwrap();
+    let branch_points = rows
+        .iter()
+        .filter(|row| row["children"].as_array().unwrap().len() > 1)
+        .count();
+    let mut revision = history["revision"].as_u64();
+    let mut lineage = 0;
+    while let Some(head) = revision {
+        lineage += 1;
+        revision = rows[head as usize]["parent"].as_u64();
+    }
+    assert_eq!(
+        baseline["history"],
+        json!({
+            "head":history["revision"],"branch_points":branch_points,
+            "head_lineage_length":lineage,"native_bytes":std::fs::metadata(&project).unwrap().len()
+        })
+    );
+    let measured = engine.call("tx", json!({"action":"storage"})).unwrap();
+    assert_eq!(measured, baseline["storage"]);
+    let reopened = Engine::new(&project, None)
+        .call("tx", json!({"action":"storage"}))
+        .unwrap();
+    assert_eq!(reopened, measured);
+    std::fs::remove_dir_all(directory).unwrap();
+}
