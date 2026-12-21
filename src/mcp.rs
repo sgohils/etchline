@@ -581,6 +581,18 @@ fn build_full_tools() -> Value {
         &[],
     );
     find["not"] = json!({"required":["query","queries"]});
+    let export_input = object(
+        json!({"revision":revision,"publish_directory":text,
+                "publication_members":{"type":"array","items":text},"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
+                "variant":name,"stencil":boolean,"member_digests":boolean,"issue_ledger":boolean,"release":boolean,
+            "sheet":name,
+            "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
+                    "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
+                    "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
+                    "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
+                    "additionalProperties":false}}),
+        &[],
+    );
     json!({"tools":[
         {"name":"find", "description":"Search parts.",
             "inputSchema":find},
@@ -618,14 +630,7 @@ fn build_full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
-            "inputSchema":object(json!({"revision":revision,"publish_directory":text,"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
-                "variant":name,"stencil":boolean,"member_digests":boolean,"issue_ledger":boolean,"release":boolean,
-            "sheet":name,
-            "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
-                    "preset":{"enum":["draft","standard","high"]},"view":{"enum":["isometric","top","bottom","front","rear","low","connector","macro","substrate","copper"]},
-                    "solder_mask":{"type":"string"},"surface_finish":{"enum":["enig","hasl"]},
-                    "board_thickness_mm":{"type":"number"},"copper_thickness_um":{"type":"number"},"width":{"type":"integer"},"height":{"type":"integer"},"transparent":boolean},
-                    "additionalProperties":false}}), &[])},
+            "inputSchema":export_input},
         {"name":"library", "description":"Manage parts and local packs. See inspect topic library.",
             "inputSchema":{"type":"object","oneOf":[
                 object(json!({"action":{"const":"publish"},"catalog":catalog,"revision":revision,

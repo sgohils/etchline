@@ -32,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] [--expect-member NAME]... <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -250,6 +250,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut catalogs = Vec::new();
     let mut named_artifacts = None;
     let mut publication = None;
+    let mut publication_members = Vec::new();
     while let [flag, path, tail @ ..] = native {
         match flag.to_str() {
             Some("--catalog") => catalogs.push(PathBuf::from(path)),
@@ -262,6 +263,16 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                         .at("artifact_directory")
                         .into(),
                 );
+            }
+            Some("--expect-member") => {
+                let member = path.to_str().ok_or_else(|| {
+                    CallError::new(
+                        "invalid_arguments",
+                        "Expected a UTF-8 publication filename.",
+                    )
+                    .at("publication_members")
+                })?;
+                publication_members.push(member.to_owned());
             }
             Some("--publish-dir") if publication.is_none() => {
                 publication = Some(PathBuf::from(path))
@@ -375,6 +386,14 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             return Err(invalid_option(command).into());
         }
         return Err(unknown_command(command).into());
+    }
+    if !publication_members.is_empty() && publication.is_none() {
+        return Err(CallError::new(
+            "invalid_arguments",
+            "--expect-member requires --publish-dir.",
+        )
+        .at("publication_members")
+        .into());
     }
     if publication.is_some() {
         if command != Some("export") {
@@ -687,7 +706,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         _ => (args, None, false, false, None, false, None, false),
     };
-    let (tool, artifacts, input) = match args {
+    let (tool, artifacts, mut input) = match args {
         ["find", _] => ("find", None, json!({})),
         ["find", _, query] => ("find", None, json!({"query":query})),
         ["find", _, "--batch", _] => ("find", None, read_input_json(&native[3])?),
@@ -899,6 +918,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     )
     .with_catalogs(catalogs)?;
     let result = if let Some(destination) = publication {
+        if !publication_members.is_empty() {
+            input["publication_members"] = json!(publication_members);
+        }
         engine.publish_export(input, &destination)?
     } else {
         engine.call(tool, input)?

@@ -3,7 +3,7 @@ use crate::model::Result;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,58 @@ fn member(path: &Path) -> Result<Member> {
     })
 }
 
-fn write_manifest(stage: &Path, source_revision: Option<u64>) -> Result<()> {
+fn reserve_members(stage: &Path, requested: &[String]) -> Result<BTreeSet<String>> {
+    let invalid =
+        |message| CallError::new(tool_codes::INVALID_ARGUMENTS, message).at("publication_members");
+    let mut folded = BTreeSet::new();
+    for name in requested {
+        let upper = name
+            .split('.')
+            .next()
+            .expect("filename stem")
+            .to_ascii_uppercase();
+        let device = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (upper.len() == 4
+                && (upper.starts_with("COM") || upper.starts_with("LPT"))
+                && matches!(upper.as_bytes()[3], b'1'..=b'9'));
+        if name.is_empty()
+            || name.len() > 255
+            || name.ends_with(['.', ' '])
+            || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+            || name.chars().any(char::is_control)
+            || device
+            || name.eq_ignore_ascii_case(MANIFEST_NAME)
+        {
+            return Err(invalid(format!("Invalid publication filename {name:?}")).into());
+        }
+        if !folded.insert(name.to_ascii_lowercase()) {
+            return Err(invalid(format!("Repeated publication filename {name:?}")).into());
+        }
+    }
+    if !requested.is_empty() {
+        let reservation = stage.join(".reservation");
+        fs::create_dir(&reservation)?;
+        for name in requested {
+            OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(reservation.join(name))
+                .map_err(|error| {
+                    invalid(format!(
+                        "Cannot reserve publication filename {name:?}. {error}"
+                    ))
+                })?;
+        }
+        fs::remove_dir_all(reservation)?;
+    }
+    Ok(requested.iter().cloned().collect())
+}
+
+fn write_manifest(
+    stage: &Path,
+    source_revision: Option<u64>,
+    expected: &BTreeSet<String>,
+) -> Result<()> {
     let mut members = BTreeMap::new();
     for entry in stage.read_dir()? {
         let entry = entry?;
@@ -47,6 +98,14 @@ fn write_manifest(stage: &Path, source_revision: Option<u64>) -> Result<()> {
             return Err(format!("Unexpected publication member {name:?}").into());
         }
         members.insert(name, member(&entry.path())?);
+    }
+    if !expected.is_empty() && !members.keys().eq(expected.iter()) {
+        return Err(CallError::new(
+            tool_codes::INVALID_ARGUMENTS,
+            "Completed export members do not match the reserved filenames.",
+        )
+        .at("publication_members")
+        .into());
     }
     if members.is_empty() {
         return Err("Export did not produce any publication members".into());
@@ -105,6 +164,7 @@ impl Drop for Stage {
 
 pub(crate) fn publish(
     destination: &Path,
+    requested: &[String],
     write: impl FnOnce(&Path) -> Result<Value>,
 ) -> Result<Value> {
     let lock = lock_path(destination)?;
@@ -132,8 +192,9 @@ pub(crate) fn publish(
     }
     let mut stage = Stage::create(parent)?;
     let working = stage.0.as_deref().expect("active staging directory");
+    let expected = reserve_members(working, requested)?;
     let mut response = write(working)?;
-    write_manifest(working, response["revision"].as_u64())?;
+    write_manifest(working, response["revision"].as_u64(), &expected)?;
     crate::native_path::rewrite(&mut response, |path| {
         let relative = path.strip_prefix(working).ok()?;
         Some(crate::native_path::encode(&destination.join(relative)))
@@ -167,7 +228,7 @@ mod tests {
         ));
         fs::create_dir(&parent).unwrap();
         let destination = parent.join("publication");
-        let result = publish(&destination, |stage| {
+        let result = publish(&destination, &[], |stage| {
             fs::write(stage.join("partial.svg"), b"partial output")?;
             assert!(!destination.exists());
             Err("injected export failure".into())
@@ -182,7 +243,9 @@ mod tests {
 
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("previous.svg"), b"previous output").unwrap();
-        let result = publish(&destination, |_| panic!("a fresh destination is required"));
+        let result = publish(&destination, &[], |_| {
+            panic!("a fresh destination is required")
+        });
         assert!(result.unwrap_err().to_string().contains("already exists"));
         assert_eq!(
             fs::read(destination.join("previous.svg")).unwrap(),

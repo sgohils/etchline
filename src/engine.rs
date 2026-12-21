@@ -458,7 +458,13 @@ impl Engine {
     }
 
     /// Render into a sibling staging directory and publish the files as a group.
-    pub fn publish_export(&self, input: Value, directory: &Path) -> Result<Value> {
+    pub fn publish_export(&self, mut input: Value, directory: &Path) -> Result<Value> {
+        let members = input
+            .as_object_mut()
+            .and_then(|fields| fields.remove("publication_members"))
+            .map(args::<Vec<String>>)
+            .transpose()?
+            .unwrap_or_default();
         let destination = resolve_destination(&std::path::absolute(directory)?)?;
         let publication_lock =
             resolve_destination(&crate::workspace::publication::lock_path(&destination)?)?;
@@ -475,7 +481,7 @@ impl Engine {
                 "Publication destination overlaps the project or a configured catalog".into(),
             );
         }
-        crate::workspace::publication::publish(&destination, |stage| {
+        crate::workspace::publication::publish(&destination, &members, |stage| {
             let mut engine = self.clone();
             engine.artifacts = stage.to_owned();
             engine.call("export", input)

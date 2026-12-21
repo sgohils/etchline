@@ -562,6 +562,77 @@ fn concurrent_workspace_publications_produce_one_complete_manifest() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn publication_reserves_every_expected_filename_before_exporting() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("board.etch");
+    let group = workspace.join("release");
+    let edits = workspace.join("edits.json");
+    std::fs::write(
+        &edits,
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(edits)
+        .output()
+        .unwrap();
+    assert!(applied.status.success());
+    let run = |members: &[&str], revision: &str| {
+        let mut command = Command::new(bin);
+        command.arg("--publish-dir").arg(&group);
+        for member in members {
+            command.arg("--expect-member").arg(member);
+        }
+        command
+            .arg("export")
+            .arg(&project)
+            .arg(revision)
+            .output()
+            .unwrap()
+    };
+    let failed = run(&["board-r1.png", "../escape.etch"], "999");
+    assert!(!failed.status.success());
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["field"], "publication_members");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("Invalid publication filename")
+    );
+    assert!(!group.exists());
+    assert!(!workspace.join("escape.etch").exists());
+    assert!(!std::fs::read_dir(&workspace).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".etchline-stage-")
+    }));
+
+    let missing = run(&["board-r1.png", "missing.etch"], "1");
+    assert!(!missing.status.success());
+    assert!(!group.exists());
+    let success = run(&["board-r1.png", "board-r1.etch"], "1");
+    assert!(
+        success.status.success(),
+        "{}",
+        String::from_utf8_lossy(&success.stderr)
+    );
+    assert!(group.join("board-r1.png").is_file());
+    assert!(group.join("board-r1.etch").is_file());
+    assert!(!group.join(".reservation").exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {
