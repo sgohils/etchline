@@ -565,11 +565,22 @@ pub(crate) fn cross_section(board: &Board) -> Result<String> {
         )?;
         if let Some(interval) = stack.dielectrics.get(index) {
             let y = y + 24;
-            let material =
-                crate::visual::svg::escape(interval.material.as_deref().unwrap_or("Dielectric"));
+            let material_name = interval
+                .material_id
+                .as_ref()
+                .and_then(|id| stack.materials.get(id))
+                .map(|material| material.name.as_str())
+                .or(interval.material.as_deref())
+                .unwrap_or("Dielectric");
+            let material = crate::visual::svg::escape(material_name);
+            let material_id = interval
+                .material_id
+                .as_deref()
+                .map(|id| format!(" · {}", crate::visual::svg::escape(id)))
+                .unwrap_or_default();
             writeln!(
                 svg,
-                r##"<rect x="16" y="{y}" width="130" height="24" fill="#ebddbc"/><text x="160" y="{}">{material} · {} µm</text>"##,
+                r##"<rect x="16" y="{y}" width="130" height="24" fill="#ebddbc"/><text x="160" y="{}">{material}{material_id} · {} µm</text>"##,
                 y + 17,
                 interval.thickness_um
             )?;

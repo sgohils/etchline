@@ -907,6 +907,28 @@ fn copper_foil_and_finished_thicknesses_round_trip_separately() {
 }
 
 #[test]
+fn cross_section_preview_uses_the_selected_material_record() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-material-preview.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"FR4":{"name":"Standard FR-4","source":"Fabricator datasheet"}},
+            "dielectrics":[{"id":"core-main","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"FR4"}],
+            "thickness_mm":1.6}
+    ]})).unwrap();
+    let preview = engine
+        .call("export", json!({"revision":1,"format":"stackup_svg"}))
+        .unwrap();
+    let svg = std::fs::read_to_string(preview["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("Standard FR-4 · FR4 · 1530 µm"), "{svg}");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
