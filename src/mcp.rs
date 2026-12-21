@@ -333,6 +333,7 @@ fn build_full_tools() -> Value {
             "dielectrics":dielectric_intervals,
             "materials":{"type":"object","additionalProperties":object(json!({"name":text,"source":text,"source_revision":text,
                 "measurements":material_measurements}), &["name","source"])},
+            "fabrication_profile":{"enum":["prototype"]},
             "thickness_mm":{"type":"number","minimum":0.1,"maximum":10},
             "thickness_tolerance_mm":{"type":"number","minimum":0,"maximum":1}
         }), &["inner","copper","dielectrics"]),

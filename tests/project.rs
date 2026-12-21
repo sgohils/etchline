@@ -965,6 +965,36 @@ fn board_thickness_tolerance_allows_rounding_but_rejects_larger_mismatches() {
 }
 
 #[test]
+fn fabrication_profile_defaults_yield_to_explicit_project_values() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-fabrication-profile.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_board_thickness","thickness_mm":1.6},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"CUSTOM":{"name":"Explicit laminate","source":"Project specification"}},
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.529,"material_id":"CUSTOM"}],
+            "thickness_mm":1.6,"fabrication_profile":"prototype"}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(
+        report["physical_stackup"]["fabrication_profile"],
+        "prototype"
+    );
+    assert_eq!(report["physical_stackup"]["thickness_tolerance_um"], 5);
+    assert_eq!(
+        report["physical_stackup"]["materials"]["CUSTOM"]["name"],
+        "Explicit laminate"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

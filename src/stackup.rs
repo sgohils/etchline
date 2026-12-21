@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Stackup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fabrication_profile: Option<String>,
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) total_tolerance_um: i32,
@@ -57,6 +59,7 @@ fn native_copper(
 
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
+        fabrication_profile: None,
         copper_um: BTreeMap::new(),
         total_tolerance_um: 0,
         foil_um: BTreeMap::new(),
@@ -503,6 +506,7 @@ pub struct Replacement {
     dielectrics: Vec<DielectricInput>,
     #[serde(default)]
     materials: BTreeMap<String, DielectricMaterial>,
+    fabrication_profile: Option<String>,
     thickness_tolerance_mm: Option<f64>,
     thickness_mm: Option<f64>,
 }
@@ -534,6 +538,16 @@ impl Replacement {
             .as_mut()
             .expect("set_copper creates physical stackup")
             .materials = self.materials;
+        let profile_defaults = match self.fabrication_profile.as_deref() {
+            None => None,
+            Some("prototype") => Some(("prototype".to_owned(), 5)),
+            Some(name) => return Err(format!("unknown fabrication profile {name}").into()),
+        };
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .fabrication_profile = profile_defaults.as_ref().map(|(name, _)| name.clone());
         candidate
             .physical_stackup
             .as_mut()
@@ -542,6 +556,7 @@ impl Replacement {
             .thickness_tolerance_mm
             .map(|value| if value == 0.0 { Ok(0) } else { size(value) })
             .transpose()?
+            .or_else(|| profile_defaults.map(|(_, tolerance)| tolerance))
             .unwrap_or(0);
         set_dielectrics(&mut candidate, self.dielectrics)?;
         *board = candidate;
