@@ -47,6 +47,8 @@ struct ContactKey {
     key: String,
     #[serde(default)]
     state: ContactKeyState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -501,6 +503,8 @@ struct ContactKeyDeclaration {
     key: String,
     #[serde(default)]
     state: ContactKeyState,
+    #[serde(default)]
+    group: Option<String>,
 }
 
 impl SetSheetTemplateContactKeys {
@@ -518,6 +522,9 @@ impl SetSheetTemplateContactKeys {
         let mut keys = BTreeSet::new();
         for contact in self.contacts {
             id(&contact.key)?;
+            if let Some(group) = &contact.group {
+                id(group)?;
+            }
             let pad = super::symbols::template_pin(
                 board,
                 &symbol.part,
@@ -531,6 +538,7 @@ impl SetSheetTemplateContactKeys {
                         ContactKey {
                             key: contact.key,
                             state: contact.state,
+                            group: contact.group,
                         },
                     )
                     .is_some()
@@ -948,6 +956,8 @@ pub struct ExpandedTemplatePin {
     pub contact_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contact_state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conductor_group: Option<String>,
 }
 
 impl SetSheetTemplatePins {
@@ -1048,6 +1058,7 @@ impl super::Schematic {
                     .get(&local)
                     .and_then(|symbol| symbol.contact_keys.get(&pad))
                     .cloned();
+                let conductor_group = contact.as_ref().and_then(|contact| contact.group.clone());
                 found.push(ExpandedTemplatePin {
                     path: path.clone(),
                     reference: reference.to_owned(),
@@ -1063,6 +1074,7 @@ impl super::Schematic {
                         }
                         .to_owned()
                     }),
+                    conductor_group,
                 });
             }
         }
@@ -1688,7 +1700,7 @@ pub(crate) fn template_report(
                         })
                 });
                 contacts.push(json!({"instance":path,"local_ref":local_ref,"pad":pad,
-                    "key":contact.key,"state":contact.state,"connected":connected}));
+                    "key":contact.key,"state":contact.state,"group":contact.group,"connected":connected}));
             }
         }
     }
@@ -1769,7 +1781,8 @@ pub(crate) fn preview_mating_connector_map(
             let from_pin = from.pin.rsplit('.').next().unwrap_or(&from.pin);
             let to_pin = to.pin.rsplit('.').next().unwrap_or(&to.pin);
             let entry = json!({"contact":key,"source_pin":from.pin,"destination_pin":to.pin,
-                "source_pad":from.pad,"destination_pad":to.pad});
+                "source_pad":from.pad,"destination_pad":to.pad,
+                "source_group":from.conductor_group,"destination_group":to.conductor_group});
             matched.push(entry.clone());
             if from_pin != to_pin {
                 mismatched_numbering.push(entry);

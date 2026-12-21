@@ -3672,6 +3672,75 @@ fn template_contacts_distinguish_spares_from_connected_reserved_contacts() {
 }
 
 #[test]
+fn mating_connector_map_preserves_pair_shield_and_return_groups() {
+    let run = Run::new("conductor-groups", false);
+    let project = run.root.join("conductor-groups.etch");
+    let engine = Engine::new(&project, None);
+    let contacts = json!([
+        {"pin":"VBUS","key":"POWER"},
+        {"pin":"DM","key":"DATA_MINUS","group":"usb_pair"},
+        {"pin":"DP","key":"DATA_PLUS","group":"usb_pair"},
+        {"pin":"GND","key":"RETURN","group":"common_return"},
+        {"pin":"SHIELD","key":"SHIELD","group":"shield"}
+    ]);
+    let pins = |net| {
+        json!([
+            {"pin":"J1.VBUS","net":net},
+            {"pin":"J1.DM","net":"DM"},
+            {"pin":"J1.DP","net":"DP"},
+            {"pin":"J1.GND","net":"GND"},
+            {"pin":"J1.SHIELD","net":"SHIELD"}
+        ])
+    };
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Source","ports":[
+                {"name":"OUT","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"define_sheet_template","id":"destination","name":"Destination","ports":[
+                {"name":"IN","net":"IN","direction":"input","role":"destination"}
+            ]},
+            {"op":"set_sheet_template_nets","id":"source","nets":["DM","DP","GND","SHIELD"]},
+            {"op":"set_sheet_template_nets","id":"destination","nets":["DM","DP","GND","SHIELD"]},
+            {"op":"set_sheet_template_symbols","id":"source","symbols":[{"local_ref":"J1","part":"USB-CABLE","library_revision":1}]},
+            {"op":"set_sheet_template_symbols","id":"destination","symbols":[{"local_ref":"J1","part":"USB-CABLE","library_revision":1}]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":contacts},
+            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":contacts},
+            {"op":"set_sheet_template_pins","id":"source","connections":pins("OUT")},
+            {"op":"set_sheet_template_pins","id":"destination","connections":pins("IN")},
+            {"op":"instantiate_sheet_template","path":"root/SRC","template":"source"},
+            {"op":"instantiate_sheet_template","path":"root/DST","template":"destination"}
+        ]),
+    );
+    let response = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"sheet_templates",
+        "mating_connector_preview":{"source_instance":"root/SRC","destination_instance":"root/DST",
+            "required_contacts":["POWER","DATA_MINUS","DATA_PLUS","RETURN","SHIELD"]}}),
+        )
+        .unwrap();
+    let matched = response["mating_connector_preview"]["matched_contacts"]
+        .as_array()
+        .unwrap();
+    for (key, group) in [
+        ("DATA_MINUS", "usb_pair"),
+        ("DATA_PLUS", "usb_pair"),
+        ("RETURN", "common_return"),
+        ("SHIELD", "shield"),
+    ] {
+        let contact = matched
+            .iter()
+            .find(|entry| entry["contact"] == key)
+            .unwrap();
+        assert_eq!(contact["source_group"], group);
+        assert_eq!(contact["destination_group"], group);
+    }
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");
