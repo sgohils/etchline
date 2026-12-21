@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) mod constraints;
 pub(crate) mod groups;
 mod metrics;
+pub(crate) mod trials;
 pub(crate) use metrics::{cost_by_net, edge_distances};
 
 #[derive(Debug, Deserialize)]

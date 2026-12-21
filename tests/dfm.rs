@@ -3334,3 +3334,26 @@ fn repeated_template_placement_seeds_a_peer_by_local_symbol_identity() {
     })
     .unwrap();
 }
+
+#[test]
+fn placement_trials_translate_a_rigid_group_as_one_search_unit() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[8,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"R-0805","library_revision":1,"at":[15,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"bus","pads":["A.1","B.1","C.1"]},
+        {"op":"set_placement_group","id":"ports","members":["A","B"]}
+    ]})).unwrap();
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"placement_trials","placement_trials":{
+        "group":"ports","step_mm":1,"radius_steps":2}}),
+        )
+        .unwrap();
+    assert_eq!(report["candidate_limit"], 25);
+    assert_eq!(report["trials"][0]["delta_um"], json!([2000, 0]));
+}

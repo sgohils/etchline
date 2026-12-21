@@ -109,6 +109,7 @@ struct Selected {
     other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
     panel: Option<crate::fab::panel::Input>,
+    placement_trials: Option<crate::placement::trials::Options>,
     view: Option<InspectView>,
     variant: Option<String>,
     sheet: Option<String>,
@@ -154,6 +155,8 @@ enum InspectView {
     #[serde(rename = "pair_tuning")]
     PairTuning,
     Ratsnest,
+    #[serde(rename = "placement_trials")]
+    PlacementTrials,
     Placement,
     #[serde(rename = "auto_place")]
     AutoPlace,
@@ -494,6 +497,7 @@ impl Engine {
                     other_bundle,
                     bundle,
                     panel,
+                    placement_trials,
                     view,
                     variant,
                     sheet,
@@ -699,6 +703,11 @@ impl Engine {
                         }
                         Some(InspectView::Ratsnest) => {
                             return self.ratsnest(board, revision, net.as_deref());
+                        }
+                        Some(InspectView::PlacementTrials) => {
+                            let options = placement_trials
+                                .ok_or("placement_trials requires group search options")?;
+                            return placement::trials::preview(board, revision, &options);
                         }
                         Some(InspectView::Placement) => {
                             return self.placement(board, revision, movement.as_ref(), trial);
