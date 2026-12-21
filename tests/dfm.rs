@@ -3261,3 +3261,32 @@ fn decoupling_proximity_scores_only_the_explicit_supply_pad_pair() {
     assert_eq!(report["decoupling"]["pairs"]["rail"]["actual_um"], 4100);
     assert_eq!(report["decoupling"]["penalty_um"], 2000);
 }
+
+#[test]
+fn competing_placement_limits_report_the_smallest_violation_without_moving_the_board() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"R-0805","library_revision":1,"at":[14,5],"rotation":0,"side":"top"},
+        {"op":"set_placement_pad_distance","id":"tight","pads":["A.1","B.1"],"maximum_mm":5.8},
+        {"op":"set_placement_pad_distance","id":"wide","pads":["A.1","C.1"],"maximum_mm":9}
+    ]})).unwrap();
+    let before = fs::read(&project).unwrap();
+    let result = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let report: Value =
+        serde_json::from_reader(fs::File::open(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["constraint_conflicts"]["smallest_conflict"]["constraint"],
+        "distance/tight"
+    );
+    assert_eq!(
+        report["constraint_conflicts"]["smallest_conflict"]["excess_um"],
+        200
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

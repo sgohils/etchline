@@ -1437,6 +1437,10 @@ impl Engine {
             if !board.placement_groups.is_empty() {
                 details["groups"] = json!(board.placement_groups);
             }
+            if !board.placement_constraints.is_empty() {
+                details["constraint_conflicts"] =
+                    placement::constraints::conflicts(&courtyards.issues);
+            }
             details["edge_distances"] = placement::edge_distances(board, &courtyards);
             let nets = crate::ratsnest::Ratsnest::new(board);
             details["placement_cost"] = placement::cost_by_net(&nets.nets());
@@ -1492,6 +1496,9 @@ impl Engine {
                 "after":crate::ratsnest::metrics(&after_ratsnest.nets())},
             "copper_edge":copper_edge,"locked_pad_conflicts":detached
         });
+        if !after.placement_constraints.is_empty() {
+            detail["constraint_conflicts"] = placement::constraints::conflicts(&courtyards.issues);
+        }
         if let Some(options) = trial {
             detail["trial"] = json!({"before":placement::trial(board, options)?,
                 "after":placement::trial(&after, options)?, "search_budget":options.limits()});

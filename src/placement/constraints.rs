@@ -464,3 +464,34 @@ pub(crate) fn decoupling_cost(board: &Board) -> serde_json::Value {
     }))).collect();
     serde_json::json!({"penalty_um":decoupling_penalty(board,None),"pairs":results})
 }
+
+pub(crate) fn conflicts(issues: &[Issue]) -> serde_json::Value {
+    use serde_json::json;
+    let mut violations: Vec<_> = issues
+        .iter()
+        .filter(|issue| is_hard(issue.code))
+        .map(|issue| {
+            let excess = issue
+                .actual_um
+                .zip(issue.limit_um)
+                .map(|(actual, limit)| actual - limit);
+            (excess, issue)
+        })
+        .collect();
+    violations.sort_by(|a, b| {
+        a.0.unwrap_or(i64::MAX)
+            .cmp(&b.0.unwrap_or(i64::MAX))
+            .then_with(|| a.1.items.cmp(&b.1.items))
+            .then_with(|| a.1.code.cmp(b.1.code))
+    });
+    let first=violations.first().map(|(excess,issue)|json!({"constraint":issue.items.last(),
+        "code":issue.code,"measured_um":issue.actual_um,"limit_um":issue.limit_um,"excess_um":excess}));
+    let all: Vec<_> = violations
+        .into_iter()
+        .map(|(excess, issue)| {
+            json!({"constraint":issue.items.last(),
+        "code":issue.code,"objects":issue.items,"excess_um":excess})
+        })
+        .collect();
+    json!({"smallest_conflict":first,"conflicts":all})
+}
