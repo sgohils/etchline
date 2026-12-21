@@ -87,3 +87,23 @@ pub(crate) fn translate(board: &mut Board, id: &str, delta: [f64; 2]) -> Result<
         .collect();
     apply_moves(board, &movements)
 }
+
+pub(crate) fn rotate(board: &mut Board, id: &str, pivot: [f64; 2], rotation: f64) -> Result<()> {
+    let center = crate::model::point(pivot)?;
+    let angle = crate::pad_geometry::orientation(rotation)?;
+    let transform =
+        crate::model::ComponentTransform::from_mdeg(center, angle, crate::model::Side::Top);
+    let motions = members(board, id)?
+        .iter()
+        .map(|reference| {
+            let component = &board.components[reference];
+            let vector = std::array::from_fn(|i| component.at[i] - center[i]);
+            let at = transform.checked_point(vector)?;
+            let mut move_to = native_move(reference, component, at);
+            move_to.rotation =
+                f64::from((component.pose_rotation_mdeg() + angle).rem_euclid(360_000)) / 1000.0;
+            Ok(move_to)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    apply_moves(board, &motions)
+}

@@ -3021,3 +3021,48 @@ fn a_locked_group_member_rolls_back_the_entire_translation() {
     assert_eq!(board.components["A"].at, [5000, 7000]);
     assert_eq!(board.components["B"].at, [9000, 7000]);
 }
+
+#[test]
+fn four_group_quarter_turns_restore_positions_and_oriented_pads() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, value| {
+        edit(
+            board,
+            serde_json::from_value(value).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    for (id, x) in [("A", 4), ("B", 8)] {
+        apply(
+            &mut board,
+            json!({"op":"place","id":id,"part":"R-0805","library_revision":1,"at":[x,5],"rotation":90,"side":"bottom"}),
+        );
+    }
+    apply(
+        &mut board,
+        json!({"op":"set_placement_group","id":"channel","members":["A","B"]}),
+    );
+    let before = board.clone();
+    for _ in 0..4 {
+        apply(
+            &mut board,
+            json!({"op":"rotate_placement_group","id":"channel","pivot":[6,5],"rotation":90}),
+        );
+    }
+    for reference in ["A", "B"] {
+        assert_eq!(
+            board.components[reference].at,
+            before.components[reference].at
+        );
+        assert_eq!(
+            board.components[reference].rotation,
+            before.components[reference].rotation
+        );
+        assert_eq!(
+            board.components[reference].pads,
+            before.components[reference].pads
+        );
+    }
+}

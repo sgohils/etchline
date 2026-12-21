@@ -1314,6 +1314,11 @@ pub enum Edit {
         rotation: f64,
         side: Side,
     },
+    RotatePlacementGroup {
+        id: String,
+        pivot: [f64; 2],
+        rotation: f64,
+    },
     TranslatePlacementGroup {
         id: String,
         delta: [f64; 2],
@@ -2302,6 +2307,11 @@ pub(crate) fn edit_with_report(
             component.metadata = metadata;
             component.metadata_cleared = clear;
         }
+        Edit::RotatePlacementGroup {
+            id,
+            pivot,
+            rotation,
+        } => crate::placement::groups::rotate(board, &id, pivot, rotation)?,
         Edit::TranslatePlacementGroup { id, delta } => {
             crate::placement::groups::translate(board, &id, delta)?
         }
