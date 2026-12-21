@@ -3841,6 +3841,39 @@ fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
         report(&repeated)["wiring_list"],
         report(&response)["wiring_list"]
     );
+    let copper_before = engine
+        .call("inspect", json!({"revision":1,"view":"copper"}))
+        .unwrap();
+    apply(
+        &engine,
+        1,
+        json!([{"op":"set_harness_variant","id":"H1","variant":"standard",
+        "assignments":[{"contact":"VCC","conductor":"PWR"},{"contact":"RETURN","conductor":"RET"}]}]),
+    );
+    apply(
+        &engine,
+        2,
+        json!([{"op":"set_harness_variant","id":"H1","variant":"alternate",
+        "assignments":[{"contact":"VCC","conductor":"AUX"},{"contact":"RETURN","conductor":"RET"}]}]),
+    );
+    let variants = engine
+        .call("inspect", json!({"revision":3,"view":"sheet_templates"}))
+        .unwrap();
+    assert_eq!(
+        report(&variants)["harness_variants"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        report(&variants)["harness_variants"][0]["variant"],
+        "alternate"
+    );
+    let copper_after = engine
+        .call("inspect", json!({"revision":3,"view":"copper"}))
+        .unwrap();
+    assert_eq!(copper_before["copper"], copper_after["copper"]);
 }
 
 #[test]

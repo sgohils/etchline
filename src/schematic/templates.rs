@@ -1813,6 +1813,16 @@ pub(crate) fn template_report(
     let expanded_pins = board.schematic.expanded_template_pins(board)?;
     let mut wiring_schedules = Vec::new();
     let mut wiring_list = Vec::new();
+    let harness_variants = board
+        .schematic
+        .harnesses
+        .iter()
+        .flat_map(|(id, harness)| {
+            harness.variants.iter().map(move |(variant, assignments)| {
+            json!({"harness":id,"variant":variant,"assignments":assignments})
+        })
+        })
+        .collect::<Vec<_>>();
     for (id, harness) in &board.schematic.harnesses {
         let mut conductors = Vec::new();
         for contact in &harness.contacts {
@@ -1875,6 +1885,7 @@ pub(crate) fn template_report(
         "contacts":contacts,
         "connector_table":connector_table,
         "harnesses":board.schematic.harnesses,
+        "harness_variants":harness_variants,
         "wiring_schedules":wiring_schedules,
         "wiring_list":wiring_list,
         "references":board.schematic.template_references,
@@ -2073,6 +2084,8 @@ pub(super) struct HarnessDefinition {
     pub(super) destination_instances: BTreeSet<String>,
     pub(super) contacts: BTreeSet<String>,
     pub(super) terminations: BTreeMap<String, HarnessTermination>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) variants: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -2133,8 +2146,61 @@ impl DefineHarness {
                 destination_instances: destinations,
                 contacts,
                 terminations: BTreeMap::new(),
+                variants: BTreeMap::new(),
             },
         );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHarnessVariant {
+    id: String,
+    variant: String,
+    assignments: Vec<HarnessVariantAssignment>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HarnessVariantAssignment {
+    contact: String,
+    conductor: String,
+}
+
+impl SetHarnessVariant {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.variant)?;
+        let harness = board
+            .schematic
+            .harnesses
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown harness {}", self.id))?;
+        let mut assignments = BTreeMap::new();
+        for assignment in self.assignments {
+            if !harness.contacts.contains(&assignment.contact) {
+                return Err(format!(
+                    "contact {} is not part of harness {}",
+                    assignment.contact, self.id
+                )
+                .into());
+            }
+            id(&assignment.conductor)?;
+            if assignments
+                .insert(assignment.contact.clone(), assignment.conductor)
+                .is_some()
+            {
+                return Err(
+                    format!("duplicate harness variant contact {}", assignment.contact).into(),
+                );
+            }
+        }
+        if assignments.len() != harness.contacts.len() {
+            return Err(
+                format!("harness variant {} must assign every contact", self.variant).into(),
+            );
+        }
+        harness.variants.insert(self.variant, assignments);
         Ok(())
     }
 }
