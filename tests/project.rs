@@ -1284,6 +1284,117 @@ fn workspace_expansion_verification_reports_a_corrupt_borrowed_catalog_without_w
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_relocatable_export_matches_native_paths() {
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let source = workspace.join("circuit café");
+    let snapshot = workspace.join("detached board");
+    std::fs::create_dir_all(source.join("design with spaces")).unwrap();
+    let outline = json!([{"op":"outline","min":[0,0],"max":[20,15]}]);
+    std::fs::write(source.join("outline fixture.json"), outline.to_string()).unwrap();
+    std::fs::write(
+        source.join("work plan.json"),
+        json!({
+            "version":1,"project":"design with spaces/design.etch","artifacts":"artifacts",
+            "inputs":[{"role":"source_outline","path":"outline fixture.json"}],
+            "artifact_roles":{"overview":"board-r1.svg","checks":"drc-r1.json"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("inspect.json"),
+        json!({"revision":1,"view":"board","relative_reports":true}).to_string(),
+    )
+    .unwrap();
+    let run = |cwd: &Path, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(
+        &source,
+        &[
+            "apply",
+            "--workspace",
+            "work plan.json",
+            "0",
+            "outline fixture.json",
+        ],
+    );
+    run(
+        &source,
+        &[
+            "tx",
+            "--workspace",
+            "work plan.json",
+            "workspace-snapshot",
+            "../detached board",
+        ],
+    );
+    let exercise = |cwd: &Path, descriptor: &str| {
+        let exported = run(cwd, &["export", "--workspace", descriptor, "1", "--svg"]);
+        let inspected = run(
+            cwd,
+            &[
+                "inspect",
+                "--workspace",
+                descriptor,
+                "--request",
+                "../inspect.json",
+            ],
+        );
+        let roles = run(
+            cwd,
+            &[
+                "inspect",
+                "--workspace",
+                descriptor,
+                "--workspace-artifacts",
+            ],
+        );
+        assert_eq!(roles["roles"]["overview"]["relative"], "board-r1.svg");
+        assert_eq!(roles["roles"]["checks"]["relative"], "drc-r1.json");
+        assert_eq!(roles["roles"]["overview"]["present"], true);
+        assert_eq!(roles["roles"]["checks"]["present"], true);
+        assert_eq!(
+            PathBuf::from(inspected["report_ref"]["path"].as_str().unwrap()),
+            Path::new("artifacts").join("drc-r1.json")
+        );
+        (
+            std::fs::read(exported["svg"].as_str().unwrap()).unwrap(),
+            std::fs::read(inspected["report"].as_str().unwrap()).unwrap(),
+        )
+    };
+    assert_eq!(
+        exercise(&source, "work plan.json"),
+        exercise(&snapshot, "workspace.json")
+    );
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(snapshot.join("snapshot-manifest.json")).unwrap())
+            .unwrap();
+    assert!(
+        manifest["inputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|input| input["role"] == "source_outline")
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {
