@@ -327,11 +327,11 @@ impl Input {
 }
 
 #[derive(Debug, serde::Serialize)]
-struct Instance {
-    id: String,
+pub(super) struct Instance {
+    pub(super) id: String,
     row: u16,
     column: u16,
-    offset_um: [i64; 2],
+    pub(super) offset_um: [i64; 2],
     native_translation_um: [i64; 2],
 }
 
@@ -455,6 +455,11 @@ impl Input {
         for program in repeated.partial_programs(drill_frame, copper_layers) {
             files.insert(program.filename, program.contents);
         }
+        let selection = super::assembly::Variant::select(board, variant)?;
+        files.insert(
+            "panel-placement.csv".into(),
+            super::assembly::panel_placement(board, selection, variant, &layout.instances),
+        );
         let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
         let inventory: Vec<_> = files
             .keys()

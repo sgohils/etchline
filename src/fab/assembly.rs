@@ -643,6 +643,56 @@ pub(crate) fn reconciliation(board: &Board, variant: Option<&Variant>) -> serde_
         "reconciled":bom==placement+insertion,"omitted":omitted,"unplaced":unplaced})
 }
 
+pub(super) fn panel_placement(
+    board: &Board,
+    variant: Option<&Variant>,
+    name: Option<&str>,
+    instances: &[super::panel::Instance],
+) -> String {
+    let mut out = String::from(
+        "reference,instance,unit_reference,part,library_revision,package,x_mm,y_mm,side,rotation_deg\r\n",
+    );
+    let frame = Frame::new(board.outline);
+    let alternates = name.and_then(|name| board.assembly_variant_alternates.get(name));
+    for instance in instances {
+        for (reference, component) in &board.components {
+            let (mounting, package) = classification(board, component);
+            if mounting != Some(Assembly::Smd) || !Variant::populated(variant, reference) {
+                continue;
+            }
+            let alternate = alternates.and_then(|parts| parts.get(reference));
+            let (part, revision) = alternate.map_or(
+                (component.part.as_str(), component.library_revision),
+                |alternate| (alternate.part.as_str(), alternate.library_revision),
+            );
+            let position = frame.point(component.at);
+            let [x, y] = std::array::from_fn(|i| position[i] + instance.offset_um[i]).map(mm);
+            let side = if component.side == Side::Top {
+                "top"
+            } else {
+                "bottom"
+            };
+            let (_, rotation) = placement_pose(board, frame, component);
+            row_fields(
+                &mut out,
+                &[
+                    format!("{}/{reference}", instance.id),
+                    instance.id.clone(),
+                    reference.clone(),
+                    part.to_owned(),
+                    revision.to_string(),
+                    package.to_owned(),
+                    x,
+                    y,
+                    side.to_owned(),
+                    rotation,
+                ],
+            );
+        }
+    }
+    out
+}
+
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
     for (index, field) in fields.iter().enumerate() {
         let field = field.as_ref();

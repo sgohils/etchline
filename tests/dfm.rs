@@ -2770,3 +2770,29 @@ fn mouse_bites_require_drill_web_and_leave_material_at_each_tab_end() {
     assert_eq!(holes[0]["at_um"], json!([7500, 11000]));
     assert_eq!(holes[2]["at_um"], json!([8500, 11000]));
 }
+
+#[test]
+fn panel_placement_names_and_translates_each_smd_reference() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[2,3],"max":[12,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[6,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{"rows":1,"columns":2,"gap_mm":[1,0]}}),
+        )
+        .unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut placement = String::new();
+    archive
+        .by_name("panel-placement.csv")
+        .unwrap()
+        .read_to_string(&mut placement)
+        .unwrap();
+    assert!(placement.contains("R01C01/R,R01C01,R,R-0805,1,0805,4.000,6.000,top,0"));
+    assert!(placement.contains("R01C02/R,R01C02,R,R-0805,1,0805,15.000,6.000,top,0"));
+}
