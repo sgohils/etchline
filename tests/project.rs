@@ -205,6 +205,39 @@ fn cli_terminator_accepts_a_literal_project_path_and_keeps_option_validation() {
 }
 
 #[test]
+fn cli_distinguishes_an_unknown_command_from_an_unsupported_option() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    for (args, code, field) in [
+        (
+            vec!["unknown-command", "board.etch"],
+            "unknown_command",
+            "command",
+        ),
+        (
+            vec!["export", "board.etch", "--unknown-option"],
+            "invalid_option",
+            "option",
+        ),
+        (vec!["--unknown-option"], "invalid_option", "option"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["code"], code);
+        assert_eq!(error["field"], field);
+    }
+    assert!(std::fs::read_dir(&workspace).unwrap().next().is_none());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

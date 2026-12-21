@@ -49,7 +49,14 @@ fn main() {
     }
 }
 
+fn invalid_option(option: &str) -> CallError {
+    CallError::new("invalid_option", format!("Unsupported option {option}.")).at("option")
+}
+
 fn revision(value: &str) -> Result<u64> {
+    if value.starts_with("--") {
+        return Err(invalid_option(value).into());
+    }
     value.parse().map_err(|_| {
         CallError::new("invalid_arguments", "Expected a nonnegative integer.")
             .at("revision")
@@ -196,6 +203,17 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
+    if !uses_project && !matches!(args, ["fab-compare" | "fab-inspect", ..]) {
+        let command = args[0];
+        if command.starts_with('-') {
+            return Err(invalid_option(command).into());
+        }
+        return Err(
+            CallError::new("unknown_command", format!("Unknown command {command}."))
+                .at("command")
+                .into(),
+        );
+    }
     if let ["replay", _, _, rest @ ..] = args {
         if rest.len() > 1 {
             return Err(USAGE.into());
@@ -289,7 +307,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                     ("width", json!(width.parse::<u32>()?))
                 }
                 "--transparent" => ("transparent", json!(true)),
-                _ => return Err(USAGE.into()),
+                _ => return Err(invalid_option(option).into()),
             };
             if settings.insert(key.to_owned(), value).is_some() {
                 return Err(format!("duplicate render option {option}").into());
@@ -421,7 +439,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                                 .ok_or(USAGE)?,
                         );
                     }
-                    _ => return Err(USAGE.into()),
+                    _ => return Err(invalid_option(option).into()),
                 }
             }
             (
@@ -498,7 +516,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                 ["--options", _] if matches!(*format, "kicad" | "kicad-pcb") => {
                     Some(read_json(&native[6])?)
                 }
-                _ => return Err(USAGE.into()),
+                [option, ..] => return Err(invalid_option(option).into()),
             };
             let format = serde_json::from_value(json!(format.replace('-', "_")))?;
             let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
@@ -634,7 +652,12 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             None,
             json!({"action":action,"revision":revision(rev)?,"name":name}),
         ),
-        _ => return Err(USAGE.into()),
+        _ => {
+            if let Some(option) = args.iter().skip(2).find(|arg| arg.starts_with("--")) {
+                return Err(invalid_option(option).into());
+            }
+            return Err(USAGE.into());
+        }
     };
     println!(
         "{}",
