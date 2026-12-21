@@ -288,6 +288,12 @@ enum Transaction {
     },
     Compact,
     Backup,
+    HistoryBundle {
+        path: PathBuf,
+    },
+    BundleHistory {
+        revision: Option<u64>,
+    },
     Pending,
     RecoverPending {
         candidate: String,
@@ -572,6 +578,15 @@ impl Engine {
         }
         self.check_catalog_output(&destination)?;
         Ok(destination)
+    }
+
+    pub fn write_history_bundle(&self, path: &Path) -> Result<Value> {
+        let destination = self.project_copy_destination(path)?;
+        let source = read_snapshot(&self.project)?;
+        crate::project::publish_fresh(&destination, |output| {
+            crate::project::backup::write_bundle(output, &source)
+        })?;
+        Ok(json!({"revision":source.head(),"archive":crate::native_path::encode(&destination)}))
     }
 
     pub fn convert_project_minimum(&self, path: &Path) -> Result<Value> {
@@ -1200,6 +1215,12 @@ impl Engine {
                     return read_snapshot(&self.project)?
                         .save_retained_copy(&self.publication_destination(path)?, publications);
                 }
+                if let Transaction::HistoryBundle { path } = &transaction {
+                    return self.write_history_bundle(path);
+                }
+                if let Transaction::BundleHistory { revision } = transaction {
+                    return inspect_history_bundle(&self.project, revision);
+                }
                 if let Transaction::ConvertMinimum { path } = &transaction {
                     return self.convert_project_minimum(path);
                 }
@@ -1327,7 +1348,9 @@ impl Engine {
                             | Transaction::Deduplicate { .. }
                             | Transaction::ConvertMinimum { .. }
                             | Transaction::RetentionPreview { .. }
-                            | Transaction::CompactCopy { .. } => {
+                            | Transaction::CompactCopy { .. }
+                            | Transaction::HistoryBundle { .. }
+                            | Transaction::BundleHistory { .. } => {
                                 unreachable!(
                                     "artifact transactions are handled without opening the project"
                                 )
@@ -2415,6 +2438,22 @@ impl Engine {
             Ok(result)
         })
     }
+}
+
+fn read_history_bundle(path: &Path) -> Result<crate::project::Project> {
+    crate::project::backup::read_bundle(io::BufReader::new(std::fs::File::open(path)?))
+}
+
+fn inspect_history_bundle(path: &Path, revision: Option<u64>) -> Result<Value> {
+    let project = read_history_bundle(path)?;
+    let mut report = project.history_report();
+    report["format"] = project.format_report()["format"].clone();
+    if let Some(revision) = revision {
+        let mut selected = project.snapshot_identity(revision)?;
+        selected["board"] = serde_json::to_value(project.board(revision)?)?;
+        report["selected"] = selected;
+    }
+    Ok(report)
 }
 
 fn file_and_lock(path: &Path) -> Result<[PathBuf; 2]> {

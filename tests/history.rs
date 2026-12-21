@@ -471,3 +471,42 @@ fn compact_copy_keeps_exactly_the_previewed_boards_and_publications() {
     );
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn portable_history_bundle_exposes_checkpoint_and_board_data_without_a_lock() {
+    let directory = workspace();
+    let project = directory.join("history.etch");
+    let bundle = directory.join("portable.zip");
+    let engine = dense_series(&project);
+    let report = engine
+        .call("tx", json!({"action":"history_bundle","path":bundle}))
+        .unwrap();
+    assert_eq!(report["revision"], 14);
+    let old = std::fs::read(&bundle).unwrap();
+    let known = engine
+        .call("tx", json!({"action":"snapshot_identity","revision":2}))
+        .unwrap();
+    let relocated_dir = directory.join("relocated");
+    std::fs::create_dir(&relocated_dir).unwrap();
+    let relocated = relocated_dir.join("portable.zip");
+    std::fs::rename(bundle, &relocated).unwrap();
+    let inspected = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&relocated)
+        .args(["bundle-history", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        inspected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspected.stderr)
+    );
+    let inspected: Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert_eq!(inspected["checkpoints"]["baseline"], 2);
+    assert_eq!(inspected["selected"]["revision"], 2);
+    assert_eq!(inspected["selected"]["snapshot_id"], known["snapshot_id"]);
+    assert!(inspected["selected"]["board"]["components"].is_object());
+    assert_eq!(std::fs::read(&relocated).unwrap(), old);
+    assert_eq!(std::fs::read_dir(&relocated_dir).unwrap().count(), 1);
+    std::fs::remove_dir_all(directory).unwrap();
+}
