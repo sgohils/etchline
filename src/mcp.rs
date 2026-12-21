@@ -442,7 +442,7 @@ fn build_full_tools() -> Value {
         }), &["id","symbols"]),
         edit("set_sheet_template_contact_keys",json!({"id":name,"local_ref":name,
             "contacts":{"type":"array","items":object(json!({"pin":name,"key":name,
-                "state":{"enum":["active","spare","reserved"]},"group":name}), &["pin","key"])}
+                "state":{"enum":["active","spare","reserved"]},"group":name,"required":boolean}), &["pin","key"])}
         }), &["id","local_ref","contacts"]),
         edit("set_sheet_template_nets",json!({
             "id":name,"nets":{"type":"array","uniqueItems":true,"items":name}

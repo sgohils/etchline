@@ -1666,6 +1666,7 @@ pub(crate) fn diff(
         serde_json::json!({"new":new,"cleared":cleared,"carried":carried});
     if before.schematic.has_template_instances() || after.schematic.has_template_instances() {
         report["instances"] = templates::instance_connectivity_diff(before, after)?;
+        report["interface_contact_changes"] = templates::interface_contact_changes(before, after)?;
     }
     Ok((output, report))
 }

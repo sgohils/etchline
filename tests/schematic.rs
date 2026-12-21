@@ -3741,6 +3741,48 @@ fn mating_connector_map_preserves_pair_shield_and_return_groups() {
 }
 
 #[test]
+fn interface_revision_diff_attributes_added_and_removed_required_contacts() {
+    let run = Run::new("interface-contact-diff", false);
+    let project = run.root.join("interface-contact-diff.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Source interface","ports":[
+                {"name":"OUT","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"source","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/CONN","template":"source"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"},{"pin":"GND","key":"SENSE"}
+            ]}
+        ]),
+    );
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"compare","revision":2,"against":1,"schematic_diff":true}),
+        )
+        .unwrap();
+    let changes = &report(&response)["schematic_diff"]["interface_contact_changes"];
+    assert_eq!(changes["added_required_contacts"][0]["key"], "SENSE");
+    assert_eq!(changes["removed_required_contacts"][0]["key"], "RETURN");
+    assert_eq!(changes["affected_interfaces"], json!(["root/CONN"]));
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

@@ -49,6 +49,12 @@ struct ContactKey {
     state: ContactKeyState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     group: Option<String>,
+    #[serde(default = "required_contact")]
+    required: bool,
+}
+
+fn required_contact() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -505,6 +511,8 @@ struct ContactKeyDeclaration {
     state: ContactKeyState,
     #[serde(default)]
     group: Option<String>,
+    #[serde(default)]
+    required: Option<bool>,
 }
 
 impl SetSheetTemplateContactKeys {
@@ -539,6 +547,9 @@ impl SetSheetTemplateContactKeys {
                             key: contact.key,
                             state: contact.state,
                             group: contact.group,
+                            required: contact
+                                .required
+                                .unwrap_or(contact.state != ContactKeyState::Spare),
                         },
                     )
                     .is_some()
@@ -1700,7 +1711,8 @@ pub(crate) fn template_report(
                         })
                 });
                 contacts.push(json!({"instance":path,"local_ref":local_ref,"pad":pad,
-                    "key":contact.key,"state":contact.state,"group":contact.group,"connected":connected}));
+                    "key":contact.key,"state":contact.state,"group":contact.group,
+                    "required":contact.required,"connected":connected}));
             }
         }
     }
@@ -1802,6 +1814,66 @@ pub(crate) fn preview_mating_connector_map(
         "matched_contacts":matched,"mismatched_numbering":mismatched_numbering,
         "unmatched_required":unmatched_required,
         "accepted":mismatched_numbering.is_empty() && unmatched_required.is_empty()}),
+    )
+}
+
+pub(crate) fn interface_contact_changes(
+    before: &Board,
+    after: &Board,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    type Identity = (String, String, String);
+    let contacts = |board: &Board| -> Result<BTreeMap<Identity, serde_json::Value>> {
+        let report = template_report(board, 0, None)?;
+        Ok(report["contacts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|contact| {
+                let key = (
+                    contact["instance"].as_str().unwrap_or_default().to_owned(),
+                    contact["local_ref"].as_str().unwrap_or_default().to_owned(),
+                    contact["key"].as_str().unwrap_or_default().to_owned(),
+                );
+                (key, contact.clone())
+            })
+            .collect::<BTreeMap<_, _>>())
+    };
+    let old = contacts(before)?;
+    let new = contacts(after)?;
+    let identities = old
+        .keys()
+        .chain(new.keys())
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let mut added = Vec::new();
+    let mut removed = Vec::new();
+    let mut modified = Vec::new();
+    let mut affected = BTreeSet::new();
+    for identity in identities {
+        match (old.get(&identity), new.get(&identity)) {
+            (None, Some(contact)) => {
+                if contact["required"] == true {
+                    affected.insert(identity.0.clone());
+                    added.push(contact.clone());
+                }
+            }
+            (Some(contact), None) => {
+                if contact["required"] == true {
+                    affected.insert(identity.0.clone());
+                    removed.push(contact.clone());
+                }
+            }
+            (Some(previous), Some(current)) if previous != current => {
+                affected.insert(identity.0.clone());
+                modified.push(json!({"before":previous,"after":current}));
+            }
+            _ => {}
+        }
+    }
+    Ok(
+        json!({"added_required_contacts":added,"removed_required_contacts":removed,
+        "modified_contacts":modified,"affected_interfaces":affected}),
     )
 }
 
