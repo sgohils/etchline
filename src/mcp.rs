@@ -630,7 +630,7 @@ fn build_full_tools() -> Value {
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
-                "package":text,"electrical":electrical,"verification":verification}),
+                "package":text,"electrical":electrical,"minimum_ratings":{"type":"object","additionalProperties":{"type":"object","properties":{"value":{"type":"integer"},"unit":text},"required":["value","unit"],"additionalProperties":false},"maxProperties":32},"verification":verification}),
         &[],
     );
     find["not"] = json!({"required":["query","queries"]});

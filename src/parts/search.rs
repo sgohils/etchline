@@ -16,6 +16,8 @@ pub(crate) struct Batch {
     package: Option<String>,
     #[serde(default)]
     electrical: BTreeMap<String, String>,
+    #[serde(default)]
+    minimum_ratings: BTreeMap<String, RatingMinimum>,
     verification: Option<Verification>,
     #[serde(default)]
     pins: bool,
@@ -23,6 +25,13 @@ pub(crate) struct Batch {
     source: bool,
     #[serde(default)]
     assets: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RatingMinimum {
+    value: i64,
+    unit: String,
 }
 
 struct Entry<'a> {
@@ -179,6 +188,14 @@ impl Batch {
         if self.queries.iter().any(|query| query.len() > 256) {
             return Err("search queries may contain at most 256 bytes".into());
         }
+        if self.minimum_ratings.len() > 32
+            || self
+                .minimum_ratings
+                .iter()
+                .any(|(key, minimum)| key.is_empty() || minimum.unit.trim().is_empty())
+        {
+            return Err("minimum rating constraints require named ratings and units".into());
+        }
         let entries = entries(board, catalogs);
         let results: Vec<_> = self
             .queries
@@ -240,6 +257,13 @@ impl Batch {
                     .and_then(|data| data.electrical.get(key))
                     .is_some_and(|stored| stored.eq_ignore_ascii_case(value))
             })
+            && self.minimum_ratings.iter().all(|(key, minimum)| {
+                metadata
+                    .and_then(|data| data.ratings.get(key))
+                    .is_some_and(|rating| {
+                        rating.unit == minimum.unit && rating.value >= minimum.value
+                    })
+            })
     }
 
     pub(crate) fn legacy(
@@ -253,6 +277,7 @@ impl Batch {
             exact: false,
             package: None,
             electrical: BTreeMap::new(),
+            minimum_ratings: BTreeMap::new(),
             verification: None,
             pins: true,
             source: true,

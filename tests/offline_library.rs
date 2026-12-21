@@ -1258,6 +1258,33 @@ fn catalog_ratings_round_trip_units_and_tolerance_without_conversion() {
 }
 
 #[test]
+fn candidate_search_filters_minimum_rating_and_package_from_offline_metadata() {
+    let root = Workspace::new(None);
+    let catalog = root.path("rating-search.json");
+    let project = root.path("rating-search.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut high = publish();
+    high["metadata"]["package"] = json!("SOT-23");
+    high["metadata"]["ratings"] = json!({"voltage":{"value":16,"unit":"V"}});
+    design.call("library", high.clone()).unwrap();
+
+    let mut low = high;
+    low["key"]["part"] = json!("UART-LOWV-3");
+    low["metadata"]["ratings"]["voltage"]["value"] = json!(5);
+    design.call("library", low).unwrap();
+    let found = design
+        .call(
+            "find",
+            json!({"queries":["UART"],"package":"SOT-23","minimum_ratings":{"voltage":{"value":12,"unit":"V"}}}),
+        )
+        .unwrap();
+    let parts = found["results"][0]["parts"].as_array().unwrap();
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0]["part"], PART);
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");
