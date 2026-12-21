@@ -296,11 +296,18 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
         stencil: archive.manifest["stencil"]["requested"] == true,
         ..Default::default()
     };
+    let stencil_requested = options.stencil;
+    let variant_name = options.variant;
+    let board = snapshot.board;
     let expected = super::Bundle::build_with_options(snapshot, options)?;
     let mut report = archive.report()?;
     report["project_revision"] = json!(revision);
     report["plated_drill_counts"] = compare_plated_drills(&archive, expected.files())?;
     report["slot_endpoints"] = compare_slots(&archive, expected.files())?;
+    if stencil_requested {
+        report["stencil_population"] =
+            compare_stencil_population(&archive, expected.files(), board, variant_name)?;
+    }
     report["coordinate_frames"] = compare_coordinate_frames(&archive, expected.files())?;
     Ok(report)
 }
@@ -435,4 +442,63 @@ fn compare_slots(archive: &BundleContents, expected: &BTreeMap<String, String>) 
         }
     }
     Ok(json!({"matches":issues.is_empty(),"units":"um","issues":issues}))
+}
+
+fn compare_stencil_population(
+    archive: &BundleContents,
+    expected: &BTreeMap<String, String>,
+    board: &crate::model::Board,
+    variant_name: Option<&str>,
+) -> Result<Value> {
+    use crate::model::Side;
+    let selection = super::assembly::Variant::select(board, variant_name)?;
+    let excluded: BTreeSet<_> = selection
+        .into_iter()
+        .flat_map(super::assembly::Variant::dnp)
+        .collect();
+    let full = crate::apertures::Stencil::build(board, None)?;
+    let frame = super::Frame::new(board.outline);
+    let mut issues = Vec::new();
+    for (filename, side) in [
+        ("paste-top.gbr", Side::Top),
+        ("paste-bottom.gbr", Side::Bottom),
+    ] {
+        let actual = archive
+            .entries
+            .get(filename)
+            .map(|bytes| {
+                Ok::<_, Box<dyn std::error::Error>>(plot_coordinates(std::str::from_utf8(bytes)?))
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let expected = expected
+            .get(filename)
+            .map(|text| plot_coordinates(text))
+            .unwrap_or_default();
+        let found: BTreeSet<_> = actual.into_iter().collect();
+        let required: BTreeSet<_> = expected.into_iter().collect();
+        let unexpected: BTreeSet<_> = found.difference(&required).copied().collect();
+        let mut dnp = BTreeSet::new();
+        for aperture in full.layers.get(&side).into_iter().flatten() {
+            let Some((reference, _)) = aperture.id.split_once('.') else {
+                continue;
+            };
+            if !excluded.contains(reference) {
+                continue;
+            }
+            let candidates = std::iter::once(aperture.shape.a)
+                .chain(aperture.paste_regions().into_iter().flatten().flatten());
+            if candidates
+                .map(|point| frame.point(point).map(|axis| axis * 1000))
+                .any(|point| unexpected.contains(&point))
+            {
+                dnp.insert(reference);
+            }
+        }
+        if found != required {
+            issues.push(json!({"file":filename,"code":"stencil_population","dnp_references":dnp,
+                "missing_points":required.difference(&found).count(),"extra_points":unexpected.len()}));
+        }
+    }
+    Ok(json!({"matches":issues.is_empty(),"issues":issues}))
 }

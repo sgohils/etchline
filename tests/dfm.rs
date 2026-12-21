@@ -2113,3 +2113,52 @@ fn fabrication_profile_reader_reports_a_gap_where_an_arc_meets_a_line() {
                 && issue["at"] == json!([-1000000, 0]))
     );
 }
+
+#[test]
+fn fabrication_stencil_check_identifies_paste_on_an_excluded_reference() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[18,12]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"lite","populate":{"R2":false}}
+    ]})).unwrap();
+    let export = |variant: Option<&str>| {
+        engine
+            .call(
+                "export",
+                variant.map_or(
+                    json!({"format":"fab","stencil":true}),
+                    |variant| json!({"format":"fab","stencil":true,"variant":variant}),
+                ),
+            )
+            .unwrap()
+    };
+    let complete = export(None);
+    let selected = export(Some("lite"));
+    let data = fs::read(complete["zip"].as_str().unwrap()).unwrap();
+    let mut full = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut paste = String::new();
+    full.by_name("paste-top.gbr")
+        .unwrap()
+        .read_to_string(&mut paste)
+        .unwrap();
+    let mutated = dir.path("unpopulated-paste.zip");
+    mutate_fabrication_zip(
+        selected["zip"].as_str().unwrap(),
+        &mutated,
+        "paste-top.gbr",
+        |_| paste.clone(),
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":mutated,"revision":1}),
+        )
+        .unwrap();
+    assert_eq!(
+        report["stencil_population"]["issues"][0]["dnp_references"],
+        json!(["R2"])
+    );
+}
