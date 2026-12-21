@@ -26,5 +26,14 @@ jobs:
         run: cargo test --locked --test broader_geometry fabrication_edge_fixture_cross_checks_independent_readers -- --exact
       - name: Measure CLI and MCP discovery by operation
         run: cargo test --locked --test mcp discovery_token_cost_by_operation -- --exact --nocapture
+      - name: Measure integration suite median durations
+        if: runner.os == 'Linux'
+        run: python3 scripts/measure-integration.py suite-timings.json
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: integration-suite-timings
+          path: suite-timings.json
+          if-no-files-found: error
       - name: Check portable routing search budgets
         run: cargo test --locked --lib router::tests::benchmark_route_density -- --ignored --nocapture
