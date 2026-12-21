@@ -3207,3 +3207,38 @@ fn placement_maximum_distance_uses_the_selected_transformed_pads() {
     );
     assert!(failed.is_err());
 }
+
+#[test]
+fn placement_corridor_admits_only_named_endpoint_components() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"box","revision":1,"description":"Fixture","source":"test",
+            "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+        {"op":"place","id":"A","part":"box","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"box","library_revision":1,"at":[11,8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"critical","pads":["A.1","B.1"]},
+        {"op":"set_placement_corridor","id":"spine","net":"critical","min":[3,3],"max":[13,7],"allow":["A"]}
+    ]})).unwrap();
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"move_component","id":"B","at":[11,5],"rotation":0,"side":"top"}
+                ]})
+            )
+            .is_err()
+    );
+    assert!(
+        engine
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"move_component","id":"A","at":[6,5],"rotation":0,"side":"top"}
+                ]})
+            )
+            .is_ok()
+    );
+}

@@ -324,6 +324,8 @@ fn full_tools() -> Value {
             "uniqueItems":true,"items":name},"axis":{"enum":["x","y"]}}), &["members","axis"]),
         edit("align_courtyard_edge",json!({"members":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
             "anchor":name,"edge":{"enum":["left","right","top","bottom"]}}), &["members","anchor","edge"]),
+        edit("set_placement_corridor",json!({"id":name,"net":name,"min":point,"max":point,
+            "allow":{"type":"array","uniqueItems":true,"items":name}}), &["id","net","min","max","allow"]),
         edit("set_placement_pad_distance",json!({"id":name,"pads":{"type":"array","minItems":2,"maxItems":2,"items":text},
             "maximum_mm":dimension}), &["id","pads","maximum_mm"]),
         edit("set_connector_placement",json!({"component":name,"segment":{"type":"integer","minimum":0},

@@ -2,7 +2,7 @@ use crate::geometry::Issue;
 use crate::model::{Board, ComponentTransform, Point, Result, Side};
 use crate::profile::Segment;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,6 +11,8 @@ pub(crate) struct Constraints {
     connectors: BTreeMap<String, Connector>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     distances: BTreeMap<String, PadDistance>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    corridors: BTreeMap<String, Corridor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -71,7 +73,7 @@ impl ConnectorInput {
 
 impl Constraints {
     pub(crate) fn is_empty(&self) -> bool {
-        self.connectors.is_empty() && self.distances.is_empty()
+        self.connectors.is_empty() && self.distances.is_empty() && self.corridors.is_empty()
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
@@ -79,6 +81,10 @@ impl Constraints {
             connector.validate(board, id)?;
         }
         for (id, rule) in &self.distances {
+            crate::model::id(id)?;
+            rule.validate(board)?;
+        }
+        for (id, rule) in &self.corridors {
             crate::model::id(id)?;
             rule.validate(board)?;
         }
@@ -139,7 +145,8 @@ fn placement_issue(
 }
 
 pub(super) fn is_hard(code: &str) -> bool {
-    code.starts_with("placement_connector_") || code == "placement_pad_distance"
+    code.starts_with("placement_connector_")
+        || matches!(code, "placement_pad_distance" | "placement_corridor")
 }
 
 pub(super) fn findings(
@@ -236,6 +243,33 @@ pub(super) fn findings(
             issues.push(issue);
         }
     }
+    for (id, corridor) in &board.placement_constraints.corridors {
+        use crate::pour::polygon::{boolean, corners};
+        use i_overlay::core::overlay_rule::OverlayRule::Intersect;
+        let boundary = corners(corridor.bounds).to_vec();
+        for (reference, faces) in outlines {
+            if corridor.allow.contains(*reference) {
+                continue;
+            }
+            for (side, contours) in faces {
+                if contours
+                    .iter()
+                    .any(|contour| !boolean([contour], [&boundary], Intersect).is_empty())
+                {
+                    let mut issue = placement_issue(
+                        "placement_corridor",
+                        reference,
+                        format!("corridor/{id}"),
+                        *side,
+                        None,
+                        None,
+                    );
+                    issue.net = Some(corridor.net.clone());
+                    issues.push(issue);
+                }
+            }
+        }
+    }
     issues
 }
 
@@ -292,6 +326,65 @@ impl DistanceInput {
             .placement_constraints
             .distances
             .insert(self.id, distance);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Corridor {
+    net: String,
+    bounds: crate::model::Rect,
+    allow: BTreeSet<String>,
+}
+
+impl Corridor {
+    fn validate(&self, board: &Board) -> Result<()> {
+        board.require_net(&self.net)?;
+        let endpoints = &board.nets[&self.net];
+        for allowed in &self.allow {
+            if !endpoints
+                .iter()
+                .any(|endpoint| component(endpoint) == allowed)
+            {
+                return Err(format!(
+                    "corridor allows {allowed}, which is not an endpoint of {}",
+                    self.net
+                )
+                .into());
+            }
+        }
+        if (0..2).any(|i| {
+            self.bounds.min[i] >= self.bounds.max[i]
+                || self.bounds.min[i] < -crate::model::LIMIT
+                || self.bounds.max[i] > crate::model::LIMIT
+        }) {
+            return Err("invalid placement corridor bounds".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CorridorInput {
+    id: String,
+    net: String,
+    min: [f64; 2],
+    max: [f64; 2],
+    allow: BTreeSet<String>,
+}
+
+impl CorridorInput {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        crate::model::id(&self.id)?;
+        let rule = Corridor {
+            net: self.net,
+            bounds: crate::model::Rect::from_mm(self.min, self.max)?,
+            allow: self.allow,
+        };
+        rule.validate(board)?;
+        board.placement_constraints.corridors.insert(self.id, rule);
         Ok(())
     }
 }
