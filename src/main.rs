@@ -53,7 +53,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC\n\
+    inspect PROJECT --help-topic TOPIC | --workspace-config\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -279,16 +279,6 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     } else {
         None
     };
-    if let Some(descriptor) = &workspace
-        && catalogs.is_empty()
-    {
-        catalogs.extend(
-            descriptor
-                .catalogs()
-                .iter()
-                .map(|catalog| catalog.path.clone()),
-        );
-    }
     let native = if let Some(descriptor) = &workspace {
         let mut normalized = native.to_vec();
         normalized[1] = descriptor.project().as_os_str().to_owned();
@@ -375,6 +365,26 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         return Err(unknown_command(command).into());
     }
+    if let ["inspect", _, "--workspace-config"] = args {
+        let configuration = etchline::workspace::configuration(
+            std::path::Path::new(&native[1]),
+            workspace.as_ref(),
+            artifact_directory.as_deref(),
+            &catalogs,
+        )?;
+        writeln!(output, "{configuration}")?;
+        return Ok(());
+    }
+    if let Some(descriptor) = &workspace
+        && catalogs.is_empty()
+    {
+        catalogs.extend(
+            descriptor
+                .catalogs()
+                .iter()
+                .map(|catalog| catalog.path.clone()),
+        );
+    }
     if let ["replay", _, _, rest @ ..] = args {
         if rest.len() > 1 {
             return Err(USAGE.into());
@@ -383,9 +393,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             .or_else(|| rest.first().map(PathBuf::from))
             .or(descriptor_artifacts)
             .unwrap_or_else(|| {
-                let mut name = native[1].clone();
-                name.push(".artifacts");
-                PathBuf::from(name)
+                etchline::workspace::default_artifacts(std::path::Path::new(&native[1]))
             });
         let engine = Engine::new(&native[1], Some(artifacts.clone())).with_catalogs(catalogs)?;
         let input = std::io::BufReader::new(

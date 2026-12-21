@@ -208,6 +208,83 @@ fn workspace_reports_both_duplicate_catalog_registrations_before_opening_the_pro
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_configuration_reports_descriptor_flag_and_builtin_sources() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    std::fs::write(
+        workspace.join("project.json"),
+        json!({
+            "version":1,"project":"board.etch","artifacts":"declared",
+            "catalogs":[{"name":"parts","path":"parts.json"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let config = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(args)
+            .arg("--workspace-config")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let descriptor = config(&["inspect", "--workspace", "project.json"]);
+    assert_eq!(
+        descriptor["descriptor"],
+        json!(workspace.join("project.json"))
+    );
+    assert_eq!(
+        descriptor["project"],
+        json!({"path":workspace.join("board.etch"),"source":"descriptor"})
+    );
+    assert_eq!(
+        descriptor["artifacts"],
+        json!({"path":workspace.join("declared"),"source":"descriptor"})
+    );
+    assert_eq!(descriptor["catalogs"]["entries"][0]["name"], "parts");
+    assert_eq!(descriptor["catalogs"]["source"], "descriptor");
+
+    let explicit = config(&[
+        "--artifact-dir",
+        "chosen",
+        "--catalog",
+        "alternate.json",
+        "inspect",
+        "--workspace",
+        "project.json",
+    ]);
+    assert_eq!(
+        explicit["artifacts"],
+        json!({"path":workspace.join("chosen"),"source":"flag"})
+    );
+    assert_eq!(
+        explicit["catalogs"],
+        json!({"entries":[{"path":workspace.join("alternate.json")}],"source":"flag"})
+    );
+
+    let built_in = config(&["inspect", "board.etch"]);
+    assert_eq!(built_in["project"]["source"], "argument");
+    assert_eq!(
+        built_in["artifacts"],
+        json!({"path":workspace.join("board.etch.artifacts"),"source":"built_in"})
+    );
+    assert_eq!(
+        built_in["catalogs"],
+        json!({"entries":[],"source":"built_in"})
+    );
+    assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

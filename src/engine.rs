@@ -350,11 +350,7 @@ fn is_at_or_under(path: &Path, parent: &Path) -> bool {
 impl Engine {
     pub fn new(project: impl Into<PathBuf>, artifacts: Option<PathBuf>) -> Self {
         let project = project.into();
-        let artifacts = artifacts.unwrap_or_else(|| {
-            let mut path = project.as_os_str().to_owned();
-            path.push(".artifacts");
-            PathBuf::from(path)
-        });
+        let artifacts = artifacts.unwrap_or_else(|| crate::workspace::default_artifacts(&project));
         Self {
             project,
             artifacts,

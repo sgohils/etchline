@@ -138,3 +138,48 @@ fn descriptor_error(path: &Path, error: impl std::fmt::Display) -> CallError {
     )
     .at("workspace")
 }
+
+pub fn default_artifacts(project: &Path) -> PathBuf {
+    let mut path = project.as_os_str().to_owned();
+    path.push(".artifacts");
+    PathBuf::from(path)
+}
+
+pub fn configuration(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_artifacts: Option<&Path>,
+    explicit_catalogs: &[PathBuf],
+) -> Result<serde_json::Value> {
+    let project = std::path::absolute(project)?;
+    let (artifacts, artifact_source) = if let Some(path) = explicit_artifacts {
+        (std::path::absolute(path)?, "flag")
+    } else if let Some(path) = descriptor.and_then(Descriptor::artifacts) {
+        (path.to_owned(), "descriptor")
+    } else {
+        (default_artifacts(&project), "built_in")
+    };
+    let (catalogs, catalog_source) = if !explicit_catalogs.is_empty() {
+        let entries = explicit_catalogs
+            .iter()
+            .map(|path| Ok(json!({"path":crate::native_path::encode(&std::path::absolute(path)?)})))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        (entries, "flag")
+    } else if let Some(descriptor) =
+        descriptor.filter(|descriptor| !descriptor.catalogs().is_empty())
+    {
+        let entries = descriptor.catalogs().iter().map(|catalog| {
+            json!({"name":catalog.name,"path":crate::native_path::encode(&catalog.path)})
+        }).collect();
+        (entries, "descriptor")
+    } else {
+        (Vec::new(), "built_in")
+    };
+    Ok(json!({
+        "descriptor":descriptor.map(|descriptor| crate::native_path::encode(descriptor.source())),
+        "project":{"path":crate::native_path::encode(&project),
+            "source":if descriptor.is_some() { "descriptor" } else { "argument" }},
+        "artifacts":{"path":crate::native_path::encode(&artifacts),"source":artifact_source},
+        "catalogs":{"entries":catalogs,"source":catalog_source}
+    }))
+}
