@@ -41,6 +41,7 @@ struct Apply {
     #[serde(default)]
     dry_run: bool,
     auto_place: Option<AutoPlaceInput>,
+    fingerprint: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -457,12 +458,14 @@ impl Engine {
                 }
             }
             "apply" => {
+                let placement_request = input.get("auto_place").cloned().unwrap_or(Value::Null);
                 let Apply {
                     revision,
                     edits,
                     route,
                     dry_run,
                     auto_place,
+                    fingerprint,
                 } = args(input).map_err(|cause| {
                     let mut error = CallError::new("invalid_arguments", &cause).at("arguments");
                     error.details = cause
@@ -494,9 +497,15 @@ impl Engine {
                 }
                 let auto_place = auto_place.map(AutoPlaceInput::options);
                 if dry_run {
-                    self.dry_run(revision, edits, route, auto_place)
+                    self.dry_run(revision, edits, route, auto_place, placement_request)
                 } else {
-                    self.apply(revision, edits, route, auto_place)
+                    self.apply(
+                        revision,
+                        edits,
+                        route,
+                        auto_place,
+                        fingerprint.map(|expected| (expected, placement_request)),
+                    )
                 }
             }
             "import" => match args(input)? {
@@ -1907,12 +1916,53 @@ impl Engine {
         })
     }
 
+    fn fingerprint_catalogs(&self) -> Result<Vec<Option<[u8; 32]>>> {
+        self.catalogs
+            .iter()
+            .map(|path| {
+                let mut file = match std::fs::File::open(path) {
+                    Ok(file) => file,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(error) => return Err(error.into()),
+                };
+                let mut digest = Sha256::new();
+                std::io::copy(&mut file, &mut digest)?;
+                Ok(Some(digest.finalize().into()))
+            })
+            .collect()
+    }
+
+    fn apply_fingerprint(
+        revision: u64,
+        board: &Board,
+        request: [&Value; 3],
+        catalogs: &[Option<[u8; 32]>],
+    ) -> Result<String> {
+        let mut digest = Sha256::new();
+        serde_json::to_writer(
+            &mut digest,
+            &("etchline-apply-v1", revision, board, request, catalogs),
+        )?;
+        Ok(format!("{:x}", digest.finalize()))
+    }
+
+    fn stale_fingerprint(revision: u64) -> Box<dyn std::error::Error> {
+        CallError::new(
+            "stale_fingerprint",
+            "Dry-run fingerprint no longer matches the board, inputs or catalogs",
+        )
+        .at("fingerprint")
+        .at_revision(revision)
+        .into()
+    }
+
     fn apply(
         &self,
         revision: u64,
         edits: Value,
         command: Value,
         auto_place: Option<placement::InitialPlacementOptions>,
+        binding: Option<(String, Value)>,
     ) -> Result<Value> {
         let mut placement_summary = None;
         with_project(&self.project, true, |p| {
@@ -1921,6 +1971,21 @@ impl Engine {
                 references,
                 clears,
             } = p.apply(revision, |board| {
+                let catalogs = if let Some((expected, placement)) = &binding {
+                    let catalogs = self.fingerprint_catalogs()?;
+                    let actual = Self::apply_fingerprint(
+                        revision,
+                        board,
+                        [&edits, &command, placement],
+                        &catalogs,
+                    )?;
+                    if &actual != expected {
+                        return Err(Self::stale_fingerprint(revision));
+                    }
+                    Some(catalogs)
+                } else {
+                    None
+                };
                 let edits = if let Some(options) = auto_place {
                     let (generated, summary) = placement::initial_edits(board, revision, options)?;
                     placement_summary = Some(summary);
@@ -1928,7 +1993,13 @@ impl Engine {
                 } else {
                     edits
                 };
-                self.evaluate_apply(board, revision, edits, command, false)
+                let outcome = self.evaluate_apply(board, revision, edits, command, false)?;
+                if let Some(catalogs) = catalogs
+                    && self.fingerprint_catalogs()? != catalogs
+                {
+                    return Err(Self::stale_fingerprint(revision));
+                }
+                Ok(outcome)
             })?;
             let revision = p.head();
             let mut result = json!({"revision":revision});

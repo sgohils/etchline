@@ -13,10 +13,18 @@ impl Engine {
         edits: Value,
         command: Value,
         auto_place: Option<crate::placement::InitialPlacementOptions>,
+        placement_request: Value,
     ) -> Result<Value> {
         let project = read_snapshot(&self.project)?;
         project.check_head(revision)?;
         let before = project.board(revision)?;
+        let catalogs = self.fingerprint_catalogs()?;
+        let fingerprint = Self::apply_fingerprint(
+            revision,
+            before,
+            [&edits, &command, &placement_request],
+            &catalogs,
+        )?;
         let mut after = before.clone();
         let (edits, placement_summary) = if let Some(options) = auto_place {
             let (edits, summary) = crate::placement::initial_edits(before, revision, options)?;
@@ -25,6 +33,9 @@ impl Engine {
             (edits, None)
         };
         let outcome = self.evaluate_apply(&mut after, revision, edits, command, true)?;
+        if self.fingerprint_catalogs()? != catalogs {
+            return Err(Self::stale_fingerprint(revision));
+        }
         let old_nest = Ratsnest::new(before);
         let new_nest = Ratsnest::new(&after);
         let old_nets = old_nest.nets();
@@ -47,6 +58,7 @@ impl Engine {
         let mut report = json!({
             "revision": revision,
             "dry_run": true,
+            "fingerprint": fingerprint,
             "changed": before != &after,
             "erc": issue_delta(crate::schematic::issues(before), crate::schematic::issues(&after))?,
             "drc": issue_delta(crate::geometry::check(before), crate::geometry::check(&after))?,

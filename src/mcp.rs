@@ -566,7 +566,7 @@ fn build_full_tools() -> Value {
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
                 "package":text,"electrical":electrical,"verification":verification}), &[])},
         {"name":"apply", "description":"Apply edits, routes, or initial placement; supports dry-run.",
-            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,
+            "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},
                 "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},
                     object(json!({"max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
                         "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
@@ -675,7 +675,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("apply") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"edits":{"type":"array","maxItems":crate::engine::MAX_BATCH_EDITS,"items":{"type":"object"}},
-                            "route":{"type":"string"},"dry_run":{"type":"boolean"},"auto_place":{"type":"object"}}),
+                            "route":{"type":"string"},"dry_run":{"type":"boolean"},"fingerprint":{"type":"string"},"auto_place":{"type":"object"}}),
                         &["revision"],
                     );
                 }

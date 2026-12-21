@@ -1229,3 +1229,49 @@ fn oversized_inspection_references_the_configured_artifact_directory() {
     assert_eq!(rows["rows"].as_array().unwrap().len(), 6);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn apply_fingerprints_bind_the_exact_previewed_edits_and_catalogs() {
+    let dir = temporary("dry-run-fingerprint");
+    let project = dir.join("board.etch");
+    let catalog = dir.join("catalog.json");
+    std::fs::write(&catalog, "{}").unwrap();
+    let engine = etchline::engine::Engine::new(&project, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    let changes = json!([{"op":"outline","min":[0,0],"max":[10,10]}]);
+    let preview = || {
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":changes,"dry_run":true}),
+            )
+            .unwrap()
+    };
+    let fingerprint = preview()["fingerprint"].clone();
+    let changed = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[12,10]}],
+        "fingerprint":fingerprint}),
+        )
+        .unwrap_err();
+    assert!(changed.to_string().contains("stale_fingerprint"));
+    std::fs::write(&catalog, "{}\n").unwrap();
+    let drift = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":changes,"fingerprint":fingerprint}),
+        )
+        .unwrap_err();
+    assert!(drift.to_string().contains("stale_fingerprint"));
+    assert!(!project.exists());
+    let result = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":changes,"fingerprint":preview()["fingerprint"]}),
+        )
+        .unwrap();
+    assert_eq!(result["revision"], 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
