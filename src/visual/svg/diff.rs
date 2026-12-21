@@ -5,10 +5,43 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq)]
 struct Mark {
     net: Option<String>,
     svg: String,
+    pad: Option<PadGeometry>,
+}
+
+#[derive(PartialEq)]
+struct PadGeometry {
+    center: crate::model::Point,
+    shape: LocalShape,
+}
+
+#[derive(PartialEq)]
+struct LocalShape {
+    span: crate::model::Point,
+    radius: f64,
+    land: Option<crate::land::Land>,
+    bore: Option<(crate::model::Point, crate::model::Point, f64)>,
+}
+
+impl PadGeometry {
+    fn new(copper: &geometry::Copper, item: &geometry::Item<'_>) -> Self {
+        let relative =
+            |point: crate::model::Point| std::array::from_fn(|axis| point[axis] - copper.a[axis]);
+        Self {
+            center: copper.a,
+            shape: LocalShape {
+                span: relative(copper.b),
+                radius: copper.radius,
+                land: copper.land.clone(),
+                bore: item
+                    .bore()
+                    .map(|bore| (relative(bore.a), relative(bore.b), bore.radius)),
+            },
+        }
+    }
 }
 
 fn layer(board: &Board, name: &str) -> Result<CopperLayer> {
@@ -93,6 +126,9 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
             Mark {
                 net: item.net.map(str::to_owned),
                 svg,
+                pad: stable_id
+                    .starts_with("pad/")
+                    .then(|| PadGeometry::new(c, item)),
             },
         );
     }
@@ -112,6 +148,7 @@ fn collect(board: &Board, frame: &Frame, selected: CopperLayer) -> Result<BTreeM
                 format!("pour/{}/{index}", config.id.as_deref().unwrap_or("region")),
                 Mark {
                     net: Some(config.net.clone()),
+                    pad: None,
                     svg: format!(
                         r#"<path d="{}" fill="currentColor" fill-rule="evenodd" stroke="none"/>"#,
                         d.trim_end()
@@ -162,15 +199,27 @@ pub(crate) fn render(before: &Board, after: &Board, layer_name: &str) -> Result<
                 )?;
             }
             (Some(before), Some(after)) if before != after => {
-                modified.push(json!({"id":id,"before_net":before.net,"after_net":after.net}));
+                let mut change = json!({"id":id,"before_net":before.net,"after_net":after.net});
+                let mut attrs = String::new();
+                if let (Some(before), Some(after)) = (&before.pad, &after.pad) {
+                    let moved = before.center != after.center;
+                    let reshaped = before.shape != after.shape;
+                    change["position_changed"] = json!(moved);
+                    change["geometry_changed"] = json!(reshaped);
+                    write!(
+                        attrs,
+                        r#" data-position-changed="{moved}" data-geometry-changed="{reshaped}""#
+                    )?;
+                }
+                modified.push(change);
                 writeln!(
                     body,
-                    r#"<g data-state="modified-before" data-item="{id}">{}</g>"#,
+                    r#"<g data-state="modified-before" data-item="{id}"{attrs}>{}</g>"#,
                     before.svg
                 )?;
                 writeln!(
                     body,
-                    r#"<g data-state="modified-after" data-item="{id}">{}</g>"#,
+                    r#"<g data-state="modified-after" data-item="{id}"{attrs}>{}</g>"#,
                     after.svg
                 )?;
             }
@@ -184,7 +233,11 @@ pub(crate) fn render(before: &Board, after: &Board, layer_name: &str) -> Result<
     let mut svg = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" data-view="copper-diff">
 <title>Etchline {layer_title} copper revision diff</title>
-<desc>Green geometry was added, red geometry was removed, and amber geometry was modified.</desc>
+<desc>Green geometry was added, red geometry was removed, violet pads moved, cyan pad geometry changed, and amber marks show other changes.</desc>
+<style>
+[data-position-changed="true"][data-geometry-changed="false"] {{color:#b29dfa;stroke:#b29dfa;fill:#b29dfa}}
+[data-position-changed="false"][data-geometry-changed="true"] {{color:#66d6e4;stroke:#66d6e4;fill:#66d6e4}}
+</style>
 "##
     );
     let clipped = profile(&mut svg, after, at, false)?;
@@ -257,6 +310,7 @@ pub(crate) fn render_silkscreen(
                 id.clone(),
                 Mark {
                     net: None,
+                    pad: None,
                     svg: format!(
                         r#"<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-width="{}" stroke-linecap="round"/>"#,
                         mm(f64::from(line.width))
@@ -368,4 +422,56 @@ pub(crate) fn render_silkscreen(
         svg,
         json!({"side":side_name,"added":added,"removed":removed,"modified":modified}),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copper_diff_distinguishes_pad_translation_and_geometry() {
+        let mut before = Board::default();
+        for edit in [
+            json!({"op":"outline","min":[0,0],"max":[16,16]}),
+            json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"}),
+            json!({"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"}),
+        ] {
+            crate::model::edit(
+                &mut before,
+                serde_json::from_value(edit).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        let mut after = before.clone();
+        let moved = after
+            .components
+            .get_mut("R1")
+            .unwrap()
+            .pads
+            .get_mut("1")
+            .unwrap();
+        moved.a[0] += 500;
+        moved.b[0] += 500;
+        let resized = after
+            .components
+            .get_mut("R2")
+            .unwrap()
+            .pads
+            .get_mut("1")
+            .unwrap();
+        if let Some(land) = &mut resized.shape {
+            land.corner_radius += 25;
+        } else {
+            resized.diameter += 50;
+        }
+        let (svg, report) = render(&before, &after, "top").unwrap();
+        assert!(svg.contains(r#"data-position-changed="true" data-geometry-changed="false""#));
+        assert!(svg.contains(r#"data-position-changed="false" data-geometry-changed="true""#));
+        let changes = report["modified"].as_array().unwrap();
+        assert_eq!(changes[0]["position_changed"], true);
+        assert_eq!(changes[0]["geometry_changed"], false);
+        assert_eq!(changes[1]["position_changed"], false);
+        assert_eq!(changes[1]["geometry_changed"], true);
+    }
 }
