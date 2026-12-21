@@ -6,6 +6,8 @@ The server advertises six compact tool schemas by default. Call `inspect` with `
 
 If discovery works but a board request fails, check the server's absolute project path and call `tx` with `{"action":"status"}`. Use its revision in your inspect or export request. A missing project reports revision 0.
 
+For direct integrations, see the [versioned client contract](client-contract.md) and its runnable Python examples.
+
 ## Codex CLI
 
 ```sh
