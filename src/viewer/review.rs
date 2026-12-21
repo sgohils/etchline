@@ -52,6 +52,76 @@ fn layer(board: &Board, name: &str) -> Result<CopperLayer> {
     Ok(CopperLayer::at(index, board.inner_copper_layers.len() + 2))
 }
 
+pub(super) fn regional_rules_svg(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "layer"])?;
+    let revision = query.get("revision").parse()?;
+    let layer_name = query.get("layer");
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        layer(board, layer_name)?;
+        let outline = board.outline.ok_or("board requires an outline")?;
+        let width = f64::from(outline.max[0] - outline.min[0]) / 1000.0;
+        let height = f64::from(outline.max[1] - outline.min[1]) / 1000.0;
+        let mut svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" viewBox="0 0 {width} {height}" role="img" aria-label="Regional rules for {layer_name}"><title>Regional rule overlay: {layer_name}</title><desc>Polygons show regional width and clearance values on this copper layer.</desc><g fill="#eb5370" fill-opacity="0.14" stroke="#a91d3b" stroke-width="0.12">"##
+        );
+        for (id, region) in &board.rule_regions {
+            if !region.layers.is_empty() && !region.layers.contains(layer_name) {
+                continue;
+            }
+            if region.minimum_trace_width_um.is_none() && region.clearance_um.is_none() {
+                continue;
+            }
+            let points = region
+                .polygon
+                .iter()
+                .map(|point| {
+                    let x = if layer_name == "bottom" {
+                        outline.max[0] - point[0]
+                    } else {
+                        point[0] - outline.min[0]
+                    };
+                    let y = point[1] - outline.min[1];
+                    format!("{:.3},{:.3}", f64::from(x) / 1000.0, f64::from(y) / 1000.0)
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            let width_text = region.minimum_trace_width_um.map_or_else(
+                || "inherited".into(),
+                |value| format!("{:.3} mm", f64::from(value) / 1000.0),
+            );
+            let clearance_text = region.clearance_um.map_or_else(
+                || "inherited".into(),
+                |value| format!("{:.3} mm", f64::from(value) / 1000.0),
+            );
+            let safe_id = crate::visual::svg::escape(id);
+            use std::fmt::Write as _;
+            writeln!(
+                svg,
+                "<polygon data-region=\"{safe_id}\" data-minimum-width-um=\"{}\" data-clearance-um=\"{}\" points=\"{points}\"/><text x=\"{}\" y=\"{}\" fill=\"#641329\" stroke=\"none\" font-size=\"0.65\">{safe_id}: width {width_text}, clearance {clearance_text}</text>",
+                region
+                    .minimum_trace_width_um
+                    .map_or_else(|| "inherited".into(), |value| value.to_string()),
+                region
+                    .clearance_um
+                    .map_or_else(|| "inherited".into(), |value| value.to_string()),
+                points
+                    .split_whitespace()
+                    .next()
+                    .and_then(|pair| pair.split_once(',').map(|(x, _)| x))
+                    .unwrap_or("0"),
+                points
+                    .split_whitespace()
+                    .next()
+                    .and_then(|pair| pair.split_once(',').map(|(_, y)| y))
+                    .unwrap_or("0")
+            )?;
+        }
+        svg.push_str("</g></svg>");
+        Ok(svg.into_bytes())
+    })
+}
+
 #[derive(Serialize)]
 struct Hit<'a> {
     id: String,

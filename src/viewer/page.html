@@ -16,9 +16,11 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #viewport:is([data-schematic],[data-board]) { touch-action:none; cursor:grab }
 #viewport:is([data-schematic],[data-board]):active { cursor:grabbing }
 #viewport:is([data-schematic],[data-board]) img { pointer-events:none }
-#view, #overlay-view, #comparison-view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+#view, #overlay-view, #rule-region-view, #comparison-view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
 #overlay-view { position:absolute; inset:0; pointer-events:none }
+#rule-region-view { position:absolute; inset:0; z-index:1; pointer-events:none }
 #overlay-view[hidden] { display:none }
+#rule-region-view[hidden] { display:none }
 #comparison-pane { position:absolute; inset:0; pointer-events:none }
 #comparison-divider { position:absolute; top:0; bottom:0; width:1rem; transform:translateX(-50%); cursor:ew-resize; touch-action:none }
 #comparison-divider::after { content:""; position:absolute; inset:0 auto 0 50%; width:2px; background:#5895c5 }
@@ -97,12 +99,14 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <span id="overlay-controls" hidden>
       <label>Adjacent layer <select id="overlay-layer"></select></label>
       <label>Overlay opacity <input id="overlay-opacity" type="range" min="0" max="100" value="45"></label>
+      <label><input id="show-regional-rules" type="checkbox"> Regional rules</label>
     </span>
   </div>
   <p id="board-keyboard-help" hidden>Use arrow keys to pan, + and − to zoom, [ and ] to change layer, Enter to inspect the center, and F for findings.</p>
   <div id="viewport" tabindex="0" aria-label="Drawing viewport" aria-describedby="board-keyboard-help">
     <img id="view" alt="Etchline local project view">
     <img id="overlay-view" alt="" aria-hidden="true" hidden>
+    <img id="rule-region-view" alt="Regional trace width and clearance rule regions" hidden>
     <div id="comparison-pane" hidden><img id="comparison-view" alt="Later revision"></div>
     <div id="comparison-divider" role="slider" aria-label="Revision divider" aria-valuemin="0" aria-valuemax="100"
       aria-orientation="horizontal" tabindex="0" hidden></div>
@@ -320,6 +324,8 @@ const overlayControls = document.getElementById("overlay-controls");
 const overlayLayer = document.getElementById("overlay-layer");
 const overlayOpacity = document.getElementById("overlay-opacity");
 const overlayView = document.getElementById("overlay-view");
+const ruleRegionView = document.getElementById("rule-region-view");
+const showRegionalRules = document.getElementById("show-regional-rules");
 
 let isolatedNet = null;
 
@@ -332,6 +338,7 @@ function showOverlay() {
   overlayControls.hidden = !boardActive();
   if (overlayControls.hidden) {
     overlayView.hidden = true;
+    ruleRegionView.hidden = true;
     return;
   }
   const previous = overlayLayer.value;
@@ -345,11 +352,19 @@ function showOverlay() {
     overlayView.style.opacity = Number(overlayOpacity.value) / 100;
     paintBoard();
   }
+  ruleRegionView.hidden = !showRegionalRules.checked || !layer.value;
+  if (!ruleRegionView.hidden) {
+    ruleRegionView.src = "/regional-rules.svg?layer=" + encodeURIComponent(layer.value) + "&revision=" + selectedRevision;
+    ruleRegionView.style.opacity = Number(overlayOpacity.value) / 100;
+    paintBoard();
+  }
 }
 
 overlayLayer.addEventListener("change", showOverlay);
+showRegionalRules.addEventListener("change", showOverlay);
 overlayOpacity.addEventListener("input", () => {
   overlayView.style.opacity = Number(overlayOpacity.value) / 100;
+  ruleRegionView.style.opacity = Number(overlayOpacity.value) / 100;
 });
 
 function paintBoard() {
@@ -361,6 +376,7 @@ function paintBoard() {
   view.style.transform = transform;
   const reflectOverlay = (layer.value === "bottom") !== (overlayLayer.value === "bottom");
   overlayView.style.transform = transform + (reflectOverlay ? " scaleX(-1)" : "");
+  ruleRegionView.style.transform = transform;
 }
 
 const hitOutput = document.getElementById("object-hit");
@@ -1190,7 +1206,10 @@ document.getElementById("show-comparison").addEventListener("click", () => {
 for (const revision of [from,to]) revision.addEventListener("change", () => {
   if (mode === "comparison" || mode === "diff") render();
 });
-layer.addEventListener("change", () => mode === "comparison" ? render() : copper());
+layer.addEventListener("change", () => {
+  if (mode === "comparison") render();
+  else { copper(); showOverlay(); }
+});
 addEventListener("popstate", () => {
   const address = selectedSheet();
   if (address) selectSheet(address, false);

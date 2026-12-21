@@ -766,6 +766,33 @@ fn board_cursor_returns_overlapping_copper_in_stable_order() {
 }
 
 #[test]
+fn viewer_draws_scoped_regional_width_and_clearance_overlays() {
+    let work = Workspace::new();
+    work.initialize();
+    let engine = Engine::new(work.project(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[
+                {"op":"rule_region","id":"fast-edge","polygon":[[3,3],[8,3],[8,8],[3,8]],
+                    "layers":["top"],"minimum_trace_width_mm":0.45,"clearance_mm":0.6}
+            ]}),
+        )
+        .unwrap();
+    let started = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = started["url"].as_str().unwrap();
+    let top = get_viewer(url, "/regional-rules.svg?revision=4&layer=top");
+    assert!(top.starts_with("HTTP/1.1 200 OK"), "{top}");
+    assert!(top.contains("data-region=\"fast-edge\""), "{top}");
+    assert!(top.contains("data-minimum-width-um=\"450\""), "{top}");
+    assert!(top.contains("data-clearance-um=\"600\""), "{top}");
+    let inner = get_viewer(url, "/regional-rules.svg?revision=4&layer=plane");
+    assert!(inner.starts_with("HTTP/1.1 200 OK"), "{inner}");
+    assert!(!inner.contains("data-region=\"fast-edge\""), "{inner}");
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}
+
+#[test]
 #[ignore = "requires Node.js to execute the shipped board coordinate transform"]
 fn ruler_distance_agrees_across_mirrored_board_faces() {
     let page = include_str!("../src/viewer/page.html");

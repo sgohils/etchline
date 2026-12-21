@@ -264,6 +264,16 @@ fn serve(
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
             Err(_) => respond(&mut stream, 404, "text/plain", b"via unavailable"),
         }
+    } else if let Some(query) = path.strip_prefix("/regional-rules.svg?") {
+        match review::regional_rules_svg(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &bytes),
+            Err(_) => respond(
+                &mut stream,
+                400,
+                "text/plain",
+                b"invalid regional rules query",
+            ),
+        }
     } else if let Some(query) = path.strip_prefix("/review-findings.json?") {
         match review::findings(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
