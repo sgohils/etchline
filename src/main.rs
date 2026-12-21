@@ -7,7 +7,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> [--] PROJECT\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... <command> [--] PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
@@ -44,13 +44,21 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> [--] PROJECT
     tx PROJECT status | format | history | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
-    if let Err(error) = run() {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    let (arguments, json_errors) = match arguments.as_slice() {
+        [flag, rest @ ..] if flag == "--json-errors" => (rest, true),
+        args => (args, false),
+    };
+    if let Err(error) = dispatch(arguments, io::stdout().lock()) {
         let mut stderr = io::stderr().lock();
         if error
             .downcast_ref::<io::Error>()
             .is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
         {
             let error = CallError::new("broken_pipe", "The output pipe closed.").at("stdout");
+            let _ = writeln!(stderr, "{error}");
+        } else if json_errors && error.downcast_ref::<CallError>().is_none() {
+            let error = CallError::new("cli_error", &error);
             let _ = writeln!(stderr, "{error}");
         } else {
             let _ = writeln!(stderr, "{error}");
@@ -72,11 +80,6 @@ fn revision(value: &str) -> Result<u64> {
             .at("revision")
             .into()
     })
-}
-
-fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    dispatch(&args, io::stdout().lock())
 }
 
 fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {

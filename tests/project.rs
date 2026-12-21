@@ -265,6 +265,43 @@ fn cli_reports_closed_stdout_for_help_inspection_and_replay() {
 }
 
 #[test]
+fn cli_can_emit_json_for_an_unstructured_startup_error() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let invoke = |json_errors| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_etchline"));
+        command.current_dir(&workspace);
+        if json_errors {
+            command.arg("--json-errors");
+        }
+        command.args(["tx", "board.etch"]).output().unwrap()
+    };
+    let plain = invoke(false);
+    let structured = invoke(true);
+    let known = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["--json-errors", "unknown-command"])
+        .output()
+        .unwrap();
+    let no_writes = std::fs::read_dir(&workspace).unwrap().next().is_none();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert_eq!(plain.status.code(), Some(1));
+    assert!(plain.stderr.starts_with(b"etchline "));
+    assert_eq!(structured.status.code(), Some(1));
+    assert!(structured.stdout.is_empty());
+    let error: serde_json::Value = serde_json::from_slice(&structured.stderr).unwrap();
+    assert_eq!(error["code"], "cli_error");
+    assert!(error["message"].as_str().unwrap().starts_with("etchline "));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&known.stderr).unwrap()["code"],
+        "unknown_command"
+    );
+    assert!(no_writes);
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",
