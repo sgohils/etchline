@@ -1020,3 +1020,41 @@ fn bookmark_target_is_reported_missing_at_a_revised_board() {
     );
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn identical_revision_numbers_keep_project_drawings_and_bookmarks_separate() {
+    let work = Workspace::new();
+    let first = Engine::new(work.0.join("first.etch"), Some(work.0.join("shared")));
+    let second = Engine::new(work.0.join("second.etch"), Some(work.0.join("shared")));
+    for (engine, extent) in [(&first, 10), (&second, 20)] {
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[extent,extent]}]}),
+            )
+            .unwrap();
+    }
+    let start = |engine: &Engine| {
+        let session = engine.call("viewer", json!({"action":"start"})).unwrap();
+        assert_eq!(session["revision"], 1);
+        session["url"].as_str().unwrap().to_owned()
+    };
+    let first_url = start(&first);
+    let second_url = start(&second);
+    assert_ne!(first_url, second_url);
+    let first_id = viewer_json(&first_url, "/review-project.json");
+    let second_id = viewer_json(&second_url, "/review-project.json");
+    assert_ne!(first_id, second_id);
+    for (url, size) in [(&first_url, 10), (&second_url, 20), (&first_url, 10)] {
+        let svg = get_viewer(url, "/copper.svg?layer=top");
+        assert!(
+            svg.contains(&format!("viewBox=\"0 0 {size} {size}\"")),
+            "{svg}"
+        );
+    }
+    first.call("viewer", json!({"action":"stop"})).unwrap();
+    let restarted = start(&first);
+    assert_eq!(viewer_json(&restarted, "/review-project.json"), first_id);
+    first.call("viewer", json!({"action":"stop"})).unwrap();
+    second.call("viewer", json!({"action":"stop"})).unwrap();
+}
