@@ -170,10 +170,15 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 ) || pin.kind == Kind::TriState
                 {
                     for net in nets {
-                        drivers
-                            .entry(*net)
-                            .or_default()
-                            .push((endpoint.clone(), pin.kind));
+                        let driver = if matches!(pin.kind, Kind::PowerIn | Kind::PowerOut) {
+                            format!("{}.{pad}", symbol.reference)
+                        } else {
+                            endpoint.clone()
+                        };
+                        let net_drivers = drivers.entry(*net).or_default();
+                        if !net_drivers.contains(&(driver.clone(), pin.kind)) {
+                            net_drivers.push((driver, pin.kind));
+                        }
                     }
                 }
             }

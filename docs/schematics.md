@@ -52,7 +52,7 @@ Etchline includes FT232RL, USB cable, UART test wire, power terminal, LED, resis
 }
 ```
 
-Pin positions are relative to the symbol. Use negative X for a left-hand tip and positive X for a right-hand tip. Pin numbers and rows on a given side must be unique within a unit. A single physical component can have pins from multiple units in one definition by using `UNIT/PIN` numbers such as `A/1` and `B/1`; the JSON report's `unit_coverage` groups each unit's logical pins and physical pads. Every electrical pad must still have one physical pin mapping, and a duplicate assignment is rejected.
+Pin positions are relative to the symbol. Use negative X for a left-hand tip and positive X for a right-hand tip. Pin numbers and rows on a given side must be unique within a unit. A single physical component can have pins from multiple units in one definition by using `UNIT/PIN` numbers such as `A/1` and `B/1`; the JSON report's `unit_coverage` groups each unit's logical pins and physical pads. Every electrical pad must be mapped. Duplicate data-pin assignments are rejected; the same physical power pad may appear in multiple units when every logical pin has the same power role. A net connection still contains that pad once, and the schematic report keeps each unit's pin reference.
 
 `kind` accepts `unknown`, `passive`, `input`, `output`, `bidirectional`, `open_drain`, `tri_state`, `tri_state_disabled`, `level_shift_input`, `level_shift_output`, `power_in`, `power_out`, `pull_up`, `pull_down`, `enable_input`, and `no_connect`. It defaults to `unknown`, and `required` defaults to false. Updating a symbol definition changes how schematic pins resolve to the existing pad assignments.
 

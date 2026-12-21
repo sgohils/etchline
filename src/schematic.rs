@@ -175,15 +175,25 @@ struct Symbol<'a> {
 impl Symbol<'_> {
     fn mapped_pad<'a>(&self, pin: &'a Pin) -> Option<&'a str> {
         let pad = pin.pad.as_deref()?;
-        if self.electrical_pads.contains(pad)
-            && self
-                .definition
-                .pins
+        let mappings: Vec<_> = self
+            .definition
+            .pins
+            .iter()
+            .filter(|candidate| candidate.pad.as_deref() == Some(pad))
+            .collect();
+        let shared_power = mappings.len() > 1
+            && matches!(pin.kind, Kind::PowerIn | Kind::PowerOut)
+            && mappings.iter().all(|candidate| {
+                candidate.kind == pin.kind
+                    && matches!(candidate.kind, Kind::PowerIn | Kind::PowerOut)
+            })
+            && mappings
                 .iter()
-                .filter(|candidate| candidate.pad.as_deref() == Some(pad))
-                .count()
-                == 1
-        {
+                .map(|candidate| candidate.unit())
+                .collect::<BTreeSet<_>>()
+                .len()
+                == mappings.len();
+        if self.electrical_pads.contains(pad) && (mappings.len() == 1 || shared_power) {
             Some(pad)
         } else {
             None
@@ -879,10 +889,47 @@ impl Definition {
         {
             return Err("only optional no-connect symbol pins may omit a pad mapping".into());
         }
-        crate::library::validate::validate_mapping(
-            footprint,
-            self.pins.iter().filter_map(|pin| pin.pad.as_deref()),
-        )
+        if !self.pins.iter().any(|pin| pin.number.contains('/')) {
+            return crate::library::validate::validate_mapping(
+                footprint,
+                self.pins.iter().filter_map(|pin| pin.pad.as_deref()),
+            );
+        }
+        let mut mappings = BTreeMap::<&str, Vec<&Pin>>::new();
+        for pin in &self.pins {
+            let Some(pad) = pin.pad.as_deref() else {
+                continue;
+            };
+            if !footprint.pads.contains_key(pad) || footprint.geometry.mechanical_pads.contains(pad)
+            {
+                return Err(format!("symbol maps to missing or non-electrical pad {pad}").into());
+            }
+            mappings.entry(pad).or_default().push(pin);
+        }
+        for (pad, pins) in &mappings {
+            if pins.len() > 1 {
+                let first = pins[0];
+                let shared_power = matches!(first.kind, Kind::PowerIn | Kind::PowerOut)
+                    && pins.iter().all(|pin| pin.kind == first.kind)
+                    && pins
+                        .iter()
+                        .map(|pin| pin.unit())
+                        .collect::<BTreeSet<_>>()
+                        .len()
+                        == pins.len();
+                if !shared_power {
+                    return Err(format!("multiple symbol pins map to pad {pad}").into());
+                }
+            }
+        }
+        for pad in footprint.pads.keys() {
+            if !footprint.geometry.mechanical_pads.contains(pad)
+                && !mappings.contains_key(pad.as_str())
+            {
+                return Err(format!("electrical pad {pad} has no symbol pin").into());
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -957,7 +1004,8 @@ pub(crate) fn pad_endpoints(board: &Board, pins: Vec<String>) -> Result<Vec<Stri
                 Ok(format!("{}.{pad}", symbol.reference))
             })
         })
-        .collect()
+        .collect::<Result<BTreeSet<_>>>()
+        .map(|pads| pads.into_iter().collect())
 }
 
 pub(crate) fn move_label(board: &mut Board, pin: String, at: Option<Point>) -> Result<()> {

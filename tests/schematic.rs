@@ -3604,3 +3604,54 @@ fn multi_unit_symbol_reports_complete_unit_pad_coverage_and_rejects_duplicate_as
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn shared_power_pads_create_one_board_connection_and_keep_each_unit_reference() {
+    let run = Run::new("shared-power-unit", false);
+    let project = run.root.join("shared-power.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-SHARED","revision":1,"description":"shared power pad","source":"test",
+              "pads":{"PWR":{"at":[0,0],"diameter":1},"GND":{"at":[2,0],"diameter":1},
+                       "SIG":{"at":[4,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-SHARED","library_revision":1},
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Shared power unit","pins":[
+                {"number":"A/1","pad":"PWR","label":"VCC A","at":[-100,0],"kind":"power_out"},
+                {"number":"B/1","pad":"PWR","label":"VCC B","at":[-100,24],"kind":"power_out"},
+                {"number":"A/2","pad":"GND","label":"GND","at":[100,0],"kind":"passive"},
+                {"number":"B/2","pad":"SIG","label":"SIG","at":[100,24],"kind":"input"}
+            ]},
+            {"op":"define_symbol","id":"C1","name":"Rail load","pins":[
+                {"number":"1","pad":"1","label":"VCC","at":[-100,0],"kind":"power_in"},
+                {"number":"2","pad":"2","label":"GND","at":[100,0],"kind":"passive"}
+            ]},
+            {"op":"connect_pins","net":"VCC","pins":["U1.A/1","U1.B/1","C1.1"]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let result = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(result["nets"]["VCC"], json!(["C1.1", "U1.PWR"]));
+    assert_eq!(result["pins"]["U1.A/1"]["pad"], "PWR");
+    assert_eq!(result["pins"]["U1.B/1"]["pad"], "PWR");
+    assert_eq!(result["pins"]["U1.A/1"]["unit"], "A");
+    assert_eq!(result["pins"]["U1.B/1"]["unit"], "B");
+    assert_eq!(
+        result["power_roles"]["VCC"]["sources"],
+        json!(["U1.A/1", "U1.B/1"])
+    );
+    assert!(
+        !result["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["code"] == "multiple_outputs" && issue["net"] == "VCC" })
+    );
+}
