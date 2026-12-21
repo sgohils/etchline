@@ -3290,3 +3290,47 @@ fn competing_placement_limits_report_the_smallest_violation_without_moving_the_b
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn repeated_template_placement_seeds_a_peer_by_local_symbol_identity() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[24,16]},
+        {"op":"define_sheet_template","id":"channel","name":"Channel"},
+        {"op":"set_sheet_template_symbols","id":"channel","symbols":[{"local_ref":"R1","part":"R-0805","library_revision":1}]},
+        {"op":"instantiate_sheet_template","path":"root/a","template":"channel"},
+        {"op":"instantiate_sheet_template","path":"root/b","template":"channel"},
+        {"op":"project_sheet_templates"}
+    ]})).unwrap();
+    let pair = etchline::project::with_project(&project, false, |saved| {
+        let board = saved.board(1)?;
+        Ok(["root/a", "root/b"].map(|path| {
+            board
+                .schematic
+                .template_reference(path, "R1")
+                .unwrap()
+                .to_owned()
+        }))
+    })
+    .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"place_component","id":pair[0],"at":[5,6],"rotation":90,"side":"bottom"},
+                {"op":"seed_template_placement","source":"root/a","target":"root/b","delta":[9,0]}
+            ]}),
+        )
+        .unwrap();
+    etchline::project::with_project(&project, false, |saved| {
+        let board = saved.board(2)?;
+        let peer = &board.components[&pair[1]];
+        assert_eq!(peer.at, [14000, 6000]);
+        assert_eq!(peer.rotation, 90);
+        assert_eq!(peer.side, etchline::model::Side::Bottom);
+        Ok(())
+    })
+    .unwrap();
+}

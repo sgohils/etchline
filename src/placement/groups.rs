@@ -235,3 +235,77 @@ pub(crate) fn distribute(board: &mut Board, members: &BTreeSet<String>, axis: Ax
         .collect();
     apply_moves(board, &motions)
 }
+
+pub(crate) fn seed_template(
+    board: &mut Board,
+    source: &str,
+    target: &str,
+    delta: [f64; 2],
+) -> Result<()> {
+    if source == target {
+        return Err("source and target sheet instances must differ".into());
+    }
+    let delta = crate::model::point(delta)?;
+    let source_prefix = format!("{source}/");
+    let target_prefix = format!("{target}/");
+    let symbols = board.schematic.expanded_template_symbols()?;
+    let mut destination = std::collections::BTreeMap::new();
+    for symbol in &symbols {
+        if symbol.path == target || symbol.path.starts_with(&target_prefix) {
+            let relative = &symbol.path[target.len()..];
+            destination.insert((relative, symbol.local_ref.as_str()), symbol);
+        }
+    }
+    let mut draft = board.clone();
+    let mut moves = Vec::new();
+    let mut matched = 0;
+    for symbol in symbols
+        .iter()
+        .filter(|symbol| symbol.path == source || symbol.path.starts_with(&source_prefix))
+    {
+        let relative = &symbol.path[source.len()..];
+        let peer = destination
+            .get(&(relative, symbol.local_ref.as_str()))
+            .ok_or("target template has no matching local symbol")?;
+        if (symbol.part.as_str(), symbol.library_revision)
+            != (peer.part.as_str(), peer.library_revision)
+        {
+            return Err("source and target template symbols use different part revisions".into());
+        }
+        let reference = board
+            .schematic
+            .template_reference(&symbol.path, &symbol.local_ref)
+            .ok_or("source template is not projected")?;
+        let target = board
+            .schematic
+            .template_reference(&peer.path, &peer.local_ref)
+            .ok_or("target template is not projected")?;
+        let component = board
+            .components
+            .get(reference)
+            .ok_or("place every source template component before seeding")?;
+        let point = std::array::from_fn(|i| component.at[i] + delta[i]);
+        let movement = native_move(target, component, point);
+        if draft.unplaced.contains_key(target) {
+            crate::model::edit(
+                &mut draft,
+                crate::model::Edit::PlaceComponent {
+                    id: movement.id,
+                    at: movement.at,
+                    rotation: movement.rotation,
+                    side: movement.side,
+                },
+                crate::parts::get,
+            )?;
+        } else {
+            moves.push(movement);
+        }
+        matched += 1;
+    }
+    if matched == 0 || matched != destination.len() {
+        return Err("template instances do not have matching local symbol inventories".into());
+    }
+    apply_moves(&mut draft, &moves)?;
+    *board = draft;
+    Ok(())
+}

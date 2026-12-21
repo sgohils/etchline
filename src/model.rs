@@ -1345,6 +1345,11 @@ pub enum Edit {
     SetPlacementCorridor(crate::placement::constraints::CorridorInput),
     SetPlacementPadDistance(crate::placement::constraints::DistanceInput),
     SetConnectorPlacement(crate::placement::constraints::ConnectorInput),
+    SeedTemplatePlacement {
+        source: String,
+        target: String,
+        delta: [f64; 2],
+    },
     SetPlacementGroup {
         id: String,
         members: BTreeSet<String>,
@@ -2352,6 +2357,11 @@ pub(crate) fn edit_with_report(
         Edit::SetPlacementCorridor(input) => input.put(board)?,
         Edit::SetPlacementPadDistance(input) => input.put(board)?,
         Edit::SetConnectorPlacement(input) => input.put(board)?,
+        Edit::SeedTemplatePlacement {
+            source,
+            target,
+            delta,
+        } => crate::placement::groups::seed_template(board, &source, &target, delta)?,
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?
         }

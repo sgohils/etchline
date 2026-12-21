@@ -334,6 +334,7 @@ fn full_tools() -> Value {
             "facing":{"enum":["top","bottom","left","right"]},"maximum_setback_mm":{"type":"number","minimum":0},
             "maximum_overhang_mm":{"type":"number","minimum":0}}),
             &["component","segment","facing","maximum_setback_mm","maximum_overhang_mm"]),
+        edit("seed_template_placement",json!({"source":text,"target":text,"delta":point}), &["source","target","delta"]),
         edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,
             "maxItems":128,"items":name}}), &["id","members"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
