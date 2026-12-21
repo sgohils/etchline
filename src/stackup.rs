@@ -299,6 +299,13 @@ impl Stackup {
             if !seen.insert((&reference.signal_layer, &reference.pour)) {
                 return Err("duplicate reference plane for signal layer and pour".into());
             }
+            if reference
+                .net_class
+                .as_ref()
+                .is_some_and(|class| !board.net_classes.contains_key(class))
+            {
+                return Err("reference plane names an unknown routed net class".into());
+            }
         }
         if !self.dielectrics.is_empty() {
             validate_intervals(&expected, &self.dielectrics, &self.materials)?;
@@ -722,6 +729,8 @@ pub struct ReferencePlane {
     signal_layer: String,
     pour: String,
     net: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    net_class: Option<String>,
 }
 
 fn pour_conductor(pour: &crate::pour::Pour) -> Option<&str> {
@@ -754,6 +763,13 @@ pub(crate) fn set_reference_planes(
                     .into(),
             );
         }
+        if reference
+            .net_class
+            .as_ref()
+            .is_some_and(|class| !board.net_classes.contains_key(class))
+        {
+            return Err("reference plane names an unknown routed net class".into());
+        }
     }
     next.reference_planes = references;
     next.validate(board)?;
@@ -765,6 +781,8 @@ pub(crate) fn set_reference_planes(
 pub(crate) struct PlaneEvidence<'a> {
     pub(crate) pour: &'a str,
     pub(crate) net: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) net_class: Option<&'a str>,
     pub(crate) layer: Option<&'a str>,
     pub(crate) covered: bool,
 }
@@ -866,7 +884,13 @@ pub(crate) fn reference_review<'a>(
                 let evidence = stack
                     .reference_planes
                     .iter()
-                    .filter(|reference| reference.signal_layer == track.layer.conductor_name())
+                    .filter(|reference| {
+                        reference.signal_layer == track.layer.conductor_name()
+                            && reference
+                                .net_class
+                                .as_deref()
+                                .is_none_or(|class| board.class_name(&track.net) == class)
+                    })
                     .map(|reference| {
                         let layer = board
                             .pours
@@ -881,6 +905,7 @@ pub(crate) fn reference_review<'a>(
                         PlaneEvidence {
                             pour: &reference.pour,
                             net: &reference.net,
+                            net_class: reference.net_class.as_deref(),
                             layer,
                             covered,
                         }

@@ -954,9 +954,9 @@ fn inspect_reports_asymmetric_conductor_surfaces_from_the_board_midplane() {
     assert_eq!(
         report["physical_stackup"]["conductors"],
         serde_json::json!([
-            {"layer":"top","thickness_um":35,"top_um":800.5,"bottom_um":765.5},
-            {"layer":"return","thickness_um":18,"top_um":645.5,"bottom_um":627.5},
-            {"layer":"bottom","thickness_um":18,"top_um":-782.5,"bottom_um":-800.5}
+            {"layer":"top","thickness_um":35,"foil_thickness_um":null,"top_um":800.5,"bottom_um":765.5},
+            {"layer":"return","thickness_um":18,"foil_thickness_um":null,"top_um":645.5,"bottom_um":627.5},
+            {"layer":"bottom","thickness_um":18,"foil_thickness_um":null,"top_um":-782.5,"bottom_um":-800.5}
         ])
     );
 }
@@ -1074,11 +1074,11 @@ fn cross_section_preserves_conductor_and_dielectric_order_and_dimensions() {
     let svg = String::from_utf8(artifact(&response, "svg")).unwrap();
     let mut previous = 0;
     for label in [
-        "top · 35 µm",
+        "top · finished 35 µm",
         "Core &amp; prepreg · 120 µm",
-        "return · 18 µm",
+        "return · finished 18 µm",
         "Dielectric · 1392 µm",
-        "bottom · 35 µm",
+        "bottom · finished 35 µm",
     ] {
         let index = svg.find(label).unwrap();
         assert!(index > previous);
@@ -1132,12 +1132,15 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
         {"op":"connect","net":"RETURN","pads":["P.POS"]},
         {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+        {"op":"net_class","name":"clock","revision":1,"trace_width":0.25,"clearance":0.2,"via_land":0.6,"via_drill":0.3},
+        {"op":"assign_net_class","net":"SIGNAL","class":"clock"},
         {"op":"copper_pour","id":"return-face","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
-        {"op":"track","id":"S","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25}
+        {"op":"track","id":"S","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+        {"op":"track","id":"R","net":"RETURN","side":"top","from":[8,8],"to":[15,8],"width":0.25}
     ]})).unwrap();
     let set = |net: &str| {
         serde_json::json!({"revision":1,"edits":[
-            {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-face","net":net}]}
+            {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-face","net":net,"net_class":"clock"}]}
         ]})
     };
     assert!(engine.call("apply", set("GND")).is_err());
@@ -1147,6 +1150,11 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         .unwrap();
     assert_eq!(report["reference_planes"]["S"][0]["layer"], "bottom");
     assert_eq!(report["reference_planes"]["S"][0]["covered"], true);
+    assert_eq!(report["reference_planes"]["S"][0]["net_class"], "clock");
+    assert_eq!(report["reference_planes"]["R"].as_array().unwrap().len(), 0);
+    assert!(engine.call("apply",serde_json::json!({"revision":2,"edits":[
+        {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-face","net":"RETURN","net_class":"unknown-class"}]}
+    ]})).is_err());
     let derived = &report["microstrip_impedance_estimates"];
     assert_eq!(derived["geometry_source"], "physical_stackup");
     assert_eq!(derived["tracks"][0]["reference_plane_distance_um"], 1530);
