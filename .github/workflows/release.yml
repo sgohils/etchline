@@ -43,7 +43,11 @@ jobs:
       - name: Verify native toolchain
         run: |
           rustc -vV | grep -Fx "host: $RELEASE_TARGET"
-      - name: Build stripped executable
+      - name: Fetch locked target dependencies
+        run: cargo fetch --locked --target "$RELEASE_TARGET"
+      - name: Verify locked build without network
+        env:
+          CARGO_NET_OFFLINE: "true"
         run: cargo rustc --locked --release --target "$RELEASE_TARGET" --bin etchline -- -C strip=symbols
       - name: Package executable and SHA-256 checksums
         run: cargo run --locked --example release -- pack "$RELEASE_TARGET" "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" dist
