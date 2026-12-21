@@ -110,3 +110,11 @@ jobs:
           path: comparison
       - name: Compare fabrication archives across all targets
         run: python3 scripts/compare-release-archives.py comparison/*/demo/demo-fab.zip
+
+      - name: Validate four target archives and generate release index
+        run: python3 scripts/build-release-index.py comparison release-index.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-index
+          path: release-index.json
+          if-no-files-found: error
