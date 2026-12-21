@@ -81,6 +81,9 @@ jobs:
         env:
           RELEASE_DEMO_DIR: dist/demo
         run: cargo run --locked --example release -- smoke dist/*.zip
+      - name: Check relative documentation links and anchors
+        if: runner.os == 'Linux'
+        run: python3 scripts/check-document-links.py
       - name: Execute marked documentation examples
         if: runner.os == 'Linux'
         run: python3 scripts/check-command-examples.py "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE"
