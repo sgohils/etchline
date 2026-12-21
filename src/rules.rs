@@ -173,28 +173,59 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
         .tracks
         .get(id)
         .ok_or_else(|| format!("unknown track {id}"))?;
-    if track.arc.is_some() {
-        return Err("rule trace boundary probe currently requires a straight track".into());
-    }
     let a = track.a;
     let b = track.b;
     let delta = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+    let arc = track
+        .arc
+        .as_ref()
+        .map(|arc| crate::profile::circular_arc(a, arc.mid, b))
+        .transpose()?;
     let cross = |first: [f64; 2], second: [f64; 2]| first[0] * second[1] - first[1] * second[0];
     let mut cuts = vec![0.0, 1.0];
     for region in board.rule_regions.values() {
         for index in 0..region.polygon.len() {
             let start = region.polygon[index];
             let end = region.polygon[(index + 1) % region.polygon.len()];
-            let edge = [f64::from(end[0] - start[0]), f64::from(end[1] - start[1])];
-            let offset = [f64::from(start[0] - a[0]), f64::from(start[1] - a[1])];
-            let denominator = cross(delta, edge);
-            if denominator.abs() < f64::EPSILON {
-                continue;
-            }
-            let t = cross(offset, edge) / denominator;
-            let u = cross(offset, delta) / denominator;
-            if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-                cuts.push(t);
+            let start = [f64::from(start[0]), f64::from(start[1])];
+            let edge = [
+                f64::from(end[0] - region.polygon[index][0]),
+                f64::from(end[1] - region.polygon[index][1]),
+            ];
+            if let Some(arc) = &arc {
+                let center = arc.center();
+                let relative = [start[0] - center[0], start[1] - center[1]];
+                let aa = edge[0] * edge[0] + edge[1] * edge[1];
+                if aa == 0.0 {
+                    continue;
+                }
+                let bb = 2.0 * (relative[0] * edge[0] + relative[1] * edge[1]);
+                let cc =
+                    relative[0] * relative[0] + relative[1] * relative[1] - arc.radius * arc.radius;
+                let discriminant = bb * bb - 4.0 * aa * cc;
+                if discriminant < 0.0 {
+                    continue;
+                }
+                let root = discriminant.sqrt();
+                for u in [(-bb - root) / (2.0 * aa), (-bb + root) / (2.0 * aa)] {
+                    if (0.0..=1.0).contains(&u) {
+                        let crossing = [start[0] + edge[0] * u, start[1] + edge[1] * u];
+                        if let Ok((_, fraction)) = arc.project(crossing) {
+                            cuts.push(fraction);
+                        }
+                    }
+                }
+            } else {
+                let offset = [start[0] - f64::from(a[0]), start[1] - f64::from(a[1])];
+                let denominator = cross(delta, edge);
+                if denominator.abs() < f64::EPSILON {
+                    continue;
+                }
+                let t = cross(offset, edge) / denominator;
+                let u = cross(offset, delta) / denominator;
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
+                    cuts.push(t);
+                }
             }
         }
     }
@@ -206,12 +237,13 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
         .windows(2)
         .filter(|pair| pair[1] - pair[0] > 1e-10)
         .map(|pair| {
-            let point = |t: f64| {
-                [
+            let point = |t: f64| arc.as_ref().map_or_else(
+                || [
                     (f64::from(a[0]) + delta[0] * t).round() as i32,
                     (f64::from(a[1]) + delta[1] * t).round() as i32,
-                ]
-            };
+                ],
+                |arc| arc.sample(t).map(|value| value.round() as i32),
+            );
             let midpoint = point((pair[0] + pair[1]) / 2.0);
             let rule = regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
             json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),

@@ -311,6 +311,38 @@ fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
 }
 
 #[test]
+fn regional_rule_probe_uses_analytic_arc_boundary_crossings() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("arc-region.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"rule_region","id":"upper-band","polygon":[[8,7],[12,7],[12,10],[8,10]],"clearance_mm":0.6},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1","R2.1"]},
+            {"op":"arc_track","id":"A1","net":"N","side":"top","from":[2,5],"mid":[10,9],"to":[18,5],"width":0.3}
+        ]}))
+        .unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"rules","rule_trace":"A1"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(report["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let segments = report["regional_trace_segments"].as_array().unwrap();
+    assert_eq!(segments.len(), 3, "{segments:?}");
+    assert_eq!(segments[0]["track_id"], "A1");
+    assert_eq!(segments[1]["region"], "upper-band");
+    assert!((segments[1]["from_um"][0].as_i64().unwrap() - 8000).abs() <= 1);
+    assert!((segments[1]["from_um"][1].as_i64().unwrap() - 8798).abs() <= 1);
+    assert!((segments[1]["to_um"][0].as_i64().unwrap() - 12000).abs() <= 1);
+    assert!((segments[1]["to_um"][1].as_i64().unwrap() - 8798).abs() <= 1);
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
