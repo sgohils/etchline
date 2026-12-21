@@ -13,6 +13,8 @@ pub(crate) struct Constraints {
     distances: BTreeMap<String, PadDistance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     corridors: BTreeMap<String, Corridor>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    decoupling: BTreeMap<String, PadDistance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -73,7 +75,10 @@ impl ConnectorInput {
 
 impl Constraints {
     pub(crate) fn is_empty(&self) -> bool {
-        self.connectors.is_empty() && self.distances.is_empty() && self.corridors.is_empty()
+        self.connectors.is_empty()
+            && self.distances.is_empty()
+            && self.corridors.is_empty()
+            && self.decoupling.is_empty()
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
@@ -87,6 +92,10 @@ impl Constraints {
         for (id, rule) in &self.corridors {
             crate::model::id(id)?;
             rule.validate(board)?;
+        }
+        for (id, rule) in &self.decoupling {
+            crate::model::id(id)?;
+            validate_decoupling(board, rule)?;
         }
         Ok(())
     }
@@ -387,4 +396,71 @@ impl CorridorInput {
         board.placement_constraints.corridors.insert(self.id, rule);
         Ok(())
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecouplingInput {
+    id: String,
+    supply_pad: String,
+    capacitor_pad: String,
+    target_mm: f64,
+}
+
+fn validate_decoupling(board: &Board, rule: &PadDistance) -> Result<()> {
+    rule.validate(board)?;
+    let resolved = board.resolved_net_names();
+    let assigned = |pad: &str| {
+        board
+            .nets
+            .iter()
+            .find_map(|(net, pads)| pads.contains(pad).then(|| resolved.get(net)).flatten())
+    };
+    let first = assigned(&rule.pads[0]);
+    if first.is_none() || first != assigned(&rule.pads[1]) {
+        return Err("selected decoupling pads must share a resolved supply net".into());
+    }
+    Ok(())
+}
+
+impl DecouplingInput {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        crate::model::id(&self.id)?;
+        let rule = PadDistance {
+            pads: [self.supply_pad, self.capacitor_pad],
+            maximum_um: crate::model::size(self.target_mm)?,
+        };
+        validate_decoupling(board, &rule)?;
+        board.placement_constraints.decoupling.insert(self.id, rule);
+        Ok(())
+    }
+}
+
+fn decoupling_rows(board: &Board) -> impl Iterator<Item = (&str, &PadDistance, i64)> {
+    board
+        .placement_constraints
+        .decoupling
+        .iter()
+        .filter_map(|(id, rule)| {
+            let [a, b] = &rule.pads;
+            let distance = separation(board.pad(a).ok()?.a, board.pad(b).ok()?.a).round() as i64;
+            Some((id.as_str(), rule, distance))
+        })
+}
+
+pub(super) fn decoupling_penalty(board: &Board, reference: Option<&str>) -> u64 {
+    decoupling_rows(board)
+        .filter(|(_, rule, _)| {
+            reference
+                .is_none_or(|reference| rule.pads.iter().any(|pad| component(pad) == reference))
+        })
+        .map(|(_, rule, distance)| (distance - i64::from(rule.maximum_um)).max(0) as u64)
+        .sum()
+}
+
+pub(crate) fn decoupling_cost(board: &Board) -> serde_json::Value {
+    let results:BTreeMap<_,_>=decoupling_rows(board).map(|(id,rule,distance)|(id,serde_json::json!({
+        "pads":rule.pads,"actual_um":distance,"target_um":rule.maximum_um,"penalty_um":(distance-i64::from(rule.maximum_um)).max(0)
+    }))).collect();
+    serde_json::json!({"penalty_um":decoupling_penalty(board,None),"pairs":results})
 }

@@ -3242,3 +3242,22 @@ fn placement_corridor_admits_only_named_endpoint_components() {
             .is_ok()
     );
 }
+
+#[test]
+fn decoupling_proximity_scores_only_the_explicit_supply_pad_pair() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"C-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"VCC","pads":["A.2","C.1"]},
+        {"op":"set_decoupling_proximity","id":"rail","supply_pad":"A.2","capacitor_pad":"C.1","target_mm":2.1}
+    ]})).unwrap();
+    let result = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let report: Value =
+        serde_json::from_reader(fs::File::open(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["decoupling"]["pairs"]["rail"]["actual_um"], 4100);
+    assert_eq!(report["decoupling"]["penalty_um"], 2000);
+}

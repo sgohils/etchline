@@ -665,7 +665,8 @@ pub(crate) fn initial_preview(
                         if placement_conflict || physical_conflict {
                             continue;
                         }
-                        let score = net_proximity_score(&trial, id);
+                        let score = net_proximity_score(&trial, id)
+                            + constraints::decoupling_penalty(&trial, Some(id));
                         if chosen.as_ref().is_none_or(|best| score < best.0) {
                             chosen = Some((score, trial, x, y, rotation, *side));
                         }
