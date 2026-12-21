@@ -607,9 +607,6 @@ impl FillSnapshot {
         id: &str,
         track: &crate::model::Track,
     ) -> (Vec<String>, Vec<Value>) {
-        if track.arc.is_some() {
-            return (Vec::new(), Vec::new());
-        }
         let candidates: Vec<_> = self
             .layers
             .iter()
@@ -622,12 +619,40 @@ impl FillSnapshot {
         let start = track.a.map(f64::from);
         let end = track.b.map(f64::from);
         let direction = [end[0] - start[0], end[1] - start[1]];
+        let circle = track
+            .arc
+            .as_ref()
+            .and_then(|arc| crate::profile::circular_arc(track.a, arc.mid, track.b).ok());
         let mut parameters = vec![0.0, 1.0];
         for region in &candidates {
             for contour in &region.contours_um {
                 for (from, to) in crate::profile::edges(contour) {
                     let edge_start = from.map(f64::from);
                     let edge = [f64::from(to[0] - from[0]), f64::from(to[1] - from[1])];
+                    if let Some(circle) = &circle {
+                        let center = circle.center();
+                        let offset = [edge_start[0] - center[0], edge_start[1] - center[1]];
+                        let a = edge[0] * edge[0] + edge[1] * edge[1];
+                        let b = 2.0 * (offset[0] * edge[0] + offset[1] * edge[1]);
+                        let c = offset[0] * offset[0] + offset[1] * offset[1]
+                            - circle.radius * circle.radius;
+                        let discriminant = b * b - 4.0 * a * c;
+                        if discriminant >= 0.0 && a > 0.0 {
+                            let root = discriminant.sqrt();
+                            for along_edge in [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)] {
+                                if (0.0..=1.0).contains(&along_edge) {
+                                    let point = [
+                                        edge_start[0] + edge[0] * along_edge,
+                                        edge_start[1] + edge[1] * along_edge,
+                                    ];
+                                    if let Ok((_, along_arc)) = circle.project(point) {
+                                        parameters.push(along_arc);
+                                    }
+                                }
+                            }
+                        }
+                        continue;
+                    }
                     let denominator = cross(direction, edge);
                     if denominator.abs() < f64::EPSILON {
                         continue;
@@ -644,12 +669,17 @@ impl FillSnapshot {
         parameters.sort_by(f64::total_cmp);
         parameters.dedup_by(|left, right| (*left - *right).abs() < 1e-10);
         let point_at = |parameter: f64| {
-            [
-                start[0] + direction[0] * parameter,
-                start[1] + direction[1] * parameter,
-            ]
+            circle.as_ref().map_or_else(
+                || {
+                    [
+                        start[0] + direction[0] * parameter,
+                        start[1] + direction[1] * parameter,
+                    ]
+                },
+                |circle| circle.sample(parameter),
+            )
         };
-        let length = direction[0].hypot(direction[1]);
+        let length = track.centerline_length_um();
         let mut islands = BTreeSet::new();
         let mut unsupported = Vec::<Value>::new();
         for pair in parameters.windows(2) {

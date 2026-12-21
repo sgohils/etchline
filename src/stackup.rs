@@ -923,9 +923,9 @@ pub(crate) fn reference_review<'a>(
                         } else {
                             (Vec::new(), Vec::new())
                         };
+                        let support_available = layer.is_some() && fills.is_some();
                         let route_length_um =
-                            (track.arc.is_none() && layer.is_some() && fills.is_some())
-                                .then(|| track.centerline_length_um());
+                            support_available.then(|| track.centerline_length_um());
                         let unsupported_length_um = route_length_um.map(|_| {
                             unsupported_intervals
                                 .iter()
@@ -953,8 +953,8 @@ pub(crate) fn reference_review<'a>(
                             net: &reference.net,
                             net_class: reference.net_class.as_deref(),
                             layer,
-                            covered: track.arc.is_none() && unsupported_intervals.is_empty(),
-                            status: if track.arc.is_none() && unsupported_intervals.is_empty() {
+                            covered: support_available && unsupported_intervals.is_empty(),
+                            status: if support_available && unsupported_intervals.is_empty() {
                                 "covered"
                             } else if reference.split_annotation.is_some() {
                                 "intentional_split"
