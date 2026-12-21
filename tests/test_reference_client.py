@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
 from examples.etchline_mcp import Client, ProtocolError, ToolError, VERSION_KEY, read_tool_response
 
@@ -101,3 +103,39 @@ class ReferenceWorkflowTests(unittest.TestCase):
                 self.assertEqual(outcomes["rpc_error"]["code"], -32601)
                 self.assertEqual(outcomes["tool_error"]["code"], "stale_revision")
                 self.assertIn("operation_id", outcomes["tool_error"])
+
+    def test_reference_client_and_native_cli_export_equal_manufacturing_payloads(self):
+        binary = Path(os.environ["ETCHLINE_REFERENCE_BIN"]).resolve()
+        fixture = ROOT / "fixtures/usb-uart.json"
+
+        def canonical(path):
+            with ZipFile(path) as archive:
+                manifest = json.loads(archive.read("manifest.json"))
+                self.assertCountEqual(archive.namelist(), manifest["files"])
+                digests = {name: hashlib.sha256(archive.read(name)).hexdigest()
+                           for name in manifest["files"] if name != "manifest.json"}
+                self.assertEqual(digests, manifest["member_sha256"])
+                self.assertGreater(len(digests), 6)
+                return json.dumps(manifest, sort_keys=True, separators=(",", ":")), digests
+
+        def native(*args):
+            operation = subprocess.run([binary, *args], check=True, capture_output=True, text=True)
+            return json.loads(operation.stdout)
+
+        with TemporaryDirectory(prefix="etchline-reference-fab-") as directory:
+            root = Path(directory)
+            cli_project = root / "cli.etch"
+            cli_artifacts = root / "cli output"
+            self.assertEqual(native("apply", cli_project, "0", fixture)["revision"], 1)
+            self.assertEqual(native("route", cli_project, "1")["revision"], 2)
+            cli = native("export", cli_project, "2", cli_artifacts, "--fab", "--member-digests")
+
+            edits = json.loads(fixture.read_text(encoding="utf-8"))
+            with Client(binary, root / "mcp.etch", root / "mcp output") as client:
+                self.assertEqual(client.call("apply", {"revision": 0, "edits": edits})["revision"], 1)
+                self.assertEqual(client.call("apply", {"revision": 1, "route": "route"})["revision"], 2)
+                mcp = client.call("export", {"revision": 2, "format": "fab", "member_digests": True})
+
+            self.assertEqual(cli["check_status"], "pass")
+            self.assertEqual(mcp["check_status"], "pass")
+            self.assertEqual(canonical(cli["zip"]), canonical(mcp["zip"]))
