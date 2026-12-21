@@ -2796,3 +2796,37 @@ fn panel_placement_names_and_translates_each_smd_reference() {
     assert!(placement.contains("R01C01/R,R01C01,R,R-0805,1,0805,4.000,6.000,top,0"));
     assert!(placement.contains("R01C02/R,R01C02,R,R-0805,1,0805,15.000,6.000,top,0"));
 }
+
+#[test]
+fn panel_bom_multiplies_the_fitted_unit_population() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"lite","populate":{"B":false}}
+    ]})).unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"panel","variant":"lite","panel":{"rows":2,"columns":3}}),
+        )
+        .unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut unit = String::new();
+    archive
+        .by_name("unit-bom.csv")
+        .unwrap()
+        .read_to_string(&mut unit)
+        .unwrap();
+    assert!(unit.contains("R-0805,1,0805,smd,1,A"));
+    let mut panel = String::new();
+    archive
+        .by_name("panel-bom.csv")
+        .unwrap()
+        .read_to_string(&mut panel)
+        .unwrap();
+    assert!(panel.contains("R-0805,1,1,6,"));
+}

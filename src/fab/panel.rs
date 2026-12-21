@@ -460,6 +460,11 @@ impl Input {
             "panel-placement.csv".into(),
             super::assembly::panel_placement(board, selection, variant, &layout.instances),
         );
+        files.insert("unit-bom.csv".into(), source.files()["bom.csv"].clone());
+        files.insert(
+            "panel-bom.csv".into(),
+            super::assembly::panel_bom(board, selection, variant, layout.instances.len()),
+        );
         let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
         let inventory: Vec<_> = files
             .keys()

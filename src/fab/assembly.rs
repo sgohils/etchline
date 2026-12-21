@@ -693,6 +693,64 @@ pub(super) fn panel_placement(
     out
 }
 
+pub(super) fn panel_bom(
+    board: &Board,
+    variant: Option<&Variant>,
+    name: Option<&str>,
+    copies: usize,
+) -> String {
+    let mut grouped = BTreeMap::<(&str, u32, AssemblyMetadata, Option<&str>), usize>::new();
+    let alternates = name.and_then(|name| board.assembly_variant_alternates.get(name));
+    let values = name.and_then(|name| board.assembly_variant_values.get(name));
+    for (reference, component) in &board.components {
+        if !matches!(
+            classification(board, component).0,
+            Some(Assembly::Smd | Assembly::ThroughHole)
+        ) || !Variant::populated(variant, reference)
+        {
+            continue;
+        }
+        let alternate = alternates.and_then(|parts| parts.get(reference));
+        let (part, revision, metadata) = alternate.map_or_else(
+            || {
+                (
+                    component.part.as_str(),
+                    component.library_revision,
+                    effective_metadata(board, component),
+                )
+            },
+            |alternate| {
+                (
+                    alternate.part.as_str(),
+                    alternate.library_revision,
+                    library_metadata(board, &alternate.part, alternate.library_revision),
+                )
+            },
+        );
+        let value = values
+            .and_then(|values| values.get(reference))
+            .map(String::as_str);
+        *grouped
+            .entry((part, revision, metadata, value))
+            .or_default() += 1;
+    }
+    let mut output = String::from(
+        "part,library_revision,unit_quantity,panel_quantity,value,manufacturer,manufacturer_part_number,supplier_sku,package_height_mm\r\n",
+    );
+    for ((part, revision, metadata, value), quantity) in grouped {
+        let mut fields = vec![
+            part.into(),
+            revision.to_string(),
+            quantity.to_string(),
+            (copies * quantity).to_string(),
+            value.unwrap_or_default().into(),
+        ];
+        fields.extend(metadata_fields(&metadata));
+        row_fields(&mut output, &fields);
+    }
+    output
+}
+
 fn row_fields(output: &mut String, fields: &[impl AsRef<str>]) {
     for (index, field) in fields.iter().enumerate() {
         let field = field.as_ref();
