@@ -283,6 +283,40 @@ fn catalog_search_explains_replacement_package_pin_and_electrical_differences() 
 }
 
 #[test]
+fn upgrade_rejects_pin_remap_that_would_move_assigned_nets_across_attached_routes() {
+    let root = Workspace::new(None);
+    let catalog = root.path("pin-crossing.json");
+    let mut edits = fixture();
+    edits.push(uart_symbol());
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["pads"]["TX"]["at"] = json!([0, 0.25]);
+    let symbol = edits.last_mut().unwrap();
+    symbol["pins"][0]["pad"] = json!("RX");
+    symbol["pins"][1]["pad"] = json!("TX");
+    uart_revision(&root, &catalog, 2, edits, None);
+
+    let path = root.path("pin-crossing.etch");
+    let design = engine(&path, &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1,"catalog":0},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+        {"op":"connect","net":"TXD","pads":["J2.TX"]},
+        {"op":"connect","net":"RXD","pads":["J2.RX"]},
+        {"op":"track","id":"tx-route","net":"TXD","side":"top","from":[5,8],"to":[9,8],"width":0.25}
+    ]})).unwrap();
+    let before = fs::read(&path).unwrap();
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let error = design.call("apply", json!({"revision":1,"edits":[{
+        "op":"upgrade_part","reference":"J2","from":publish()["key"],"target":target,"catalog":0,
+        "pin_map":[{"from":"TX","to":"RX"},{"from":"RX","to":"TX"},{"from":"GND","to":"GND"}]
+    }]})).unwrap_err().to_string();
+    assert!(error.contains("attached copper"));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
