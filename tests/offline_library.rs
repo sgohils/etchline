@@ -409,10 +409,33 @@ fn uart_reference_round_trip_through_mcp() {
         bom(before.remove("bom.csv").unwrap()),
         bom(after.remove("bom.csv").unwrap())
     );
+    let mut first_manifest: Value =
+        serde_json::from_slice(&before.remove("manifest.json").unwrap()).unwrap();
+    let mut replay_manifest: Value =
+        serde_json::from_slice(&after.remove("manifest.json").unwrap()).unwrap();
+    let digest = |board: &etchline::model::Board| {
+        use sha2::{Digest, Sha256};
+        json!(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(board).unwrap())
+        ))
+    };
     assert_eq!(
-        before, after,
-        "fabrication payload excluding qualified BOM part ID"
+        first_manifest
+            .as_object_mut()
+            .unwrap()
+            .remove("board_sha256"),
+        Some(digest(&original_board))
     );
+    assert_eq!(
+        replay_manifest
+            .as_object_mut()
+            .unwrap()
+            .remove("board_sha256"),
+        Some(digest(&replay_board))
+    );
+    assert_eq!(first_manifest, replay_manifest);
+    assert_eq!(before, after, "manufacturing payload");
     offline.close();
 }
 
