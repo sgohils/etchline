@@ -2852,6 +2852,17 @@ fn preview_footprint_upgrade(
         changed_contacts.sort();
         changed_contacts.dedup();
         let existing = board.local_footprint(&component.part, component.library_revision);
+        let assembly_impact = existing.map(|old| {
+            json!({
+                "changed":old.assembly != candidate.assembly || old.metadata != candidate.metadata,
+                "current":{"assembly":old.assembly,"metadata":old.metadata},
+                "candidate":{"assembly":candidate.assembly,"metadata":candidate.metadata}
+            })
+        });
+        let courtyard_changed = existing.is_some_and(|old| {
+            old.geometry.courtyard != candidate.geometry.courtyard
+                || old.geometry.courtyards != candidate.geometry.courtyards
+        });
         let mut equivalent_assignments = Vec::new();
         for (logical_pin, contacts) in &candidate.geometry.logical_pin_contacts {
             let was_equivalent = existing.is_some_and(|old| {
@@ -2904,6 +2915,8 @@ fn preview_footprint_upgrade(
             "candidate_contacts":candidate_contacts,
             "equivalent_assignments":equivalent_assignments,
             "retained_route_item_count":retained_routes,
+            "drc_impact":{"clearance_review_contacts":changed_contacts,"courtyard_changed":courtyard_changed},
+            "assembly_impact":assembly_impact,
         }));
     }
     if instances.is_empty() {

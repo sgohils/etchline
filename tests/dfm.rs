@@ -1624,6 +1624,41 @@ fn footprint_upgrade_preview_keeps_equivalent_contact_assignments_and_route_item
 }
 
 #[test]
+fn footprint_upgrade_preview_lists_clearance_courtyard_and_assembly_impact() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("upgrade-impact.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"upgrade-impact","revision":1,"description":"Base","source":"test","assembly":"smd",
+            "courtyard":{"min":[-1,-1],"max":[1,1]},"metadata":{"manufacturer":"A Corp","manufacturer_part_number":"A-1"},
+            "pads":{"1":{"at":[0,0],"diameter":1}}},
+        {"op":"footprint","id":"upgrade-impact","revision":2,"description":"Candidate","source":"test","assembly":"through_hole",
+            "courtyard":{"min":[-1.5,-1.5],"max":[1.5,1.5]},"metadata":{"manufacturer":"B Corp","manufacturer_part_number":"B-2"},
+            "pads":{"1":{"at":[0,0],"diameter":1.2}}},
+        {"op":"place","id":"U1","part":"upgrade-impact","library_revision":1,"at":[6,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade",
+        "footprint_upgrade_preview":{"part":"upgrade-impact","candidate_revision":2}}),
+        )
+        .unwrap();
+    let instance = &preview["instances"][0];
+    assert_eq!(
+        instance["drc_impact"]["clearance_review_contacts"],
+        json!(["1"])
+    );
+    assert_eq!(instance["drc_impact"]["courtyard_changed"], true);
+    assert_eq!(instance["assembly_impact"]["changed"], true);
+    assert_eq!(
+        instance["assembly_impact"]["candidate"]["assembly"],
+        "through_hole"
+    );
+    assert_eq!(preview["project_modified"], false);
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
