@@ -1133,6 +1133,100 @@ pub(crate) fn preview_symbol_role(
     )
 }
 
+pub(crate) fn rename_component_reference(board: &mut Board, from: &str, to: &str) -> Result<()> {
+    crate::model::id(to)?;
+    if from == to {
+        return Err("new component reference must differ from the current reference".into());
+    }
+    if board.components.contains_key(to)
+        || board.unplaced.contains_key(to)
+        || board.schematic.reserves_template_reference(to)
+    {
+        return Err(format!("component reference {to} is already in use").into());
+    }
+    let placed = board.components.contains_key(from);
+    if placed {
+        let component = board
+            .components
+            .remove(from)
+            .ok_or("unknown component reference")?;
+        board.components.insert(to.to_owned(), component);
+    } else {
+        let part = board
+            .unplaced
+            .remove(from)
+            .ok_or("unknown component reference")?;
+        board.unplaced.insert(to.to_owned(), part);
+    }
+    for pads in board.nets.values_mut() {
+        let old_prefix = format!("{from}.");
+        let updated = pads
+            .iter()
+            .filter_map(|endpoint| {
+                endpoint
+                    .strip_prefix(&old_prefix)
+                    .map(|pad| format!("{to}.{pad}"))
+                    .or_else(|| Some(endpoint.clone()))
+            })
+            .collect();
+        *pads = updated;
+    }
+    if board.locked_components.remove(from) {
+        board.locked_components.insert(to.to_owned());
+    }
+    for members in board.placement_groups.values_mut() {
+        if members.remove(from) {
+            members.insert(to.to_owned());
+        }
+    }
+    for values in board.assembly_variant_values.values_mut() {
+        if let Some(value) = values.remove(from) {
+            values.insert(to.to_owned(), value);
+        }
+    }
+    for values in board.assembly_variant_alternates.values_mut() {
+        if let Some(value) = values.remove(from) {
+            values.insert(to.to_owned(), value);
+        }
+    }
+    let rename_key = |value: &str| {
+        value
+            .strip_prefix(&format!("{from}."))
+            .map_or_else(|| value.to_owned(), |pin| format!("{to}.{pin}"))
+    };
+    if let Some(value) = board.schematic.layout.remove(from) {
+        board.schematic.layout.insert(to.to_owned(), value);
+    }
+    if let Some(value) = board.schematic.custom.remove(from) {
+        board.schematic.custom.insert(to.to_owned(), value);
+    }
+    if let Some(value) = board.schematic.symbol_sheets.remove(from) {
+        board.schematic.symbol_sheets.insert(to.to_owned(), value);
+    }
+    board.schematic.labels = std::mem::take(&mut board.schematic.labels)
+        .into_iter()
+        .map(|(pin, at)| (rename_key(&pin), at))
+        .collect();
+    board.schematic.no_connects = std::mem::take(&mut board.schematic.no_connects)
+        .into_iter()
+        .map(|pin| rename_key(&pin))
+        .collect();
+    board.schematic.erc_waivers = std::mem::take(&mut board.schematic.erc_waivers)
+        .into_iter()
+        .map(|(key, mut waiver)| {
+            let mut parts = key.splitn(3, '\0');
+            let code = parts.next().unwrap_or_default();
+            let endpoint = rename_key(parts.next().unwrap_or_default());
+            let scope = parts.next().unwrap_or_default();
+            waiver.fingerprint = waiver
+                .fingerprint
+                .replace(&format!("{from}."), &format!("{to}."));
+            (format!("{code}\0{endpoint}\0{scope}"), waiver)
+        })
+        .collect();
+    Ok(())
+}
+
 pub(crate) fn save(
     board: &Board,
     path: &Path,
@@ -1490,25 +1584,62 @@ pub(crate) fn diff(
         }
     }
     report["unit_substitutions"] = serde_json::Value::Array(unit_substitutions);
-    let finding_keys = |board: &Board| -> Result<BTreeMap<String, serde_json::Value>> {
-        let checks = erc::collect(board, &Sheet::new(board));
-        checks
-            .issues
-            .into_iter()
-            .map(|finding| {
-                let key = serde_json::to_string(&finding)?;
-                Ok((key, finding))
+    let mut renamed_refs = BTreeMap::<String, String>::new();
+    for (old, component) in &before.components {
+        if after.components.contains_key(old) {
+            continue;
+        }
+        let matches = after
+            .components
+            .iter()
+            .filter(|(new, candidate)| {
+                !before.components.contains_key(*new) && *candidate == component
             })
-            .collect()
-    };
-    let old_findings = finding_keys(before)?;
-    let new_findings = finding_keys(after)?;
+            .map(|(new, _)| new)
+            .collect::<Vec<_>>();
+        if let [new] = matches.as_slice() {
+            renamed_refs.insert((*new).clone(), old.clone());
+        }
+    }
+    for (old, part) in &before.unplaced {
+        if after.unplaced.contains_key(old) {
+            continue;
+        }
+        let matches = after
+            .unplaced
+            .iter()
+            .filter(|(new, candidate)| !before.unplaced.contains_key(*new) && *candidate == part)
+            .map(|(new, _)| new)
+            .collect::<Vec<_>>();
+        if let [new] = matches.as_slice() {
+            renamed_refs.insert((*new).clone(), old.clone());
+        }
+    }
+    let finding_keys =
+        |board: &Board, normalize: bool| -> Result<BTreeMap<String, serde_json::Value>> {
+            let checks = erc::collect(board, &Sheet::new(board));
+            checks
+                .issues
+                .into_iter()
+                .map(|finding| {
+                    let mut key = serde_json::to_string(&finding)?;
+                    if normalize {
+                        for (new, old) in &renamed_refs {
+                            key = key.replace(&format!("{new}."), &format!("{old}."));
+                        }
+                    }
+                    Ok((key, finding))
+                })
+                .collect()
+        };
+    let old_findings = finding_keys(before, false)?;
+    let new_findings = finding_keys(after, true)?;
     let mut new = Vec::new();
     let mut cleared = Vec::new();
     let mut carried = Vec::new();
     for (key, finding) in &old_findings {
-        if new_findings.contains_key(key) {
-            carried.push(finding.clone());
+        if let Some(after_finding) = new_findings.get(key) {
+            carried.push(serde_json::json!({"before":finding,"after":after_finding}));
         } else {
             cleared.push(finding.clone());
         }

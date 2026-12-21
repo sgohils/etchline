@@ -3374,6 +3374,46 @@ fn symbol_role_preview_lists_new_findings_without_publishing_invalid_changes() {
 }
 
 #[test]
+fn schematic_diff_keeps_finding_identity_across_symbol_label_and_reference_renames() {
+    let run = Run::new("erc-reference-rename", false);
+    let project = run.root.join("erc-reference-rename.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-RENAME","revision":1,"description":"rename identity","source":"test",
+             "pads":{"P1":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-RENAME","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Original input","pins":[
+                {"number":"1","pad":"P1","label":"OLD LABEL","at":[100,0],"kind":"input","required":true}
+            ]}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"rename_component_reference","from":"U1","to":"U2"},
+            {"op":"define_symbol","id":"U2","name":"Renamed input","pins":[
+                {"number":"1","pad":"P1","label":"NEW LABEL","at":[100,0],"kind":"input","required":true}
+            ]}
+        ]),
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"compare","revision":2,"against":1,"schematic_diff":true}),
+        )
+        .unwrap();
+    let findings = &report(&result)["schematic_diff"]["electrical_findings"];
+    assert_eq!(findings["new"], json!([]));
+    assert_eq!(findings["cleared"], json!([]));
+    assert_eq!(findings["carried"][0]["before"]["endpoint"], "U1.1");
+    assert_eq!(findings["carried"][0]["after"]["endpoint"], "U2.1");
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

@@ -1539,6 +1539,10 @@ pub enum Edit {
         pin: String,
         marked: bool,
     },
+    RenameComponentReference {
+        from: String,
+        to: String,
+    },
     WaiveErcFinding {
         code: String,
         endpoint: String,
@@ -2036,6 +2040,9 @@ pub(crate) fn edit_with_report(
         }
         Edit::MoveLabel { pin, at } => crate::schematic::move_label(board, pin, at)?,
         Edit::NoConnect { pin, marked } => crate::schematic::no_connect(board, pin, marked)?,
+        Edit::RenameComponentReference { from, to } => {
+            crate::schematic::rename_component_reference(board, &from, &to)?
+        }
         Edit::WaiveErcFinding {
             code,
             endpoint,
