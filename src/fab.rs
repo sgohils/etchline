@@ -355,6 +355,17 @@ impl Bundle {
         &self.files
     }
 
+    pub(crate) fn require_ready(&self) -> Result<()> {
+        if !self.issues.is_empty() {
+            return Err(format!(
+                "fabrication release has {} blocking board findings",
+                self.issues.len()
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub fn publish(&self, path: &Path) -> Result<Value> {
         publish_atomic(path, |out| {
             let mut archive = zip::ZipWriter::new(out);

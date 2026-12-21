@@ -27,7 +27,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--release]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--polarity|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
@@ -161,6 +161,7 @@ fn run() -> Result<()> {
     let mut sheet = None;
     let mut member_digests = false;
     let mut issue_ledger = false;
+    let mut release = false;
     let mut uncoupled_pair = None;
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
         .as_slice()
@@ -240,6 +241,7 @@ fn run() -> Result<()> {
                     "--pair" if uncoupled_pair.is_none() => {
                         uncoupled_pair = Some(options.next().ok_or(USAGE)?);
                     }
+                    "--release" => release = true,
                     "--issue-ledger" => issue_ledger = true,
                     "--member-digests" => member_digests = true,
                     "--stencil" if !stencil => stencil = true,
@@ -451,7 +453,7 @@ fn run() -> Result<()> {
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
                     json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
-                        "variant":variant,"stencil":stencil,"member_digests":member_digests,"issue_ledger":issue_ledger,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
+                        "variant":variant,"stencil":stencil,"member_digests":member_digests,"issue_ledger":issue_ledger,"release":release,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
                 } else {
                     json!({"revision":rev,"view":option,"sheet":sheet})
                 },

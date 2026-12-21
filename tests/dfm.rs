@@ -2336,3 +2336,39 @@ fn fabrication_draft_issue_ledger_groups_blocking_codes_with_object_identifiers(
                 .any(|item| item == "L.1" || item == "R.1"))
     );
 }
+
+#[test]
+fn explicit_fabrication_release_requires_a_clean_board_without_changing_draft_exports() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,12]},
+        {"op":"place","id":"L","part":"R-0805","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"open","pads":["L.1","R.1"]}
+    ]})).unwrap();
+    let failure = engine
+        .call("export", json!({"format":"fab","release":true}))
+        .unwrap_err();
+    assert!(failure.to_string().contains("blocking board findings"));
+    let draft = engine.call("export", json!({"format":"fab"})).unwrap();
+    assert_eq!(draft["check_status"], "fail");
+    let clean_project = dir.path("clean.etch");
+    Engine::new(&clean_project, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[14,10]}
+            ]}),
+        )
+        .unwrap();
+    let clean = cli(&[
+        "export",
+        clean_project.to_str().unwrap(),
+        "1",
+        "--fab",
+        "--release",
+    ]);
+    assert_eq!(clean["check_status"], "pass");
+}

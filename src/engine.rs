@@ -226,6 +226,8 @@ struct Export {
     member_digests: bool,
     #[serde(default)]
     issue_ledger: bool,
+    #[serde(default)]
+    release: bool,
     uncoupled_pair: Option<String>,
     probe_pad: Option<String>,
     schematic_net: Option<String>,
@@ -1022,6 +1024,7 @@ impl Engine {
                     experimental,
                     ratsnest,
                     variant,
+                    release,
                     issue_ledger,
                     member_digests,
                     stencil,
@@ -1069,6 +1072,9 @@ impl Engine {
                 let aperture_preview =
                     matches!(format, Some(ExportFormat::Mask | ExportFormat::Paste));
                 let fab = matches!(format, Some(ExportFormat::Fab));
+                if release && !fab {
+                    return Err("release mode requires a fabrication export".into());
+                }
                 if issue_ledger && !fab {
                     return Err("draft issue ledger requires a fabrication export".into());
                 }
@@ -1134,6 +1140,9 @@ impl Engine {
                             Snapshot::select(project, revision)?,
                             options,
                         )?;
+                        if release {
+                            bundle.require_ready()?;
+                        }
                         return bundle.publish(&self.output_path(&bundle.filename())?);
                     }
                     let revision = revision.unwrap_or_else(|| project.head());
