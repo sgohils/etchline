@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 mod ancestry;
 pub(crate) mod backup;
+mod conversion;
 pub(crate) mod metadata;
 pub(crate) mod recovery;
 mod storage;

@@ -252,6 +252,9 @@ struct Export {
 enum Transaction {
     Status,
     Format,
+    ConversionPreview {
+        format: u32,
+    },
     History,
     Metadata {
         #[serde(default)]
@@ -1205,6 +1208,7 @@ impl Engine {
                         transaction,
                         Transaction::Status
                             | Transaction::Format
+                            | Transaction::ConversionPreview { .. }
                             | Transaction::History
                             | Transaction::Descendants { .. }
                             | Transaction::SnapshotIdentity { .. }
@@ -1219,6 +1223,9 @@ impl Engine {
                         match transaction {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
+                            Transaction::ConversionPreview { format } => {
+                                return p.conversion_preview(format);
+                            }
                             Transaction::History => return Ok(p.history_report()),
                             Transaction::SnapshotIdentity { revision } => {
                                 return p.snapshot_identity(revision);

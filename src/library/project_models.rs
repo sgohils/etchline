@@ -87,6 +87,10 @@ fn rotate([a, b]: [f64; 2], radians: f64) -> [f64; 2] {
 }
 
 impl ImportedModels {
+    pub(crate) fn asset_ids(&self) -> impl Iterator<Item = &str> {
+        self.assets.keys().map(String::as_str)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.attachments.is_empty() && self.assets.is_empty() && self.omissions.is_empty()
     }

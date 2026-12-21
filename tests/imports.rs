@@ -4036,6 +4036,63 @@ fn imported_native_models_share_a_content_budget_across_repeated_references() {
 }
 
 #[test]
+fn downgrade_preview_lists_the_imported_asset_and_checkpoints_requiring_it() {
+    let dir = Workspace::new();
+    let mesh = include_str!("../fixtures/library/uart-wire-model.json");
+    dir.asset("mesh.json", mesh);
+    let fixture = board_with_models(&dir, &["mesh.json"]);
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":0,"name":"empty"}),
+        )
+        .unwrap();
+    let mut request = asset(0, "kicad_pcb", &fixture, false);
+    request["options"] = json!({"model_roots":[{"alias":"PROJECT","path":dir.0}]});
+    engine.call("import", request).unwrap();
+    engine
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":1,"name":"assembly"}),
+        )
+        .unwrap();
+    let original = fs::read(&project).unwrap();
+    let report = engine
+        .call("tx", json!({"action":"conversion_preview","format":25}))
+        .unwrap();
+    assert_eq!(report["compatible"], false);
+    assert_eq!(report["minimum_format"], 26);
+    assert_eq!(
+        report["blocking_features"],
+        json!([{"format":26,"feature":"imported_models","revisions":[1]}])
+    );
+    let saved: Value = serde_json::from_slice(&original).unwrap();
+    let digest = saved["revisions"][1]["board"]["imported_models"]["assets"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .next()
+        .unwrap();
+    assert_eq!(
+        report["blocking_assets"],
+        json!([{"kind":"imported_model","digest":digest,"format":26,"revisions":[1]}])
+    );
+    assert_eq!(
+        report["blocking_checkpoints"],
+        json!([{"name":"assembly","revision":1,"blocking_revisions":[1]}])
+    );
+    assert_eq!(
+        engine
+            .call("tx", json!({"action":"conversion_preview","format":26}))
+            .unwrap()["compatible"],
+        true
+    );
+    assert_eq!(fs::read(project).unwrap(), original);
+}
+
+#[test]
 fn imported_model_blobs_deduplicate_and_reopen_after_source_removal() {
     let dir = Workspace::new();
     let mesh = include_str!("../fixtures/library/uart-wire-model.json");
