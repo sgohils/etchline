@@ -388,6 +388,7 @@ impl Region {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Island {
+    pub id: String,
     pub bounds_um: Rect,
     pub area_um2: f64,
 }
@@ -1361,6 +1362,7 @@ fn compute(
             let area_um2 = polygon::shape_area2(&shape) as f64 / 2.0;
             report.discarded_area_um2.disconnected_islands += area_um2;
             report.removed_islands.push(Island {
+                id: String::new(),
                 bounds_um: extent,
                 area_um2,
             });
@@ -1415,6 +1417,7 @@ fn compute(
         }
     }
     index_regions(&mut report.regions, config.id.as_deref());
+    index_islands(&mut report.removed_islands, config.id.as_deref());
     report.connected_pads = items
         .iter()
         .enumerate()
@@ -1446,6 +1449,20 @@ fn index_regions(regions: &mut [Region], pour_id: Option<&str>) {
     let prefix = pour_id.map_or_else(|| "legacy-pour".to_owned(), |id| format!("pour/{id}"));
     for (number, index) in indices.into_iter().enumerate() {
         regions[index].id = format!("{prefix}/region/{}", number + 1);
+    }
+}
+
+fn index_islands(islands: &mut [Island], pour_id: Option<&str>) {
+    islands.sort_by_key(|island| {
+        (
+            island.bounds_um.min,
+            island.bounds_um.max,
+            island.area_um2.to_bits(),
+        )
+    });
+    let prefix = pour_id.map_or_else(|| "legacy-pour".to_owned(), |id| format!("pour/{id}"));
+    for (number, island) in islands.iter_mut().enumerate() {
+        island.id = format!("{prefix}/island/{}", number + 1);
     }
 }
 

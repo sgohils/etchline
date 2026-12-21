@@ -1,9 +1,10 @@
 #[path = "support/mcp.rs"]
 mod mcp;
 
+use etchline::engine::Engine;
 use etchline::geometry::{self, Copper};
 use etchline::model::{Board, Point, Rect, Side};
-use etchline::project::Project;
+use etchline::project::{Project, with_project};
 use gerber_parser::gerber_types::{
     Aperture, Command, Coordinates, DCode, ExtendedCode, ExtendedPosition, FileAttribute,
     FileFunction, FunctionCode, GCode, Operation, Unit,
@@ -40,6 +41,58 @@ impl Run {
             keep: output.is_some(),
         }
     }
+}
+
+#[test]
+fn refilled_board_keeps_deterministic_ids_for_connected_and_removed_islands() {
+    let run = Run::new("stable-islands");
+    let project_path = run.dir.join("board.etch");
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.push(thermal_edit(Side::Bottom, [24.0, 16.0]));
+    Engine::new(&project_path, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":edits,"route":"route POWER through 8,11"}),
+        )
+        .unwrap();
+    with_project(&project_path, false, |project| {
+        let board = project.board(1)?;
+        let first = etchline::pour::fill(board).unwrap();
+        let second = etchline::pour::fill(board).unwrap();
+        let region_ids: Vec<_> = first
+            .regions
+            .iter()
+            .map(|region| region.id.clone())
+            .collect();
+        let island_ids: Vec<_> = first
+            .removed_islands
+            .iter()
+            .map(|island| island.id.clone())
+            .collect();
+        assert!(!region_ids.is_empty());
+        assert!(!island_ids.is_empty());
+        assert!(region_ids.iter().all(|id| !id.is_empty()));
+        assert!(island_ids.iter().all(|id| !id.is_empty()));
+        assert_eq!(
+            region_ids,
+            second
+                .regions
+                .iter()
+                .map(|region| region.id.clone())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            island_ids,
+            second
+                .removed_islands
+                .iter()
+                .map(|island| island.id.clone())
+                .collect::<Vec<_>>()
+        );
+        Ok(())
+    })
+    .unwrap();
 }
 
 impl Drop for Run {
