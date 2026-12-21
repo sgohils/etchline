@@ -3783,6 +3783,54 @@ fn interface_revision_diff_attributes_added_and_removed_required_contacts() {
 }
 
 #[test]
+fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
+    let run = Run::new("harness-schedule", false);
+    let project = run.root.join("harness-schedule.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Source","ports":[
+                {"name":"OUT","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"define_sheet_template","id":"destination","name":"Destination","ports":[
+                {"name":"IN","net":"IN","direction":"input","role":"destination"}
+            ]},
+            {"op":"set_sheet_template_nets","id":"source","nets":["RETURN"]},
+            {"op":"set_sheet_template_nets","id":"destination","nets":["RETURN"]},
+            {"op":"set_sheet_template_symbols","id":"source","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
+            {"op":"set_sheet_template_symbols","id":"destination","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"source","connections":[
+                {"pin":"J1.POS","net":"OUT"},{"pin":"J1.GND","net":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"destination","connections":[
+                {"pin":"J1.POS","net":"IN"},{"pin":"J1.GND","net":"RETURN"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/SRC","template":"source"},
+            {"op":"instantiate_sheet_template","path":"root/DST","template":"destination"},
+            {"op":"define_harness","id":"H1","source_instance":"root/SRC","destination_instance":"root/DST","contacts":["VCC","RETURN"]}
+        ]),
+    );
+    let response = engine
+        .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+        .unwrap();
+    let schedules = report(&response)["wiring_schedules"].clone();
+    assert_eq!(schedules[0]["id"], "H1");
+    let conductors = schedules[0]["conductors"].as_array().unwrap();
+    assert_eq!(conductors[0]["contact"], "RETURN");
+    assert_eq!(conductors[1]["contact"], "VCC");
+    assert_eq!(conductors[1]["source"]["endpoint"], "J1.POS");
+    assert_eq!(conductors[1]["destination"]["instance"], "root/DST");
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

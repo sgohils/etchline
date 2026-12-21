@@ -1716,6 +1716,31 @@ pub(crate) fn template_report(
             }
         }
     }
+    let expanded_pins = board.schematic.expanded_template_pins(board)?;
+    let mut wiring_schedules = Vec::new();
+    for (id, harness) in &board.schematic.harnesses {
+        let mut conductors = Vec::new();
+        for contact in &harness.contacts {
+            let locate = |path: &str| {
+                expanded_pins.iter().find(|pin| {
+                    (pin.path == path || pin.path.starts_with(&format!("{path}/")))
+                        && pin.contact_key.as_deref() == Some(contact)
+                })
+            };
+            let source = locate(&harness.source_instance)
+                .ok_or_else(|| format!("harness {id} contact {contact} has no source endpoint"))?;
+            let destination = locate(&harness.destination_instance).ok_or_else(|| {
+                format!("harness {id} contact {contact} has no destination endpoint")
+            })?;
+            let endpoint = |pin: &ExpandedTemplatePin| {
+                json!({"instance":pin.path,"reference":pin.reference,"pin":pin.pin,
+                    "pad":pin.pad,"net":pin.net,"endpoint":format!("{}.{}",pin.reference,pin.pad)})
+            };
+            conductors.push(json!({"contact":contact,"source":endpoint(source),
+                "destination":endpoint(destination)}));
+        }
+        wiring_schedules.push(json!({"id":id,"conductors":conductors}));
+    }
     Ok(json!({
         "revision":revision,
         "navigation":navigation,
@@ -1725,6 +1750,8 @@ pub(crate) fn template_report(
         "symbols":board.schematic.expanded_template_symbols()?,
         "interfaces":interfaces,
         "contacts":contacts,
+        "harnesses":board.schematic.harnesses,
+        "wiring_schedules":wiring_schedules,
         "references":board.schematic.template_references,
         "net_groups":board.schematic.resolved_template_nets()?,
         "pins":board.schematic.expanded_template_pins(board)?,
@@ -1815,6 +1842,62 @@ pub(crate) fn preview_mating_connector_map(
         "unmatched_required":unmatched_required,
         "accepted":mismatched_numbering.is_empty() && unmatched_required.is_empty()}),
     )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HarnessDefinition {
+    pub(super) source_instance: String,
+    pub(super) destination_instance: String,
+    pub(super) contacts: BTreeSet<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefineHarness {
+    id: String,
+    source_instance: String,
+    destination_instance: String,
+    contacts: Vec<String>,
+}
+
+impl DefineHarness {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.contacts.is_empty() {
+            return Err("harness requires at least one logical contact".into());
+        }
+        let mut contacts = BTreeSet::new();
+        for key in self.contacts {
+            id(&key)?;
+            if !contacts.insert(key.clone()) {
+                return Err(format!("duplicate harness contact {key}").into());
+            }
+        }
+        let required = contacts.iter().cloned().collect::<Vec<_>>();
+        let preview = preview_mating_connector_map(
+            board,
+            &self.source_instance,
+            &self.destination_instance,
+            &required,
+        )?;
+        if preview["accepted"] != true {
+            return Err(format!(
+                "harness {} has an incompatible connector map: {preview}",
+                self.id
+            )
+            .into());
+        }
+        board.schematic.harnesses.insert(
+            self.id,
+            HarnessDefinition {
+                source_instance: self.source_instance,
+                destination_instance: self.destination_instance,
+                contacts,
+            },
+        );
+        Ok(())
+    }
 }
 
 pub(crate) fn interface_contact_changes(

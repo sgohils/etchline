@@ -11,8 +11,8 @@ pub(crate) use templates::{
     template_definition_changes, template_report,
 };
 pub use templates::{
-    DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate, ExpandedTemplatePin,
-    InstantiateSheetTemplate, RenameSheetTemplate, SetSheetTemplateBindings,
+    DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,
+    ExpandedTemplatePin, InstantiateSheetTemplate, RenameSheetTemplate, SetSheetTemplateBindings,
     SetSheetTemplateChildren, SetSheetTemplateContactKeys, SetSheetTemplateNetClasses,
     SetSheetTemplateNets, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
     TemplateSymbolIdentity,
@@ -57,6 +57,8 @@ pub struct Schematic {
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     template_projection: Option<templates::TemplateProjection>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    harnesses: BTreeMap<String, templates::HarnessDefinition>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
