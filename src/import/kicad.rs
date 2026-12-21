@@ -331,8 +331,8 @@ fn pad(
             .filter(|entry| entry.tag() == Some("layer"))
         {
             let location = layer
-                .start
-                .map_or_else(String::new, |start| format!(" at byte {start}"));
+                .span()
+                .map_or_else(String::new, |range| format!(" at byte {}", range.start));
             let name = layer
                 .list()?
                 .get(1)

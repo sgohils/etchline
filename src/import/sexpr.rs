@@ -4,6 +4,7 @@ use crate::model::Result;
 pub(super) struct Expr {
     node: Node,
     pub(super) start: Option<usize>,
+    pub(super) end: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -13,6 +14,10 @@ enum Node {
 }
 
 impl Expr {
+    pub(super) fn span(&self) -> Option<std::ops::Range<usize>> {
+        Some(self.start?..self.end?)
+    }
+
     pub fn atom(&self) -> Result<&str> {
         match &self.node {
             Node::Atom(value) => Ok(value),
@@ -46,6 +51,7 @@ impl Expr {
         Self {
             node: Node::Atom(value),
             start: None,
+            end: None,
         }
     }
 
@@ -53,6 +59,7 @@ impl Expr {
         Self {
             node: Node::List(values),
             start: None,
+            end: None,
         }
     }
 }
@@ -77,6 +84,7 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
                 stack.last_mut().expect("parent list").1.push(Expr {
                     node: Node::List(values),
                     start: Some(start),
+                    end: Some(prefix_bytes + relative + ch.len_utf8()),
                 });
                 continue;
             }
@@ -114,6 +122,11 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
         stack.last_mut().expect("root list").1.push(Expr {
             node: value,
             start: Some(start),
+            end: Some(
+                chars
+                    .peek()
+                    .map_or(input.len(), |(next, _)| prefix_bytes + *next),
+            ),
         });
     }
     if stack.len() != 1 || stack[0].1.len() != 1 {
@@ -125,6 +138,15 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quoted_multibyte_atom_range_is_exact_source_slice() {
+        let source = "(footprint \"μ-part\")";
+        let root = parse(source).unwrap();
+        let atom = &root.list().unwrap()[1];
+        let range = atom.start.unwrap()..atom.end.unwrap();
+        assert_eq!(&source[range], "\"μ-part\"");
+    }
 
     #[test]
     fn reads_quoted_atoms_and_nested_fields() {
