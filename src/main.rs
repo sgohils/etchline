@@ -32,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT | etchline --commands | etchline --completion bash|zsh\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -270,7 +270,32 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let command = native.first().and_then(|value| value.to_str());
     let uses_project = command.is_some_and(takes_project);
     let literal_project = uses_project && native.get(1).is_some_and(|arg| arg == "--");
-    let native = if literal_project {
+    let workspace = if uses_project && native.get(1).is_some_and(|arg| arg == "--workspace") {
+        let path = native.get(2).ok_or_else(|| {
+            CallError::new("invalid_arguments", "Supply the workspace descriptor path.")
+                .at("workspace")
+        })?;
+        Some(
+            etchline::workspace::Descriptor::read(path).map_err(|error| {
+                CallError::new(
+                    "input_file",
+                    format!(
+                        "Could not read workspace {}. {error}",
+                        PathBuf::from(path).display()
+                    ),
+                )
+                .at("workspace")
+            })?,
+        )
+    } else {
+        None
+    };
+    let native = if let Some(descriptor) = &workspace {
+        let mut normalized = native.to_vec();
+        normalized[1] = descriptor.project().as_os_str().to_owned();
+        normalized.remove(2);
+        Cow::Owned(normalized)
+    } else if literal_project {
         let mut normalized = native.to_vec();
         normalized.remove(1);
         Cow::Owned(normalized)
@@ -305,7 +330,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             || Some(index) == request_index)
         {
             text_argument(
-                offset + index + usize::from(literal_project && index > 0),
+                offset + index + usize::from((literal_project || workspace.is_some()) && index > 0),
                 argument,
             )?;
         }

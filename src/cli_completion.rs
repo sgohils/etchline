@@ -1,4 +1,4 @@
-use crate::{COMMANDS, command_usage, invalid_option};
+use crate::{COMMANDS, command_usage, invalid_option, takes_project};
 use etchline::model::Result;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
@@ -74,7 +74,7 @@ pub(super) fn write_candidates(
     let command = words.first().and_then(|word| word.to_str());
     let last = words.last().and_then(|word| word.to_str());
     let candidates: BTreeSet<&str> = match (command, last) {
-        (_, Some("--" | "--artifact-dir" | "--catalog")) => BTreeSet::new(),
+        (_, Some("--" | "--artifact-dir" | "--catalog" | "--workspace")) => BTreeSet::new(),
         (Some("--completion"), _) => ["bash", "zsh"].into(),
         (Some("export"), Some("--kicad-version")) => ["legacy", "modern"].into(),
         (Some("export"), Some("--side")) => ["bottom", "top"].into(),
@@ -89,6 +89,7 @@ pub(super) fn write_candidates(
                 .flat_map(|line| line.split(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-')))
                 .filter(|token| token.starts_with("--") && token.len() > 2)
                 .chain(["--help"])
+                .chain(takes_project(command).then_some("--workspace"))
                 .collect()
         }
         _ => BTreeSet::new(),

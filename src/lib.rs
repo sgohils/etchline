@@ -31,3 +31,4 @@ mod stackup;
 mod stitch;
 pub mod viewer;
 mod visual;
+pub mod workspace;

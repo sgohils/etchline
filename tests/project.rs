@@ -14,6 +14,63 @@ fn cli_path_workspace() -> std::path::PathBuf {
     workspace
 }
 
+#[test]
+fn workspace_descriptor_and_native_path_open_the_same_project_revision() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let descriptor = workspace.join("project descriptor.json");
+    let project = workspace.join("design.etch");
+    let edits = workspace.join("edits.json");
+    let config = json!({"version":1,"project":"design.etch"}).to_string();
+    std::fs::write(&descriptor, &config).unwrap();
+    std::fs::write(
+        &edits,
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = Command::new(bin)
+        .args(["apply", "--workspace"])
+        .arg(&descriptor)
+        .arg("0")
+        .arg(&edits)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&applied.stdout).unwrap()["revision"],
+        1
+    );
+    for action in ["status", "format"] {
+        let described = Command::new(bin)
+            .args(["tx", "--workspace"])
+            .arg(&descriptor)
+            .arg(action)
+            .output()
+            .unwrap();
+        let native = Command::new(bin)
+            .arg("tx")
+            .arg(&project)
+            .arg(action)
+            .output()
+            .unwrap();
+        assert!(described.status.success() && native.status.success());
+        assert_eq!(described.stdout, native.stdout);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&native.stdout).unwrap()["revision"],
+            1
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&descriptor).unwrap(), config);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {
