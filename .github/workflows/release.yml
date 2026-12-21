@@ -52,6 +52,8 @@ jobs:
       - name: Package executable and SHA-256 checksums
         run: cargo run --locked --example release -- pack "$RELEASE_TARGET" "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" dist
       - name: Verify unpacked executable and MCP export
+        env:
+          RELEASE_DEMO_DIR: dist/demo
         run: cargo run --locked --example release -- smoke dist/*.zip
       - uses: actions/upload-artifact@v4
         with:
@@ -59,3 +61,17 @@ jobs:
           path: dist/*
           if-no-files-found: error
           retention-days: 30
+
+  compare-demonstrations:
+    needs: package
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: etchline-*
+          path: comparison
+      - name: Compare fabrication archives across all targets
+        run: python3 scripts/compare-release-archives.py comparison/*/demo/demo-fab.zip

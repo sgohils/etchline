@@ -206,7 +206,7 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("unpacked CLI status failed".into());
     }
-    let mut server = mcp::Session::spawn(binary, &project, &artifacts, None);
+    let mut server = mcp::Session::spawn(&binary, &project, &artifacts, None);
     let (tools, _) = server.request("tools/list", json!({}));
     let export = tools["tools"]
         .as_array()
@@ -240,6 +240,10 @@ fn smoke(path: &Path) -> Result<()> {
     assert!(count > 0);
     assert_eq!(stl.len(), 84 + 50 * count);
     server.close();
+    if let Some(destination) = std::env::var_os("RELEASE_DEMO_DIR") {
+        publish_demo(&binary, &unicode_root, &PathBuf::from(destination))?;
+    }
+
     println!("verified {filename} checksum, archive contents, unpacked CLI and MCP STL export");
     Ok(())
 }
@@ -284,6 +288,31 @@ fn smoke_quickstart(binary: &Path, workspace: &Path) -> Result<()> {
         )
         .into());
     }
+    Ok(())
+}
+
+fn publish_demo(binary: &Path, workspace: &Path, destination: &Path) -> Result<()> {
+    let project = workspace.join("usb-uart.etch");
+    let artifacts = workspace.join("usb-artifacts");
+    let mut server = mcp::Session::spawn(binary, &project, &artifacts, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json"))?;
+    server.tool("apply", json!({"revision":0,"edits":edits}));
+    let (route, _) = server.tool("apply", json!({"revision":1,"route":"route"}));
+    if route["unresolved"] != json!([]) {
+        return Err("release demonstration route is unresolved".into());
+    }
+    let (reply, _) = server.tool("export", json!({"revision":2,"format":"fab"}));
+    if reply["check_status"] != "pass" {
+        return Err("release demonstration fabrication checks failed".into());
+    }
+    server.close();
+    fs::create_dir_all(destination)?;
+    fs::copy(
+        reply["zip"]
+            .as_str()
+            .ok_or("missing demonstration archive")?,
+        destination.join("demo-fab.zip"),
+    )?;
     Ok(())
 }
 
