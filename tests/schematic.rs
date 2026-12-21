@@ -3985,6 +3985,76 @@ fn harness_wye_reports_a_disconnected_branch_without_creating_continuity() {
 }
 
 #[test]
+fn two_board_mating_study_replays_continuity_reserved_contacts_and_shielding() {
+    let run = Run::new("two-board-mating-study", false);
+    let project = run.root.join("mating-study.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Controller","ports":[
+                {"name":"OUT","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"define_sheet_template","id":"destination","name":"Sensor","ports":[
+                {"name":"IN","net":"IN","direction":"input","role":"destination"}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"source","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"destination","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"SHIELD"},{"pin":"GND","key":"PARK","state":"reserved","required":false}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"SHIELD"},{"pin":"GND","key":"PARK","state":"reserved","required":false}
+            ]},
+            {"op":"set_sheet_template_pins","id":"source","connections":[{"pin":"J1.POS","net":"OUT"}]},
+            {"op":"set_sheet_template_pins","id":"destination","connections":[{"pin":"J1.POS","net":"IN"}]},
+            {"op":"instantiate_sheet_template","path":"root/CTRL","template":"source"},
+            {"op":"instantiate_sheet_template","path":"root/SENSOR","template":"destination"},
+            {"op":"define_harness","id":"H1","source_instance":"root/CTRL","destination_instance":"root/SENSOR","contacts":["SHIELD"]},
+            {"op":"set_harness_termination","id":"H1","instance":"root/CTRL","contact":"SHIELD","termination":"grounded"},
+            {"op":"set_harness_termination","id":"H1","instance":"root/SENSOR","contact":"SHIELD","termination":"open"}
+        ]),
+    );
+    let response = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"sheet_templates",
+        "harness":"H1"}),
+        )
+        .unwrap();
+    let selected = &report(&response)["selected_harness"];
+    assert_eq!(selected["wiring"].as_array().unwrap().len(), 1);
+    assert_eq!(selected["wiring"][0]["source"]["instance"], "root/CTRL");
+    assert_eq!(
+        selected["wiring"][0]["destination"]["instance"],
+        "root/SENSOR"
+    );
+    assert_eq!(
+        selected["schedule"]["conductors"][0]["source"]["termination"],
+        "grounded"
+    );
+    assert_eq!(
+        selected["schedule"]["conductors"][0]["destination"]["termination"],
+        "open"
+    );
+    let inventory = report(&response)["contacts"].as_array().unwrap().clone();
+    assert_eq!(
+        inventory
+            .iter()
+            .filter(|contact| contact["key"] == "PARK"
+                && contact["state"] == "reserved"
+                && contact["connected"] == false)
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn mating_preview_rejects_reversed_polarity_but_accepts_equivalent_return_contacts() {
     let run = Run::new("interface-polarity", false);
     let project = run.root.join("interface-polarity.etch");
