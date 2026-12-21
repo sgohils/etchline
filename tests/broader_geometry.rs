@@ -1401,6 +1401,46 @@ fn reference_transition_finds_a_nearby_return_via_spanning_both_plane_layers() {
 }
 
 #[test]
+fn reference_findings_are_idempotent_after_repeating_the_same_plane_refill() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]},
+                {"op":"set_physical_stackup","inner":[],"copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],"dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+                {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+                {"op":"connect","net":"RETURN","pads":["P.POS"]},
+                {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+                {"op":"copper_pour","id":"return-plane","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"},
+                {"op":"track","id":"TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+                {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-plane","net":"RETURN"}]}
+            ]}),
+        )
+        .unwrap();
+    let before = engine
+        .call("inspect", serde_json::json!({"revision":1,"view":"dfm"}))
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":1,"edits":[
+                {"op":"delete_copper_pour","id":"return-plane"},
+                {"op":"copper_pour","id":"return-plane","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"}
+            ]}),
+        )
+        .unwrap();
+    let after = engine
+        .call("inspect", serde_json::json!({"revision":2,"view":"dfm"}))
+        .unwrap();
+    assert_eq!(
+        before["reference_planes"], after["reference_planes"],
+        "repeating an identical refill must preserve support intervals and island IDs"
+    );
+}
+
+#[test]
 fn signal_via_reports_missing_reference_island_when_no_stitch_contacts_plane() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path.join("board.etch"), None);
