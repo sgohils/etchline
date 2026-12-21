@@ -76,13 +76,14 @@ fn build_full_tools() -> Value {
     let boolean = json!({"type":"boolean"});
     let catalog = json!({"type":"integer","minimum":0,"maximum":15});
     let verification = json!({"enum":["unverified","source_checked"]});
+    let lifecycle = json!({"enum":["active","retired","obsolete"]});
     let electrical = json!({"type":"object","additionalProperties":text});
     let key = object(
         json!({"namespace":name,"part":name,"revision":library_rev}),
         &["namespace", "part", "revision"],
     );
     let metadata = object(
-        json!({"manufacturer_part_number":text,"package":text,"package_family":text,
+        json!({"manufacturer_part_number":text,"package":text,"package_family":text,"lifecycle":lifecycle,
             "manufacturer":text,"supplier_sku":text,
             "package_height_um":{"type":"integer","minimum":1},
             "electrical":electrical,"verification":verification,"sources":{"type":"array",

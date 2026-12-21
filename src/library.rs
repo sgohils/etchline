@@ -69,6 +69,15 @@ pub enum Verification {
     SourceChecked,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lifecycle {
+    #[default]
+    Active,
+    Retired,
+    Obsolete,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -87,6 +96,8 @@ pub struct Metadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_height_um: Option<i32>,
     pub package: String,
+    #[serde(default, skip_serializing_if = "is_active")]
+    pub lifecycle: Lifecycle,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_family: Option<String>,
     pub electrical: BTreeMap<String, String>,
@@ -94,6 +105,10 @@ pub struct Metadata {
     pub sources: Vec<Source>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qualification: Option<Qualification>,
+}
+
+fn is_active(lifecycle: &Lifecycle) -> bool {
+    *lifecycle == Lifecycle::Active
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

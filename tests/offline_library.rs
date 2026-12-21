@@ -227,6 +227,32 @@ fn qualification_policy_accepts_only_approved_mechanical_package_families() {
 }
 
 #[test]
+fn retired_catalog_part_remains_available_to_existing_saved_projects() {
+    let root = Workspace::new(None);
+    let project = root.path("retired-part.etch");
+    let catalog = root.path("retired-part.json");
+    let client = engine(&project, &[&catalog]);
+    seed(&client);
+    let mut request = publish();
+    request["metadata"]["lifecycle"] = json!("retired");
+    client.call("library", request).unwrap();
+    client.call("apply", json!({"revision":1,"edits":[
+        {"op":"use_part","part":PART,"library_revision":1,"catalog":0},
+        {"op":"place","id":"J3","part":PART,"library_revision":1,"at":[18,8],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let report = client
+        .call("find", json!({"queries":[PART],"exact":true,"source":true}))
+        .unwrap();
+    assert_eq!(
+        report["results"][0]["parts"][0]["metadata"]["lifecycle"],
+        "retired"
+    );
+    let opened = client.call("inspect", json!({"view":"board"})).unwrap();
+    assert_eq!(opened["revision"], 2);
+    assert_eq!(board_at(&project).components["J3"].library_revision, 1);
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
