@@ -1026,7 +1026,7 @@ impl Preset {
             .zip(rules.microstrip_relative_permittivity_milli);
         if microstrip.is_some() || references.is_some() {
             report["microstrip_impedance_estimates"] =
-                microstrip_estimates(board, microstrip, references.as_ref());
+                microstrip_estimates(board, revision, microstrip, references.as_ref());
         }
         let stripline = rules
             .stripline_plane_separation_um
@@ -1299,6 +1299,7 @@ fn hammerstad_microstrip(width_um: i32, height_um: i32, epsilon_r: f64) -> Optio
 
 fn microstrip_estimates(
     board: &Board,
+    revision: u64,
     manual: Option<(i32, i32)>,
     references: Option<&crate::stackup::ReferenceReview<'_>>,
 ) -> Value {
@@ -1311,6 +1312,30 @@ fn microstrip_estimates(
         }
         let derived =
             || crate::stackup::microstrip_interval(board, track, references?.get(id.as_str())?);
+        let physical_interval =
+            board
+                .physical_stackup
+                .as_ref()
+                .and_then(|stack| match track.layer.conductor_name() {
+                    "top" => stack.dielectrics.first(),
+                    "bottom" => stack.dielectrics.last(),
+                    _ => None,
+                });
+        let adjacent_layer =
+            physical_interval.and_then(|interval| match track.layer.conductor_name() {
+                "top" => Some(interval.lower.as_str()),
+                "bottom" => Some(interval.upper.as_str()),
+                _ => None,
+            });
+        let selected_reference = adjacent_layer.and_then(|layer| {
+            references
+                .and_then(|review| review.get(id.as_str()))
+                .and_then(|planes| {
+                    planes
+                        .iter()
+                        .find(|plane| plane.covered && plane.layer == Some(layer))
+                })
+        });
         let Some((plane_distance_um, epsilon_r_milli)) = manual.or_else(derived) else {
             diagnostics.push(json!({"track":id,"reason":"a uniform trace needs one covered, adjacent reference plane and a dielectric permittivity"}));
             continue;
@@ -1327,6 +1352,31 @@ fn microstrip_estimates(
             if manual.is_none() {
                 row["reference_plane_distance_um"] = json!(plane_distance_um);
                 row["relative_permittivity_milli"] = json!(epsilon_r_milli);
+                if let (Some(stack), Some(interval), Some(reference)) = (
+                    board.physical_stackup.as_ref(),
+                    physical_interval,
+                    selected_reference,
+                ) {
+                    row["reference_geometry"] = json!({
+                        "source":"physical_stackup",
+                        "stackup_revision":revision,
+                        "fabrication_profile":stack.fabrication_profile,
+                        "fabrication_profile_version":stack.fabrication_profile_version,
+                        "signal_layer":track.layer.conductor_name(),
+                        "reference_pour":reference.pour,
+                        "reference_net":reference.net,
+                        "reference_layer":reference.layer,
+                        "dielectric_interval_id":interval.id,
+                        "measured_dielectric_thickness_um":plane_distance_um,
+                        "relative_permittivity_milli":epsilon_r_milli,
+                    });
+                }
+            } else {
+                row["reference_geometry"] = json!({
+                    "source":"manual",
+                    "reference_plane_distance_um":plane_distance_um,
+                    "relative_permittivity_milli":epsilon_r_milli,
+                });
             }
             tracks.push(row);
         } else {

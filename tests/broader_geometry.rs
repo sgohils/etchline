@@ -1128,7 +1128,7 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         {"op":"outline","min":[0,0],"max":[20,12]},
         {"op":"set_physical_stackup","inner":[],
             "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
-            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+            "dielectrics":[{"id":"signal-core","upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
         {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
         {"op":"connect","net":"RETURN","pads":["P.POS"]},
         {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
@@ -1163,6 +1163,16 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
     let derived = &report["microstrip_impedance_estimates"];
     assert_eq!(derived["geometry_source"], "physical_stackup");
     assert_eq!(derived["tracks"][0]["reference_plane_distance_um"], 1530);
+    let geometry = &derived["tracks"][0]["reference_geometry"];
+    assert_eq!(geometry["source"], "physical_stackup");
+    assert_eq!(geometry["stackup_revision"], 2);
+    assert_eq!(geometry["signal_layer"], "top");
+    assert_eq!(geometry["reference_pour"], "return-face");
+    assert_eq!(geometry["reference_net"], "RETURN");
+    assert_eq!(geometry["reference_layer"], "bottom");
+    assert_eq!(geometry["dielectric_interval_id"], "signal-core");
+    assert_eq!(geometry["measured_dielectric_thickness_um"], 1530);
+    assert_eq!(geometry["relative_permittivity_milli"], 4200);
     let impedance = derived["tracks"][0]["characteristic_impedance_milli_ohm"].clone();
     engine.call("apply",serde_json::json!({"revision":2,"edits":[
         {"op":"dfm_rules","rules":{"microstrip_reference_plane_distance_mm":1.53,"microstrip_relative_permittivity":4.2}}
@@ -1172,6 +1182,10 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         .unwrap();
     let manual = &report["microstrip_impedance_estimates"];
     assert_eq!(manual["geometry_source"], "manual");
+    assert_eq!(
+        manual["tracks"][0]["reference_geometry"]["source"],
+        "manual"
+    );
     assert_eq!(
         manual["tracks"][0]["characteristic_impedance_milli_ohm"],
         impedance
