@@ -1,3 +1,5 @@
+pub(crate) mod publication;
+
 use crate::error::CallError;
 use crate::model::{Result, id};
 use serde::Deserialize;

@@ -32,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -249,6 +249,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
     let mut named_artifacts = None;
+    let mut publication = None;
     while let [flag, path, tail @ ..] = native {
         match flag.to_str() {
             Some("--catalog") => catalogs.push(PathBuf::from(path)),
@@ -259,6 +260,16 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 return Err(
                     CallError::new("conflicting_options", "Specify --artifact-dir once.")
                         .at("artifact_directory")
+                        .into(),
+                );
+            }
+            Some("--publish-dir") if publication.is_none() => {
+                publication = Some(PathBuf::from(path))
+            }
+            Some("--publish-dir") => {
+                return Err(
+                    CallError::new("conflicting_options", "Specify --publish-dir once.")
+                        .at("publication")
                         .into(),
                 );
             }
@@ -364,6 +375,19 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             return Err(invalid_option(command).into());
         }
         return Err(unknown_command(command).into());
+    }
+    if publication.is_some() {
+        if command != Some("export") {
+            return Err(invalid_option("--publish-dir").into());
+        }
+        if artifact_directory.is_some() || artifact_index.is_some() {
+            return Err(CallError::new(
+                "conflicting_options",
+                "Choose either an artifact directory or --publish-dir.",
+            )
+            .at("publication")
+            .into());
+        }
     }
     if let ["inspect", _, "--workspace-artifacts"] = args {
         let report = etchline::workspace::artifact_roles(
@@ -869,15 +893,16 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             return Err(USAGE.into());
         }
     };
-    writeln!(
-        output,
-        "{}",
-        Engine::new(
-            &native[1],
-            artifact_directory.or(artifacts).or(descriptor_artifacts)
-        )
-        .with_catalogs(catalogs)?
-        .call(tool, input)?
-    )?;
+    let engine = Engine::new(
+        &native[1],
+        artifact_directory.or(artifacts).or(descriptor_artifacts),
+    )
+    .with_catalogs(catalogs)?;
+    let result = if let Some(destination) = publication {
+        engine.publish_export(input, &destination)?
+    } else {
+        engine.call(tool, input)?
+    };
+    writeln!(output, "{result}")?;
     Ok(())
 }

@@ -457,6 +457,31 @@ impl Engine {
         })
     }
 
+    /// Render into a sibling staging directory and publish the files as a group.
+    pub fn publish_export(&self, input: Value, directory: &Path) -> Result<Value> {
+        let destination = resolve_destination(&std::path::absolute(directory)?)?;
+        let publication_lock =
+            resolve_destination(&crate::workspace::publication::lock_path(&destination)?)?;
+        let mut reserved = file_and_lock(&self.project)?.to_vec();
+        reserved.push(resolve_suffix(&self.project, ".pending")?);
+        for catalog in &self.catalogs {
+            reserved.extend(file_and_lock(catalog)?);
+        }
+        if reserved
+            .iter()
+            .any(|path| overlaps(path, &destination) || overlaps(path, &publication_lock))
+        {
+            return Err(
+                "Publication destination overlaps the project or a configured catalog".into(),
+            );
+        }
+        crate::workspace::publication::publish(&destination, |stage| {
+            let mut engine = self.clone();
+            engine.artifacts = stage.to_owned();
+            engine.call("export", input)
+        })
+    }
+
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
             "viewer" => crate::viewer::call(self, args(input)?),
@@ -1148,6 +1173,13 @@ impl Engine {
                 )
             }
             "export" => {
+                let mut input = input;
+                if let Some(directory) = input
+                    .as_object_mut()
+                    .and_then(|fields| fields.remove("publish_directory"))
+                {
+                    return self.publish_export(input, &args::<PathBuf>(directory)?);
+                }
                 let Export {
                     kicad_version,
                     revision,

@@ -11,6 +11,7 @@ const GLOBAL_OPTIONS: &[&str] = &[
     "--completion",
     "--help",
     "--json-errors",
+    "--publish-dir",
     "--version",
     "-h",
 ];
@@ -65,7 +66,7 @@ pub(super) fn write_candidates(
     while let [flag, remaining @ ..] = words {
         match flag.to_str() {
             Some("--json-errors") => words = remaining,
-            Some("--artifact-dir" | "--catalog") if !remaining.is_empty() => {
+            Some("--artifact-dir" | "--catalog" | "--publish-dir") if !remaining.is_empty() => {
                 words = &remaining[1..]
             }
             _ => break,
@@ -74,7 +75,9 @@ pub(super) fn write_candidates(
     let command = words.first().and_then(|word| word.to_str());
     let last = words.last().and_then(|word| word.to_str());
     let candidates: BTreeSet<&str> = match (command, last) {
-        (_, Some("--" | "--artifact-dir" | "--catalog" | "--workspace")) => BTreeSet::new(),
+        (_, Some("--" | "--artifact-dir" | "--catalog" | "--workspace" | "--publish-dir")) => {
+            BTreeSet::new()
+        }
         (Some("--completion"), _) => ["bash", "zsh"].into(),
         (Some("export"), Some("--kicad-version")) => ["legacy", "modern"].into(),
         (Some("export"), Some("--side")) => ["bottom", "top"].into(),

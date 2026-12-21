@@ -37,3 +37,20 @@ pub(crate) fn decode(value: &Value) -> Option<PathBuf> {
     }
     None
 }
+
+pub(crate) fn rewrite(value: &mut Value, replace: impl Fn(&Path) -> Option<Value>) {
+    fn walk(value: &mut Value, replace: &impl Fn(&Path) -> Option<Value>) {
+        if let Some(path) = decode(value) {
+            if let Some(updated) = replace(&path) {
+                *value = updated;
+            }
+            return;
+        }
+        match value {
+            Value::Array(values) => values.iter_mut().for_each(|item| walk(item, replace)),
+            Value::Object(values) => values.values_mut().for_each(|item| walk(item, replace)),
+            _ => {}
+        }
+    }
+    walk(value, &replace);
+}

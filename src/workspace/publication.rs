@@ -1,0 +1,125 @@
+use crate::model::Result;
+use serde_json::Value;
+use std::fs::{self, OpenOptions};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn lock_path(destination: &Path) -> Result<PathBuf> {
+    let name = destination
+        .file_name()
+        .ok_or("Publication needs a named destination directory")?;
+    let mut lock = name.to_owned();
+    lock.push(".etchline-publication.lock");
+    Ok(destination.with_file_name(lock))
+}
+
+struct Stage(Option<PathBuf>);
+
+impl Stage {
+    fn create(parent: &Path) -> io::Result<Self> {
+        loop {
+            let ordinal = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
+            let path = parent.join(format!(".etchline-stage-{}-{ordinal}", std::process::id()));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(Some(path))),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+    }
+}
+
+impl Drop for Stage {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
+pub(crate) fn publish(
+    destination: &Path,
+    write: impl FnOnce(&Path) -> Result<Value>,
+) -> Result<Value> {
+    let lock = lock_path(destination)?;
+    let parent = destination
+        .parent()
+        .ok_or("Publication needs a parent directory")?;
+    fs::create_dir_all(parent)?;
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(lock)?;
+    lock.lock()?;
+    match destination.symlink_metadata() {
+        Ok(_) => {
+            return Err(format!(
+                "Publication destination {} already exists",
+                destination.display()
+            )
+            .into());
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let mut stage = Stage::create(parent)?;
+    let working = stage.0.as_deref().expect("active staging directory");
+    let mut response = write(working)?;
+    crate::native_path::rewrite(&mut response, |path| {
+        let relative = path.strip_prefix(working).ok()?;
+        Some(crate::native_path::encode(&destination.join(relative)))
+    });
+    response
+        .as_object_mut()
+        .ok_or("Export response must be an object")?
+        .insert(
+            "publication".into(),
+            crate::native_path::encode(destination),
+        );
+    fs::rename(working, destination)?;
+    stage.0 = None;
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_writer_never_exposes_the_staged_directory() {
+        let parent = std::env::temp_dir().join(format!(
+            "etchline-staged-test-{}-{}",
+            std::process::id(),
+            NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        let destination = parent.join("publication");
+        let result = publish(&destination, |stage| {
+            fs::write(stage.join("partial.svg"), b"partial output")?;
+            assert!(!destination.exists());
+            Err("injected export failure".into())
+        });
+        assert_eq!(result.unwrap_err().to_string(), "injected export failure");
+        assert!(!destination.exists());
+        assert!(
+            fs::read_dir(&parent)
+                .unwrap()
+                .all(|entry| { entry.unwrap().path() == lock_path(&destination).unwrap() })
+        );
+
+        fs::create_dir(&destination).unwrap();
+        fs::write(destination.join("previous.svg"), b"previous output").unwrap();
+        let result = publish(&destination, |_| panic!("a fresh destination is required"));
+        assert!(result.unwrap_err().to_string().contains("already exists"));
+        assert_eq!(
+            fs::read(destination.join("previous.svg")).unwrap(),
+            b"previous output"
+        );
+        fs::remove_dir_all(parent).unwrap();
+    }
+}

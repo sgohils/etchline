@@ -422,6 +422,56 @@ fn workspace_resolves_named_artifact_roles_after_relocation() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_publishes_an_export_group_and_returns_final_paths() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("board.etch");
+    let group = workspace.join("release");
+    let edits = workspace.join("edits.json");
+    std::fs::write(
+        &edits,
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(edits)
+        .output()
+        .unwrap();
+    assert!(applied.status.success());
+    let output = Command::new(bin)
+        .arg("--publish-dir")
+        .arg(&group)
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        response["publication"],
+        json!(group.canonicalize().unwrap())
+    );
+    for (role, file) in [("png", "board-r1.png"), ("native", "board-r1.etch")] {
+        let path = group.join(file).canonicalize().unwrap();
+        assert_eq!(response[role], json!(path));
+        assert!(path.is_file());
+    }
+    assert!(!workspace.join("board.etch.artifacts").exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

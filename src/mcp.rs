@@ -618,7 +618,7 @@ fn build_full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
-            "inputSchema":object(json!({"revision":revision,"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
+            "inputSchema":object(json!({"revision":revision,"publish_directory":text,"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,"member_digests":boolean,"issue_ledger":boolean,"release":boolean,
             "sheet":name,
             "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
@@ -1393,28 +1393,18 @@ pub fn serve_queued(
 }
 
 fn portable_paths(value: &mut Value, project: &std::path::Path, artifacts: &std::path::Path) {
-    if let Some(path) = crate::native_path::decode(value) {
+    crate::native_path::rewrite(value, |path| {
         if path == project {
-            *value = json!("$PROJECT");
-        } else if let Ok(suffix) = path.strip_prefix(artifacts) {
-            let suffix = suffix
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy())
-                .collect::<Vec<_>>()
-                .join("/");
-            *value = json!(format!("$ARTIFACTS/{suffix}"));
+            return Some(json!("$PROJECT"));
         }
-        return;
-    }
-    match value {
-        Value::Array(values) => values
-            .iter_mut()
-            .for_each(|value| portable_paths(value, project, artifacts)),
-        Value::Object(values) => values
-            .values_mut()
-            .for_each(|value| portable_paths(value, project, artifacts)),
-        _ => {}
-    }
+        let suffix = path.strip_prefix(artifacts).ok()?;
+        let suffix = suffix
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        Some(json!(format!("$ARTIFACTS/{suffix}")))
+    });
 }
 
 /// Replay tool-call records from an MCP transcript against a local project.
