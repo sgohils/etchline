@@ -9,6 +9,7 @@ pub(crate) struct Input {
     columns: u16,
     #[serde(default)]
     gap_mm: [f64; 2],
+    maximum_size_mm: Option<[f64; 2]>,
 }
 
 impl Input {
@@ -55,6 +56,23 @@ impl Input {
             stride[0] * i64::from(self.columns) - i64::from(gap[0]),
             stride[1] * i64::from(self.rows) - i64::from(gap[1]),
         ];
+        let maximum = self
+            .maximum_size_mm
+            .map(|[x, y]| {
+                Ok::<_, Box<dyn std::error::Error>>([
+                    i64::from(crate::model::size(x)?),
+                    i64::from(crate::model::size(y)?),
+                ])
+            })
+            .transpose()?
+            .unwrap_or([i64::from(crate::model::LIMIT); 2]);
+        if (0..2).any(|axis| panel_size[axis] > maximum[axis]) {
+            return Err(format!(
+                "panel extent {} × {} µm exceeds {} × {} µm",
+                panel_size[0], panel_size[1], maximum[0], maximum[1]
+            )
+            .into());
+        }
         let mut instances = Vec::with_capacity(count);
         for row in 0..self.rows {
             for column in 0..self.columns {

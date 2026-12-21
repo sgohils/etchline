@@ -2457,3 +2457,23 @@ fn panel_placement_translates_a_nonzero_source_origin_with_unequal_gutters() {
         json!([7000, -17000])
     );
 }
+
+#[test]
+fn panel_rejects_oversize_arrays_before_plotting() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let error = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":2,"columns":3,
+        "gap_mm":[1,0.5],"maximum_size_mm":[31,18]}}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("panel extent 32000 × 16500 µm"));
+}
