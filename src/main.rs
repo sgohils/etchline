@@ -56,7 +56,20 @@ fn revision(value: &str) -> Result<u64> {
 }
 
 fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let args: Vec<_> = std::env::args_os()
+        .skip(1)
+        .enumerate()
+        .map(|(index, argument)| {
+            argument.into_string().map_err(|_| {
+                CallError::new(
+                    "invalid_arguments",
+                    format!("Command-line argument {} must be valid UTF-8.", index + 1),
+                )
+                .at("arguments")
+                .into()
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut args = args.iter().map(String::as_str).collect::<Vec<_>>();
     let mut catalogs = Vec::new();
     while let ["--catalog", path, ..] = args.as_slice() {

@@ -1,6 +1,46 @@
 use etchline::model::{Edit, edit};
 use etchline::project::with_project;
 
+#[cfg(unix)]
+#[test]
+fn cli_reports_a_non_utf8_project_argument_before_writing() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::Command;
+
+    let workspace = std::env::temp_dir().join(format!(
+        "etchline-native-argv-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&workspace).unwrap();
+    let project = OsString::from_vec(b"board-\xff.etch".to_vec());
+    let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .arg("apply")
+        .arg(project)
+        .args(["0", batch])
+        .output()
+        .unwrap();
+    let workspace_is_empty = std::fs::read_dir(&workspace).unwrap().next().is_none();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["code"], "invalid_arguments");
+    assert_eq!(error["field"], "arguments");
+    assert_eq!(
+        error["message"],
+        "Command-line argument 2 must be valid UTF-8."
+    );
+    assert!(workspace_is_empty);
+}
+
 #[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
