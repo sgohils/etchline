@@ -871,3 +871,54 @@ fn cli_help_and_mcp_discovery_cover_every_shared_engine_operation() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn compact_and_full_discovery_agree_on_common_required_arguments() {
+    use std::collections::{BTreeMap, BTreeSet};
+    fn required(schema: &Value) -> BTreeSet<String> {
+        if let Some(options) = schema["oneOf"].as_array() {
+            let mut branches = options.iter().map(required);
+            let first = branches.next().unwrap_or_default();
+            return branches.fold(first, |common, branch| {
+                common.intersection(&branch).cloned().collect()
+            });
+        }
+        schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|name| name.as_str().unwrap().to_owned())
+            .collect()
+    }
+    let dir = temporary("schema-inventory");
+    let list = |args: &[&str]| {
+        let mut client = mcp::Session::spawn_with_args(
+            BIN,
+            &dir.join("board.etch"),
+            &dir.join("artifacts"),
+            None,
+            args,
+        );
+        let (list, _) = client.request("tools/list", json!({}));
+        client.close();
+        list["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| {
+                (
+                    tool["name"].as_str().unwrap().to_owned(),
+                    required(&tool["inputSchema"]),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    };
+    let compact = list(&[]);
+    let mut full = list(&["--full-schema"]);
+    assert_eq!(
+        full.remove("library"),
+        Some(BTreeSet::from(["action".to_owned()]))
+    );
+    assert_eq!(compact, full);
+    std::fs::remove_dir_all(dir).unwrap();
+}
