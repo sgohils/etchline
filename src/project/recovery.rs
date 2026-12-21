@@ -142,3 +142,100 @@ fn pending_report_distinguishes_readable_and_incomplete_unicode_siblings() {
     assert!(!project.exists());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[cfg(test)]
+#[test]
+fn interrupted_snapshot_publication_preserves_revision_and_index_in_both_formats() {
+    use super::{SaveStep, finish_atomic_with, metadata};
+    use std::fs::File;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let directory = std::env::temp_dir().join(format!(
+        "etchline-recovery-formats-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir(&directory).unwrap();
+    for name in ["legacy", "deduplicated"] {
+        let source = directory.join(format!("{name}.etch"));
+        let restored = directory.join(format!("{name}-restored.etch"));
+        let pending = sibling(&source, ".pending");
+        let mut committed = Project::default();
+        committed
+            .apply(0, |board| {
+                board.thickness_um = Some(1600);
+                Ok(())
+            })
+            .unwrap();
+        if name == "deduplicated" {
+            committed.save_deduplicated_copy(&source).unwrap();
+        } else {
+            super::write_atomic(&source, |file| {
+                serde_json::to_writer(file, &committed)?;
+                Ok(())
+            })
+            .unwrap();
+        }
+        let original = fs::read(&source).unwrap();
+        assert_eq!(
+            metadata::read(&source, true).unwrap()["cache"]["status"],
+            "rebuilt"
+        );
+        let cache_path = sibling(&source, ".etchline-topology-index.json");
+        let cached = fs::read(&cache_path).unwrap();
+        let mut staged = Project::read(&source).unwrap();
+        staged
+            .apply(1, |board| {
+                board.thickness_um = Some(2000);
+                Ok(())
+            })
+            .unwrap();
+        let file = File::create(&pending).unwrap();
+        let error = finish_atomic_with(
+            &source,
+            &pending,
+            file,
+            |out| {
+                serde_json::to_writer(out, &staged)?;
+                Ok(())
+            },
+            |step| {
+                if step == SaveStep::Replace {
+                    return Err("injected interruption before replace".into());
+                }
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "injected interruption before replace");
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&cache_path).unwrap(), cached);
+        assert!(!pending.exists());
+        let reused = metadata::read(&source, true).unwrap();
+        assert_eq!(reused["revision"], 1);
+        assert_eq!(reused["cache"]["status"], "hit");
+
+        fs::write(&pending, serde_json::to_vec(&staged).unwrap()).unwrap();
+        let report = pending_report(&source).unwrap();
+        assert_eq!(report["candidates"][0]["status"], "readable");
+        assert_eq!(report["candidates"][0]["head"], 2);
+        recover_pending(
+            &source,
+            pending.file_name().unwrap().to_str().unwrap(),
+            &restored,
+        )
+        .unwrap();
+        assert_eq!(
+            Project::read(&restored)
+                .unwrap()
+                .board(2)
+                .unwrap()
+                .thickness_um,
+            Some(2000)
+        );
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(fs::read(&cache_path).unwrap(), cached);
+    }
+    fs::remove_dir_all(directory).unwrap();
+}
