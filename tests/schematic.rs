@@ -3510,6 +3510,60 @@ fn reusable_sheet_instances_report_typed_source_and_destination_interfaces() {
 }
 
 #[test]
+fn logical_contact_keys_follow_physical_pads_when_pin_rows_are_reordered() {
+    let run = Run::new("contact-keys", false);
+    let project = run.root.join("contact-keys.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"connector","name":"Connector","ports":[]},
+            {"op":"set_sheet_template_nets","id":"connector","nets":["PWR","RETURN"]},
+            {"op":"set_sheet_template_symbols","id":"connector","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"connector","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"SUPPLY"},{"pin":"GND","key":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"connector","connections":[
+                {"pin":"J1.POS","net":"PWR"},{"pin":"J1.GND","net":"RETURN"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/J","template":"connector"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([
+            {"op":"set_sheet_template_contact_keys","id":"connector","local_ref":"J1","contacts":[
+                {"pin":"GND","key":"RETURN"},{"pin":"POS","key":"SUPPLY"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"connector","connections":[
+                {"pin":"J1.GND","net":"RETURN"},{"pin":"J1.POS","net":"PWR"}
+            ]}
+        ]),
+    );
+    let response = engine
+        .call("inspect", json!({"revision":2,"view":"sheet_templates"}))
+        .unwrap();
+    let data = report(&response);
+    let contacts = data["pins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pin| {
+            (
+                pin["pad"].as_str().unwrap(),
+                pin["contact_key"].as_str().unwrap(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(contacts["POS"], "SUPPLY");
+    assert_eq!(contacts["GND"], "RETURN");
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

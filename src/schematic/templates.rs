@@ -28,6 +28,8 @@ pub(super) struct SheetTemplate {
 struct TemplateSymbol {
     part: String,
     library_revision: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    contact_keys: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -412,17 +414,31 @@ struct SymbolDeclaration {
 
 impl SetSheetTemplateSymbols {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let old_symbols = board
+            .schematic
+            .templates
+            .get(&self.id)
+            .map(|template| template.symbols.clone())
+            .unwrap_or_default();
         let mut symbols = BTreeMap::new();
         for symbol in self.symbols {
             id(&symbol.local_ref)?;
             board.footprint(&symbol.part, symbol.library_revision, crate::parts::get)?;
             let local_ref = symbol.local_ref;
+            let contact_keys = old_symbols
+                .get(&local_ref)
+                .filter(|old| {
+                    old.part == symbol.part && old.library_revision == symbol.library_revision
+                })
+                .map(|old| old.contact_keys.clone())
+                .unwrap_or_default();
             if symbols
                 .insert(
                     local_ref.clone(),
                     TemplateSymbol {
                         part: symbol.part,
                         library_revision: symbol.library_revision,
+                        contact_keys,
                     },
                 )
                 .is_some()
@@ -450,6 +466,65 @@ impl SetSheetTemplateSymbols {
             return Err(error);
         }
         refresh_template_references(board)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateContactKeys {
+    id: String,
+    local_ref: String,
+    contacts: Vec<ContactKeyDeclaration>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContactKeyDeclaration {
+    pin: String,
+    key: String,
+}
+
+impl SetSheetTemplateContactKeys {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let template = board
+            .schematic
+            .templates
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {}", self.id))?;
+        let symbol = template
+            .symbols
+            .get(&self.local_ref)
+            .ok_or_else(|| format!("unknown template symbol {}", self.local_ref))?;
+        let mut contacts = BTreeMap::new();
+        let mut keys = BTreeSet::new();
+        for contact in self.contacts {
+            id(&contact.key)?;
+            let pad = super::symbols::template_pin(
+                board,
+                &symbol.part,
+                symbol.library_revision,
+                &contact.pin,
+            )?;
+            if !keys.insert(contact.key.clone())
+                || contacts.insert(pad.clone(), contact.key).is_some()
+            {
+                return Err(format!(
+                    "duplicate contact key or physical pad on {}/{}",
+                    self.id, self.local_ref
+                )
+                .into());
+            }
+        }
+        board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .expect("template validated above")
+            .symbols
+            .get_mut(&self.local_ref)
+            .expect("symbol validated above")
+            .contact_keys = contacts;
+        Ok(())
     }
 }
 
@@ -829,6 +904,8 @@ pub struct ExpandedTemplatePin {
     pub pin: String,
     pub pad: String,
     pub net: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_key: Option<String>,
 }
 
 impl SetSheetTemplatePins {
@@ -912,12 +989,18 @@ impl super::Schematic {
                 let net = nets
                     .get(&format!("{path}/{net}"))
                     .ok_or("unresolved template net")?;
+                let contact_key = definition
+                    .symbols
+                    .get(&local)
+                    .and_then(|symbol| symbol.contact_keys.get(&pad))
+                    .cloned();
                 found.push(ExpandedTemplatePin {
                     path: path.clone(),
                     reference: reference.to_owned(),
                     pin: pin.clone(),
                     pad,
                     net: net.clone(),
+                    contact_key,
                 });
             }
         }

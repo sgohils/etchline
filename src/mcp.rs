@@ -440,6 +440,9 @@ fn build_full_tools() -> Value {
                 "local_ref":name,"part":part,"library_revision":library_rev
             }), &["local_ref","part","library_revision"])}
         }), &["id","symbols"]),
+        edit("set_sheet_template_contact_keys",json!({"id":name,"local_ref":name,
+            "contacts":{"type":"array","items":object(json!({"pin":name,"key":name}), &["pin","key"])}
+        }), &["id","local_ref","contacts"]),
         edit("set_sheet_template_nets",json!({
             "id":name,"nets":{"type":"array","uniqueItems":true,"items":name}
         }), &["id","nets"]),
