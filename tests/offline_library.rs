@@ -317,6 +317,61 @@ fn upgrade_rejects_pin_remap_that_would_move_assigned_nets_across_attached_route
 }
 
 #[test]
+fn upgrade_preview_reports_aperture_changes_and_new_courtyard_conflicts() {
+    let root = Workspace::new(None);
+    let catalog = root.path("physical-impact.json");
+    let mut edits = fixture();
+    edits[1]["courtyard"] = json!({"min":[-1,-1],"max":[1,1]});
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    edits[1]["courtyard"] = json!({"min":[-10,-10],"max":[10,10]});
+    edits[1]["pads"]["TX"]["apertures"] = json!({"paste_expansion":0.1});
+    uart_revision(&root, &catalog, 2, edits, None);
+    let saved_catalog = Catalog::open(&catalog).unwrap();
+    assert_eq!(
+        saved_catalog
+            .parts()
+            .iter()
+            .find(|part| part.key.revision == 2)
+            .unwrap()
+            .footprint
+            .geometry
+            .courtyard,
+        Some(etchline::model::Rect {
+            min: [-10000, -10000],
+            max: [10000, 10000]
+        })
+    );
+
+    let design = engine(&root.path("physical-impact.etch"), &[&catalog]);
+    design.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[38,27]},
+        {"op":"use_part","part":PART,"library_revision":1},
+        {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[10,10],"rotation":0,"side":"top"},
+        {"op":"place","id":"J3","part":PART,"library_revision":1,"at":[18,10],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let preview = design
+        .call(
+            "library",
+            json!({"action":"preview_upgrade","reference":"J2","target":target}),
+        )
+        .unwrap()["upgrade"]
+        .clone();
+    assert_eq!(preview["aperture_changes"], json!(["TX"]));
+    assert_eq!(
+        preview["placement_impact"]["assembly_conflict"], true,
+        "{:?}",
+        preview["placement_impact"]
+    );
+    assert!(
+        preview["placement_impact"]["introduced_issues"]
+            .to_string()
+            .contains("courtyard_overlap")
+    );
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},

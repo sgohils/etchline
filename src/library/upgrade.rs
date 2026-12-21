@@ -1,6 +1,7 @@
 use super::Key;
-use crate::model::{Board, Result};
+use crate::model::{Board, Component, Footprint, Rect, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -82,6 +83,8 @@ pub struct UpgradePreview {
     pub pin_map_required: bool,
     pub pad_map: Option<BTreeMap<String, String>>,
     pub pad_movements: Vec<PadMovement>,
+    pub aperture_changes: Vec<String>,
+    pub placement_impact: serde_json::Value,
 }
 
 #[derive(Debug, Serialize)]
@@ -212,6 +215,58 @@ impl UpgradePreview {
                 });
             }
         }
+        let before_issues = serde_json::to_value(crate::placement::courtyards(board).issues)?;
+        let mut candidate_board = board.clone();
+        candidate_board.embed_library_part(target.clone())?;
+        let after_issues = if let Some(component) = board.components.get(reference) {
+            let source = source_part(board, reference)?.0;
+            candidate_board
+                .components
+                .get_mut(reference)
+                .expect("source component")
+                .library_revision = target.key.revision;
+            redraw(&mut candidate_board, reference, component, source, target)?;
+            serde_json::to_value(crate::placement::courtyards(&candidate_board).issues)?
+        } else {
+            before_issues.clone()
+        };
+        let before_array = before_issues.as_array().cloned().unwrap_or_default();
+        let after_array = after_issues.as_array().cloned().unwrap_or_default();
+        let introduced: Vec<_> = after_array
+            .iter()
+            .filter(|issue| !before_array.contains(issue))
+            .cloned()
+            .collect();
+        let aperture_changes = comparison
+            .pads
+            .iter()
+            .filter(|change| {
+                change
+                    .fields
+                    .iter()
+                    .any(|field| matches!(field, super::PadField::Apertures))
+            })
+            .map(|change| change.name.clone())
+            .collect();
+        let mut assembly_conflicts = Vec::new();
+        if let Some(component) = board.components.get(reference)
+            && let Some(before) = world_courtyard_bounds(component, &source.footprint)?
+            && let Some(after) = world_courtyard_bounds(component, &target.footprint)?
+        {
+            for (other_reference, other) in &board.components {
+                if other_reference == reference {
+                    continue;
+                }
+                let footprint =
+                    board.footprint(&other.part, other.library_revision, crate::parts::get)?;
+                if let Some(bounds) = world_courtyard_bounds(other, &footprint)?
+                    && !bounds_overlap(before, bounds)
+                    && bounds_overlap(after, bounds)
+                {
+                    assembly_conflicts.push(other_reference.clone());
+                }
+            }
+        }
         Ok(Self {
             reference: reference.into(),
             state,
@@ -220,6 +275,10 @@ impl UpgradePreview {
             pin_map_required,
             pad_map,
             pad_movements,
+            aperture_changes,
+            placement_impact: json!({"before_issues":before_issues,"after_issues":after_issues,
+                "introduced_issues":introduced,"assembly_conflicts":assembly_conflicts,
+                "assembly_conflict":!introduced.is_empty() || !assembly_conflicts.is_empty()}),
         })
     }
 }
@@ -404,6 +463,30 @@ impl UpgradePreview {
         *board = candidate;
         Ok(())
     }
+}
+
+fn world_courtyard_bounds(component: &Component, footprint: &Footprint) -> Result<Option<Rect>> {
+    let Some(rect) = footprint.geometry.courtyard else {
+        return Ok(None);
+    };
+    let transform = crate::model::ComponentTransform::from_component(component);
+    let points = [
+        rect.min,
+        [rect.min[0], rect.max[1]],
+        [rect.max[0], rect.min[1]],
+        rect.max,
+    ]
+    .into_iter()
+    .map(|point| transform.checked_point(point))
+    .collect::<Result<Vec<_>>>()?;
+    Ok(Some(Rect {
+        min: std::array::from_fn(|axis| points.iter().map(|point| point[axis]).min().unwrap()),
+        max: std::array::from_fn(|axis| points.iter().map(|point| point[axis]).max().unwrap()),
+    }))
+}
+
+fn bounds_overlap(first: Rect, second: Rect) -> bool {
+    (0..2).all(|axis| first.min[axis] < second.max[axis] && second.min[axis] < first.max[axis])
 }
 
 fn redraw(
