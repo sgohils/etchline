@@ -5016,3 +5016,43 @@ fn edited_mixed_board_reimports_with_profile_connections_and_locks() {
     })
     .unwrap();
 }
+
+#[test]
+fn truncated_asset_formats_leave_project_and_catalog_bytes_untouched() {
+    let dir = Workspace::new();
+    let destination = dir.project();
+    let catalog = dir.asset("catalog.json", "{}");
+    let engine = Engine::new(&destination, None)
+        .with_catalogs(vec![catalog.clone()])
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,10]}]}),
+        )
+        .unwrap();
+    let project_bytes = fs::read(&destination).unwrap();
+    let catalog_bytes = fs::read(&catalog).unwrap();
+    for (format, text) in [
+        ("kicad", "(footprint \"A\" (pad"),
+        ("kicad_pcb", "(kicad_pcb (version 20241229)"),
+        ("kicad_netlist", "(export (nets (net"),
+        ("netlist", "{\"nets\":["),
+        ("svg", "<svg xmlns=\"http://www.w3.org/2000/svg\"><path"),
+        ("dxf", "0\nSECTION\n2\nENTITIES\n0\nLINE\n10\n"),
+    ] {
+        let path = dir.asset(&format!("broken.{format}"), text);
+        let preview = engine
+            .call("import", asset(1, format, &path, true))
+            .unwrap();
+        assert_eq!(preview["ready"], false, "{format}: {preview}");
+        assert!(
+            engine
+                .call("import", asset(1, format, &path, false))
+                .is_err(),
+            "{format}"
+        );
+        assert_eq!(fs::read(&destination).unwrap(), project_bytes, "{format}");
+        assert_eq!(fs::read(&catalog).unwrap(), catalog_bytes, "{format}");
+    }
+}
