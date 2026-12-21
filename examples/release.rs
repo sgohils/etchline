@@ -217,3 +217,27 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[test]
+fn release_inventory_records_why_environment_gated_checks_skip() {
+    let inventory = include_str!("../docs/release-check-inventory.md");
+    for capability in [
+        "KiCad CLI",
+        "Blender 3.3.21",
+        "Lib3MF 2.5.0",
+        "Open CASCADE",
+        "Node.js",
+        "Codex CLI",
+        "Retained sensor-board",
+    ] {
+        let row = inventory
+            .lines()
+            .find(|line| line.starts_with('|') && line.contains(capability))
+            .unwrap_or_else(|| panic!("missing environment-gated prerequisite {capability}"));
+        assert!(
+            row.contains("unavailable") || row.contains("not_run"),
+            "{row}"
+        );
+    }
+}
