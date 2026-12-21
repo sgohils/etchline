@@ -1,3 +1,4 @@
+mod cache;
 mod review;
 
 use crate::engine::Engine;
@@ -95,9 +96,10 @@ fn start(engine: Engine, port: u16, revision: u64) -> Result<Active> {
     let thread = thread::Builder::new()
         .name("etchline-local-viewer".into())
         .spawn(move || {
+            let mut cache = cache::Responses::default();
             while !thread_stop.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve(&engine, stream, address.port(), revision),
+                    Ok((stream, _)) => serve(&engine, stream, address.port(), revision, &mut cache),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(20));
                     }
@@ -113,7 +115,13 @@ fn start(engine: Engine, port: u16, revision: u64) -> Result<Active> {
     })
 }
 
-fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64) {
+fn serve(
+    engine: &Engine,
+    mut stream: TcpStream,
+    port: u16,
+    pinned_revision: u64,
+    cache: &mut cache::Responses,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let mut request = Vec::with_capacity(1024);
@@ -223,7 +231,9 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             GLB_PAGE.as_bytes(),
         )
     } else if path == "/scene.glb" {
-        match scene_glb(engine, pinned_revision) {
+        match cache.get(engine.project_path(), path, || {
+            scene_glb(engine, pinned_revision)
+        }) {
             Ok(glb) => respond(&mut stream, 200, "model/gltf-binary", &glb),
             Err(_) => respond(&mut stream, 500, "text/plain", b"GLB preview unavailable"),
         }
@@ -233,7 +243,9 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
         } else {
             "top"
         };
-        match board_svg(engine, pinned_revision, side) {
+        match cache.get(engine.project_path(), path, || {
+            board_svg(engine, pinned_revision, side)
+        }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
@@ -273,7 +285,9 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             ),
         }
     } else if let Some(query) = path.strip_prefix("/comparison.svg?") {
-        match review::comparison_svg(engine, query) {
+        match cache.get(engine.project_path(), path, || {
+            review::comparison_svg(engine, query)
+        }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,
@@ -424,17 +438,21 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Err(_) => respond(&mut stream, 404, "text/plain", b"template diff unavailable"),
         }
     } else if path.starts_with("/diff.svg?") {
-        match diff_svg(engine, path) {
+        match cache.get(engine.project_path(), path, || diff_svg(engine, path)) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
     } else if let Some((layer, revision, net)) = copper_layer(path, pinned_revision) {
-        match copper_svg(engine, revision, &layer, net.as_deref()) {
+        match cache.get(engine.project_path(), path, || {
+            copper_svg(engine, revision, &layer, net.as_deref())
+        }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
     } else if let Some(selection) = schematic_sheet(path) {
-        match schematic_svg(engine, selection, pinned_revision) {
+        match cache.get(engine.project_path(), path, || {
+            schematic_svg(engine, selection, pinned_revision)
+        }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,

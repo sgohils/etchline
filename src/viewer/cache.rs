@@ -1,0 +1,98 @@
+use crate::model::Result;
+use sha2::{Digest, Sha256};
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+const MAX_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ENTRIES: usize = 32;
+
+#[derive(Default)]
+pub(super) struct Responses {
+    fingerprint: Option<[u8; 32]>,
+    stored: BTreeMap<String, Vec<u8>>,
+    bytes: usize,
+}
+
+fn fingerprint(path: &Path) -> std::io::Result<[u8; 32]> {
+    let mut project = File::open(path)?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 8192];
+    loop {
+        let count = project.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        digest.update(&buffer[..count]);
+    }
+    Ok(digest.finalize().into())
+}
+
+impl Responses {
+    pub(super) fn get(
+        &mut self,
+        project: &Path,
+        request: &str,
+        render: impl FnOnce() -> Result<Vec<u8>>,
+    ) -> Result<Cow<'_, [u8]>> {
+        let Ok(current) = fingerprint(project) else {
+            return render().map(Cow::Owned);
+        };
+        if self.fingerprint != Some(current) {
+            self.stored.clear();
+            self.bytes = 0;
+            self.fingerprint = Some(current);
+        }
+        if self.stored.contains_key(request) {
+            return Ok(Cow::Borrowed(&self.stored[request]));
+        }
+        let bytes = render()?;
+        if bytes.len() > MAX_BYTES || fingerprint(project).ok() != Some(current) {
+            return Ok(Cow::Owned(bytes));
+        }
+        if self.bytes + bytes.len() > MAX_BYTES || self.stored.len() >= MAX_ENTRIES {
+            self.stored.clear();
+            self.bytes = 0;
+        }
+        self.bytes += bytes.len();
+        Ok(Cow::Borrowed(
+            self.stored.entry(request.to_owned()).or_insert(bytes),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn byte_cache_reuses_the_renderer_until_project_changes() {
+        let project =
+            std::env::temp_dir().join(format!("etchline-viewer-cache-{}", std::process::id()));
+        std::fs::write(&project, "original").unwrap();
+        let mut cache = Responses::default();
+        assert_eq!(
+            cache.get(&project, "r1", || Ok(vec![1])).unwrap().as_ref(),
+            [1]
+        );
+        assert_eq!(
+            cache
+                .get(&project, "r1", || panic!("rendered cached drawing"))
+                .unwrap()
+                .as_ref(),
+            [1]
+        );
+        assert_eq!(
+            cache.get(&project, "r2", || Ok(vec![2])).unwrap().as_ref(),
+            [2]
+        );
+        std::fs::write(&project, "modified").unwrap();
+        assert_eq!(
+            cache.get(&project, "r1", || Ok(vec![3])).unwrap().as_ref(),
+            [3]
+        );
+        std::fs::remove_file(project).unwrap();
+    }
+}

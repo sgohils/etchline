@@ -1058,3 +1058,28 @@ fn identical_revision_numbers_keep_project_drawings_and_bookmarks_separate() {
     first.call("viewer", json!({"action":"stop"})).unwrap();
     second.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn cached_viewer_discards_a_replaced_project_with_the_same_revision() {
+    let work = Workspace::new();
+    let original = Engine::new(work.project(), None);
+    let replacement_path = work.0.join("replacement.etch");
+    let replacement = Engine::new(&replacement_path, None);
+    for (engine, size) in [(&original, 10), (&replacement, 20)] {
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[size,size]}]}),
+            )
+            .unwrap();
+    }
+    let reply = original.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let get = || get_viewer(url, "/copper.svg?layer=top&revision=1");
+    assert!(get().contains("viewBox=\"0 0 10 10\""));
+    assert!(get().contains("viewBox=\"0 0 10 10\""));
+    fs::remove_file(work.project()).unwrap();
+    fs::rename(replacement_path, work.project()).unwrap();
+    assert!(get().contains("viewBox=\"0 0 20 20\""));
+    original.call("viewer", json!({"action":"stop"})).unwrap();
+}
