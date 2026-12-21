@@ -44,7 +44,7 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     power_flags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    erc_waivers: BTreeMap<String, String>,
+    erc_waivers: BTreeMap<String, ErcWaiver>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     level_shifters: BTreeMap<String, LevelShifter>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -55,6 +55,12 @@ pub struct Schematic {
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     template_projection: Option<templates::TemplateProjection>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+struct ErcWaiver {
+    reason: String,
+    fingerprint: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -1066,11 +1072,20 @@ pub(crate) fn waive_erc_finding(
     if code.is_empty() || endpoint.is_empty() || reason.trim().is_empty() {
         return Err("ERC waiver requires a code, endpoint, and non-empty reason".into());
     }
+    let issue = erc::collect(board, &Sheet::new(board))
+        .issues
+        .into_iter()
+        .find(|issue| issue["code"] == code && issue["endpoint"] == endpoint)
+        .ok_or_else(|| format!("no current ERC finding {code} at {endpoint}"))?;
+    let fingerprint = serde_json::to_string(&issue)?;
     let key = format!("{code}\0{endpoint}");
-    board
-        .schematic
-        .erc_waivers
-        .insert(key, reason.trim().to_owned());
+    board.schematic.erc_waivers.insert(
+        key,
+        ErcWaiver {
+            reason: reason.trim().to_owned(),
+            fingerprint,
+        },
+    );
     Ok(())
 }
 

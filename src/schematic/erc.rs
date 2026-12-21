@@ -545,17 +545,38 @@ pub(super) fn report(
     } = collect(board, sheet);
     let mut waived = Vec::new();
     let mut visible = Vec::new();
+    let mut stale_waivers = Vec::new();
+    let mut seen_waivers = BTreeSet::new();
     for mut finding in issues {
         let key = format!(
             "{}\0{}",
             finding["code"].as_str().unwrap_or_default(),
             finding["endpoint"].as_str().unwrap_or_default()
         );
-        if let Some(reason) = board.schematic.erc_waivers.get(&key) {
-            finding["waiver_reason"] = json!(reason);
-            waived.push(finding);
+        if let Some(waiver) = board.schematic.erc_waivers.get(&key) {
+            seen_waivers.insert(key.clone());
+            let fingerprint = serde_json::to_string(&finding)?;
+            if fingerprint == waiver.fingerprint {
+                finding["waiver_reason"] = json!(waiver.reason);
+                waived.push(finding);
+            } else {
+                stale_waivers.push(
+                    json!({"code":finding["code"],"endpoint":finding["endpoint"],
+                    "reason":waiver.reason,"current_finding":finding}),
+                );
+                visible.push(finding);
+            }
         } else {
             visible.push(finding);
+        }
+    }
+    for (key, waiver) in &board.schematic.erc_waivers {
+        if !seen_waivers.contains(key) {
+            let (code, endpoint) = key.split_once('\0').unwrap_or((key, ""));
+            stale_waivers.push(
+                json!({"code":code,"endpoint":endpoint,"reason":waiver.reason,
+                "detail":"waived finding no longer exists at this endpoint"}),
+            );
         }
     }
     let issues = visible;
@@ -566,6 +587,7 @@ pub(super) fn report(
         "power_roles":power_roles,"bias_roles":bias_roles
     });
     result["waived_findings"] = json!(waived);
+    result["stale_waivers"] = json!(stale_waivers);
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
         result["layout"] = json!(sheet.layout);

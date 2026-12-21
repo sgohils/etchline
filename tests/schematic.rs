@@ -3269,6 +3269,18 @@ fn erc_waiver_suppresses_one_finding_and_keeps_its_reason_visible() {
             {"code":"floating_input","endpoint":"U1.1","waiver_reason":"Driven by the external harness during service mode."}
         ])
     );
+    apply(
+        &engine,
+        2,
+        json!([{"op":"connect","net":"SERVICE","pads":["U1.IN","U2.IN"]}]),
+    );
+    let changed = engine
+        .call("inspect", json!({"revision":3,"view":"erc"}))
+        .unwrap();
+    let changed = report(&changed);
+    assert_eq!(changed["stale_waivers"][0]["code"], "floating_input");
+    assert_eq!(changed["stale_waivers"][0]["endpoint"], "U1.1");
+    assert!(changed["issues"].as_array().unwrap().is_empty());
 }
 
 #[test]
