@@ -85,6 +85,43 @@ fn toolchain_provenance(target: &str) -> Result<Vec<u8>> {
     )?)
 }
 
+const LOCKED_DEPENDENCIES: &[u8] = include_bytes!("../Cargo.lock");
+
+fn dependency_inventory(target: &str) -> Result<Vec<u8>> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = Command::new(cargo)
+        .args([
+            "tree",
+            "--locked",
+            "--offline",
+            "--target",
+            target,
+            "--edges",
+            "normal",
+            "--prefix",
+            "none",
+            "--format",
+            "{p}",
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "cannot list locked runtime dependencies: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    let tree = String::from_utf8(output.stdout)?;
+    let packages = tree
+        .lines()
+        .skip(1)
+        .map(|line| line.trim_end_matches(" (*)"))
+        .collect::<std::collections::BTreeSet<_>>();
+    Ok(serde_json::to_vec_pretty(
+        &json!({"target":target,"lockfile_sha256":hash(LOCKED_DEPENDENCIES),"runtime_graph":packages}),
+    )?)
+}
+
 fn pack(target: &str, binary: &Path, output: &Path) -> Result<()> {
     let executable = fs::read(binary)?;
     if executable.is_empty() {
@@ -92,17 +129,20 @@ fn pack(target: &str, binary: &Path, output: &Path) -> Result<()> {
     }
     let name = executable_name(target);
     let provenance = toolchain_provenance(target)?;
+    let dependencies = dependency_inventory(target)?;
     let sums = format!(
-        "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n",
+        "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n{}  DEPENDENCIES.json\n",
         hash(&executable),
         hash(QUICK_START),
-        hash(&provenance)
+        hash(&provenance),
+        hash(&dependencies)
     );
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (filename, bytes, mode) in [
         (name, executable.as_slice(), 0o755),
         ("QUICKSTART.md", QUICK_START, 0o644),
         ("BUILD.json", provenance.as_slice(), 0o644),
+        ("DEPENDENCIES.json", dependencies.as_slice(), 0o644),
         ("SHA256SUMS", sums.as_bytes(), 0o644),
     ] {
         zip.start_file(
@@ -192,7 +232,13 @@ fn smoke(path: &Path) -> Result<()> {
     fs::create_dir(&install)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes))?;
     let name = executable_name(target);
-    let expected_members = [name, "QUICKSTART.md", "BUILD.json", "SHA256SUMS"];
+    let expected_members = [
+        name,
+        "QUICKSTART.md",
+        "BUILD.json",
+        "DEPENDENCIES.json",
+        "SHA256SUMS",
+    ];
     if zip.len() != expected_members.len()
         || expected_members
             .iter()
@@ -211,13 +257,24 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("archive toolchain provenance does not match its target and version".into());
     }
+    let dependencies = fs::read(install.join("DEPENDENCIES.json"))?;
+    let inventory: Value = serde_json::from_slice(&dependencies)?;
+    if inventory["target"] != target
+        || inventory["lockfile_sha256"] != hash(LOCKED_DEPENDENCIES)
+        || inventory["runtime_graph"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        return Err("archive dependency inventory does not match its locked target".into());
+    }
     let manifest = fs::read_to_string(install.join("SHA256SUMS"))?;
     if manifest
         != format!(
-            "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n",
+            "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n{}  DEPENDENCIES.json\n",
             hash(&fs::read(&binary)?),
             hash(&quick_start),
-            hash(&provenance)
+            hash(&provenance),
+            hash(&dependencies)
         )
     {
         return Err("release member checksum mismatch".into());

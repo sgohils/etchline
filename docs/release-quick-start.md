@@ -9,7 +9,8 @@ Use `sha256sum -c FILE.zip.sha256` on Linux, `shasum -a 256 -c FILE.zip.sha256`
 on macOS, or `Get-FileHash -Algorithm SHA256 FILE.zip` in PowerShell and
 compare the hex digest. `SHA256SUMS` covers the executable, this guide, and
 `BUILD.json` inside the archive. The build record identifies the target, source
-revision, and Rust toolchain.
+revision, and Rust toolchain. `DEPENDENCIES.json` records the locked dependency
+graph for the target and is also covered by `SHA256SUMS`.
 
 ## Export a small board
 
