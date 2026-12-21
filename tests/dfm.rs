@@ -1691,6 +1691,45 @@ fn footprint_dimensional_drawing_renders_named_dimensions_and_mechanical_datum()
 }
 
 #[test]
+fn footprint_pin_map_replays_from_authoring_through_connectivity_and_fabrication() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("footprint-replay.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"pin-map-replay","revision":1,"description":"Replay fixture","source":"reviewed fixture","assembly":"smd",
+            "pad_numbers":{"A":"1","B":"2"},"logical_pins":{"VDD":["A","B"]},
+            "pads":{"A":{"at":[-1,0],"diameter":1,"apertures":{"paste_expansion":0.05}},
+                "B":{"at":[1,0],"diameter":1,"apertures":{"paste_expansion":0.05}}}},
+        {"op":"place","id":"U1","part":"pin-map-replay","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"VDD","pads":["U1.A","U1.B"]}
+    ]})).unwrap();
+    let pad_report = engine.call("inspect", json!({"view":"pads"})).unwrap();
+    let pads: Value =
+        serde_json::from_slice(&fs::read(pad_report["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(pads.to_string().contains("U1.A"));
+    let assembly = engine.call("inspect", json!({"view":"assembly"})).unwrap();
+    assert!(assembly.get("reconciliation").is_some());
+    let connectivity = engine
+        .call("inspect", json!({"view":"ratsnest","net":"VDD"}))
+        .unwrap();
+    assert_eq!(connectivity["missing_pad_nets"], json!([]));
+    let exported = engine
+        .call("export", json!({"format":"fab","stencil":true}))
+        .unwrap();
+    let bytes = fs::read(exported["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert!(archive.by_name("manifest.json").is_ok());
+    assert!(archive.by_name("paste-top.gbr").is_ok());
+    let mut bom = String::new();
+    archive
+        .by_name("bom.csv")
+        .unwrap()
+        .read_to_string(&mut bom)
+        .unwrap();
+    assert!(bom.contains("U1"));
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
