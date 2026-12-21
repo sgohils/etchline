@@ -1170,6 +1170,32 @@ impl Board {
         {
             return Err(format!("unknown inner copper layer {layer}").into());
         }
+        let copper_layer = match &layer {
+            TrackLayer::Outer { side: Side::Top } => crate::geometry::CopperLayer::Top,
+            TrackLayer::Outer { side: Side::Bottom } => crate::geometry::CopperLayer::Bottom,
+            TrackLayer::Inner { layer } => crate::geometry::CopperLayer::Inner(
+                self.inner_copper_layers
+                    .iter()
+                    .position(|name| name == layer)
+                    .expect("validated inner layer"),
+            ),
+        };
+        if let Some(profile) = self.net_rules(&net).trace_profile
+            && !crate::rules::trace_profile_allows(
+                profile,
+                copper_layer,
+                self.inner_copper_layers.len(),
+            )
+        {
+            let selected = match copper_layer {
+                crate::geometry::CopperLayer::Top => "top".to_owned(),
+                crate::geometry::CopperLayer::Bottom => "bottom".to_owned(),
+                crate::geometry::CopperLayer::Inner(index) => {
+                    self.inner_copper_layers[index].clone()
+                }
+            };
+            return Err(format!("trace_profile_layer_forbidden: class {} revision {} does not permit routing net {net} on layer {selected}", self.class_name(&net), profile.revision).into());
+        }
         let key = format!("track/{id}");
         if self.locked_copper.contains(&key) {
             return Err(format!("unlock {key} before replacing it").into());

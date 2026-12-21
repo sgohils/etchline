@@ -64,9 +64,10 @@ fn route_search_uses_regional_minimum_trace_width() {
 fn net_class_trace_profile_selects_only_its_layer_and_assigned_nets() {
     let mut fixture: serde_json::Value = serde_json::from_str(CONCAVE_ROUTE).unwrap();
     fixture.as_array_mut().unwrap().extend([
+        serde_json::json!({"op":"set_copper_layers","inner":["L2"]}),
         serde_json::json!({"op":"net_class","name":"profiled","revision":1,
             "trace_width":0.2,"clearance":0.25,"via_land":0.6,"via_drill":0.3,
-            "trace_profile":{"revision":3,"layer":"top","trace_width_mm":0.45}}),
+            "trace_profile":{"revision":3,"layer":"top","trace_width_mm":0.45,"permissible_layers":["top","bottom"]}}),
         serde_json::json!({"op":"assign_net_class","net":"SIGNAL","class":"profiled"}),
         serde_json::json!({"op":"place","id":"P4","part":"ROUND","library_revision":1,"at":[16,9],"rotation":0,"side":"top"}),
         serde_json::json!({"op":"connect","net":"OTHER","pads":["P3.1","P4.1"]}),
@@ -103,6 +104,23 @@ fn net_class_trace_profile_selects_only_its_layer_and_assigned_nets() {
     let resolved = board.net_rules("SIGNAL").trace_profile.unwrap();
     assert_eq!(resolved.revision, 3);
     assert_eq!(resolved.trace_width_um, 450);
+    assert_eq!(resolved.permissible_layers.count_ones(), 2);
+    let rejected = edit(
+        &mut board,
+        serde_json::from_value(serde_json::json!({
+            "op":"inner_track","id":"forbidden-layer","net":"SIGNAL","layer":"L2",
+            "from":[10,2],"to":[11,2],"width":0.2
+        }))
+        .unwrap(),
+        parts::get,
+    )
+    .unwrap_err();
+    assert!(
+        rejected
+            .to_string()
+            .contains("trace_profile_layer_forbidden"),
+        "{rejected}"
+    );
 }
 
 const CONCAVE_ROUTE: &str = r#"[

@@ -178,6 +178,7 @@ struct Space<'a> {
 
     net_identity: String,
     trace_width: i32,
+    permissible_layers: Option<u64>,
     rule_clearance: i32,
     inner_count: usize,
     inner_layers: &'a [String],
@@ -479,6 +480,9 @@ impl<'a> Space<'a> {
                 .cloned()
                 .unwrap_or_else(|| net.to_owned()),
             trace_width: rules.trace_width,
+            permissible_layers: rules
+                .trace_profile
+                .map(|profile| profile.permissible_layers),
             rule_clearance: rules.clearance,
             inner_count: board.inner_copper_layers.len(),
             inner_layers: &board.inner_copper_layers,
@@ -487,6 +491,12 @@ impl<'a> Space<'a> {
             budget,
             dense,
         }
+    }
+
+    fn layer_allowed(&self, layer: CopperLayer) -> bool {
+        self.permissible_layers
+            .as_ref()
+            .is_none_or(|mask| mask & crate::rules::layer_bit(layer, self.inner_count) != 0)
     }
 
     fn index_items(&self) {
@@ -814,6 +824,9 @@ impl<'a> Space<'a> {
             }
             let through = self.transitions.through && self.via(p, LayerSet::All);
             for layer in routing_layers(self.inner_count) {
+                if !self.layer_allowed(layer) {
+                    continue;
+                }
                 let Some(scope) = self.transitions.scope(side, layer) else {
                     continue;
                 };
@@ -1030,6 +1043,9 @@ fn follow_waypoint(
     let mut reason = "waypoint_blocked";
     let mut paths = Vec::new();
     for side in routing_layers(space.inner_count) {
+        if !space.layer_allowed(side) {
+            continue;
+        }
         let through = &[(waypoint, side)];
         match leg(starts, through).and_then(|mut first| {
             first.extend(leg(through, ends)?.into_iter().skip(1));
@@ -1150,6 +1166,7 @@ fn route_net(
     let dense = budget.dense && pads.len() <= 8;
     let inner_count = board.inner_copper_layers.len();
     let trace_width = crate::rules::route_trace_width(board, net);
+    let trace_profile = board.net_rules(net).trace_profile;
     // This net invocation only changes tracks and vias. The next invocation
     // starts fresh so component poses, copper stacks and routing rules can change.
     let mut pad_candidates = BTreeMap::new();
@@ -1162,21 +1179,24 @@ fn route_net(
             .enumerate()
             .filter_map(|(i, item)| {
                 if pads.contains(&item.id) {
-                    Some((
-                        connectivity.root(i),
-                        item.id.clone(),
-                        pad_candidates
-                            .entry(item.id.clone())
-                            .or_insert_with(|| {
-                                pad_access(
-                                    board.pad(&item.id).expect("assigned pad exists"),
-                                    item,
-                                    trace_width,
-                                    inner_count,
-                                )
-                            })
-                            .clone(),
-                    ))
+                    let access = pad_candidates
+                        .entry(item.id.clone())
+                        .or_insert_with(|| {
+                            let mut nodes = pad_access(
+                                board.pad(&item.id).expect("assigned pad exists"),
+                                item,
+                                trace_width,
+                                inner_count,
+                            );
+                            if let Some(profile) = trace_profile {
+                                nodes.retain(|(_, layer)| {
+                                    crate::rules::trace_profile_allows(profile, *layer, inner_count)
+                                });
+                            }
+                            nodes
+                        })
+                        .clone();
+                    Some((connectivity.root(i), item.id.clone(), access))
                 } else {
                     None
                 }
@@ -1192,28 +1212,30 @@ fn route_net(
                     && item.id.contains('/')
                     && (budget.recovery || board.locked_copper.contains(&item.id))
                 {
-                    endpoints.push((
-                        root,
-                        item.id.clone(),
-                        access(
-                            &Pad {
-                                a: item.copper.a,
-                                b: item.copper.b,
-                                diameter: (item.copper.radius * 2.0) as i32,
-                                drill: item.drill,
-                                drill_offset: item.drill_offset,
-                                slot: item.slot,
-                                shape: item.copper.land.clone(),
-                                side: item.copper.layers.face().unwrap_or(Side::Top),
-                                aperture_defaults: Default::default(),
-                                layer_overrides: Default::default(),
-                                aperture_overrides: Default::default(),
-                            },
-                            trace_width,
-                            item.copper.layers,
-                            inner_count,
-                        ),
-                    ));
+                    let mut nodes = access(
+                        &Pad {
+                            a: item.copper.a,
+                            b: item.copper.b,
+                            diameter: (item.copper.radius * 2.0) as i32,
+                            drill: item.drill,
+                            drill_offset: item.drill_offset,
+                            slot: item.slot,
+                            shape: item.copper.land.clone(),
+                            side: item.copper.layers.face().unwrap_or(Side::Top),
+                            aperture_defaults: Default::default(),
+                            layer_overrides: Default::default(),
+                            aperture_overrides: Default::default(),
+                        },
+                        trace_width,
+                        item.copper.layers,
+                        inner_count,
+                    );
+                    if let Some(profile) = trace_profile {
+                        nodes.retain(|(_, layer)| {
+                            crate::rules::trace_profile_allows(profile, *layer, inner_count)
+                        });
+                    }
+                    endpoints.push((root, item.id.clone(), nodes));
                 }
             }
         }
@@ -1399,6 +1421,7 @@ mod tests {
                 .collect(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
+            permissible_layers: None,
             rule_clearance: CLEARANCE as i32,
             inner_count: 0,
             inner_layers: &[],
@@ -1542,6 +1565,7 @@ mod tests {
                 .collect(),
             net_identity: "PROBE".to_owned(),
             trace_width: 200,
+            permissible_layers: None,
             rule_clearance: CLEARANCE as i32,
             inner_count: 2,
             inner_layers: &board.inner_copper_layers,
@@ -1783,6 +1807,7 @@ mod tests {
                 .collect(),
             net_identity: "OTHER".into(),
             trace_width: 200,
+            permissible_layers: None,
             rule_clearance: 250,
             inner_count: 1,
             inner_layers: &board.inner_copper_layers,

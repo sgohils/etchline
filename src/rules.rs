@@ -167,6 +167,7 @@ pub(crate) fn route_trace_width_on_layer(
     let mut width = rules.trace_width;
     if let Some(profile) = rules.trace_profile
         && profile.layer == layer
+        && trace_profile_allows(profile, layer, board.inner_copper_layers.len())
     {
         width = width.max(profile.trace_width_um);
     }
@@ -612,6 +613,61 @@ pub struct TraceProfile {
     pub revision: u32,
     pub layer: crate::geometry::CopperLayer,
     pub trace_width_um: i32,
+    #[serde(default, with = "trace_profile_layers")]
+    pub permissible_layers: u64,
+}
+
+mod trace_profile_layers {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Mask(u64),
+        Layers(Vec<crate::geometry::CopperLayer>),
+    }
+
+    pub(super) fn serialize<S>(mask: &u64, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let layers = std::iter::once(crate::geometry::CopperLayer::Top)
+            .chain((0..62).map(crate::geometry::CopperLayer::Inner))
+            .chain(std::iter::once(crate::geometry::CopperLayer::Bottom))
+            .enumerate()
+            .filter_map(|(index, layer)| (*mask & (1u64 << index) != 0).then_some(layer))
+            .collect::<Vec<_>>();
+        layers.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D>(deserializer: D) -> Result<u64, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        match Stored::deserialize(deserializer)? {
+            Stored::Mask(mask) => Ok(mask),
+            Stored::Layers(layers) => {
+                let mut mask = 0u64;
+                for layer in layers {
+                    let bit = match layer {
+                        crate::geometry::CopperLayer::Top => 0,
+                        crate::geometry::CopperLayer::Inner(index) if index < 62 => index + 1,
+                        crate::geometry::CopperLayer::Bottom => 63,
+                        _ => {
+                            return Err(serde::de::Error::custom(
+                                "trace profile layer index exceeds supported range",
+                            ));
+                        }
+                    };
+                    if mask & (1u64 << bit) != 0 {
+                        return Err(serde::de::Error::custom("duplicate trace profile layer"));
+                    }
+                    mask |= 1u64 << bit;
+                }
+                Ok(mask)
+            }
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -620,6 +676,25 @@ pub struct TraceProfileEdit {
     revision: u32,
     layer: String,
     trace_width_mm: f64,
+    #[serde(default)]
+    permissible_layers: Vec<String>,
+}
+
+pub(crate) fn layer_bit(layer: crate::geometry::CopperLayer, _inner_count: usize) -> u64 {
+    let index = match layer {
+        crate::geometry::CopperLayer::Top => 0,
+        crate::geometry::CopperLayer::Bottom => 63,
+        crate::geometry::CopperLayer::Inner(index) => index + 1,
+    };
+    1u64 << index
+}
+
+pub(crate) fn trace_profile_allows(
+    profile: TraceProfile,
+    layer: crate::geometry::CopperLayer,
+    inner_count: usize,
+) -> bool {
+    profile.permissible_layers & layer_bit(layer, inner_count) != 0
 }
 
 pub const DEFAULT_CLASS: NetClass = NetClass {
@@ -650,6 +725,10 @@ fn portable_rule_table(board: &Board) -> Value {
                     "revision":profile.revision,
                     "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
                     "trace_width_um":profile.trace_width_um,
+                    "permissible_layers":board.copper_layer_names().enumerate().filter_map(|(index,name)| {
+                        let layer = crate::geometry::CopperLayer::at(index, board.inner_copper_layers.len() + 2);
+                        trace_profile_allows(profile, layer, board.inner_copper_layers.len()).then_some(name)
+                    }).collect::<Vec<_>>(),
                 })),
                 "effective_trace_width_um":rules.trace_width.max(region.minimum_trace_width_um.unwrap_or(0)),
                 "effective_clearance_um":rules.clearance.max(region.clearance_um.unwrap_or(0)),
@@ -689,16 +768,42 @@ impl ClassEdit {
         let trace_profile = self
             .trace_profile
             .map(|profile| -> Result<TraceProfile> {
-                let layer = match profile.layer.as_str() {
-                    "top" => Ok(crate::geometry::CopperLayer::Top),
-                    "bottom" => Ok(crate::geometry::CopperLayer::Bottom),
-                    name => board
-                        .inner_copper_layers
+                let resolve_layer = |name: &str| -> Result<crate::geometry::CopperLayer> {
+                    match name {
+                        "top" => Ok(crate::geometry::CopperLayer::Top),
+                        "bottom" => Ok(crate::geometry::CopperLayer::Bottom),
+                        name => board
+                            .inner_copper_layers
+                            .iter()
+                            .position(|layer| layer == name)
+                            .map(crate::geometry::CopperLayer::Inner)
+                            .ok_or_else(|| {
+                                format!("trace profile names unknown copper layer {name}").into()
+                            }),
+                    }
+                };
+                let layer = resolve_layer(&profile.layer)?;
+                let permissible_layers = if profile.permissible_layers.is_empty() {
+                    layer_bit(layer, board.inner_copper_layers.len())
+                } else {
+                    let layers = profile
+                        .permissible_layers
                         .iter()
-                        .position(|layer| layer == name)
-                        .map(crate::geometry::CopperLayer::Inner)
-                        .ok_or_else(|| format!("trace profile names unknown copper layer {name}")),
-                }?;
+                        .map(|name| resolve_layer(name))
+                        .collect::<Result<Vec<_>>>()?;
+                    let mask = layers.iter().fold(0, |mask, layer| {
+                        mask | layer_bit(*layer, board.inner_copper_layers.len())
+                    });
+                    if mask.count_ones() as usize != layers.len() {
+                        return Err("trace profile permissible_layers must be unique".into());
+                    }
+                    mask
+                };
+                if permissible_layers & layer_bit(layer, board.inner_copper_layers.len()) == 0 {
+                    return Err(
+                        "trace profile permissible_layers must include its width layer".into(),
+                    );
+                }
                 let trace_width_um = size(profile.trace_width_mm)?;
                 if profile.revision == 0 || trace_width_um < TRACK {
                     return Err(
@@ -710,6 +815,7 @@ impl ClassEdit {
                     revision: profile.revision,
                     layer,
                     trace_width_um,
+                    permissible_layers,
                 })
             })
             .transpose()?;
