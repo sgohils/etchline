@@ -426,6 +426,67 @@ fn cli_scopes_help_to_import_viewer_and_release_topics() {
 }
 
 #[test]
+fn cli_command_inventory_matches_documented_dispatch() {
+    use std::process::Command;
+
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    let inventory = Command::new(binary).arg("--commands").output().unwrap();
+    assert!(inventory.status.success(), "{:?}", inventory.stderr);
+    let inventory: serde_json::Value = serde_json::from_slice(&inventory.stdout).unwrap();
+    let items = inventory["commands"].as_array().unwrap();
+    let names: Vec<_> = items
+        .iter()
+        .map(|command| command["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "apply",
+            "export",
+            "fab-compare",
+            "fab-inspect",
+            "find",
+            "help",
+            "import",
+            "inspect",
+            "library",
+            "mcp",
+            "render",
+            "replay",
+            "reroute",
+            "route",
+            "tx",
+            "view",
+        ]
+    );
+    assert_eq!(inventory["help_topics"], serde_json::json!(["release"]));
+    for item in items {
+        let name = item["id"].as_str().unwrap();
+        assert_eq!(
+            item["project_argument"],
+            !matches!(name, "fab-compare" | "fab-inspect" | "help")
+        );
+        let help = Command::new(binary)
+            .args([name, "--help"])
+            .output()
+            .unwrap();
+        assert!(help.status.success(), "{name}: {:?}", help.stderr);
+        let help = String::from_utf8(help.stdout).unwrap();
+        let lines: Vec<_> = help
+            .lines()
+            .map(|line| line.strip_prefix("etchline ").unwrap())
+            .collect();
+        assert_eq!(item["usage"], serde_json::json!(lines));
+        assert!(!lines.is_empty());
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.split_ascii_whitespace().next() == Some(name))
+        );
+    }
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

@@ -7,7 +7,30 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT\n\
+const COMMANDS: &[&str] = &[
+    "apply",
+    "export",
+    "fab-compare",
+    "fab-inspect",
+    "find",
+    "help",
+    "import",
+    "inspect",
+    "library",
+    "mcp",
+    "render",
+    "replay",
+    "reroute",
+    "route",
+    "tx",
+    "view",
+];
+
+fn takes_project(command: &str) -> bool {
+    COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
+}
+
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT | etchline --commands\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -220,24 +243,8 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         native = tail;
     }
     let offset = arguments.len() - native.len();
-    let uses_project = matches!(
-        native.first().and_then(|command| command.to_str()),
-        Some(
-            "apply"
-                | "export"
-                | "find"
-                | "import"
-                | "inspect"
-                | "library"
-                | "mcp"
-                | "render"
-                | "replay"
-                | "reroute"
-                | "route"
-                | "tx"
-                | "view"
-        )
-    );
+    let command = native.first().and_then(|value| value.to_str());
+    let uses_project = command.is_some_and(takes_project);
     let literal_project = uses_project && native.get(1).is_some_and(|arg| arg == "--");
     let native = if literal_project {
         let mut normalized = native.to_vec();
@@ -287,6 +294,21 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         writeln!(output, "{USAGE}")?;
         return Ok(());
     }
+    if args == ["--commands"] {
+        let commands = COMMANDS
+            .iter()
+            .map(|command| {
+                json!({"id": command, "project_argument": takes_project(command),
+                "usage": command_usage(command).collect::<Vec<_>>()})
+            })
+            .collect::<Vec<_>>();
+        writeln!(
+            output,
+            "{}",
+            json!({"commands":commands,"help_topics":["release"]})
+        )?;
+        return Ok(());
+    }
     if args == ["help"] {
         writeln!(output, "{USAGE}")?;
         return Ok(());
@@ -294,7 +316,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     if !literal_project && let [topic, "--help" | "-h"] | ["help", topic] = args {
         return write_command_help(topic, &mut output);
     }
-    if !uses_project && !matches!(args, ["fab-compare" | "fab-inspect", ..]) {
+    if !command.is_some_and(|command| COMMANDS.contains(&command)) {
         let command = args[0];
         if command.starts_with('-') {
             return Err(invalid_option(command).into());
