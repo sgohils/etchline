@@ -662,12 +662,24 @@ pub(crate) fn board(
     }
     out.push_str(")\n");
     publish_atomic(path, |writer| Ok(writer.write_all(out.as_bytes())?))?;
+    let sidecar = if let Some(stackup) = &board.physical_stackup {
+        let path = path.with_extension("etchline-stackup.json");
+        let data = serde_json::to_vec_pretty(&json!({"format":1,"physical_stackup":stackup}))?;
+        publish_atomic(&path, |writer| {
+            writer.write_all(&data)?;
+            writer.write_all(b"\n")?;
+            Ok(())
+        })?;
+        Some(crate::native_path::encode(&path))
+    } else {
+        None
+    };
     if !board.locked_components.is_empty() {
         omissions
             .push("Etchline component placement locks are absent from the KiCad board.".to_owned());
     }
     Ok(
-        json!({"revision":revision,"kicad_pcb":crate::native_path::encode(path),"omissions":omissions}),
+        json!({"revision":revision,"kicad_pcb":crate::native_path::encode(path),"stackup_sidecar":sidecar,"omissions":omissions}),
     )
 }
 

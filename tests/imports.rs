@@ -34,6 +34,46 @@ impl Workspace {
     }
 }
 
+#[test]
+fn kicad_round_trip_preserves_stackup_metadata_through_native_sidecar() {
+    let dir = Workspace::new();
+    let source = dir.project();
+    let engine = Engine::new(&source, Some(dir.0.join("exports")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"CUSTOM":{"name":"Preserved laminate","source":"Local specification"}},
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"CUSTOM"}],
+            "thickness_mm":1.6,"fabrication_profile":"prototype"}
+    ]})).unwrap();
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    assert!(Path::new(exported["stackup_sidecar"].as_str().unwrap()).is_file());
+    let destination = dir.0.join("round-trip.etch");
+    Engine::new(&destination, None)
+        .call(
+            "import",
+            json!({
+                "revision":0,"format":"kicad_pcb","path":exported["kicad_pcb"],"preview":false
+            }),
+        )
+        .unwrap();
+    let report = Engine::new(&destination, None)
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(
+        report["physical_stackup"]["fabrication_profile"],
+        "prototype"
+    );
+    assert_eq!(
+        report["physical_stackup"]["materials"]["CUSTOM"]["name"],
+        "Preserved laminate"
+    );
+    assert_eq!(report["physical_stackup"]["dielectrics"][0]["id"], "core");
+}
+
 impl Drop for Workspace {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);

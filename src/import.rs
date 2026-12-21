@@ -50,6 +50,7 @@ impl Format {
         {
             options = None;
         }
+        let is_kicad_board = matches!(&self, Self::KicadPcb | Self::Kicad);
         let mut plan = match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadNetlist if options.is_none() => {
@@ -68,6 +69,36 @@ impl Format {
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
         }?;
+        if is_kicad_board
+            && path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb"))
+        {
+            let sidecar_path = path.with_extension("etchline-stackup.json");
+            if sidecar_path.is_file() {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct StackupSidecar {
+                    format: u32,
+                    physical_stackup: crate::stackup::Stackup,
+                }
+                let sidecar: StackupSidecar =
+                    serde_json::from_slice(&std::fs::read(&sidecar_path)?)?;
+                if sidecar.format != 1 {
+                    return Err("unsupported Etchline stackup sidecar format".into());
+                }
+                let imported = plan
+                    .board
+                    .as_mut()
+                    .ok_or("KiCad board import produced no board")?;
+                sidecar.physical_stackup.validate(imported)?;
+                sidecar
+                    .physical_stackup
+                    .validate_total(imported.thickness_um())?;
+                imported.physical_stackup = Some(sidecar.physical_stackup);
+                plan.preview.objects.push(json!({"kind":"stackup_sidecar","path":crate::native_path::encode(&sidecar_path),"status":"loaded"}));
+            }
+        }
         plan.reject_loss = reject.unwrap_or_default();
         if let Some(limit) = tolerance
             && let Some(quantization) = &plan.preview.quantization
@@ -282,5 +313,54 @@ impl Plan {
             edit(board, change, parts::get)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kicad_board_round_trip_loads_native_stackup_sidecar() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-stackup-sidecar-{}-{}.kicad_pcb",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut board = Board::default();
+        for value in [
+            json!({"op":"outline","min":[0,0],"max":[20,12]}),
+            json!({"op":"set_physical_stackup","inner":[],
+                "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+                "materials":{"CUSTOM":{"name":"Preserved laminate","source":"Private specification"}},
+                "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"CUSTOM"}],"thickness_mm":1.6}),
+        ] {
+            crate::model::edit(
+                &mut board,
+                serde_json::from_value(value).unwrap(),
+                parts::get,
+            )
+            .unwrap();
+        }
+        crate::kicad_export::board(&board, 1, &path, None).unwrap();
+        let plan = Format::KicadPcb
+            .prepare(&path, None, &Board::default())
+            .unwrap();
+        let imported = plan.board.unwrap();
+        assert_eq!(
+            imported.physical_stackup.as_ref().unwrap().materials["CUSTOM"].name,
+            "Preserved laminate"
+        );
+        assert_eq!(
+            imported.physical_stackup.as_ref().unwrap().dielectrics[0]
+                .id
+                .as_deref(),
+            Some("core")
+        );
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("etchline-stackup.json"));
     }
 }
