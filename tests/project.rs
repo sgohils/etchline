@@ -843,6 +843,43 @@ fn dielectric_material_measurements_keep_distinct_frequency_contexts() {
 }
 
 #[test]
+fn nominal_and_guaranteed_dielectric_thicknesses_are_distinct() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("dielectric-tolerances.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,
+                "guaranteed_min_thickness_mm":1.5,"guaranteed_max_thickness_mm":1.56}],
+            "thickness_mm":1.6}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    let report: Value = report;
+    let interval = &report["physical_stackup"]["dielectrics"][0];
+    assert_eq!(interval["thickness_um"], 1530);
+    assert_eq!(interval["guaranteed_min_thickness_um"], 1500);
+    assert_eq!(interval["guaranteed_max_thickness_um"], 1560);
+    let before = std::fs::read(&path).unwrap();
+    let invalid = engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_dielectrics","intervals":[{"upper":"top","lower":"bottom","thickness_mm":1.53,
+            "guaranteed_min_thickness_mm":1.54,"guaranteed_max_thickness_mm":1.56}]}
+    ]}));
+    assert!(
+        invalid
+            .unwrap_err()
+            .to_string()
+            .contains("guaranteed thickness")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

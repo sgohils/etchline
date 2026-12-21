@@ -305,6 +305,7 @@ fn build_full_tools() -> Value {
     let dielectric_intervals = json!({"type":"array","items":object(json!({
         "id":name,
         "upper":name,"lower":name,"thickness_mm":dimension,
+        "guaranteed_min_thickness_mm":dimension,"guaranteed_max_thickness_mm":dimension,
         "material":{"type":"string","minLength":1,"maxLength":128},
         "material_id":name,
         "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}

@@ -222,6 +222,10 @@ pub(crate) struct Dielectric {
     pub(crate) lower: String,
     pub(crate) thickness_um: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) guaranteed_min_thickness_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) guaranteed_max_thickness_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) material: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) material_id: Option<String>,
@@ -238,6 +242,8 @@ pub struct DielectricInput {
     upper: String,
     lower: String,
     thickness_mm: f64,
+    guaranteed_min_thickness_mm: Option<f64>,
+    guaranteed_max_thickness_mm: Option<f64>,
     material: Option<String>,
     material_id: Option<String>,
     relative_permittivity: Option<f64>,
@@ -253,6 +259,14 @@ fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> 
                 upper: input.upper,
                 lower: input.lower,
                 thickness_um: size(input.thickness_mm)?,
+                guaranteed_min_thickness_um: input
+                    .guaranteed_min_thickness_mm
+                    .map(size)
+                    .transpose()?,
+                guaranteed_max_thickness_um: input
+                    .guaranteed_max_thickness_mm
+                    .map(size)
+                    .transpose()?,
                 material: input.material,
                 material_id: input.material_id,
                 relative_permittivity_milli: input
@@ -338,6 +352,24 @@ fn validate_intervals(
         if !(1..=crate::model::LIMIT).contains(&interval.thickness_um) {
             return Err(format!(
                 "invalid dielectric thickness from {} to {}",
+                interval.upper, interval.lower
+            )
+            .into());
+        }
+        if interval
+            .guaranteed_min_thickness_um
+            .is_some_and(|minimum| minimum < 1 || minimum > interval.thickness_um)
+            || interval.guaranteed_max_thickness_um.is_some_and(|maximum| {
+                maximum < interval.thickness_um || maximum > crate::model::LIMIT
+            })
+            || interval.guaranteed_min_thickness_um.is_some_and(|minimum| {
+                interval
+                    .guaranteed_max_thickness_um
+                    .is_some_and(|maximum| minimum > maximum)
+            })
+        {
+            return Err(format!(
+                "invalid guaranteed thickness range for dielectric interval {} to {}",
                 interval.upper, interval.lower
             )
             .into());
