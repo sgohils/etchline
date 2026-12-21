@@ -254,6 +254,9 @@ enum Transaction {
     Format,
     History,
     Metadata,
+    Descendants {
+        revision: u64,
+    },
     Audit,
     Storage,
     Snapshot {
@@ -1164,6 +1167,7 @@ impl Engine {
                         Transaction::Status
                             | Transaction::Format
                             | Transaction::History
+                            | Transaction::Descendants { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
                             | Transaction::Lineage { .. }
@@ -1176,6 +1180,11 @@ impl Engine {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::Descendants { revision } => {
+                                return Ok(json!({
+                                    "revision":revision,"children":p.direct_descendants(revision)?
+                                }));
+                            }
                             Transaction::PrunePreview => return p.pruning_preview(),
                             Transaction::Storage => {
                                 return Ok(serde_json::to_value(p.storage_report()?)?);

@@ -68,7 +68,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | history | metadata | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | history | metadata | descendants REVISION | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -963,6 +963,11 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         ["tx", _, "format"] => ("tx", None, json!({"action":"format"})),
         ["tx", _, "history"] => ("tx", None, json!({"action":"history"})),
         ["tx", _, "metadata"] => ("tx", None, json!({"action":"metadata"})),
+        ["tx", _, "descendants", rev] => (
+            "tx",
+            None,
+            json!({"action":"descendants","revision":revision(rev)?}),
+        ),
         ["tx", _, "storage"] => ("tx", None, json!({"action":"storage"})),
         ["tx", _, "recover-pending", candidate, tail @ ..] if tail.len() <= 1 => (
             "tx",

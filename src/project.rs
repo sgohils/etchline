@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod ancestry;
@@ -334,6 +335,8 @@ pub struct Project {
     head: u64,
     revisions: Vec<Revision>,
     checkpoints: BTreeMap<String, u64>,
+    #[serde(skip)]
+    descendants: OnceLock<Vec<Vec<u64>>>,
 }
 
 fn valid_topology(
@@ -358,6 +361,7 @@ impl Default for Project {
                 board: Board::default(),
             }],
             checkpoints: BTreeMap::new(),
+            descendants: OnceLock::new(),
         }
     }
 }
@@ -413,6 +417,14 @@ impl Project {
         }
         self.head = self.revisions.len() as u64;
         self.revisions.push(Revision { parent, board });
+        if let Some(index) = self.descendants.get_mut() {
+            index.push(Vec::new());
+            if let Some(parent) = parent
+                && let Some(children) = index.get_mut(parent as usize)
+            {
+                children.push(self.head);
+            }
+        }
     }
 
     pub fn checkpoint(&mut self, expected: u64, name: String) -> Result<()> {
@@ -441,14 +453,29 @@ impl Project {
         &self.checkpoints
     }
 
+    fn descendants_index(&self) -> &[Vec<u64>] {
+        self.descendants.get_or_init(|| {
+            let mut index = vec![Vec::new(); self.revisions.len()];
+            for (revision, entry) in self.revisions.iter().enumerate() {
+                if let Some(parent) = entry.parent.and_then(|parent| usize::try_from(parent).ok())
+                    && let Some(children) = index.get_mut(parent)
+                {
+                    children.push(revision as u64);
+                }
+            }
+            index
+        })
+    }
+
+    /// Direct children ordered by revision number.
+    pub fn direct_descendants(&self, revision: u64) -> Result<&[u64]> {
+        self.entry(revision)?;
+        Ok(&self.descendants_index()[revision as usize])
+    }
+
     pub(crate) fn history_report(&self) -> serde_json::Value {
         use serde_json::json;
-        let mut children = vec![Vec::new(); self.revisions.len()];
-        for (revision, entry) in self.revisions.iter().enumerate() {
-            if let Some(parent) = entry.parent {
-                children[parent as usize].push(revision);
-            }
-        }
+        let children = self.descendants_index();
         let revisions: Vec<_> = self.revisions.iter().zip(children).enumerate()
             .map(|(revision, (entry, children))| {
                 json!({"revision": revision, "parent": entry.parent, "children": children})
@@ -479,6 +506,7 @@ impl Project {
                 board,
             }],
             checkpoints: BTreeMap::new(),
+            descendants: OnceLock::new(),
         })
     }
 
@@ -523,6 +551,7 @@ impl Project {
             head: revision_map[&head],
             revisions,
             checkpoints,
+            descendants: OnceLock::new(),
         };
         copy.format = copy
             .format_requirements()

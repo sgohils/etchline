@@ -139,3 +139,52 @@ fn lightweight_revision_metadata_matches_full_history_across_branches() {
     assert!(reader.call("tx", json!({"action":"history"})).is_err());
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn direct_descendant_index_stays_current_after_undo_checkpoints_and_reopening() {
+    use etchline::project::with_project;
+
+    let directory = workspace();
+    let project = directory.join("branches.etch");
+    with_project(&project, true, |history| {
+        history.apply(0, |board| {
+            board.thickness_um = Some(1600);
+            Ok(())
+        })?;
+        history.checkpoint(1, "base".into())?;
+        assert_eq!(history.direct_descendants(0)?, &[1]);
+        assert!(history.direct_descendants(1)?.is_empty());
+        history.apply(1, |board| {
+            board.thickness_um = Some(1800);
+            Ok(())
+        })?;
+        history.undo(2)?;
+        assert_eq!(history.direct_descendants(0)?, &[1, 3]);
+        assert_eq!(history.direct_descendants(1)?, &[2]);
+        history.apply(3, |board| {
+            board.thickness_um = Some(2000);
+            Ok(())
+        })?;
+        history.checkpoint(4, "fork".into())?;
+        history.restore(4, "base")?;
+        assert_eq!(history.direct_descendants(3)?, &[4]);
+        assert_eq!(history.direct_descendants(4)?, &[5]);
+        assert_eq!(history.checkpoints()["fork"], 4);
+        assert!(history.direct_descendants(999).is_err());
+        Ok(())
+    })
+    .unwrap();
+    let engine = Engine::new(&project, None);
+    for (revision, children) in [
+        (0, json!([1, 3])),
+        (1, json!([2])),
+        (3, json!([4])),
+        (4, json!([5])),
+    ] {
+        let response = engine
+            .call("tx", json!({"action":"descendants","revision":revision}))
+            .unwrap();
+        assert_eq!(response, json!({"revision":revision,"children":children}));
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}
