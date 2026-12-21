@@ -58,7 +58,8 @@ impl Format {
             }
         }
         validate_board(&scene.meshes[0].triangles)?;
-        let mut reply = json!({"revision":revision, self.extension():path});
+        let mut reply =
+            json!({"revision":revision, self.extension():crate::native_path::encode(path)});
         if matches!(self, Self::Step)
             && let Some(profile) = &board.profile
             && profile.has_arcs()
@@ -210,8 +211,8 @@ impl Format {
                     path,
                     &[("board.obj", obj.as_bytes()), ("board.mtl", mtl.as_bytes())],
                 )?;
-                reply["obj"] = json!(path.join("board.obj"));
-                reply["mtl"] = json!(path.join("board.mtl"));
+                reply["obj"] = crate::native_path::encode(&path.join("board.obj"));
+                reply["mtl"] = crate::native_path::encode(&path.join("board.mtl"));
             }
         }
         Ok(reply)

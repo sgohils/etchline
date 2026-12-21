@@ -370,7 +370,7 @@ impl Bundle {
     pub fn publish(&self, path: &Path) -> Result<Value> {
         publish_archive(path, self.files())?;
         let mut reply = json!({
-            "zip": path,
+            "zip": crate::native_path::encode(path),
             "revision": self.revision,
             "check_status": if self.issues.is_empty() { "pass" } else { "fail" },
             "issue_count": self.issues.len(),

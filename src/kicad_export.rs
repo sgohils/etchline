@@ -664,7 +664,9 @@ pub(crate) fn board(
         omissions
             .push("Etchline component placement locks are absent from the KiCad board.".to_owned());
     }
-    Ok(json!({"revision":revision,"kicad_pcb":path,"omissions":omissions}))
+    Ok(
+        json!({"revision":revision,"kicad_pcb":crate::native_path::encode(path),"omissions":omissions}),
+    )
 }
 
 fn kicad_copper_layer(index: usize, inner_count: usize) -> String {
@@ -727,7 +729,9 @@ pub(crate) fn library(board: &Board, revision: u64, path: &Path) -> Result<Value
     }
     let contents = archive.finish()?.into_inner();
     publish_atomic(path, |out| Ok(out.write_all(&contents)?))?;
-    Ok(json!({"revision":revision,"zip":path,"footprint_count":footprints.len()}))
+    Ok(
+        json!({"revision":revision,"zip":crate::native_path::encode(path),"footprint_count":footprints.len()}),
+    )
 }
 
 #[cfg(test)]

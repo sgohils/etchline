@@ -72,6 +72,33 @@ fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
     })
 }
 
+fn artifact_argument(args: &[&str]) -> Option<usize> {
+    match args {
+        ["mcp", _, directory] | ["mcp", _, directory, "--full-schema"]
+            if *directory != "--full-schema" =>
+        {
+            Some(2)
+        }
+        ["replay" | "view", _, _, _] => Some(3),
+        ["render" | "export", _, revision, directory, ..]
+            if !revision.starts_with("--") && !directory.starts_with("--") =>
+        {
+            Some(3)
+        }
+        ["export", _, "--panel", _, _] | ["inspect", _, "--request", _, _] => Some(4),
+        ["inspect", _, _, "--schematic-diff", _, _] => Some(5),
+        ["inspect", _, _, "--copper-diff" | "--silk-diff", _, _, _] => Some(6),
+        ["inspect", _, revision, directory, ..]
+            if !revision.starts_with("--") && !directory.starts_with("--") =>
+        {
+            Some(3)
+        }
+        ["tx", _, "recover-pending" | "lineage" | "snapshot", _, _] => Some(4),
+        ["tx", _, "backup" | "compact", _] => Some(3),
+        _ => None,
+    }
+}
+
 fn dispatch(arguments: &[OsString]) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
@@ -101,16 +128,20 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                 | "view"
         )
     );
-    let text = native
+    let text: Vec<_> = native
         .iter()
-        .enumerate()
-        .map(|(index, argument)| match index {
-            // The command patterns only need a slot for the native project filename.
-            1 if uses_project => Ok(""),
-            _ => text_argument(offset + index, argument),
-        })
-        .collect::<Result<Vec<_>>>()?;
+        .map(|argument| argument.to_str().unwrap_or_default())
+        .collect();
     let args = text.as_slice();
+    let artifact_index = artifact_argument(args);
+    let native_artifacts = artifact_index
+        .filter(|&index| native[index].to_str().is_none())
+        .map(|index| PathBuf::from(&native[index]));
+    for (index, argument) in native.iter().enumerate() {
+        if !(index == 1 && uses_project || Some(index) == artifact_index) {
+            text_argument(offset + index, argument)?;
+        }
+    }
     if native == ["--version"] {
         println!("etchline {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
@@ -123,11 +154,13 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         if rest.len() > 1 {
             return Err(USAGE.into());
         }
-        let artifacts = rest.first().map(PathBuf::from).unwrap_or_else(|| {
-            let mut name = native[1].clone();
-            name.push(".artifacts");
-            PathBuf::from(name)
-        });
+        let artifacts = native_artifacts
+            .or_else(|| rest.first().map(PathBuf::from))
+            .unwrap_or_else(|| {
+                let mut name = native[1].clone();
+                name.push(".artifacts");
+                PathBuf::from(name)
+            });
         let engine = Engine::new(&native[1], Some(artifacts.clone())).with_catalogs(catalogs)?;
         let input = std::io::BufReader::new(std::fs::File::open(&native[2])?);
         return mcp::replay(&engine, &artifacts, input, std::io::stdout().lock());
@@ -140,8 +173,11 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         if artifacts.len() > 1 {
             return Err(USAGE.into());
         }
-        let engine = Engine::new(&native[1], artifacts.first().map(PathBuf::from))
-            .with_catalogs(catalogs)?;
+        let engine = Engine::new(
+            &native[1],
+            native_artifacts.or_else(|| artifacts.first().map(PathBuf::from)),
+        )
+        .with_catalogs(catalogs)?;
         return mcp::serve_with_schema(
             &engine,
             std::io::stdin().lock(),
@@ -156,8 +192,11 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         let port = tail
             .first()
             .map_or(Ok(8765), |value| value.parse::<u16>())?;
-        let engine =
-            Engine::new(&native[1], tail.get(1).map(PathBuf::from)).with_catalogs(catalogs)?;
+        let engine = Engine::new(
+            &native[1],
+            native_artifacts.or_else(|| tail.get(1).map(PathBuf::from)),
+        )
+        .with_catalogs(catalogs)?;
         let started = engine.call("viewer", json!({"action":"start","port":port}))?;
         println!("{}\nPress Enter to stop the local viewer.", started["url"]);
         let mut input = String::new();
@@ -214,9 +253,12 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         let input = json!({"format":"glb","revision":rev,"render":settings});
         println!(
             "{}",
-            Engine::new(&native[1], selection.get(1).map(PathBuf::from))
-                .with_catalogs(catalogs)?
-                .call("export", input)?
+            Engine::new(
+                &native[1],
+                native_artifacts.or_else(|| selection.get(1).map(PathBuf::from))
+            )
+            .with_catalogs(catalogs)?
+            .call("export", input)?
         );
         return Ok(());
     }
@@ -546,7 +588,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
     };
     println!(
         "{}",
-        Engine::new(&native[1], artifacts)
+        Engine::new(&native[1], native_artifacts.or(artifacts))
             .with_catalogs(catalogs)?
             .call(tool, input)?
     );

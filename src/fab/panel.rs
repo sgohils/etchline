@@ -554,7 +554,7 @@ impl Input {
         );
         super::publish_archive(path, &files)?;
         Ok(
-            json!({"zip":path,"revision":revision,"copy_count":layout.instances.len(),"status":manifest["status"]}),
+            json!({"zip":crate::native_path::encode(path),"revision":revision,"copy_count":layout.instances.len(),"status":manifest["status"]}),
         )
     }
 

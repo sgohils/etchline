@@ -1178,20 +1178,20 @@ pub fn serve_with_schema(
 }
 
 fn portable_paths(value: &mut Value, project: &std::path::Path, artifacts: &std::path::Path) {
-    match value {
-        Value::String(value) => {
-            let path = std::path::Path::new(value);
-            if path == project {
-                *value = "$PROJECT".into();
-            } else if let Ok(suffix) = path.strip_prefix(artifacts) {
-                let suffix = suffix
-                    .components()
-                    .map(|part| part.as_os_str().to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join("/");
-                *value = format!("$ARTIFACTS/{suffix}");
-            }
+    if let Some(path) = crate::native_path::decode(value) {
+        if path == project {
+            *value = json!("$PROJECT");
+        } else if let Ok(suffix) = path.strip_prefix(artifacts) {
+            let suffix = suffix
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy())
+                .collect::<Vec<_>>()
+                .join("/");
+            *value = json!(format!("$ARTIFACTS/{suffix}"));
         }
+        return;
+    }
+    match value {
         Value::Array(values) => values
             .iter_mut()
             .for_each(|value| portable_paths(value, project, artifacts)),

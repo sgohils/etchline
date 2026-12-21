@@ -1832,7 +1832,8 @@ pub(crate) fn report(
         serde_json::to_writer_pretty(out, &result)?;
         Ok(())
     })?;
-    let mut result = json!({"revision":revision,"report":path,"pour":summary(fill)});
+    let mut result =
+        json!({"revision":revision,"report":crate::native_path::encode(path),"pour":summary(fill)});
     if !named_fills.is_empty() {
         result["pours"] = json!(
             named_fills

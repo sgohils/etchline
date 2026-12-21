@@ -353,7 +353,7 @@ pub(crate) fn save(
     let bytes = scene.gltf.encode()?;
     publish(path, &bytes)?;
     let elapsed = start.elapsed().as_secs_f64() * 1000.0;
-    let response = json!({"revision":revision,"glb":path,"report":report,"mesh":counts,"camera":selected,
+    let response = json!({"revision":revision,"glb":crate::native_path::encode(path),"report":crate::native_path::encode(report),"mesh":counts,"camera":selected,
         "export_ms":elapsed,"model_coverage":coverage.counts()});
     let mut metadata = response.clone();
     metadata.as_object_mut().unwrap().remove("export_ms");

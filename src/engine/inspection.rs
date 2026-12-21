@@ -126,7 +126,7 @@ impl Request {
                     )?;
                     return Ok(
                         json!({"revision":window.revision,"view":self.view,"total":window.total,
-                        "serialized_bytes":bytes,"report":report,"next_cursor":result["next_cursor"]}),
+                        "serialized_bytes":bytes,"report":crate::native_path::encode(&report),"next_cursor":result["next_cursor"]}),
                     );
                 }
             }

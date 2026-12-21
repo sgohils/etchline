@@ -493,5 +493,7 @@ pub(crate) fn save_face(
         serde_json::to_writer(out, &selected)?;
         Ok(())
     })?;
-    Ok(json!({"revision": revision, "png": png, "native": native}))
+    Ok(
+        json!({"revision": revision, "png": crate::native_path::encode(png), "native": crate::native_path::encode(native)}),
+    )
 }

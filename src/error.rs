@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use std::fmt::{self, Display};
 use std::path::PathBuf;
 
@@ -16,7 +16,10 @@ pub struct CallError {
     pub(crate) current_revision: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) expected_revision: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_report"
+    )]
     pub(crate) report: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) details: Option<serde_json::Value>,
@@ -60,3 +63,13 @@ impl Display for CallError {
 }
 
 impl std::error::Error for CallError {}
+
+fn serialize_report<S: Serializer>(
+    report: &Option<PathBuf>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    report
+        .as_deref()
+        .map(crate::native_path::encode)
+        .serialize(serializer)
+}

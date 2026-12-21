@@ -13,6 +13,7 @@ pub mod library;
 pub mod mcp;
 mod mechanical;
 pub mod model;
+mod native_path;
 pub mod pad_geometry;
 pub mod pairs;
 pub mod parts;

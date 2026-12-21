@@ -207,8 +207,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         serde_json::to_writer_pretty(out, &value)?;
         Ok(())
     })?;
-    let mut summary =
-        json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":path});
+    let mut summary = json!({"revision":revision,"nets":nets.len(),"issue_count":issues.len(),"report":crate::native_path::encode(path)});
     if !board.differential_pairs.is_empty() {
         summary["differential_pairs"] = json!(board.differential_pairs.len());
     }

@@ -358,7 +358,7 @@ pub(super) fn via_span(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
 
 fn inspect_report(engine: &Engine, revision: u64, view: &str) -> Result<serde_json::Value> {
     let reply = engine.call("inspect", json!({"revision":revision,"view":view}))?;
-    if let Some(path) = reply["report"].as_str() {
+    if let Some(path) = crate::native_path::decode(&reply["report"]) {
         Ok(serde_json::from_reader(std::fs::File::open(path)?)?)
     } else {
         Ok(reply)

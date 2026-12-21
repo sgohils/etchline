@@ -79,6 +79,58 @@ fn cli_creates_and_reopens_a_non_utf8_project_path() {
     assert!(saved);
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_writes_artifacts_to_the_exact_non_utf8_directory() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("board.etch");
+    let artifacts = workspace.join(OsString::from_vec(b"artifacts-\xff".to_vec()));
+    let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    let apply = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("apply")
+        .arg(&project)
+        .args(["0", batch])
+        .output()
+        .unwrap();
+    assert!(apply.status.success(), "{:?}", apply.stderr);
+
+    let export = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .arg(&artifacts)
+        .arg("--svg")
+        .output()
+        .unwrap();
+    let inspect = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("inspect")
+        .arg(&project)
+        .arg("1")
+        .arg(&artifacts)
+        .arg("--rules")
+        .output()
+        .unwrap();
+    let svg = artifacts.join("board-r1.svg");
+    let rules = artifacts.join("rules-r1.json");
+    let saved = svg.is_file() && rules.is_file();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert!(export.status.success(), "{:?}", export.stderr);
+    assert!(inspect.status.success(), "{:?}", inspect.stderr);
+    assert!(saved);
+    for (output, key, path) in [(export, "svg", svg), (inspect, "report", rules)] {
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(
+            result[key],
+            serde_json::json!({"encoding":"unix-bytes","units":path.as_os_str().as_bytes()})
+        );
+    }
+}
+
 #[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(

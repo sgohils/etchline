@@ -682,7 +682,7 @@ impl Engine {
                             let path = self.output_path(&format!("silkscreen-r{revision}.json"))?;
                             let markings = crate::silk::report(board, revision, &path)?;
                             return Ok(
-                                json!({"revision":revision,"markings":markings,"report":path}),
+                                json!({"revision":revision,"markings":markings,"report":crate::native_path::encode(&path)}),
                             );
                         }
                         Some(InspectView::SheetTemplates) => {
@@ -696,7 +696,9 @@ impl Engine {
                                 revision,
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
-                            return Ok(json!({"revision":revision,"report":report}));
+                            return Ok(
+                                json!({"revision":revision,"report":crate::native_path::encode(&report)}),
+                            );
                         }
                         Some(InspectView::Rules) => {
                             let path = self.output_path(&format!("rules-r{revision}.json"))?;
@@ -736,7 +738,7 @@ impl Engine {
                             let path = self.write_report("pair-tuning", revision, &bytes)?;
                             return Ok(json!({
                                 "revision":revision,"pair":report["pair"],"exhausted":report["exhausted"],
-                                "report":path,
+                                "report":crate::native_path::encode(&path),
                             }));
                         }
                         Some(InspectView::RouteChain) => {
@@ -794,7 +796,9 @@ impl Engine {
                                 revision,
                                 &serde_json::to_vec_pretty(&details)?,
                             )?;
-                            return Ok(json!({"revision":revision,"report":report}));
+                            return Ok(
+                                json!({"revision":revision,"report":crate::native_path::encode(&report)}),
+                            );
                         }
                         Some(InspectView::Profile) => {
                             let mut report = json!({
@@ -822,7 +826,7 @@ impl Engine {
                                 revision,
                                 &serde_json::to_vec_pretty(&report)?,
                             )?;
-                            let mut reply = json!({"revision":revision,"report":report,
+                            let mut reply = json!({"revision":revision,"report":crate::native_path::encode(&report),
                                 "cutout_count":board.profile.as_ref().map_or(0, |profile| profile.cutouts.len())});
                             if let Some(profile) = &board.profile
                                 && profile.has_arcs()
@@ -865,7 +869,9 @@ impl Engine {
                                 revision,
                                 &serde_json::to_vec_pretty(&detail)?,
                             )?;
-                            return Ok(json!({"revision":revision,"report":report}));
+                            return Ok(
+                                json!({"revision":revision,"report":crate::native_path::encode(&report)}),
+                            );
                         }
                         Some(InspectView::StencilCompare) => {
                             return Ok(
@@ -896,7 +902,7 @@ impl Engine {
                                     std::io::Write::write_all(out, svg.as_bytes())?;
                                     Ok(())
                                 })?;
-                                result["svg"] = json!(path);
+                                result["svg"] = crate::native_path::encode(&path);
                             }
                             return Ok(result);
                         }
@@ -954,13 +960,13 @@ impl Engine {
                         )?;
                         return Ok(
                             json!({"revision":revision,"ok":count == 0,"issue_count":count,
-                            "missing_pin_types":unknown,"report":path}),
+                            "missing_pin_types":unknown,"report":crate::native_path::encode(&path)}),
                         );
                     }
                     let path = self.output_path(&format!("drc-r{revision}.json"))?;
                     let count = export::report(board, revision, &path)?;
                     Ok(
-                        json!({"revision":revision,"ok":count == 0,"issue_count":count,"report":path,
+                        json!({"revision":revision,"ok":count == 0,"issue_count":count,"report":crate::native_path::encode(&path),
                         "components":board.components.len(),"nets":board.nets.len(),
                         "tracks":board.tracks.len(),"vias":board.vias.len()}),
                     )
@@ -985,7 +991,9 @@ impl Engine {
                         std::io::BufReader::new(file),
                         &self.project,
                     )?;
-                    return Ok(json!({"revision": revision, "native": self.project}));
+                    return Ok(
+                        json!({"revision": revision, "native": crate::native_path::encode(&self.project)}),
+                    );
                 }
                 if matches!(transaction, Transaction::Pending) {
                     return crate::project::recovery::pending_report(&self.project);
@@ -994,7 +1002,9 @@ impl Engine {
                     let path = self.output_path("recovered.etch")?;
                     let revision =
                         crate::project::recovery::recover_pending(&self.project, candidate, &path)?;
-                    return Ok(json!({"revision":revision,"native":path}));
+                    return Ok(
+                        json!({"revision":revision,"native":crate::native_path::encode(&path)}),
+                    );
                 }
                 with_project(
                     &self.project,
@@ -1028,7 +1038,7 @@ impl Engine {
                                     Ok(())
                                 })?;
                                 return Ok(
-                                    json!({"source_revision":revision,"revision":0,"native":path}),
+                                    json!({"source_revision":revision,"revision":0,"native":crate::native_path::encode(&path)}),
                                 );
                             }
                             Transaction::Lineage { name } => {
@@ -1043,7 +1053,7 @@ impl Engine {
                                 })?;
                                 return Ok(json!({
                                     "source_revision":source_revision,"revision":lineage.head(),
-                                    "revision_map":revision_map,"native":path
+                                    "revision_map":revision_map,"native":crate::native_path::encode(&path)
                                 }));
                             }
                             Transaction::Compact => {
@@ -1056,7 +1066,7 @@ impl Engine {
                                 })?;
                                 return Ok(json!({
                                     "source_revision":p.head(),"revision":copy.head(),
-                                    "revision_map":revision_map,"native":path
+                                    "revision_map":revision_map,"native":crate::native_path::encode(&path)
                                 }));
                             }
                             Transaction::Backup => {
@@ -1065,7 +1075,9 @@ impl Engine {
                                 publish_atomic(&path, |out| {
                                     crate::project::backup::write_bundle(out, p)
                                 })?;
-                                return Ok(json!({"revision": p.head(), "backup": path}));
+                                return Ok(
+                                    json!({"revision": p.head(), "backup": crate::native_path::encode(&path)}),
+                                );
                             }
                             Transaction::VerifyBackup { .. }
                             | Transaction::RestoreBackup { .. } => {
@@ -1250,7 +1262,9 @@ impl Engine {
                             std::io::Write::write_all(out, svg.as_bytes())?;
                             Ok(())
                         })?;
-                        return Ok(json!({"revision":revision,"variant":variant,"svg":path}));
+                        return Ok(
+                            json!({"revision":revision,"variant":variant,"svg":crate::native_path::encode(&path)}),
+                        );
                     }
                     if matches!(format, Some(ExportFormat::Insertion)) {
                         let board = project.board(revision)?;
@@ -1268,7 +1282,9 @@ impl Engine {
                             std::io::Write::write_all(out, table.as_bytes())?;
                             Ok(())
                         })?;
-                        return Ok(json!({"revision":revision,"variant":variant,"csv":path}));
+                        return Ok(
+                            json!({"revision":revision,"variant":variant,"csv":crate::native_path::encode(&path)}),
+                        );
                     }
                     if matches!(
                         format,
@@ -1299,7 +1315,9 @@ impl Engine {
                             "board-r{revision}-{layer}{suffix}{variant_suffix}.svg"
                         ))?;
                         crate::visual::svg::save_apertures(board, &path, side, layer, openings)?;
-                        return Ok(json!({"revision":revision,"svg":path}));
+                        return Ok(
+                            json!({"revision":revision,"svg":crate::native_path::encode(&path)}),
+                        );
                     }
                     if matches!(format, Some(ExportFormat::SchematicPrint)) {
                         let suffix = sheet.as_ref().map_or(String::new(), |address| {
@@ -1313,7 +1331,7 @@ impl Engine {
                             sheet.as_deref(),
                         )?;
                         return Ok(
-                            json!({"revision":revision,"zip":path,"index":"print.html","pages":pages}),
+                            json!({"revision":revision,"zip":crate::native_path::encode(&path),"index":"print.html","pages":pages}),
                         );
                     }
                     if matches!(format, Some(ExportFormat::SchematicHierarchy)) {
@@ -1322,7 +1340,7 @@ impl Engine {
                         let sheets =
                             crate::schematic::save_hierarchy(project.board(revision)?, &path)?;
                         return Ok(
-                            json!({"revision":revision,"zip":path,"index":"index.html","sheets":sheets}),
+                            json!({"revision":revision,"zip":crate::native_path::encode(&path),"index":"index.html","sheets":sheets}),
                         );
                     }
                     if matches!(format, Some(ExportFormat::Schematic)) {
@@ -1353,7 +1371,9 @@ impl Engine {
                             schematic_net.as_deref(),
                             erc_pin.as_deref(),
                         )?;
-                        return Ok(json!({"revision":revision,"svg":path}));
+                        return Ok(
+                            json!({"revision":revision,"svg":crate::native_path::encode(&path)}),
+                        );
                     }
                     if let Some(solid) = solid {
                         let path = self.output_path(&solid.filename(revision, board_only))?;
@@ -1387,7 +1407,9 @@ impl Engine {
                             std::io::Write::write_all(out, svg.as_bytes())?;
                             Ok(())
                         })?;
-                        return Ok(json!({"revision":revision,"svg":path}));
+                        return Ok(
+                            json!({"revision":revision,"svg":crate::native_path::encode(&path)}),
+                        );
                     }
                     if matches!(format, Some(ExportFormat::Svg)) {
                         let board = project.board(revision)?;
@@ -1415,7 +1437,9 @@ impl Engine {
                                 probe: probe_pad.as_deref(),
                             },
                         )?;
-                        return Ok(json!({"revision":revision,"svg":path}));
+                        return Ok(
+                            json!({"revision":revision,"svg":crate::native_path::encode(&path)}),
+                        );
                     }
                     if matches!(
                         format,
@@ -1449,7 +1473,9 @@ impl Engine {
                             &self.model_catalogs(board),
                             review,
                         )?;
-                        return Ok(json!({"revision":revision,"glb":path,"report":report}));
+                        return Ok(
+                            json!({"revision":revision,"glb":crate::native_path::encode(&path),"report":crate::native_path::encode(&report)}),
+                        );
                     }
                     let png = self.output_path(&format!("board-r{revision}{suffix}.png"))?;
                     let native = self.output_path(&format!("board-r{revision}.etch"))?;
@@ -1475,7 +1501,7 @@ impl Engine {
         )?;
         let mut summary = serde_json::to_value(crate::ratsnest::metrics(&nets))?;
         summary["revision"] = json!(revision);
-        summary["report"] = json!(report);
+        summary["report"] = crate::native_path::encode(&report);
         Ok(summary)
     }
 
@@ -1506,8 +1532,11 @@ impl Engine {
                 details["locked_components"] = json!(board.locked_components);
                 summary["locked_components"] = json!(board.locked_components);
             }
-            summary["report"] =
-                json!(self.write_report("placement", revision, &serde_json::to_vec(&details)?)?);
+            summary["report"] = crate::native_path::encode(&self.write_report(
+                "placement",
+                revision,
+                &serde_json::to_vec(&details)?,
+            )?);
             return Ok(summary);
         };
         let (after, mut affected, detached) = placement::candidate(board, movement)?;
@@ -1563,7 +1592,7 @@ impl Engine {
             "affected_nets":affected,"issue_count":courtyards.issues.len(),
             "copper_edge_issues":copper_edge.len(),"missing_courtyards":courtyards.missing,
             "outline_present":board.outline.is_some(),
-            "lock_conflicts":detached.len(),"report":report});
+            "lock_conflicts":detached.len(),"report":crate::native_path::encode(&report)});
         summary["remaining_connections_delta"] = json!(
             detail["remaining"]["after"]["connections"]
                 .as_i64()
@@ -1650,7 +1679,7 @@ impl Engine {
                 Ok(())
             })?;
             report["copper_diff"] = details;
-            summary["copper_diff_svg"] = json!(path);
+            summary["copper_diff_svg"] = crate::native_path::encode(&path);
         }
         if let Some((svg, details)) = silk_diff {
             let digest = Sha256::digest(svg.as_bytes());
@@ -1661,7 +1690,7 @@ impl Engine {
                 Ok(())
             })?;
             report["silk_diff"] = details;
-            summary["silk_diff_svg"] = json!(path);
+            summary["silk_diff_svg"] = crate::native_path::encode(&path);
         }
         if let Some((svg, details)) = schematic_diff {
             let digest = Sha256::digest(svg.as_bytes());
@@ -1673,10 +1702,13 @@ impl Engine {
                 Ok(())
             })?;
             report["schematic_diff"] = details;
-            summary["schematic_diff_svg"] = json!(path);
+            summary["schematic_diff_svg"] = crate::native_path::encode(&path);
         }
-        summary["report"] =
-            json!(self.write_report("compare", revision, &serde_json::to_vec(&report)?)?);
+        summary["report"] = crate::native_path::encode(&self.write_report(
+            "compare",
+            revision,
+            &serde_json::to_vec(&report)?,
+        )?);
         Ok(summary)
     }
 
@@ -1715,7 +1747,7 @@ impl Engine {
             &serde_json::to_vec(&json!({"revision":revision,"objects":items}))?,
         )?;
         Ok(
-            json!({"revision":revision,"object_count":items.len(),"locked_count":locked,"report":report}),
+            json!({"revision":revision,"object_count":items.len(),"locked_count":locked,"report":crate::native_path::encode(&report)}),
         )
     }
 
@@ -1765,7 +1797,9 @@ impl Engine {
                     let bytes = serde_json::to_vec(&report)?;
                     if bytes.len() > INLINE_REPORT_BYTES {
                         result["omission_count"] = json!(omissions.len());
-                        result["report"] = json!(self.write_report("import", revision, &bytes)?);
+                        result["report"] = crate::native_path::encode(
+                            &self.write_report("import", revision, &bytes)?,
+                        );
                     } else {
                         result["omissions"] = report["omissions"].clone();
                     }
@@ -1803,9 +1837,11 @@ impl Engine {
             return Ok(reply);
         }
         let path = self.write_report("import", revision, &bytes)?;
-        Ok(json!({"revision":revision,"ready":ready,"report":path,
+        Ok(
+            json!({"revision":revision,"ready":ready,"report":crate::native_path::encode(&path),
             "objects":report.objects.len(),"missing_mappings":report.missing_mappings.len(),
-            "unsupported_geometry":report.unsupported_geometry.len(),"errors":report.errors.len()}))
+            "unsupported_geometry":report.unsupported_geometry.len(),"errors":report.errors.len()}),
+        )
     }
 
     fn evaluate_apply(
@@ -2034,7 +2070,7 @@ impl Engine {
                         out.write_all(density.as_bytes())?;
                         Ok(())
                     })?;
-                    result["trace"] = json!({"path":path,"density_svg":svg_path,"bytes":document.len(),"limit_bytes":trace.limit,
+                    result["trace"] = json!({"path":crate::native_path::encode(&path),"density_svg":crate::native_path::encode(&svg_path),"bytes":document.len(),"limit_bytes":trace.limit,
                         "retained_events":trace.retained,"omitted_events":trace.omitted});
                 }
                 let search_stats = retry.show_search_stats.then(|| retry.search_stats());
@@ -2073,7 +2109,8 @@ impl Engine {
                         report["search_stats"] = stats;
                     }
                     let bytes = serde_json::to_vec(&report)?;
-                    result["report"] = json!(self.write_report("route", revision, &bytes)?);
+                    result["report"] =
+                        crate::native_path::encode(&self.write_report("route", revision, &bytes)?);
                 }
             }
             if let Some(references) = references {
@@ -2081,7 +2118,11 @@ impl Engine {
                     "unplaced_count":references.unplaced.len()});
                 let bytes = serde_json::to_vec(&references)?;
                 if bytes.len() > INLINE_REPORT_BYTES {
-                    summary["report"] = json!(self.write_report("silk-refs", revision, &bytes)?);
+                    summary["report"] = crate::native_path::encode(&self.write_report(
+                        "silk-refs",
+                        revision,
+                        &bytes,
+                    )?);
                 } else {
                     summary["unplaced"] = json!(references.unplaced);
                 }
@@ -2090,7 +2131,7 @@ impl Engine {
             if !clears.is_empty() {
                 let bytes = serde_json::to_vec(&clears)?;
                 result["cleared_routes"] = if bytes.len() > INLINE_REPORT_BYTES {
-                    json!({"count":clears.len(),"report":self.write_report("cleared-routes", revision, &bytes)?})
+                    json!({"count":clears.len(),"report":crate::native_path::encode(&self.write_report("cleared-routes", revision, &bytes)?)})
                 } else {
                     json!(clears)
                 };

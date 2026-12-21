@@ -474,7 +474,7 @@ fn board_svg(engine: &Engine, revision: u64, side: &str) -> Result<Vec<u8>> {
         "export",
         json!({"revision":revision,"format":"svg","side":side}),
     )?;
-    let path = output["svg"].as_str().ok_or("SVG export has no path")?;
+    let path = crate::native_path::decode(&output["svg"]).ok_or("SVG export has no path")?;
     Ok(std::fs::read(path)?)
 }
 
@@ -492,7 +492,7 @@ fn pad_svg(engine: &Engine, revision: u64, endpoint: &str) -> Result<Vec<u8>> {
         json!({"revision":revision,"format":"svg","side":side,"probe_pad":endpoint}),
     )?;
     Ok(std::fs::read(
-        reply["svg"].as_str().ok_or("no selected pad preview")?,
+        crate::native_path::decode(&reply["svg"]).ok_or("no selected pad preview")?,
     )?)
 }
 
@@ -542,7 +542,9 @@ fn template_details(engine: &Engine, revision: u64) -> Result<Value> {
         "inspect",
         json!({ "revision":revision,"view":"sheet_templates" }),
     )?;
-    let file = std::fs::File::open(reply["report"].as_str().ok_or("no template report")?)?;
+    let file = std::fs::File::open(
+        crate::native_path::decode(&reply["report"]).ok_or("no template report")?,
+    )?;
     Ok(serde_json::from_reader(file)?)
 }
 
@@ -577,7 +579,8 @@ fn references(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
 
 fn erc_navigation(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     let reply = engine.call("inspect", json!({"revision":revision,"view":"erc"}))?;
-    let file = std::fs::File::open(reply["report"].as_str().ok_or("no ERC report")?)?;
+    let file =
+        std::fs::File::open(crate::native_path::decode(&reply["report"]).ok_or("no ERC report")?)?;
     let detail: Value = serde_json::from_reader(file)?;
     let issues = detail["issues"]
         .as_array()
@@ -690,7 +693,7 @@ fn copper_svg(engine: &Engine, revision: u64, layer: &str, net: Option<&str>) ->
         request["inner_layer"] = json!(layer);
     }
     let output = engine.call("export", request)?;
-    let path = output["svg"].as_str().ok_or("copper export has no path")?;
+    let path = crate::native_path::decode(&output["svg"]).ok_or("copper export has no path")?;
     Ok(std::fs::read(path)?)
 }
 
@@ -713,8 +716,8 @@ fn history(engine: &Engine, pinned_revision: u64) -> Result<Vec<u8>> {
 fn scene_glb(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     const MAX_GLB_BYTES: u64 = 64 * 1024 * 1024;
     let output = engine.call("export", json!({"revision":revision,"format":"glb"}))?;
-    let path = output["glb"].as_str().ok_or("GLB export has no path")?;
-    let metadata = std::fs::metadata(path)?;
+    let path = crate::native_path::decode(&output["glb"]).ok_or("GLB export has no path")?;
+    let metadata = std::fs::metadata(&path)?;
     if metadata.len() > MAX_GLB_BYTES {
         return Err("GLB exceeds the local viewer response limit".into());
     }
