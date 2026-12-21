@@ -41,6 +41,36 @@ The top foil starts at +800 µm. The ground foil starts at +659 µm and ends at 
 
 Use `set_physical_stackup` to replace layer names or order together with the corresponding copper and dielectric, and `clear_physical_stackup` to return to a name-only stack. To populate material names or permittivity, use values for the fabricator's actual construction. Etchline stores the supplied values independently.
 
+### Material records and profile review
+
+Material records keep a name, source, optional source revision, and optional measurements at explicit reference frequencies. Assign a record to a dielectric with `material_id`; a free-text `material` label remains available for older projects. Measurements are facts supplied by the project or fabricator. Missing permittivity and loss tangent remain unset and appear in `missing_material_facts` in stackup inspection and the fabrication manifest.
+
+The `prototype` fabrication profile is a synthetic example for validating review workflows. It is version 1, applies to exactly the `top` and `bottom` copper layers, defaults total-thickness tolerance to 5 µm, and records via drill and pad ranges of 200–500 µm and 400–1200 µm. It is not a fabricator recommendation. An explicit `thickness_tolerance_mm` takes precedence over its default. Project material records and dielectric assignments remain project data.
+
+For a reproducible review, start with this two-layer sample (35 µm finished copper on each side, 1530 µm core):
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[20,12]},
+  {"op":"set_physical_stackup","inner":[],"thickness_mm":1.6,
+   "fabrication_profile":"prototype",
+   "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+   "materials":{"LOCAL":{"name":"Synthetic laminate","source":"Example project"}},
+   "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"LOCAL"}]}
+]
+```
+
+Apply it as a normal project edit, then inspect the saved profile and a profile preview with read-only requests:
+
+```json
+{"view":"stackup","revision":1}
+{"view":"stackup","revision":1,"alternative_profile":"prototype"}
+```
+
+`alternative_profile_preview` reports candidate version, tolerance, and via capability alongside the saved material and interval values. The preview does not change the project. After editing the stackup in revision 2, compare the two saved cross-sections with `{"view":"stackup","revision":2,"stackup_against":1}`. The result lists changed copper layers, dielectric intervals, and material records independently. A profile whose saved layer schema does not match the board is rejected.
+
+KiCad board export writes a sibling `.etchline-stackup.json` sidecar when physical stackup data exists. Etchline validates and reloads that sidecar on KiCad board import; keep it alongside the `.kicad_pcb` file when exchanging a board. Fabrication ZIP manifests also include profile identity, material records, dielectric interval labels, and an explicit list of missing material facts.
+
 ### Electrical and fabrication estimates
 
 - Set `trace_current_temperature_rise_c` in `dfm_rules` to enable trace-current estimates. An explicit `trace_current_copper_thickness_mm` overrides the copper thickness for every layer. The model omits cooling, nearby copper, vias, current waveform, and temperature-dependent resistance.
