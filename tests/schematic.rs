@@ -3280,3 +3280,58 @@ fn schematic_tri_state_enables_resolve_exclusive_drivers_and_flag_contention() {
             })
     );
 }
+
+#[test]
+fn schematic_power_roles_distinguish_sources_passive_ties_and_sink_only_rails() {
+    let run = Run::new("power-role-erc", false);
+    let project = run.root.join("power-roles.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"C2","part":"C-0805","library_revision":1},
+            {"op":"add_component","id":"R1","part":"R-0805","library_revision":1},
+            {"op":"add_component","id":"U1","part":"C-0805","library_revision":1},
+            {"op":"define_symbol","id":"C1","name":"Powered load and tie","pins":[
+                {"number":"1","pad":"1","label":"VCC","at":[-100,0],"kind":"power_in"},
+                {"number":"2","pad":"2","label":"TIE","at":[-100,20],"kind":"passive"}
+            ]},
+            {"op":"define_symbol","id":"C2","name":"Sink only","pins":[
+                {"number":"1","pad":"1","label":"VDD","at":[-100,0],"kind":"power_in"}
+            ]},
+            {"op":"define_symbol","id":"R1","name":"Passive tie","pins":[
+                {"number":"1","pad":"1","label":"A","at":[-100,0],"kind":"passive"},
+                {"number":"2","pad":"2","label":"B","at":[-100,20],"kind":"passive"}
+            ]},
+            {"op":"define_symbol","id":"U1","name":"Rail source","pins":[
+                {"number":"1","pad":"1","label":"VCC","at":[-100,0],"kind":"power_out"}
+            ]},
+            {"op":"connect_pins","net":"VCC","pins":["U1.1","C1.1","R1.1"]},
+            {"op":"connect_pins","net":"TIE","pins":["C1.2","R1.2"]},
+            {"op":"connect_pins","net":"SINK_ONLY","pins":["C2.1"]}
+        ]),
+    );
+    let result = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"erc"}))
+            .unwrap(),
+    );
+    let roles = &result["power_roles"];
+    assert_eq!(roles["VCC"]["sources"], json!(["U1.1"]));
+    assert_eq!(roles["VCC"]["sinks"], json!(["C1.1"]));
+    assert_eq!(roles["VCC"]["passive_ties"], json!(["R1.1"]));
+    assert_eq!(roles["VCC"]["powered"], true);
+    assert_eq!(roles["TIE"]["sources"], json!([]));
+    assert_eq!(roles["TIE"]["sinks"], json!([]));
+    assert_eq!(roles["TIE"]["passive_ties"], json!(["C1.2", "R1.2"]));
+    assert_eq!(roles["TIE"]["powered"], false);
+    assert_eq!(roles["SINK_ONLY"]["sinks"], json!(["C2.1"]));
+    assert_eq!(roles["SINK_ONLY"]["powered"], false);
+    assert!(
+        result["issues"].as_array().unwrap().iter().any(|issue| {
+            issue["code"] == "unpowered_power_input" && issue["net"] == "SINK_ONLY"
+        })
+    );
+}

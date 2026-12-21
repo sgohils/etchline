@@ -9,6 +9,7 @@ pub(super) struct Checks {
     pub issues: Vec<Value>,
     unknown: Vec<String>,
     pins: BTreeMap<String, Value>,
+    power_roles: BTreeMap<String, Value>,
 }
 
 pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
@@ -24,6 +25,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             .is_some_and(|pads| pads.len() > 1)
     };
     let mut power_inputs = BTreeMap::<String, Vec<String>>::new();
+    let mut power_sources = BTreeMap::<String, Vec<String>>::new();
+    let mut passive_ties = BTreeMap::<String, Vec<String>>::new();
     let mut pins = BTreeMap::new();
     for symbol in &sheet.symbols {
         if sheet.data.projected_reference(symbol.reference) {
@@ -81,6 +84,20 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 for net in nets {
                     let identity = resolved_names.get(*net).map_or(*net, String::as_str);
                     power_inputs
+                        .entry(identity.to_owned())
+                        .or_default()
+                        .push(endpoint.clone());
+                }
+            }
+            if matches!(pin.kind, Kind::PowerOut | Kind::Passive) {
+                for net in nets {
+                    let identity = resolved_names.get(*net).map_or(*net, String::as_str);
+                    let roles = if pin.kind == Kind::PowerOut {
+                        &mut power_sources
+                    } else {
+                        &mut passive_ties
+                    };
+                    roles
                         .entry(identity.to_owned())
                         .or_default()
                         .push(endpoint.clone());
@@ -200,6 +217,28 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 .unwrap_or_else(|| net.clone())
         })
         .collect();
+    let role_nets: BTreeSet<_> = power_sources
+        .keys()
+        .chain(power_inputs.keys())
+        .chain(passive_ties.keys())
+        .chain(power_flag_groups.iter())
+        .cloned()
+        .collect();
+    let power_roles = role_nets
+        .into_iter()
+        .map(|net| {
+            let sources = power_sources.get(&net).cloned().unwrap_or_default();
+            let sinks = power_inputs.get(&net).cloned().unwrap_or_default();
+            let ties = passive_ties.get(&net).cloned().unwrap_or_default();
+            let power_flag = power_flag_groups.contains(&net);
+            let powered = !sources.is_empty() || power_flag;
+            (
+                net,
+                json!({"sources":sources,"sinks":sinks,"passive_ties":ties,
+                    "power_flag":power_flag,"powered":powered}),
+            )
+        })
+        .collect();
     for (net, pins) in power_inputs {
         if !power_output_nets.contains(&net) && !power_flag_groups.contains(&net) {
             issues.push(json!({"code":"unpowered_power_input","net":net,"pins":pins}));
@@ -267,6 +306,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
         issues,
         unknown,
         pins,
+        power_roles,
     }
 }
 
@@ -332,11 +372,12 @@ pub(super) fn report(
         issues,
         unknown,
         pins,
+        power_roles,
     } = collect(board, sheet);
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
-        },"net_groups":board.resolved_nets()
+        },"net_groups":board.resolved_nets(),"power_roles":power_roles
     });
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
