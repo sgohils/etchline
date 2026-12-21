@@ -3120,3 +3120,35 @@ fn aligning_courtyards_measures_the_rotated_edges_not_component_centers() {
     assert_eq!(board.components["A"].at, [5000, 4000]);
     assert_eq!(board.components["B"].at, [4000, 9000]);
 }
+
+#[test]
+fn clear_gap_distribution_retains_both_outer_anchors() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, value| {
+        edit(
+            board,
+            serde_json::from_value(value).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    apply(
+        &mut board,
+        json!({"op":"footprint","id":"case","revision":1,"description":"Fixture","source":"test",
+        "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}}),
+    );
+    for (name, x) in [("A", 4), ("B", 7), ("C", 16)] {
+        apply(
+            &mut board,
+            json!({"op":"place","id":name,"part":"case","library_revision":1,"at":[x,4],"rotation":0,"side":"top"}),
+        );
+    }
+    apply(
+        &mut board,
+        json!({"op":"distribute_courtyards","members":["A","B","C"],"axis":"x"}),
+    );
+    assert_eq!(board.components["A"].at, [4000, 4000]);
+    assert_eq!(board.components["B"].at, [10000, 4000]);
+    assert_eq!(board.components["C"].at, [16000, 4000]);
+}

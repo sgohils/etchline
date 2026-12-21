@@ -182,3 +182,56 @@ pub(crate) fn align(
         .collect::<Result<Vec<_>>>()?;
     apply_moves(board, &movements)
 }
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    X,
+    Y,
+}
+
+pub(crate) fn distribute(board: &mut Board, members: &BTreeSet<String>, axis: Axis) -> Result<()> {
+    if !(3..=128).contains(&members.len()) {
+        return Err("courtyard distribution requires 3 to 128 members".into());
+    }
+    let axis = usize::from(matches!(axis, Axis::Y));
+    let courtyards = super::courtyards(board);
+    let mut bounds = members
+        .iter()
+        .map(|name| {
+            courtyards
+                .bounds
+                .get(name.as_str())
+                .copied()
+                .map(|bounds| (name, bounds))
+                .ok_or_else(|| format!("missing placed courtyard for {name}"))
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    bounds.sort_by_key(|(name, bounds)| (bounds.min[axis], name.as_str()));
+    let (_, first) = bounds[0];
+    let (_, last) = bounds[bounds.len() - 1];
+    let sizes: i32 = bounds[1..bounds.len() - 1]
+        .iter()
+        .map(|(_, rect)| rect.max[axis] - rect.min[axis])
+        .sum();
+    let free = last.min[axis] - first.max[axis] - sizes;
+    if free < 0 {
+        return Err("fixed courtyard anchors leave insufficient space for nonnegative gaps".into());
+    }
+    let gaps = (bounds.len() - 1) as i32;
+    let mut occupied = 0;
+    let motions: Vec<_> = bounds[1..bounds.len() - 1]
+        .iter()
+        .enumerate()
+        .map(|(index, (name, bounds))| {
+            let position =
+                first.max[axis] + occupied + ((index as i32 + 1) * free + gaps / 2) / gaps;
+            occupied += bounds.max[axis] - bounds.min[axis];
+            let component = &board.components[*name];
+            let mut at = component.at;
+            at[axis] += position - bounds.min[axis];
+            native_move(name, component, at)
+        })
+        .collect();
+    apply_moves(board, &motions)
+}
