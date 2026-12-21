@@ -4100,6 +4100,41 @@ fn mating_preview_accounts_for_backside_mounting_and_keying() {
 }
 
 #[test]
+fn hierarchical_interface_reports_an_unbound_connector_contact_by_instance_path() {
+    let run = Run::new("unbound-interface-contact", false);
+    let project = run.root.join("unbound-interface-contact.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"connector","name":"Connector","ports":[
+                {"name":"SUPPLY","net":"SUPPLY","direction":"output","role":"source"}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"connector","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"connector","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/POWER","template":"connector"}
+        ]),
+    );
+    let response = engine
+        .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+        .unwrap();
+    let findings = report(&response)["unbound_interface_contacts"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0]["diagnostic"], "unbound_connector_contact");
+    assert_eq!(findings[0]["instance"], "root/POWER");
+    assert_eq!(findings[0]["contact"], "VCC");
+    assert_eq!(findings[0]["label_issue"], false);
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

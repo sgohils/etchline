@@ -1767,8 +1767,10 @@ pub(crate) fn template_report(
         .collect::<Vec<_>>();
     let mut contacts = Vec::new();
     let mut connector_table = Vec::new();
+    let mut unbound_interface_contacts = Vec::new();
     for (path, template_id) in &instances {
         let template = &board.schematic.templates[*template_id];
+        let is_interface = template.ports.values().any(|port| port.role.is_some());
         for (local_ref, symbol) in &template.symbols {
             for (pad, contact) in &symbol.contact_keys {
                 let connected = template.pin_nets.keys().any(|pin| {
@@ -1795,6 +1797,13 @@ pub(crate) fn template_report(
                     "keying":contact.keying});
                 contacts.push(row.clone());
                 connector_table.push(row);
+                if is_interface && contact.required && !connected {
+                    unbound_interface_contacts.push(json!({
+                        "diagnostic":"unbound_connector_contact","instance":path,
+                        "local_ref":local_ref,"contact":contact.key,"pad":pad,
+                        "label_issue":false
+                    }));
+                }
             }
         }
     }
@@ -1884,6 +1893,7 @@ pub(crate) fn template_report(
         "interfaces":interfaces,
         "contacts":contacts,
         "connector_table":connector_table,
+        "unbound_interface_contacts":unbound_interface_contacts,
         "harnesses":board.schematic.harnesses,
         "harness_variants":harness_variants,
         "wiring_schedules":wiring_schedules,
