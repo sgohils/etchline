@@ -1132,7 +1132,8 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
         {"op":"connect","net":"RETURN","pads":["P.POS"]},
         {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
-        {"op":"net_class","name":"clock","revision":1,"trace_width":0.25,"clearance":0.2,"via_land":0.6,"via_drill":0.3},
+        {"op":"net_class","name":"clock","revision":1,"trace_width":0.25,"clearance":0.2,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":1,"layer":"top","trace_width_mm":0.25,"expected_return_net":"SIGNAL"}},
         {"op":"assign_net_class","net":"SIGNAL","class":"clock"},
         {"op":"copper_pour","id":"return-face","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
         {"op":"track","id":"S","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
@@ -1149,7 +1150,35 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
         .call("inspect", serde_json::json!({"view":"dfm"}))
         .unwrap();
     assert_eq!(report["reference_planes"]["S"][0]["layer"], "bottom");
+    assert_eq!(report["reference_planes"]["S"][0]["covered"], false);
+    assert_eq!(
+        report["reference_planes"]["S"][0]["status"],
+        "unexpected_reference_net"
+    );
+    assert_eq!(
+        report["reference_planes"]["S"][0]["expected_reference_net"],
+        "SIGNAL"
+    );
+    assert_eq!(
+        report["reference_planes"]["S"][0]["expected_reference_net_matches"],
+        false
+    );
+    engine.call("apply", serde_json::json!({"revision":2,"edits":[
+        {"op":"net_class","name":"clock","revision":2,"trace_width":0.25,"clearance":0.2,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":2,"layer":"top","trace_width_mm":0.25,"expected_return_net":"RETURN"}}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"dfm"}))
+        .unwrap();
     assert_eq!(report["reference_planes"]["S"][0]["covered"], true);
+    assert_eq!(
+        report["reference_planes"]["S"][0]["expected_reference_net"],
+        "RETURN"
+    );
+    assert_eq!(
+        report["reference_planes"]["S"][0]["expected_reference_net_matches"],
+        true
+    );
     assert_eq!(report["reference_planes"]["S"][0]["net_class"], "clock");
     assert_eq!(report["reference_planes"]["R"].as_array().unwrap().len(), 0);
     assert_eq!(report["reference_planes"]["S"][0]["track_id"], "S");
@@ -1165,7 +1194,7 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
     assert_eq!(derived["tracks"][0]["reference_plane_distance_um"], 1530);
     let geometry = &derived["tracks"][0]["reference_geometry"];
     assert_eq!(geometry["source"], "physical_stackup");
-    assert_eq!(geometry["stackup_revision"], 2);
+    assert_eq!(geometry["stackup_revision"], 3);
     assert_eq!(geometry["signal_layer"], "top");
     assert_eq!(geometry["reference_pour"], "return-face");
     assert_eq!(geometry["reference_net"], "RETURN");
@@ -1174,7 +1203,7 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
     assert_eq!(geometry["measured_dielectric_thickness_um"], 1530);
     assert_eq!(geometry["relative_permittivity_milli"], 4200);
     let impedance = derived["tracks"][0]["characteristic_impedance_milli_ohm"].clone();
-    engine.call("apply",serde_json::json!({"revision":2,"edits":[
+    engine.call("apply",serde_json::json!({"revision":3,"edits":[
         {"op":"dfm_rules","rules":{"microstrip_reference_plane_distance_mm":1.53,"microstrip_relative_permittivity":4.2}}
     ]})).unwrap();
     let report = engine

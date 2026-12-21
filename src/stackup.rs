@@ -853,7 +853,9 @@ fn reference_fingerprint(plane: &PlaneEvidence<'_>) -> String {
     let facts = serde_json::json!({"track_id":plane.track_id,"pour":plane.pour,"net":plane.net,
         "layer":plane.layer,"reference_islands":plane.reference_islands,
         "unsupported_intervals":plane.unsupported_intervals,"route_length_um":plane.route_length_um,
-        "supported_length_um":plane.supported_length_um});
+        "supported_length_um":plane.supported_length_um,
+        "expected_reference_net":plane.expected_reference_net,
+        "expected_reference_net_matches":plane.expected_reference_net_matches});
     format!(
         "{:x}",
         sha2::Sha256::digest(serde_json::to_vec(&facts).expect("reference facts serialize"))
@@ -868,6 +870,10 @@ pub(crate) struct PlaneEvidence<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) net_class: Option<&'a str>,
     pub(crate) layer: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expected_reference_net: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) expected_reference_net_matches: Option<bool>,
     pub(crate) covered: bool,
     pub(crate) reference_islands: Vec<String>,
     pub(crate) unsupported_intervals: Vec<serde_json::Value>,
@@ -1087,11 +1093,16 @@ pub(crate) fn reference_review<'a>(
         .physical_stackup
         .as_ref()
         .filter(|stack| !stack.reference_planes.is_empty())?;
+    let resolved_net_names = board.resolved_net_names();
     Some(
         board
             .tracks
             .iter()
             .map(|(id, track)| {
+                let expected_reference_net = board
+                    .net_rules(&track.net)
+                    .trace_profile
+                    .and_then(|profile| crate::rules::expected_return_net(board, profile));
                 let evidence = stack
                     .reference_planes
                     .iter()
@@ -1118,6 +1129,12 @@ pub(crate) fn reference_review<'a>(
                             (Vec::new(), Vec::new())
                         };
                         let support_available = layer.is_some() && fills.is_some();
+                        let selected_net = resolved_net_names
+                            .get(&reference.net)
+                            .map_or(reference.net.as_str(), String::as_str);
+                        let expected_reference_net_matches = expected_reference_net
+                            .as_ref()
+                            .map(|expected| expected == selected_net);
                         let route_length_um =
                             support_available.then(|| track.centerline_length_um());
                         let unsupported_length_um = route_length_um.map(|_| {
@@ -1147,8 +1164,14 @@ pub(crate) fn reference_review<'a>(
                             net: &reference.net,
                             net_class: reference.net_class.as_deref(),
                             layer,
-                            covered: support_available && unsupported_intervals.is_empty(),
-                            status: if support_available && unsupported_intervals.is_empty() {
+                            expected_reference_net: expected_reference_net.clone(),
+                            expected_reference_net_matches,
+                            covered: support_available
+                                && unsupported_intervals.is_empty()
+                                && expected_reference_net_matches != Some(false),
+                            status: if expected_reference_net_matches == Some(false) {
+                                "unexpected_reference_net"
+                            } else if support_available && unsupported_intervals.is_empty() {
                                 "covered"
                             } else if reference.split_annotation.is_some() {
                                 "intentional_split"

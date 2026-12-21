@@ -1,6 +1,7 @@
 use crate::model::{ANNULUS, Board, CLEARANCE, MIN_DRILL, Result, TRACK, VIA, id, size};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::Digest;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -660,6 +661,8 @@ pub struct TraceProfile {
     pub trace_width_um: i32,
     #[serde(default)]
     pub tolerance_um: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_return_net_fingerprint: Option<u64>,
     #[serde(default, with = "trace_profile_layers")]
     pub permissible_layers: u64,
 }
@@ -727,6 +730,7 @@ pub struct TraceProfileEdit {
     tolerance_mm: f64,
     #[serde(default)]
     permissible_layers: Vec<String>,
+    expected_return_net: Option<String>,
 }
 
 pub(crate) fn layer_bit(layer: crate::geometry::CopperLayer, _inner_count: usize) -> u64 {
@@ -744,6 +748,24 @@ pub(crate) fn trace_profile_allows(
     inner_count: usize,
 ) -> bool {
     profile.permissible_layers & layer_bit(layer, inner_count) != 0
+}
+
+fn net_fingerprint(net: &str) -> u64 {
+    let digest = sha2::Sha256::digest(net.as_bytes());
+    u64::from_le_bytes(
+        digest[..8]
+            .try_into()
+            .expect("SHA-256 has eight leading bytes"),
+    )
+}
+
+pub(crate) fn expected_return_net(board: &Board, profile: TraceProfile) -> Option<String> {
+    let fingerprint = profile.expected_return_net_fingerprint?;
+    let resolved = board.resolved_net_names();
+    board.nets.keys().find_map(|net| {
+        let identity = resolved.get(net).map_or(net.as_str(), String::as_str);
+        (net_fingerprint(identity) == fingerprint).then(|| identity.to_owned())
+    })
 }
 
 pub const DEFAULT_CLASS: NetClass = NetClass {
@@ -775,6 +797,7 @@ fn portable_rule_table(board: &Board) -> Value {
                     "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
                     "trace_width_um":profile.trace_width_um,
                     "tolerance_um":profile.tolerance_um,
+                    "expected_return_net":expected_return_net(board,profile),
                     "permissible_layers":board.copper_layer_names().enumerate().filter_map(|(index,name)| {
                         let layer = crate::geometry::CopperLayer::at(index, board.inner_copper_layers.len() + 2);
                         trace_profile_allows(profile, layer, board.inner_copper_layers.len()).then_some(name)
@@ -871,6 +894,15 @@ impl ClassEdit {
                     layer,
                     trace_width_um,
                     tolerance_um,
+                    expected_return_net_fingerprint: profile
+                        .expected_return_net
+                        .map(|net| {
+                            board.require_net(&net)?;
+                            let identity =
+                                board.resolved_net_names().get(&net).cloned().unwrap_or(net);
+                            Ok::<_, Box<dyn std::error::Error>>(net_fingerprint(&identity))
+                        })
+                        .transpose()?,
                     permissible_layers,
                 })
             })
@@ -1035,6 +1067,7 @@ pub(crate) fn report(
                         "revision":profile.revision,
                         "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
                         "trace_width_um":profile.trace_width_um,
+                        "expected_return_net":expected_return_net(board,profile),
                         "permissible_layers":board.copper_layer_names().enumerate().filter_map(|(index,name)| {
                             let layer = crate::geometry::CopperLayer::at(index, board.inner_copper_layers.len()+2);
                             trace_profile_allows(profile,layer,board.inner_copper_layers.len()).then_some(name)
