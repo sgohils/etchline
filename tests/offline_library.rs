@@ -133,6 +133,54 @@ fn built_in_part_inventory_has_valid_symbol_mappings_and_footprints() {
 }
 
 #[test]
+fn catalog_qualification_is_bound_to_a_named_drawing_and_exact_footprint_revision() {
+    let root = Workspace::new(None);
+    let project = root.path("qualified.etch");
+    let catalog = root.path("qualified-catalog.json");
+    let client = engine(&project, &[&catalog]);
+    seed(&client);
+    let mut request = publish();
+    request["metadata"]["qualification"] = json!({
+        "drawing":{"document":"drawings/uart-rev-d.pdf","revision":"D"},
+        "footprint_revision":1,"reviewer":"fixture-review"
+    });
+    client.call("library", request.clone()).unwrap();
+    let saved = Catalog::open(&catalog).unwrap();
+    let record = saved
+        .parts()
+        .iter()
+        .find(|part| part.key.qualified() == PART)
+        .unwrap();
+    assert_eq!(
+        record
+            .metadata
+            .qualification
+            .as_ref()
+            .unwrap()
+            .drawing
+            .document,
+        "drawings/uart-rev-d.pdf"
+    );
+    assert_eq!(
+        record
+            .metadata
+            .qualification
+            .as_ref()
+            .unwrap()
+            .footprint_revision,
+        1
+    );
+    assert_eq!(
+        record.metadata.verification,
+        etchline::library::Verification::SourceChecked
+    );
+
+    request["metadata"]["qualification"]["footprint_revision"] = json!(2);
+    let error = client.call("library", request).unwrap_err().to_string();
+    assert!(error.contains("qualification cites footprint revision 2"));
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},

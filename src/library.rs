@@ -90,6 +90,16 @@ pub struct Metadata {
     pub electrical: BTreeMap<String, String>,
     pub verification: Verification,
     pub sources: Vec<Source>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qualification: Option<Qualification>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Qualification {
+    pub drawing: Source,
+    pub footprint_revision: u32,
+    pub reviewer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

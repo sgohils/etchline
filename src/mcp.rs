@@ -86,7 +86,9 @@ fn build_full_tools() -> Value {
             "manufacturer":text,"supplier_sku":text,
             "package_height_um":{"type":"integer","minimum":1},
             "electrical":electrical,"verification":verification,"sources":{"type":"array",
-                "items":object(json!({"document":text,"revision":text}), &["document"])}
+                "items":object(json!({"document":text,"revision":text}), &["document"])},
+            "qualification":object(json!({"drawing":object(json!({"document":text,"revision":text}), &["document"]),
+                "footprint_revision":library_rev,"reviewer":text}), &["drawing","footprint_revision","reviewer"])
         }),
         &[],
     );

@@ -24,6 +24,15 @@ impl Part {
         }
         self.symbol.validate_mapping(&self.footprint)?;
         self.metadata.validate()?;
+        if let Some(qualification) = &self.metadata.qualification
+            && qualification.footprint_revision != self.footprint.revision
+        {
+            return Err(format!(
+                "qualification cites footprint revision {}, but {} is embedded",
+                qualification.footprint_revision, self.footprint.revision
+            )
+            .into());
+        }
         if let Some(model) = &self.model {
             model.validate()?;
             if self.footprint.geometry.body.is_none() {
@@ -67,6 +76,16 @@ impl Metadata {
         }
         if self.verification == Verification::SourceChecked && self.sources.is_empty() {
             return Err("source_checked requires at least one source reference".into());
+        }
+        if let Some(qualification) = &self.qualification {
+            printable(&qualification.drawing.document, 1000)?;
+            if let Some(revision) = &qualification.drawing.revision {
+                printable(revision, 100)?;
+            }
+            printable(&qualification.reviewer, 128)?;
+            if qualification.footprint_revision == 0 {
+                return Err("qualification footprint revision must be positive".into());
+            }
         }
         Ok(())
     }
