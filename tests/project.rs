@@ -285,6 +285,79 @@ fn workspace_configuration_reports_descriptor_flag_and_builtin_sources() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_preflight_collects_missing_required_and_optional_inputs_without_writes() {
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let config = workspace.join("config");
+    let sibling = workspace.join("sibling");
+    for path in [&config, &sibling] {
+        std::fs::create_dir(path).unwrap();
+    }
+    std::fs::write(
+        config.join("project.json"),
+        json!({
+            "version":1,"project":"board.etch","artifacts":"artifacts",
+            "catalogs":[{"name":"inventory","path":"catalog.json"}],
+            "inputs":[{"role":"footprint","path":"footprint.kicad_mod"},
+                {"role":"preview_image","path":"render.png","required":false}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let check = || {
+        let report = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&sibling)
+            .args([
+                "inspect",
+                "--workspace",
+                "../config/project.json",
+                "--workspace-check",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            report.status.success(),
+            "{}",
+            String::from_utf8_lossy(&report.stderr)
+        );
+        serde_json::from_slice::<Value>(&report.stdout).unwrap()
+    };
+    let report = check();
+    assert_eq!(report["ready"], false);
+    let unresolved = report["unresolved"].as_array().unwrap();
+    for (issue, (role, name, required)) in unresolved.iter().zip([
+        ("project", "board.etch", true),
+        ("inventory", "catalog.json", true),
+        ("footprint", "footprint.kicad_mod", true),
+        ("preview_image", "render.png", false),
+    ]) {
+        assert_eq!(issue["role"], role);
+        assert_eq!(issue["required"], required);
+        assert_eq!(issue["status"], "missing");
+        assert!(
+            Path::new(issue["path"].as_str().unwrap()).ends_with(Path::new("config").join(name))
+        );
+    }
+    assert_eq!(unresolved.len(), 4);
+    assert_eq!(std::fs::read_dir(&config).unwrap().count(), 1);
+    for name in ["board.etch", "catalog.json", "footprint.kicad_mod"] {
+        std::fs::write(config.join(name), "").unwrap();
+    }
+    let ready = check();
+    assert_eq!(ready["ready"], true);
+    assert_eq!(ready["unresolved"].as_array().unwrap().len(), 1);
+    assert_eq!(ready["unresolved"][0]["role"], "preview_image");
+    assert!(!config.join("artifacts").exists());
+    assert!(!config.join("board.etch.lock").exists());
+    assert!(!config.join("catalog.json.lock").exists());
+    assert_eq!(std::fs::read_dir(&sibling).unwrap().count(), 0);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

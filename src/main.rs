@@ -53,7 +53,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC | --workspace-config\n\
+    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -364,6 +364,15 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             return Err(invalid_option(command).into());
         }
         return Err(unknown_command(command).into());
+    }
+    if let ["inspect", _, "--workspace-check"] = args {
+        let report = etchline::workspace::preflight(
+            std::path::Path::new(&native[1]),
+            workspace.as_ref(),
+            &catalogs,
+        )?;
+        writeln!(output, "{report}")?;
+        return Ok(());
     }
     if let ["inspect", _, "--workspace-config"] = args {
         let configuration = etchline::workspace::configuration(

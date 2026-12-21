@@ -17,6 +17,8 @@ struct Document {
     artifacts: Option<PathBuf>,
     #[serde(default)]
     catalogs: Vec<CatalogRegistration>,
+    #[serde(default)]
+    inputs: Vec<InputRegistration>,
 }
 
 #[derive(Deserialize)]
@@ -26,12 +28,26 @@ pub struct CatalogRegistration {
     pub path: PathBuf,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InputRegistration {
+    role: String,
+    path: PathBuf,
+    #[serde(default = "required_by_default")]
+    required: bool,
+}
+
+fn required_by_default() -> bool {
+    true
+}
+
 /// A local descriptor with a project path resolved from its own directory.
 pub struct Descriptor {
     source: PathBuf,
     project: PathBuf,
     artifacts: Option<PathBuf>,
     catalogs: Vec<CatalogRegistration>,
+    inputs: Vec<InputRegistration>,
 }
 
 impl Descriptor {
@@ -105,11 +121,23 @@ impl Descriptor {
             }
             registration.path = directory.join(&registration.path);
         }
+        for input in &mut document.inputs {
+            id(&input.role).map_err(|error| descriptor_error(&source, error))?;
+            if input.path.as_os_str().is_empty() {
+                return Err(descriptor_error(
+                    &source,
+                    format!("Input {} needs a file path.", input.role),
+                )
+                .into());
+            }
+            input.path = directory.join(&input.path);
+        }
         Ok(Self {
             source,
             project,
             artifacts,
             catalogs: document.catalogs,
+            inputs: document.inputs,
         })
     }
 
@@ -182,4 +210,45 @@ pub fn configuration(
         "artifacts":{"path":crate::native_path::encode(&artifacts),"source":artifact_source},
         "catalogs":{"entries":catalogs,"source":catalog_source}
     }))
+}
+
+/// Inspect declared input paths without opening project state or publishing artifacts.
+pub fn preflight(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_catalogs: &[PathBuf],
+) -> Result<serde_json::Value> {
+    let mut unresolved = Vec::new();
+    let mut ready = true;
+    let mut inspect = |role: &str, path: &Path, required: bool| {
+        let (status, message) = match std::fs::metadata(path) {
+            Ok(metadata) if metadata.is_file() => return,
+            Ok(_) => ("not_a_file", None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => ("missing", None),
+            Err(error) => ("unavailable", Some(error.to_string())),
+        };
+        ready &= !required;
+        let mut issue = json!({
+            "role":role,"path":crate::native_path::encode(path),"required":required,"status":status
+        });
+        if let Some(message) = message {
+            issue["message"] = json!(message);
+        }
+        unresolved.push(issue);
+    };
+    inspect("project", &std::path::absolute(project)?, true);
+    if let Some(descriptor) = descriptor {
+        if explicit_catalogs.is_empty() {
+            for catalog in descriptor.catalogs() {
+                inspect(&catalog.name, &catalog.path, true);
+            }
+        }
+        for input in &descriptor.inputs {
+            inspect(&input.role, &input.path, input.required);
+        }
+    }
+    for path in explicit_catalogs {
+        inspect("catalog", &std::path::absolute(path)?, true);
+    }
+    Ok(json!({"ready":ready,"unresolved":unresolved}))
 }
