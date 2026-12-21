@@ -723,3 +723,44 @@ fn viewer_keeps_the_started_revision_across_external_edits() {
     assert!(history.contains("\"pinned_revision\":2"));
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+fn get_viewer(url: &str, path: &str) -> String {
+    request(
+        url,
+        &format!(
+            "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+            url.trim_start_matches("http://")
+        ),
+    )
+}
+
+fn viewer_json(url: &str, path: &str) -> Value {
+    let response = get_viewer(url, path);
+    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+    serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+
+#[test]
+fn board_cursor_returns_overlapping_copper_in_stable_order() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["R.1"]},
+        {"op":"track","id":"path","net":"N","side":"top","from":[2,5],"to":[12,5],"width":0.3},
+        {"op":"via","id":"joint","net":"N","at":[7,5],"diameter":0.8,"drill":0.4}
+    ]})).unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let top = viewer_json(url, "/board-hits.json?revision=1&layer=top&x=7000&y=5000");
+    assert_eq!(top["hits"].as_array().unwrap().len(), 2);
+    assert_eq!(top["hits"][0]["id"], "via/joint");
+    assert_eq!(top["hits"][1]["id"], "track/path");
+    let bottom = viewer_json(
+        url,
+        "/board-hits.json?revision=1&layer=bottom&x=7000&y=5000",
+    );
+    assert_eq!(bottom["hits"].as_array().unwrap().len(), 1);
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

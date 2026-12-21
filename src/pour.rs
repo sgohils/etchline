@@ -348,6 +348,17 @@ pub struct Region {
     pub(crate) contacts: Vec<usize>,
 }
 
+impl Region {
+    pub(crate) fn contains(&self, point: Point) -> bool {
+        self.contours_um
+            .split_first()
+            .is_some_and(|(outer, holes)| {
+                polygon::contains(outer, point)
+                    && !holes.iter().any(|hole| polygon::contains(hole, point))
+            })
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Island {
     pub bounds_um: Rect,
@@ -558,14 +569,7 @@ impl FillSnapshot {
             .any(|(_, fill_layer, fill_net, _, _, fill)| {
                 *fill_layer == pour_layer::from_side(layer)
                     && fill_net == net_identity
-                    && fill.regions.iter().any(|region| {
-                        region.contours_um.first().is_some_and(|outer| {
-                            polygon::contains(outer, point)
-                                && !region.contours_um[1..]
-                                    .iter()
-                                    .any(|hole| polygon::contains(hole, point))
-                        })
-                    })
+                    && fill.regions.iter().any(|region| region.contains(point))
             })
     }
 

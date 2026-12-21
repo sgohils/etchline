@@ -1,3 +1,5 @@
+mod review;
+
 use crate::engine::Engine;
 use crate::model::Result;
 use serde::Deserialize;
@@ -226,6 +228,16 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
         match board_svg(engine, pinned_revision, side) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
+        }
+    } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
+        match review::hits(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(
+                &mut stream,
+                400,
+                "text/plain",
+                b"invalid board inspection query",
+            ),
         }
     } else if let Some(revision) = path
         .strip_prefix("/board-frame.json?revision=")
@@ -534,7 +546,13 @@ fn layer_revision(path: &str, pinned: u64) -> Option<u64> {
 }
 
 fn named_layer(path: &str, prefix: &str) -> Option<String> {
-    let mut bytes = path.strip_prefix(prefix)?.bytes();
+    let layer = decode_component(path.strip_prefix(prefix)?)?;
+    crate::model::id(&layer).ok()?;
+    Some(layer)
+}
+
+fn decode_component(value: &str) -> Option<String> {
+    let mut bytes = value.bytes();
     let mut decoded = Vec::new();
     while let Some(byte) = bytes.next() {
         let byte = if byte == b'%' {
@@ -546,9 +564,7 @@ fn named_layer(path: &str, prefix: &str) -> Option<String> {
         };
         decoded.push(byte);
     }
-    let layer = String::from_utf8(decoded).ok()?;
-    crate::model::id(&layer).ok()?;
-    Some(layer)
+    String::from_utf8(decoded).ok()
 }
 
 fn copper_layer(path: &str, pinned: u64) -> Option<(String, u64)> {
