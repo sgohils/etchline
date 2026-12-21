@@ -460,8 +460,13 @@ impl Engine {
                     route,
                     dry_run,
                     auto_place,
-                } = args(input)
-                    .map_err(|error| CallError::new("invalid_arguments", error).at("arguments"))?;
+                } = args(input).map_err(|cause| {
+                    let mut error = CallError::new("invalid_arguments", &cause).at("arguments");
+                    error.details = cause
+                        .downcast_ref::<serde_json::Error>()
+                        .and_then(crate::mcp::diagnostics::details);
+                    error
+                })?;
                 let revision = revision.as_u64().ok_or_else(|| {
                     CallError::new("invalid_arguments", "Expected a nonnegative integer.")
                         .at("revision")
@@ -1828,6 +1833,7 @@ impl Engine {
                 error.edit_index = Some(index);
                 if let Some(input) = cause.downcast_ref::<crate::mcp::diagnostics::InputError>() {
                     error.path = input.path.clone();
+                    error.details = input.details();
                 }
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));

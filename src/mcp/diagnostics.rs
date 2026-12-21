@@ -8,6 +8,10 @@ pub(crate) struct InputError {
 }
 
 impl InputError {
+    pub(crate) fn details(&self) -> Option<Value> {
+        details(&self.source)
+    }
+
     pub(crate) fn for_edit(value: &Value, index: usize, source: serde_json::Error) -> Self {
         let path = value["op"]
             .as_str()
@@ -112,4 +116,48 @@ fn mismatch(value: &Value, schema: &Value, path: &str, depth: usize) -> Option<S
         }
     }
     None
+}
+
+pub(crate) fn details(source: &serde_json::Error) -> Option<Value> {
+    let message = source.to_string();
+    let unknown = message.strip_prefix("unknown field `")?;
+    let (field, expected) = unknown.split_once("`")?;
+    if field.len() > 64 {
+        return None;
+    }
+    let mut suggestions = expected
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|name| name.len() <= 64)
+        .filter_map(|name| {
+            let distance = edit_distance(field.as_bytes(), name.as_bytes());
+            (distance <= 3).then_some((distance, name))
+        })
+        .collect::<Vec<_>>();
+    suggestions.sort_unstable();
+    suggestions.dedup();
+    if suggestions.is_empty() {
+        return None;
+    }
+    Some(
+        serde_json::json!({"suggested_fields":suggestions.into_iter().take(3)
+        .map(|(_,name)|name).collect::<Vec<_>>()}),
+    )
+}
+
+fn edit_distance(first: &[u8], second: &[u8]) -> usize {
+    let mut row: Vec<_> = (0..=second.len()).collect();
+    for (i, a) in first.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, b) in second.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = (above + 1)
+                .min(row[j] + 1)
+                .min(diagonal + usize::from(a != b));
+            diagonal = above;
+        }
+    }
+    row[second.len()]
 }

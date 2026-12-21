@@ -990,3 +990,23 @@ fn invalid_edit_identifies_the_nested_contour_coordinate() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn unknown_fields_keep_the_edit_code_and_offer_bounded_suggestions() {
+    let dir = temporary("field-suggestions");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[10,10],"minn":[0,0]}
+            ]}),
+        )
+        .unwrap_err();
+    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(error["code"], "invalid_edit");
+    let suggestions = error["details"]["suggested_fields"].as_array().unwrap();
+    assert_eq!(suggestions[0], "min");
+    assert!(suggestions.len() <= 3);
+    std::fs::remove_dir_all(dir).unwrap();
+}
