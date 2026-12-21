@@ -16,9 +16,80 @@ pub(crate) struct Input {
     rail_mm: f64,
     route_width_mm: Option<f64>,
     #[serde(default)]
+    tabs: Vec<TabInput>,
+    #[serde(default)]
     tooling_holes: Vec<CircleInput>,
     #[serde(default)]
     fiducials: Vec<CircleInput>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Edge {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+
+impl Edge {
+    fn origin(self, instance: &Instance, [w, h]: [i32; 2]) -> (crate::model::Point, i32) {
+        let [x, y] = instance.offset_um.map(|v| v as i32);
+        match self {
+            Self::Top => ([x, y + h], w),
+            Self::Bottom => ([x, y], w),
+            Self::Right => ([x + w, y], h),
+            Self::Left => ([x, y], h),
+        }
+    }
+
+    fn offset(self, mut point: crate::model::Point, distance: i32) -> crate::model::Point {
+        point[usize::from(matches!(self, Self::Left | Self::Right))] += distance;
+        point
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TabInput {
+    instance: String,
+    edge: Edge,
+    center_mm: f64,
+    width_mm: f64,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Tab {
+    instance: String,
+    edge: Edge,
+    start_um: i32,
+    end_um: i32,
+}
+
+impl TabInput {
+    fn native(&self, layout: &Layout, cutter: i32) -> Result<Tab> {
+        let instance = layout
+            .instances
+            .iter()
+            .find(|item| item.id == self.instance)
+            .ok_or("unknown panel tab instance")?;
+        let (_, length) = self.edge.origin(instance, layout.source_um);
+        let center = crate::model::size(self.center_mm)?;
+        let width = crate::model::size(self.width_mm)?;
+        let start = center - width / 2;
+        let end = start + width;
+        if start < cutter || end > length - cutter || width < cutter {
+            return Err(
+                "breakaway tab and its cutter margins must fit a straight board edge".into(),
+            );
+        }
+        Ok(Tab {
+            instance: self.instance.clone(),
+            edge: self.edge,
+            start_um: start,
+            end_um: end,
+        })
+    }
 }
 
 impl Input {
@@ -151,6 +222,9 @@ impl Input {
 
     fn routed_channels(&self, layout: &Layout) -> Result<Option<Channels>> {
         let Some(width) = self.route_width_mm.map(crate::model::size).transpose()? else {
+            if !self.tabs.is_empty() {
+                return Err("panel tabs require routed channels".into());
+            }
             return Ok(None);
         };
         let [horizontal, vertical] = self.gap_mm.map(crate::model::um);
@@ -160,19 +234,38 @@ impl Input {
         {
             return Err("panel routing cutter requires rail and neighboring board clearances at least equal to its diameter".into());
         }
-        let paths = layout
-            .instances
+        let tabs = self
+            .tabs
             .iter()
-            .flat_map(|instance| {
-                let [x, y] = instance.offset_um.map(|axis| axis as i32);
-                let [w, h] = layout.source_um;
-                let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-                (0..4).map(move |i| [corners[i], corners[(i + 1) % 4]])
-            })
-            .collect();
+            .map(|tab| tab.native(layout, width))
+            .collect::<Result<Vec<_>>>()?;
+        let mut paths = Vec::new();
+        for instance in &layout.instances {
+            for edge in [Edge::Bottom, Edge::Right, Edge::Top, Edge::Left] {
+                let (start, length) = edge.origin(instance, layout.source_um);
+                let mut matching: Vec<_> = tabs
+                    .iter()
+                    .filter(|tab| tab.instance == instance.id && tab.edge == edge)
+                    .collect();
+                matching.sort_by_key(|tab| tab.start_um);
+                let mut progress = 0;
+                for tab in matching {
+                    if tab.start_um - width / 2 < progress {
+                        return Err("panel breakaway tabs overlap".into());
+                    }
+                    paths.push([
+                        edge.offset(start, progress),
+                        edge.offset(start, tab.start_um - width / 2),
+                    ]);
+                    progress = tab.end_um + (width + 1) / 2;
+                }
+                paths.push([edge.offset(start, progress), edge.offset(start, length)]);
+            }
+        }
         Ok(Some(Channels {
             width_um: width,
             paths,
+            tabs,
         }))
     }
 
@@ -222,6 +315,7 @@ impl CircleInput {
 #[derive(Debug, serde::Serialize)]
 struct Channels {
     width_um: i32,
+    tabs: Vec<Tab>,
     paths: Vec<[crate::model::Point; 2]>,
 }
 

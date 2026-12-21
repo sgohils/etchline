@@ -2727,3 +2727,22 @@ fn routed_panel_requires_clearance_for_the_selected_cutter() {
     assert_eq!(routed["channels"]["width_um"], 1200);
     assert_eq!(routed["channels"]["paths"].as_array().unwrap().len(), 8);
 }
+
+#[test]
+fn panel_routes_leave_a_breakaway_bridge_between_each_named_tab_boundary() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let result=engine.call("inspect",json!({"view":"panel","panel":{"rows":1,"columns":1,"rail_mm":3,
+        "route_width_mm":1,"tabs":[{"instance":"R01C01","edge":"top","center_mm":5,"width_mm":2}]
+    }})).unwrap();
+    let paths = result["channels"]["paths"].as_array().unwrap();
+    assert!(paths.contains(&json!([[3000, 11000], [6500, 11000]])));
+    assert!(paths.contains(&json!([[9500, 11000], [13000, 11000]])));
+    assert!(!paths.contains(&json!([[6500, 11000], [9500, 11000]])));
+}
