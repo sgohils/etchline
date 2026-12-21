@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 const MAX_PAGE: usize = 200;
 const DEFAULT_PAGE: usize = 50;
+const REQUEST_SCHEMA_VERSION: u64 = 1;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,21 +49,32 @@ impl Page {
         }
         let start = if let Some(cursor) = &self.cursor {
             let mut fields = cursor.split(':');
+            let versions_match = [REQUEST_SCHEMA_VERSION, crate::mcp::TOOL_RESPONSE_VERSION]
+                .into_iter()
+                .all(|version| fields.next().and_then(|field| field.parse().ok()) == Some(version));
             let valid = match (fields.next(), fields.next(), fields.next(), fields.next()) {
                 (Some(kind), Some(saved), Some(offset), None)
-                    if kind == view && saved.parse::<u64>().ok() == Some(revision) =>
+                    if versions_match
+                        && kind == view
+                        && saved.parse::<u64>().ok() == Some(revision) =>
                 {
                     offset.parse::<usize>().ok().filter(|start| *start < total)
                 }
                 _ => None,
             };
             valid.ok_or_else(|| {
-                CallError::new(
+                let mut error = CallError::new(
                     tool_codes::STALE_CURSOR,
-                    "Cursor does not match this inspection revision",
+                    "Cursor does not match the inspection schema or revision. Restart without a cursor.",
                 )
                 .at("page")
-                .at_revision(revision)
+                .at_revision(revision);
+                error.path = Some("/page/cursor".into());
+                error.details = Some(json!({
+                    "request_schema_version":REQUEST_SCHEMA_VERSION,
+                    "tool_response_version":crate::mcp::TOOL_RESPONSE_VERSION
+                }));
+                error
             })?
         } else {
             0
@@ -98,8 +110,14 @@ fn serialized_bytes(value: &Value) -> Result<usize> {
 
 impl Window {
     fn response(&self, view: &str, rows: Vec<Value>) -> Value {
-        let next =
-            (self.end < self.total).then(|| format!("{view}:{}:{}", self.revision, self.end));
+        let next = (self.end < self.total).then(|| {
+            format!(
+                "{REQUEST_SCHEMA_VERSION}:{}:{view}:{}:{}",
+                crate::mcp::TOOL_RESPONSE_VERSION,
+                self.revision,
+                self.end
+            )
+        });
         json!({"revision":self.revision,"view":view,"total":self.total,"rows":rows,"next_cursor":next})
     }
 }

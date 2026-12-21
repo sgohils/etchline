@@ -1742,6 +1742,45 @@ fn component_pages_concatenate_to_the_full_stable_order() {
 }
 
 #[test]
+fn inspection_rejects_previous_schema_tokens_with_a_restart_hint() {
+    let dir = temporary("inspection-schema");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut client = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    client.tool("apply", json!({"revision":0,"edits":edits}));
+    let base = json!({"revision":1,"view":"components","page":{"limit":1}});
+    let (first, _) = client.tool("inspect", base.clone());
+    for token in ["components:1:1", "0:1:components:1:1", "1:0:components:1:1"] {
+        let mut arguments = base.clone();
+        arguments["page"]["cursor"] = json!(token);
+        let (result, _) = client.request(
+            "tools/call",
+            json!({"name":"inspect","arguments":arguments}),
+        );
+        assert_eq!(result["isError"], true, "{result}");
+        let diagnostic: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(diagnostic["code"], "stale_cursor");
+        assert_eq!(diagnostic["path"], "/page/cursor");
+        assert_eq!(diagnostic["details"]["tool_response_version"], 1);
+        assert_eq!(diagnostic["details"]["request_schema_version"], 1);
+        assert_eq!(
+            result["_meta"]["com.github.sgohils.etchline/recoveryAction"],
+            "restart_inspection"
+        );
+    }
+    let mut next = base.clone();
+    next["page"]["cursor"] = first["next_cursor"].clone();
+    let (next, _) = client.tool("inspect", next);
+    assert_ne!(next["rows"], first["rows"]);
+    let (restarted, _) = client.tool("inspect", base);
+    assert_eq!(restarted, first);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn drc_page_cursor_stays_attached_to_its_revision() {
     let dir = temporary("drc-pages");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

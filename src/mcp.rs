@@ -545,7 +545,8 @@ fn build_full_tools() -> Value {
     );
     let page = object(
         json!({"limit":{"type":"integer","minimum":1,"maximum":200},
-        "cursor":{"type":"string","maxLength":128}}),
+        "cursor":{"type":"string","maxLength":128,
+            "description":"Opaque next_cursor from the same inspection schema, view, and revision."}}),
         &[],
     );
     let selected = object(
