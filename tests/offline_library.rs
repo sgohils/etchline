@@ -1227,6 +1227,37 @@ fn approved_manufacturer_alias_matches_exactly_without_matching_nearby_codes() {
 }
 
 #[test]
+fn catalog_ratings_round_trip_units_and_tolerance_without_conversion() {
+    let root = Workspace::new(None);
+    let catalog = root.path("ratings.json");
+    let project = root.path("ratings.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut request = publish();
+    request["metadata"]["ratings"] = json!({
+        "resistance":{"value":1000,"unit":"ohm","tolerance_ppm":10000},
+        "voltage":{"value":16,"unit":"V"}
+    });
+    design.call("library", request).unwrap();
+
+    let saved = Catalog::open(&catalog).unwrap();
+    let part = saved
+        .parts()
+        .iter()
+        .find(|part| part.key.qualified() == PART)
+        .unwrap();
+    assert_eq!(part.metadata.ratings["resistance"].value, 1000);
+    assert_eq!(part.metadata.ratings["resistance"].unit, "ohm");
+    assert_eq!(
+        part.metadata.ratings["resistance"].tolerance_ppm,
+        Some(10000)
+    );
+    assert_eq!(part.metadata.ratings["voltage"].value, 16);
+    assert_eq!(part.metadata.ratings["voltage"].unit, "V");
+    assert_eq!(part.metadata.ratings["voltage"].tolerance_ppm, None);
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");

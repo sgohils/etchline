@@ -106,6 +106,19 @@ impl Metadata {
             }
             printable(value, 100)?;
         }
+        for (key, rating) in &self.ratings {
+            id(key)?;
+            if key != &key.to_ascii_lowercase() {
+                return Err("rating keys must be lowercase".into());
+            }
+            printable(&rating.unit, 32)?;
+            if rating
+                .tolerance_ppm
+                .is_some_and(|tolerance| tolerance > 1_000_000)
+            {
+                return Err("rating tolerance must not exceed one million ppm".into());
+            }
+        }
         if self.electrical.len() > 32 || self.sources.len() > 32 {
             return Err("a part supports at most 32 attributes and 32 source references".into());
         }
