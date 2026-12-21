@@ -376,9 +376,6 @@ pub(super) fn silk_text(node: &Expr, side: Side, value: &str) -> Result<Option<c
     } else {
         0
     };
-    if rotation_mdeg % 90_000 != 0 {
-        return Err("non-quarter-turn text rotation is unsupported".into());
-    }
     let justified: BTreeSet<_> =
         if let Some(justify) = effects.iter().find(|entry| entry.tag() == Some("justify")) {
             justify.list()?[1..]
@@ -416,7 +413,7 @@ pub(super) fn silk_text(node: &Expr, side: Side, value: &str) -> Result<Option<c
         at: point(xy(at)?)?,
         side,
         rotation: (rotation_mdeg / 1000) as i16,
-        rotation_mdeg: None,
+        rotation_mdeg: (rotation_mdeg % 90_000 != 0).then_some(rotation_mdeg),
         height,
         width,
         align,
@@ -1543,4 +1540,20 @@ fn mirrored_backside_text_uses_back_face_strokes() {
                 && stroke.b[0] <= 4000)
     );
     assert!(silk_text(&node, Side::Top, "R").is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn silk_import_retains_fractional_rotation_in_the_strokes() {
+    let source = r#"(gr_text "L" (at 4 5 22.5) (effects (font (size 1 1) (thickness 0.15)) (justify top left)))"#;
+    let text = silk_text(&sexpr::parse(source).unwrap(), Side::Top, "L")
+        .unwrap()
+        .unwrap();
+    assert_eq!(text.rotation_mdeg, Some(22500));
+    let strokes = text.strokes();
+    assert!(
+        strokes
+            .iter()
+            .any(|stroke| stroke.a[0] != stroke.b[0] && stroke.a[1] != stroke.b[1])
+    );
 }
