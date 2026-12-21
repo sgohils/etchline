@@ -922,3 +922,26 @@ fn compact_and_full_discovery_agree_on_common_required_arguments() {
     assert_eq!(compact, full);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn operation_help_examples_execute_in_one_portable_project() {
+    let dir = temporary("example-requests");
+    let mut client = mcp::Session::spawn_with_args(
+        BIN,
+        &dir.join("board.etch"),
+        &dir.join("artifacts"),
+        None,
+        &["--full-schema"],
+    );
+    for name in [
+        "apply", "find", "import", "inspect", "export", "tx", "library", "viewer",
+    ] {
+        let (help, _) = client.tool("inspect", json!({"topic":format!("tool:{name}")}));
+        let example = &help["help"]["example"];
+        assert_eq!(example["tool"], name);
+        let (response, _) = client.tool(name, example["arguments"].clone());
+        assert!(response.is_object(), "{name}: {response}");
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -732,6 +732,23 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     discovery
 }
 
+fn example(name: &str) -> Option<Value> {
+    Some(match name {
+        "apply" => json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+        "find" => json!({"query":"R-0805"}),
+        "import" => json!({"revision":1,"preview":true,"footprint":{
+            "op":"footprint","id":"DEMO-PAD","revision":1,"description":"Single demo land","source":"Etchline example",
+            "pads":{"1":{"at":[0,0],"diameter":0.8}}
+        }}),
+        "inspect" => json!({"view":"board"}),
+        "export" => json!({"format":"svg","side":"top"}),
+        "tx" => json!({"action":"status"}),
+        "library" => json!({"action":"unused_revisions"}),
+        "viewer" => json!({"action":"stop"}),
+        _ => return None,
+    })
+}
+
 pub(crate) fn help(topic: &str) -> Result<Value> {
     let discovery = full_tools();
     let schema = |name| {
@@ -748,13 +765,19 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
     let imports = schema("import")["oneOf"]
         .as_array()
         .expect("import variants");
+    if let Some(name) = topic.strip_prefix("tool:") {
+        let arguments = example(name).ok_or("unknown tool help topic")?;
+        return Ok(
+            json!({"topic":topic,"help":{"schema":schema(name),"example":{"tool":name,"arguments":arguments}}}),
+        );
+    }
     let details = match topic {
         "tx" => json!({"schema":schema("tx")}),
         "quickstart" => json!({
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
