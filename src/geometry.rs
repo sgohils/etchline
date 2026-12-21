@@ -814,18 +814,51 @@ pub(crate) fn check_snapshot(
             limit_um: None,
         });
     }
-    let mut add = |code, net: Option<&str>, items: Vec<String>| {
-        let layer = items.iter().find_map(|id| {
-            let track = board.tracks.get(id.strip_prefix("track/")?)?;
-            match &track.layer {
-                crate::model::TrackLayer::Inner { layer } => Some(layer.clone()),
-                crate::model::TrackLayer::Outer { .. } => None,
-            }
-        });
+    let mut add = |code, net: Option<&str>, issue_items: Vec<String>| {
+        let layer = issue_items
+            .iter()
+            .find_map(|id| {
+                let track = board.tracks.get(id.strip_prefix("track/")?)?;
+                match &track.layer {
+                    crate::model::TrackLayer::Inner { layer } => Some(layer.clone()),
+                    crate::model::TrackLayer::Outer { .. } => None,
+                }
+            })
+            .or_else(|| {
+                for (index, first_id) in issue_items.iter().enumerate() {
+                    let Some(first) = items.iter().find(|item| item.id == *first_id) else {
+                        continue;
+                    };
+                    for second_id in &issue_items[index + 1..] {
+                        let Some(second) = items.iter().find(|item| item.id == *second_id) else {
+                            continue;
+                        };
+                        for (layer, a) in &first.layer_copper {
+                            let CopperLayer::Inner(inner) = layer else {
+                                continue;
+                            };
+                            let Some(b) = second.layer_copper.get(layer) else {
+                                continue;
+                            };
+                            if a.as_ref()
+                                .zip(b.as_ref())
+                                .is_some_and(|(a, b)| a.near(b, CLEARANCE))
+                            {
+                                return board
+                                    .inner_copper_layers
+                                    .get(*inner)
+                                    .cloned()
+                                    .or_else(|| Some(format!("inner:{}", inner + 1)));
+                            }
+                        }
+                    }
+                }
+                None
+            });
         issues.push(Issue {
             code,
             net: net.map(str::to_owned),
-            items,
+            items: issue_items,
             at_um: None,
             side: None,
             layer,
@@ -1114,6 +1147,58 @@ mod tests {
         };
         board.tracks.insert("T1".into(), track);
         assert!(collision(&board).is_none());
+    }
+
+    #[test]
+    fn overlapping_pad_stacks_report_the_inner_layer_where_the_collision_occurs() {
+        use crate::model::edit;
+        use crate::pad_geometry::{LayerLand, LayerLandOverride, validate_pad_layer_rings};
+        let mut board = Board {
+            inner_copper_layers: vec!["alarm".into()],
+            ..Default::default()
+        };
+        for (reference, x, net) in [("J1", 10.0, "A"), ("J2", 16.0, "B")] {
+            let placement = serde_json::json!({"op":"place","id":reference,"part":"POWER-2",
+                "library_revision":1,"at":[x,10.0],"rotation":0,"side":"top"});
+            edit(
+                &mut board,
+                serde_json::from_value(placement).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+            board
+                .nets
+                .insert(net.into(), BTreeSet::from([format!("{reference}.POS")]));
+            let pad = &board.components[reference].pads["POS"];
+            let overrides = BTreeMap::from([(
+                "alarm".into(),
+                LayerLandOverride::Replace {
+                    geometry: LayerLand {
+                        diameter: 14_000,
+                        ..LayerLand::from(pad)
+                    },
+                },
+            )]);
+            validate_pad_layer_rings(&board, pad, &overrides).unwrap();
+            board
+                .components
+                .get_mut(reference)
+                .unwrap()
+                .pads
+                .get_mut("POS")
+                .unwrap()
+                .layer_overrides = overrides;
+        }
+        let items = items(&board);
+        let issue = check_snapshot(&board, &[], &items, None)
+            .into_iter()
+            .find(|issue| {
+                (issue.code == "short" || issue.code == "clearance")
+                    && issue.items.iter().any(|item| item == "J1.POS")
+                    && issue.items.iter().any(|item| item == "J2.POS")
+            })
+            .unwrap();
+        assert_eq!(issue.layer.as_deref(), Some("alarm"));
     }
 
     #[test]
