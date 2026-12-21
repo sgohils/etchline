@@ -179,6 +179,53 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]
+    fn read_only_history_traversal_bounds_decoded_boards_and_retained_payload_bytes() {
+        const REPEATS: u64 = 240;
+        let directory =
+            std::env::temp_dir().join(format!("etchline-history-budget-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("series.etch");
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        for revision in 1..=REPEATS {
+            project.apply(revision, |_| Ok(())).unwrap();
+        }
+        project.save_deduplicated_copy(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let snapshots = saved["snapshots"].as_object().unwrap();
+        assert_eq!(snapshots.len(), 2);
+        let board_bytes: usize = snapshots
+            .values()
+            .map(|board| serde_json::to_vec(board).unwrap().len())
+            .sum();
+        let revisions = REPEATS as usize + 2;
+        assert!(bytes.len() < board_bytes + 128 * revisions);
+
+        SNAPSHOT_DECODES.with(|count| count.set(0));
+        let metadata = super::super::metadata::read(&path, false).unwrap();
+        assert_eq!(metadata["revisions"].as_array().unwrap().len(), revisions);
+        assert!(serde_json::to_vec(&metadata).unwrap().len() < 64 * revisions);
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 0);
+        super::super::ancestry::AUDIT_BOARD_DECODES.with(|count| count.set(0));
+        let audit = super::super::audit_selected(std::io::Cursor::new(&bytes), 1).unwrap();
+        assert!(audit.issues.is_empty());
+        assert_eq!(audit.revision_count, revisions);
+        assert_eq!(
+            super::super::ancestry::AUDIT_BOARD_DECODES.with(|count| count.get()),
+            1
+        );
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 0);
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn deduplicated_undo_and_checkpoint_decodes_depend_on_unique_boards() {
         let directory =
             std::env::temp_dir().join(format!("etchline-dedup-undo-{}", std::process::id()));

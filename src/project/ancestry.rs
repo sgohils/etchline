@@ -71,7 +71,14 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
     Ok(audit)
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static AUDIT_BOARD_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn validate_board(payload: Value, snapshot_id: Option<&str>) -> Result<(), String> {
+    #[cfg(test)]
+    AUDIT_BOARD_DECODES.with(|count| count.set(count.get() + 1));
     let mut board =
         serde_json::from_value::<super::Board>(payload).map_err(|error| error.to_string())?;
     if let Some(id) = snapshot_id {
