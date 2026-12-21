@@ -81,6 +81,53 @@ Use `{"queries":["FT232RL","UART-TEST-3"],"limit":2}` for compact results. Each 
 
 Add `exact: true` for exact matching. Use `package`, `electrical`, and `verification` to narrow results. Electrical filters match stored string values, such as `{"pitch":"2.54 mm"}`. Set `pins`, `source`, or `assets` to include pin mappings, provenance, or model availability. The single `query` request and positional CLI query still return the legacy detailed result.
 
+## Review local qualification and stocking alternatives
+
+Catalog records can carry a named drawing qualification, permitted package families, lifecycle, and explicit replacement candidates. Keep a reason and any known electrical differences on each candidate. `manufacturer_aliases` contains reviewed aliases only; exact search normalizes case and punctuation, and does not infer near matches. Catalog validation rejects an alias that collides with another part's canonical ordering code or alias, and names both keys and their source rows.
+
+Rating values retain the supplied integer and unit. For example, the following record means 1 kΩ at 1% and a 16 V rating; it does not silently convert units:
+
+```json
+{
+  "manufacturer": "Common Devices",
+  "manufacturer_part_number": "CD-100",
+  "manufacturer_aliases": ["CD100-LEGACY"],
+  "package": "QFN-24",
+  "ratings": {
+    "resistance": {"value": 1000, "unit": "ohm", "tolerance_ppm": 10000},
+    "voltage": {"value": 16, "unit": "V"}
+  },
+  "verification": "source_checked",
+  "sources": [{"document": "drawings/CD-100-rev-B.pdf", "revision": "B"}]
+}
+```
+
+Compare offline options with a read-only exact search. A minimum rating is applied only when the candidate has that rating in the requested unit:
+
+```json
+{
+  "queries": ["CD-100"],
+  "exact": true,
+  "package": "QFN-24",
+  "minimum_ratings": {"voltage": {"value": 12, "unit": "V"}},
+  "source": true
+}
+```
+
+The result contains the saved part metadata and qualification findings. Missing drawings are reported as missing evidence; a known pin incompatibility is a failed rule with a corrective action. When the same manufacturer code and package exist in more than one configured catalog, results stay separate and report the matching catalog indices in stable order. Search reads local project and catalog data; it does not contact suppliers or write a project revision.
+
+To carry the review to another offline workspace, export the exact source and candidate keys in a library pack and import it into the destination catalog. Replacement metadata and source identities travel with each part. Preview a substitution before recording it. The preview returns an `input_digest` for the exact serialized source and target revisions. Store that digest with `record_substitution_decision`; a later preview sets `catalog_drift` when either catalog input has changed. An obsolete unpublished revision keeps its source and qualification evidence for existing designs and is rejected for new placement.
+
+For a named assembly variant, fabrication ZIPs include `procurement-notes.csv`. It records each populated candidate, selected alternate, and component blocked by that variant's population rules. The file follows the requested variant and is absent from the default non-variant export.
+
+Run the offline fixtures without touching a board or requiring a supplier connection:
+
+```sh
+cargo test --locked --offline --test offline_library overlapping_local_catalog_matches_remain_distinct_and_deterministic -- --exact
+cargo test --locked --offline --test offline_library catalog_rejects_ambiguous_ordering_aliases_with_both_source_rows -- --exact
+cargo test --locked --offline --test dfm an_approved_variant_alternate_keeps_the_installed_footprint_compatibility -- --exact
+```
+
 ## Share a versioned pack
 
 Export selected keys from one catalog. Set `preview: true` to validate the selection and calculate the pack size. Omit it or set it to false to write the ZIP.
