@@ -132,6 +132,7 @@ impl Input {
     ) -> Result<Value> {
         let revision = snapshot.revision;
         let layout = self.layout(snapshot.board)?;
+        let board = snapshot.board;
         let source = super::Bundle::build_with_options(
             snapshot,
             super::Options {
@@ -154,6 +155,19 @@ impl Input {
         } else {
             Vec::new()
         };
+        let drills = super::drill::Drills::from_board(board);
+        let mut repeated = super::drill::Drills::default();
+        for instance in &layout.instances {
+            repeated.add_copy(&drills, instance.native_translation_um)?;
+        }
+        let drill_frame = super::Frame { origin: [0, 0] };
+        let copper_layers = board.inner_copper_layers.len() + 2;
+        for (_, group) in repeated.files(drill_frame, copper_layers) {
+            files.extend(group);
+        }
+        for program in repeated.partial_programs(drill_frame, copper_layers) {
+            files.insert(program.filename, program.contents);
+        }
         let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
         let inventory: Vec<_> = files
             .keys()

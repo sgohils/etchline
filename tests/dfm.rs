@@ -2587,3 +2587,30 @@ fn panel_adds_stable_silk_labels_in_a_clear_interboard_gutter() {
     assert!(silk.contains("%TF.FileFunction,Legend,Top*%"));
     assert!(silk.contains("Y8650000"));
 }
+
+#[test]
+fn panel_drill_slots_are_repeated_with_their_original_tool() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[2,3],"max":[12,12]},
+        {"op":"board_slot","id":"slot","slot":{"center":[6,6],"length":3,"width":0.6,"rotation":0}}
+    ]})).unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{"rows":1,"columns":2,"gap_mm":[1,0]}}),
+        )
+        .unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut drill = String::new();
+    archive
+        .by_name("non-plated.drl")
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert_eq!(drill.matches("T01C0.600").count(), 1);
+    assert!(drill.contains("X2.800Y6.000G85X5.200Y6.000"));
+    assert!(drill.contains("X13.800Y6.000G85X16.200Y6.000"));
+}
