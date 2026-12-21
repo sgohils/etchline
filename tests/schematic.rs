@@ -3474,6 +3474,42 @@ fn erc_cli_and_mcp_reports_match_paths_rules_and_waiver_state() {
 }
 
 #[test]
+fn reusable_sheet_instances_report_typed_source_and_destination_interfaces() {
+    let run = Run::new("typed-interfaces", false);
+    let project = run.root.join("typed-interfaces.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Source interface","ports":[
+                {"name":"SIGNAL","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"define_sheet_template","id":"destination","name":"Destination interface","ports":[
+                {"name":"SIGNAL","net":"IN","direction":"input","role":"destination"}
+            ]},
+            {"op":"define_sheet_template","id":"fixture","name":"Harness fixture"},
+            {"op":"set_sheet_template_children","id":"fixture","children":[
+                {"name":"source_end","template":"source"},
+                {"name":"destination_end","template":"destination"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/harness","template":"fixture"}
+        ]),
+    );
+    let response = engine
+        .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+        .unwrap();
+    let data = report(&response);
+    assert_eq!(
+        data["interfaces"],
+        json!([
+            {"instance":"root/harness/destination_end","port":"SIGNAL","role":"destination"},
+            {"instance":"root/harness/source_end","port":"SIGNAL","role":"source"}
+        ])
+    );
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

@@ -1,4 +1,4 @@
-use super::{Port, check_sheet};
+use super::{InterfaceRole, Port, PortDirection, check_sheet};
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,6 +87,8 @@ struct TemplatePort {
     name: String,
     net: String,
     direction: super::PortDirection,
+    #[serde(default)]
+    role: Option<InterfaceRole>,
 }
 
 impl DefineSheetTemplate {
@@ -97,12 +99,28 @@ impl DefineSheetTemplate {
         }
         let mut ports = BTreeMap::new();
         for port in self.ports {
+            if matches!(
+                (port.role, port.direction),
+                (Some(InterfaceRole::Source), PortDirection::Input)
+                    | (Some(InterfaceRole::Destination), PortDirection::Output)
+                    | (
+                        Some(InterfaceRole::Bidirectional),
+                        PortDirection::Input | PortDirection::Output
+                    )
+            ) {
+                return Err(format!(
+                    "interface role {:?} conflicts with direction {:?} on port {}",
+                    port.role, port.direction, port.name
+                )
+                .into());
+            }
             if ports
                 .insert(
                     port.name.clone(),
                     Port {
                         net: port.net,
                         direction: port.direction,
+                        role: port.role,
                         voltage_domain: None,
                     },
                 )
@@ -1500,6 +1518,18 @@ pub(crate) fn template_report(
         .into_iter()
         .map(|(path, template)| (String::from(path), template))
         .collect::<BTreeMap<_, _>>();
+    let interfaces = instances
+        .iter()
+        .flat_map(|(path, template)| {
+            board.schematic.templates[*template]
+                .ports
+                .iter()
+                .filter_map(move |(name, port)| {
+                    port.role
+                        .map(|role| json!({"instance":path,"port":name,"role":role}))
+                })
+        })
+        .collect::<Vec<_>>();
     Ok(json!({
         "revision":revision,
         "navigation":navigation,
@@ -1507,6 +1537,7 @@ pub(crate) fn template_report(
         "definitions":board.schematic.templates,
         "instances":instances,
         "symbols":board.schematic.expanded_template_symbols()?,
+        "interfaces":interfaces,
         "references":board.schematic.template_references,
         "net_groups":board.schematic.resolved_template_nets()?,
         "pins":board.schematic.expanded_template_pins(board)?,

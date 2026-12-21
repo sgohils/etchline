@@ -73,11 +73,21 @@ pub enum PortDirection {
     Bidirectional,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum InterfaceRole {
+    Source,
+    Destination,
+    Bidirectional,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Port {
     net: String,
     direction: PortDirection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<InterfaceRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     voltage_domain: Option<String>,
 }
@@ -653,6 +663,7 @@ pub(crate) fn put_port(
         Port {
             net,
             direction,
+            role: None,
             voltage_domain,
         },
     );
