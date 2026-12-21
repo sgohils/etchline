@@ -774,6 +774,7 @@ pub(crate) fn capabilities(engine: &Engine) -> Value {
     };
     json!({"topic":"capabilities","help":{
         "project_format":{"minimum":minimum,"maximum":maximum},
+        "tool_response_version":TOOL_RESPONSE_VERSION,
         "protocol":PROTOCOL,
         "catalogs":{"configured":engine.has_catalogs()},
         "external_tools":{"blender":{"on_path":on_path("blender")},"kicad_cli":{"on_path":on_path("kicad-cli")}},

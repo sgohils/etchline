@@ -1008,6 +1008,37 @@ fn capabilities_report_native_ranges_and_catalog_configuration() {
 }
 
 #[test]
+fn older_project_format_is_independent_of_the_tool_response_version() {
+    let dir = temporary("mcp-older-project");
+    let project = dir.join("board.etch");
+    let mut saved = serde_json::to_value(etchline::project::Project::default()).unwrap();
+    saved["format"] = json!(2);
+    let saved = serde_json::to_vec(&saved).unwrap();
+    std::fs::write(&project, &saved).unwrap();
+
+    let mut client = mcp::Session::spawn(BIN, &project, &dir.join("artifacts"), None);
+    let (result, _) = client.request(
+        "tools/call",
+        json!({"name":"tx","arguments":{"action":"format"}}),
+    );
+    assert_ne!(result["isError"], true, "{result}");
+    let response_version = &result["_meta"]["com.github.sgohils.etchline/responseVersion"];
+    assert_eq!(response_version, 1);
+    let report: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(report["format"], 2);
+
+    let (capabilities, _) = client.tool("inspect", json!({"topic":"capabilities"}));
+    let help = &capabilities["help"];
+    assert_eq!(&help["tool_response_version"], response_version);
+    assert!(help["project_format"]["minimum"].as_u64().unwrap() <= 2);
+    assert!(help["project_format"]["maximum"].as_u64().unwrap() >= 2);
+    client.close();
+    assert_eq!(std::fs::read(project).unwrap(), saved);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
