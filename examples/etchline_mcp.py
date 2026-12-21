@@ -1,8 +1,10 @@
 """Read Etchline MCP envelopes using only Python's standard library."""
 
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -98,9 +100,10 @@ SUPPORTED_PROTOCOLS = {"2025-03-26", "2025-06-18", PROTOCOL_VERSION}
 class Client:
     """Run an Etchline stdio server with one request in flight."""
 
-    def __init__(self, binary, project, artifacts, *, protocol_version=PROTOCOL_VERSION):
+    def __init__(self, binary, project, artifacts, *, protocol_version=PROTOCOL_VERSION, trace=None):
         self.command = [binary, "mcp", project, artifacts]
         self.requested_protocol = protocol_version
+        self.trace = trace
         self.protocol_version = None
         self.process = None
         self.next_id = 1
@@ -151,11 +154,53 @@ class Client:
         except BrokenPipeError as error:
             raise ProtocolError("Etchline closed its input stream.") from error
 
+        self._trace_event("send", record)
+
+    def _trace_event(self, direction, request, response=None):
+        if self.trace is None:
+            return
+        event = {"direction": direction, "method": request["method"]}
+        if "id" in request:
+            event["request_id"] = request["id"]
+        tool = request.get("params", {}).get("name")
+        if isinstance(tool, str) and tool in {"apply", "export", "find", "import", "inspect",
+                                             "library", "tx", "viewer"}:
+            event["tool"] = tool
+        if isinstance(response, dict):
+            rpc_error = response.get("error")
+            result = response.get("result")
+            if isinstance(rpc_error, dict):
+                event["outcome"] = "rpc_error"
+                if type(rpc_error.get("code")) is int:
+                    event["code"] = rpc_error["code"]
+            elif isinstance(result, dict):
+                metadata = result.get("_meta")
+                if isinstance(metadata, dict):
+                    version = metadata.get(VERSION_KEY)
+                    if type(version) is int:
+                        event["response_version"] = version
+                    operation = metadata.get(OPERATION_KEY)
+                    if isinstance(operation, str) and re.fullmatch(r"[0-9a-f-]{1,64}", operation):
+                        event["operation_id"] = operation
+                event["outcome"] = "success"
+                if result.get("isError") is True:
+                    event["outcome"] = "tool_error"
+                    try:
+                        read_tool_result(result)
+                    except ToolError as error:
+                        if isinstance(error.code, str) and re.fullmatch(r"[a-z_]{1,48}", error.code):
+                            event["code"] = error.code
+                    except ProtocolError:
+                        pass
+        self.trace.write(json.dumps(event, separators=(",", ":")) + "\n")
+        self.trace.flush()
+
     def request(self, method, params=None):
         """Send a JSON-RPC request and return its result object."""
         request_id = self.next_id
         self.next_id += 1
-        self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}})
+        request = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}}
+        self._send(request)
         while True:
             line = self.process.stdout.readline()
             if not line:
@@ -166,6 +211,7 @@ class Client:
                 raise ProtocolError("Etchline returned invalid JSON.") from error
             if isinstance(response, dict) and "method" in response and "id" not in response:
                 continue
+            self._trace_event("receive", request, response)
             return read_result(response, request_id)
 
     def call(self, tool, arguments=None, *, fields=None):
@@ -192,8 +238,11 @@ def main():
     parser.add_argument("binary", help="Etchline executable")
     parser.add_argument("project", type=Path, help="New Etchline project")
     parser.add_argument("artifacts", type=Path, help="Output directory")
+    parser.add_argument("--trace", type=Path, help="Write local JSON-RPC event summaries to a new file")
     args = parser.parse_args()
-    with Client(args.binary, args.project, args.artifacts) as client:
+    with ExitStack() as stack:
+        trace = stack.enter_context(args.trace.open("x", encoding="utf-8")) if args.trace else None
+        client = stack.enter_context(Client(args.binary, args.project, args.artifacts, trace=trace))
         print(json.dumps(outline_demo(client)))
 
 

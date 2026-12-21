@@ -69,3 +69,35 @@ class ReferenceWorkflowTests(unittest.TestCase):
                 listed = client.request("tools/list")
                 self.assertIn("inspect", [tool["name"] for tool in listed["tools"]])
                 self.assertEqual(client.call("tx", {"action": "status"})["revision"], 1)
+
+    def test_trace_records_correlated_outcomes_without_project_payloads(self):
+        binary = Path(os.environ["ETCHLINE_REFERENCE_BIN"]).resolve()
+        with TemporaryDirectory(prefix="etchline-reference-trace-") as directory:
+            root = Path(directory)
+            project = root / "private-board-marker.etch"
+            with (root / "trace.jsonl").open("x+", encoding="utf-8") as trace:
+                with Client(binary, project, root / "artifacts", trace=trace) as client:
+                    client.call("find", {"query": "private-query-marker"})
+                    with self.assertRaises(ToolError):
+                        client.call("apply", {"revision": 3})
+                    with self.assertRaises(ProtocolError):
+                        client.request("unsupported/method")
+                trace.seek(0)
+                captured = trace.read()
+                self.assertNotIn("private-board-marker", captured)
+                self.assertNotIn("private-query-marker", captured)
+                self.assertNotIn("arguments", captured)
+                self.assertNotIn("content", captured)
+                self.assertNotIn("Retry with the current revision", captured)
+                records = [json.loads(line) for line in captured.splitlines()]
+                sent = {record["request_id"]: record for record in records
+                        if record["direction"] == "send" and "request_id" in record}
+                received = [record for record in records if record["direction"] == "receive"]
+                self.assertEqual({record["request_id"] for record in received}, set(sent))
+                for record in received:
+                    self.assertEqual(record["method"], sent[record["request_id"]]["method"])
+                outcomes = {record["outcome"]: record for record in received}
+                self.assertIn("success", outcomes)
+                self.assertEqual(outcomes["rpc_error"]["code"], -32601)
+                self.assertEqual(outcomes["tool_error"]["code"], "stale_revision")
+                self.assertIn("operation_id", outcomes["tool_error"])
