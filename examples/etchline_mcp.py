@@ -1,6 +1,9 @@
 """Read Etchline MCP envelopes using only Python's standard library."""
 
+import argparse
 import json
+from pathlib import Path
+import subprocess
 
 
 VERSION_KEY = "com.github.sgohils.etchline/version"
@@ -86,3 +89,113 @@ def read_tool_result(result, fields=None):
             raise ProtocolError(f"Etchline response did not contain {field!r}.")
         selected[field] = payload[field]
     return selected
+
+
+PROTOCOL_VERSION = "2025-11-25"
+SUPPORTED_PROTOCOLS = {"2025-03-26", "2025-06-18", PROTOCOL_VERSION}
+
+
+class Client:
+    """Run an Etchline stdio server with one request in flight."""
+
+    def __init__(self, binary, project, artifacts, *, protocol_version=PROTOCOL_VERSION):
+        self.command = [binary, "mcp", project, artifacts]
+        self.requested_protocol = protocol_version
+        self.protocol_version = None
+        self.process = None
+        self.next_id = 1
+
+    def __enter__(self):
+        self.process = subprocess.Popen(
+            self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            encoding="utf-8", text=True,
+        )
+        try:
+            initialized = self.request("initialize", {
+                "protocolVersion": self.requested_protocol,
+                "capabilities": {},
+                "clientInfo": {"name": "etchline-reference", "version": "1"},
+            })
+            self.protocol_version = initialized.get("protocolVersion")
+            if self.protocol_version not in SUPPORTED_PROTOCOLS:
+                raise ProtocolError(f"Unsupported MCP protocol {self.protocol_version!r}.")
+            self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def __exit__(self, error, _value, _traceback):
+        status = self.close()
+        if error is None and status:
+            raise ProtocolError(f"Etchline MCP exited with status {status}.")
+
+    def close(self):
+        if self.process is None:
+            return 0
+        process, self.process = self.process, None
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass
+        finally:
+            process.stdout.close()
+        return process.wait()
+
+    def _send(self, record):
+        if self.process is None:
+            raise ProtocolError("Open the Etchline session before sending requests.")
+        try:
+            self.process.stdin.write(json.dumps(record) + "\n")
+            self.process.stdin.flush()
+        except BrokenPipeError as error:
+            raise ProtocolError("Etchline closed its input stream.") from error
+
+    def request(self, method, params=None):
+        """Send a JSON-RPC request and return its result object."""
+        request_id = self.next_id
+        self.next_id += 1
+        self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}})
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise ProtocolError("Etchline closed its output before replying.")
+            try:
+                response = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise ProtocolError("Etchline returned invalid JSON.") from error
+            if isinstance(response, dict) and "method" in response and "id" not in response:
+                continue
+            return read_result(response, request_id)
+
+    def call(self, tool, arguments=None, *, fields=None):
+        """Call a tool and decode its Etchline payload."""
+        result = self.request("tools/call", {"name": tool, "arguments": arguments or {}})
+        return read_tool_result(result, fields)
+
+
+def outline_demo(client):
+    status = client.call("tx", {"action": "status"}, fields=["revision"])
+    if status["revision"] != 0:
+        raise ProtocolError("The outline example needs a new project at revision 0.")
+    before = client.call("inspect", {"view": "board", "revision": 0}, fields=["revision", "ok"])
+    edits = [{"op": "outline", "min": [0, 0], "max": [20, 15]}]
+    preview = client.call("apply", {"revision": 0, "edits": edits, "dry_run": True})
+    committed = client.call("apply", {"revision": 0, "edits": edits,
+                                      "fingerprint": preview["fingerprint"]}, fields=["revision"])
+    return {"before": before, "preview": {"revision": preview["revision"], "changed": preview["changed"]},
+            "committed": committed}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Create a board through the Etchline MCP client.")
+    parser.add_argument("binary", help="Etchline executable")
+    parser.add_argument("project", type=Path, help="New Etchline project")
+    parser.add_argument("artifacts", type=Path, help="Output directory")
+    args = parser.parse_args()
+    with Client(args.binary, args.project, args.artifacts) as client:
+        print(json.dumps(outline_demo(client)))
+
+
+if __name__ == "__main__":
+    main()

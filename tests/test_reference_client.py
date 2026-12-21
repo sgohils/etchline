@@ -1,8 +1,12 @@
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
-from examples.etchline_mcp import ProtocolError, ToolError, VERSION_KEY, read_tool_response
+from examples.etchline_mcp import Client, ProtocolError, ToolError, VERSION_KEY, read_tool_response
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,3 +47,25 @@ class ReferenceContractTests(unittest.TestCase):
         with self.assertRaises(ToolError) as error:
             read_tool_response(response, 4)
         self.assertEqual(error.exception.code, "stale_revision")
+
+
+@unittest.skipUnless(os.environ.get("ETCHLINE_REFERENCE_BIN"), "requires a locally built Etchline")
+class ReferenceWorkflowTests(unittest.TestCase):
+    def test_reference_example_creates_inspects_previews_and_commits(self):
+        binary = Path(os.environ["ETCHLINE_REFERENCE_BIN"]).resolve()
+        with TemporaryDirectory(prefix="etchline-reference-") as directory:
+            root = Path(directory)
+            project = root / "board with spaces.etch"
+            artifacts = root / "output with spaces"
+            run = subprocess.run([sys.executable, ROOT / "examples/etchline_mcp.py",
+                                  binary, project, artifacts], capture_output=True,
+                                 text=True, check=True)
+            report = json.loads(run.stdout)
+            self.assertEqual(report["before"]["revision"], 0)
+            self.assertEqual(report["preview"], {"revision": 0, "changed": True})
+            self.assertEqual(report["committed"], {"revision": 1})
+            self.assertTrue(project.is_file())
+            with Client(binary, project, artifacts) as client:
+                listed = client.request("tools/list")
+                self.assertIn("inspect", [tool["name"] for tool in listed["tools"]])
+                self.assertEqual(client.call("tx", {"action": "status"})["revision"], 1)
