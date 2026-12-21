@@ -628,7 +628,7 @@ fn build_full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["start","stop"]},
                 "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
         {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
-            "inputSchema":object(json!({"action":{"enum":["status","format","conversion_preview","history","metadata","descendants","snapshot_identity","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","restore_publication","deduplicate","checkpoint","restore","undo"]},
+            "inputSchema":object(json!({"action":{"enum":["status","format","conversion_preview","history","metadata","descendants","snapshot_identity","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","restore_publication","deduplicate","convert_minimum","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text,"cache":boolean,"format":{"type":"integer","minimum":1}}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":export_input},

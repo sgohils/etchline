@@ -292,6 +292,9 @@ enum Transaction {
     Deduplicate {
         path: PathBuf,
     },
+    ConvertMinimum {
+        path: PathBuf,
+    },
     RestorePublication {
         source: PathBuf,
         destination: PathBuf,
@@ -549,16 +552,26 @@ impl Engine {
         Ok(destination)
     }
 
-    pub fn deduplicate_project(&self, path: &Path) -> Result<Value> {
+    fn project_copy_destination(&self, path: &Path) -> Result<PathBuf> {
         let destination = resolve_destination(&std::path::absolute(path)?)?;
         if file_and_lock(&self.project)?
             .iter()
             .any(|path| overlaps(path, &destination))
             || overlaps(&resolve_suffix(&self.project, ".pending")?, &destination)
         {
-            return Err("Snapshot storage copy overlaps the active project".into());
+            return Err("Project copy overlaps the active project".into());
         }
         self.check_catalog_output(&destination)?;
+        Ok(destination)
+    }
+
+    pub fn convert_project_minimum(&self, path: &Path) -> Result<Value> {
+        let destination = self.project_copy_destination(path)?;
+        read_snapshot(&self.project)?.save_minimum_copy(&destination)
+    }
+
+    pub fn deduplicate_project(&self, path: &Path) -> Result<Value> {
+        let destination = self.project_copy_destination(path)?;
         let source = read_snapshot(&self.project)?;
         let revision = source.head();
         source.save_deduplicated_copy(&destination)?;
@@ -1171,6 +1184,9 @@ impl Engine {
                         crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
                     return Ok(json!({"verified": true, "revision": backup.head()}));
                 }
+                if let Transaction::ConvertMinimum { path } = &transaction {
+                    return self.convert_project_minimum(path);
+                }
                 if let Transaction::Deduplicate { path } = &transaction {
                     return self.deduplicate_project(path);
                 }
@@ -1292,7 +1308,8 @@ impl Engine {
                             Transaction::VerifyBackup { .. }
                             | Transaction::RestoreBackup { .. }
                             | Transaction::RestorePublication { .. }
-                            | Transaction::Deduplicate { .. } => {
+                            | Transaction::Deduplicate { .. }
+                            | Transaction::ConvertMinimum { .. } => {
                                 unreachable!(
                                     "artifact transactions are handled without opening the project"
                                 )

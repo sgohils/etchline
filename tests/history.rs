@@ -363,3 +363,43 @@ fn selected_audit_checks_only_the_requested_board_in_both_storage_formats() {
     }
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn minimum_conversion_keeps_projection_and_revision_mapping_on_a_detached_copy() {
+    let directory = workspace();
+    let original = directory.join("history.etch");
+    let deduplicated = directory.join("storage.etch");
+    let converted = directory.join("minimum.etch");
+    let engine = dense_series(&original);
+    engine
+        .call("tx", json!({"action":"deduplicate","path":deduplicated}))
+        .unwrap();
+    let before = std::fs::read(&deduplicated).unwrap();
+    let storage = Engine::new(&deduplicated, Some(directory.join("storage-artifacts")));
+    let format = storage.call("tx", json!({"action":"format"})).unwrap();
+    let copy = storage
+        .call("tx", json!({"action":"convert_minimum","path":converted}))
+        .unwrap();
+    assert_eq!(copy["source_format"], 40);
+    assert_eq!(copy["format"], format["minimum_format"]);
+    assert_eq!(copy["revision_map"].as_object().unwrap().len(), 15);
+    for revision in 0..=14 {
+        assert_eq!(copy["revision_map"][revision.to_string()], revision);
+    }
+    let converted_engine = Engine::new(&converted, Some(directory.join("converted-artifacts")));
+    assert_eq!(
+        converted_engine
+            .call("tx", json!({"action":"history"}))
+            .unwrap(),
+        storage.call("tx", json!({"action":"history"})).unwrap()
+    );
+    let svg = |engine: &Engine| {
+        let report = engine
+            .call("export", json!({"revision":14,"format":"svg"}))
+            .unwrap();
+        std::fs::read(report["svg"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!(svg(&storage), svg(&converted_engine));
+    assert_eq!(std::fs::read(&deduplicated).unwrap(), before);
+    std::fs::remove_dir_all(directory).unwrap();
+}

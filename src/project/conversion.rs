@@ -3,6 +3,7 @@ use crate::error::{CallError, tool_codes};
 use crate::model::Result;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 impl Project {
     /// Report blockers before writing any converted project.
@@ -61,5 +62,30 @@ impl Project {
             "minimum_format":required,"compatible":incompatible.is_empty(),
             "blocking_features":features,"blocking_assets":assets,"blocking_checkpoints":checkpoints
         }))
+    }
+}
+
+impl Project {
+    pub(crate) fn save_minimum_copy(mut self, path: &Path) -> Result<Value> {
+        let source_format = self.format;
+        self.format = self
+            .format_requirements()
+            .last_key_value()
+            .map_or(super::TWO_LAYER_FORMAT, |(format, _)| *format);
+        super::publish_fresh_checked(
+            path,
+            |writer| {
+                serde_json::to_writer(writer, &self)?;
+                Ok(())
+            },
+            |pending| Self::read(pending).map(|_| ()),
+        )?;
+        let revision_map: BTreeMap<_, _> = (0..=self.head)
+            .map(|revision| (revision, revision))
+            .collect();
+        Ok(
+            json!({"revision":self.head,"source_format":source_format,"format":self.format,
+            "native":crate::native_path::encode(path),"revision_map":revision_map}),
+        )
     }
 }
