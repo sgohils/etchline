@@ -364,6 +364,9 @@ fn smoke(path: &Path) -> Result<()> {
     assert!(count > 0);
     assert_eq!(stl.len(), 84 + 50 * count);
     server.close();
+    if let Some(prior) = std::env::var_os("RELEASE_PRIOR_ARCHIVE") {
+        verify_upgrade(&binary, name, &unicode_root, &PathBuf::from(prior))?;
+    }
     if let Some(destination) = std::env::var_os("RELEASE_DEMO_DIR") {
         publish_demo(&binary, &unicode_root, &PathBuf::from(destination))?;
     }
@@ -441,6 +444,131 @@ fn verify_historical_formats(binary: &Path, root: &Path) -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+fn verify_upgrade(binary: &Path, name: &str, workspace: &Path, prior: &Path) -> Result<()> {
+    let bytes = fs::read(prior)?;
+    let filename = prior
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("invalid prior release archive name")?;
+    let expected = fs::read_to_string(prior.with_extension("zip.sha256"))?;
+    if expected.trim() != format!("{}  {filename}", hash(&bytes)) {
+        return Err("prior release archive checksum mismatch".into());
+    }
+    let mut zip = ZipArchive::new(Cursor::new(bytes))?;
+    let old_dir = workspace.join("prior");
+    fs::create_dir(&old_dir)?;
+    let old = old_dir.join(name);
+    std::io::copy(&mut zip.by_name(name)?, &mut fs::File::create(&old)?)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o755))?;
+    }
+    let old_project = workspace.join("original.etch");
+    let edits = workspace.join("prior-input.json");
+    fs::write(&edits, include_bytes!("../fixtures/led.json"))?;
+    let result = Command::new(&old)
+        .arg("apply")
+        .arg(&old_project)
+        .arg("0")
+        .arg(&edits)
+        .output()?;
+    if !result.status.success() {
+        return Err(format!(
+            "prior release could not create a project: {}",
+            String::from_utf8_lossy(&result.stderr)
+        )
+        .into());
+    }
+    let before = fs::read(&old_project)?;
+    let copy = workspace.join("upgrade-copy.etch");
+    fs::copy(&old_project, &copy)?;
+    fs::write(
+        &edits,
+        serde_json::to_vec(&json!([{"op":"set_board_thickness","thickness_mm":2.0}]))?,
+    )?;
+    let result = Command::new(binary)
+        .arg("apply")
+        .arg(&copy)
+        .arg("1")
+        .arg(&edits)
+        .output()?;
+    if !result.status.success() || serde_json::from_slice::<Value>(&result.stdout)?["revision"] != 2
+    {
+        return Err(format!(
+            "current release failed to edit a copy of the prior project: {}",
+            String::from_utf8_lossy(&result.stderr)
+        )
+        .into());
+    }
+    let original = etchline::project::with_project(&old_project, false, |project| {
+        let board = project.board(1)?;
+        Ok((board.outline, board.nets.clone(), board.components.len()))
+    })?;
+    let upgraded = etchline::project::with_project(&copy, false, |project| {
+        let board = project.board(2)?;
+        if board.thickness_um() != 2000 {
+            return Err("upgraded project lost the planned edit".into());
+        }
+        Ok((board.outline, board.nets.clone(), board.components.len()))
+    })?;
+    if original != upgraded || fs::read(&old_project)? != before {
+        return Err("upgrade changed unrelated design data or the original project".into());
+    }
+    let svg =
+        |executable: &Path, project: &Path, revision: &str, artifacts: &Path| -> Result<Vec<u8>> {
+            let output = Command::new(executable)
+                .arg("export")
+                .arg(project)
+                .arg(revision)
+                .arg(artifacts)
+                .arg("--svg")
+                .output()?;
+            if !output.status.success() {
+                return Err(format!(
+                    "upgrade SVG export failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                )
+                .into());
+            }
+            let reply: Value = serde_json::from_slice(&output.stdout)?;
+            Ok(fs::read(
+                reply["svg"].as_str().ok_or("missing upgrade SVG")?,
+            )?)
+        };
+    let old_svg = svg(&old, &old_project, "1", &workspace.join("prior-artifacts"))?;
+    let new_svg = svg(binary, &copy, "2", &workspace.join("upgrade-artifacts"))?;
+    let svg_signature = |bytes: &[u8]| -> Result<(String, Vec<String>)> {
+        let doc = roxmltree::Document::parse(std::str::from_utf8(bytes)?)?;
+        let frame = doc
+            .root_element()
+            .attribute("viewBox")
+            .ok_or("upgrade SVG has no viewBox")?
+            .to_owned();
+        let mut objects = doc
+            .descendants()
+            .filter_map(|element| {
+                let id = element.attribute("data-item")?;
+                element
+                    .ancestors()
+                    .any(|ancestor| {
+                        ancestor
+                            .attribute("id")
+                            .is_some_and(|group| group.starts_with("copper-") || group == "drills")
+                    })
+                    .then(|| id.to_owned())
+            })
+            .collect::<Vec<_>>();
+        objects.sort_unstable();
+        Ok((frame, objects))
+    };
+    if svg_signature(&old_svg)? != svg_signature(&new_svg)? {
+        return Err("thickness-only upgrade changed the SVG frame or board objects".into());
+    }
+    println!("verified copied project upgrade from {filename}");
     Ok(())
 }
 
