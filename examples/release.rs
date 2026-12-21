@@ -104,6 +104,38 @@ impl Drop for Scratch {
     }
 }
 
+struct ReadOnlyInstall(Vec<(PathBuf, fs::Permissions)>);
+
+impl ReadOnlyInstall {
+    fn freeze(path: &Path) -> Result<Self> {
+        let mut frozen = Self(Vec::new());
+        for entry in fs::read_dir(path)? {
+            frozen.set_read_only(entry?.path())?;
+        }
+        frozen.set_read_only(path.to_owned())?;
+        Ok(frozen)
+    }
+
+    fn set_read_only(&mut self, path: PathBuf) -> Result<()> {
+        let permissions = fs::metadata(&path)?.permissions();
+        let mut read_only = permissions.clone();
+        read_only.set_readonly(true);
+        fs::set_permissions(&path, read_only)?;
+        self.0.push((path, permissions));
+        Ok(())
+    }
+}
+
+impl Drop for ReadOnlyInstall {
+    fn drop(&mut self) {
+        for (path, permissions) in self.0.drain(..).rev() {
+            if let Err(error) = fs::set_permissions(&path, permissions) {
+                eprintln!("could not restore install permissions: {error}");
+            }
+        }
+    }
+}
+
 fn smoke(path: &Path) -> Result<()> {
     let filename = path
         .file_name()
@@ -122,7 +154,9 @@ fn smoke(path: &Path) -> Result<()> {
     let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let work = std::env::temp_dir().join(format!("etchline-release-{}-{id}", std::process::id()));
     fs::create_dir(&work)?;
-    let scratch = Scratch(work);
+    let scratch = Scratch(work.canonicalize()?);
+    let install = scratch.0.join("install");
+    fs::create_dir(&install)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes))?;
     let name = executable_name(target);
     let expected_members = [name, "QUICKSTART.md", "SHA256SUMS"];
@@ -133,10 +167,10 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("release archive contains unexpected members".into());
     }
-    zip.extract(&scratch.0)?;
-    let binary = scratch.0.join(name);
-    let quick_start = fs::read(scratch.0.join("QUICKSTART.md"))?;
-    let manifest = fs::read_to_string(scratch.0.join("SHA256SUMS"))?;
+    zip.extract(&install)?;
+    let binary = install.join(name);
+    let quick_start = fs::read(install.join("QUICKSTART.md"))?;
+    let manifest = fs::read_to_string(install.join("SHA256SUMS"))?;
     if manifest
         != format!(
             "{}  {name}\n{}  QUICKSTART.md\n",
@@ -146,8 +180,9 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("release member checksum mismatch".into());
     }
+    let _read_only = ReadOnlyInstall::freeze(&install)?;
     let version = Command::new(&binary)
-        .current_dir(&scratch.0)
+        .current_dir(&install)
         .arg("--version")
         .output()?;
     if !version.status.success()
