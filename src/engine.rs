@@ -131,12 +131,21 @@ struct Selected {
     silk_diff: Option<String>,
     #[serde(default)]
     schematic_diff: bool,
+    preview_symbol_role: Option<SymbolRolePreview>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
     max_placements: Option<usize>,
     sides: Option<Vec<Side>>,
     rotations: Option<Vec<f64>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SymbolRolePreview {
+    reference: String,
+    pin: String,
+    role: crate::schematic::Kind,
 }
 
 #[derive(Deserialize)]
@@ -782,6 +791,7 @@ impl Engine {
                     copper_diff,
                     silk_diff,
                     schematic_diff,
+                    preview_symbol_role,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -879,6 +889,7 @@ impl Engine {
                     || (search_nodes.is_some() && !trial_route)
                     || ((max_placements.is_some() || sides.is_some() || rotations.is_some())
                         && !matches!(view, Some(InspectView::AutoPlace)))
+                    || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -904,6 +915,15 @@ impl Engine {
                 with_project(&self.project, false, |project| {
                     let revision = revision.unwrap_or_else(|| project.head());
                     let board = project.board(revision)?;
+                    if let Some(preview) = preview_symbol_role {
+                        let detail = crate::schematic::preview_symbol_role(
+                            board,
+                            &preview.reference,
+                            &preview.pin,
+                            preview.role,
+                        )?;
+                        return Ok(json!({"revision":revision,"symbol_role_preview":detail}));
+                    }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
                         Some(InspectView::Erc) => Some("erc"),

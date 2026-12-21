@@ -1093,6 +1093,46 @@ pub(crate) fn waive_erc_finding(
     Ok(())
 }
 
+pub(crate) fn preview_symbol_role(
+    board: &Board,
+    reference: &str,
+    pin_number: &str,
+    role: Kind,
+) -> Result<serde_json::Value> {
+    let symbol = symbols::get(board, reference)?;
+    let mut pins = symbol.definition.pins.clone();
+    let pin = pins
+        .iter_mut()
+        .find(|pin| pin.number == pin_number)
+        .ok_or_else(|| format!("unknown symbol pin {reference}.{pin_number}"))?;
+    pin.kind = role;
+    let mut projected = board.clone();
+    define(
+        &mut projected,
+        reference.to_owned(),
+        symbol.definition.name,
+        pins,
+    )?;
+    let findings = |board: &Board| -> Result<BTreeMap<String, serde_json::Value>> {
+        erc::collect(board, &Sheet::new(board))
+            .issues
+            .into_iter()
+            .map(|finding| Ok((serde_json::to_string(&finding)?, finding)))
+            .collect()
+    };
+    let before = findings(board)?;
+    let after = findings(&projected)?;
+    let newly_affected = after
+        .iter()
+        .filter(|(key, _)| !before.contains_key(*key))
+        .map(|(_, finding)| finding.clone())
+        .collect::<Vec<_>>();
+    Ok(
+        serde_json::json!({"reference":reference,"pin":pin_number,"role":role,
+        "new_findings":newly_affected,"accepted":true,"persisted":false}),
+    )
+}
+
 pub(crate) fn save(
     board: &Board,
     path: &Path,

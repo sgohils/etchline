@@ -3328,6 +3328,52 @@ fn erc_waiver_scope_applies_to_one_reusable_sheet_only() {
 }
 
 #[test]
+fn symbol_role_preview_lists_new_findings_without_publishing_invalid_changes() {
+    let run = Run::new("symbol-role-preview", false);
+    let project = run.root.join("symbol-role-preview.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-ROLE-PREVIEW","revision":1,"description":"role preview","source":"test",
+             "pads":{"P1":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-ROLE-PREVIEW","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Role preview","pins":[
+            {"number":"1","pad":"P1","label":"SIGNAL","at":[100,0],"kind":"passive","required":true}
+            ]}
+        ]),
+    );
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"erc","preview_symbol_role":{
+                "reference":"U1","pin":"1","role":"input"
+            }}),
+        )
+        .unwrap();
+    assert_eq!(preview["symbol_role_preview"]["accepted"], true);
+    assert_eq!(preview["symbol_role_preview"]["persisted"], false);
+    assert_eq!(
+        preview["symbol_role_preview"]["new_findings"][0]["code"],
+        "floating_input"
+    );
+    let rejected = engine.call(
+        "inspect",
+        json!({"revision":1,"view":"erc","preview_symbol_role":{
+            "reference":"U1","pin":"missing","role":"input"
+        }}),
+    );
+    assert!(rejected.is_err());
+    assert_eq!(
+        engine
+            .call("inspect", json!({"revision":1,"view":"erc"}))
+            .unwrap()["revision"],
+        1
+    );
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");
