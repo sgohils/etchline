@@ -313,6 +313,15 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
     preview.omissions.push(
         "KiCad project settings, custom rules and stackup metadata are outside board import".into(),
     );
+    if !preview.source_graph.is_empty() || board.nets.values().any(|pads| !pads.is_empty()) {
+        let connectivity = compare_connectivity(&preview.source_graph, &board.nets);
+        if connectivity["matches"] == false {
+            preview
+                .errors
+                .push("Imported connectivity does not match KiCad pad assignments".into());
+        }
+        preview.connectivity = Some(connectivity);
+    }
     Ok(Plan {
         preview,
         board: Some(Box::new(board)),
@@ -1330,7 +1339,13 @@ fn component(
         };
         aliases.insert(ordinal, Some(pin.clone()));
         if let Some(net) = net {
-            endpoints.push((net, format!("{reference}.{pin}")));
+            let endpoint = format!("{reference}.{pin}");
+            preview
+                .source_graph
+                .entry(net.to_owned())
+                .or_default()
+                .insert(endpoint.clone());
+            endpoints.push((net, endpoint));
         }
     }
     let part = format!("KiCadFootprint{index}");
@@ -1477,4 +1492,33 @@ fn component(
         .objects
         .push(json!({"kind":"component","reference":reference,"side":side}));
     Ok(())
+}
+
+fn compare_connectivity(
+    source: &BTreeMap<String, BTreeSet<String>>,
+    native: &BTreeMap<String, BTreeSet<String>>,
+) -> serde_json::Value {
+    fn edges(graph: &BTreeMap<String, BTreeSet<String>>) -> BTreeSet<(&str, &str)> {
+        graph
+            .iter()
+            .flat_map(|(net, pads)| pads.iter().map(move |pad| (net.as_str(), pad.as_str())))
+            .collect()
+    }
+    let source = edges(source);
+    let native = edges(native);
+    let missing = source.difference(&native).collect::<Vec<_>>();
+    let unexpected = native.difference(&source).collect::<Vec<_>>();
+    json!({"matches":missing.is_empty()&&unexpected.is_empty(),
+        "source_connection_count":source.len(),"native_connection_count":native.len(),
+        "missing":missing,"unexpected":unexpected})
+}
+
+#[cfg(test)]
+#[test]
+fn connectivity_import_detects_a_missing_pin_with_equal_net_counts() {
+    let source = BTreeMap::from([("A".into(), BTreeSet::from(["R1.1".into(), "R2.1".into()]))]);
+    let native = BTreeMap::from([("A".into(), BTreeSet::from(["R1.1".into()]))]);
+    let report = compare_connectivity(&source, &native);
+    assert_eq!(report["matches"], false);
+    assert_eq!(report["missing"], json!([["A", "R2.1"]]));
 }
