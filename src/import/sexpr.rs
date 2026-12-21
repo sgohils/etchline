@@ -73,18 +73,25 @@ pub(super) fn render_error(input: &str, offset: usize, message: &str) -> String 
 }
 
 const MAX_NESTING: usize = 63;
+const MAX_NODES: usize = 2_000_000;
 
 pub(super) fn parse(input: &str) -> Result<Expr> {
-    parse_with_limit(input, MAX_NESTING)
+    parse_with_limit(input, MAX_NESTING, MAX_NODES)
 }
 
-fn parse_with_limit(input: &str, maximum_depth: usize) -> Result<Expr> {
+fn parse_with_limit(input: &str, maximum_depth: usize, maximum_nodes: usize) -> Result<Expr> {
     let trimmed = input.trim_start_matches('\u{feff}');
     let prefix_bytes = input.len() - trimmed.len();
     let mut chars = trimmed.char_indices().peekable();
     let mut stack = vec![(0, Vec::new())];
+    let mut remaining = maximum_nodes;
     while let Some((relative, ch)) = chars.next() {
         let start = prefix_bytes + relative;
+        if ch != ')' && !ch.is_whitespace() {
+            remaining = remaining.checked_sub(1).ok_or_else(|| {
+                render_error(input, start, "KiCad expression node budget exceeded")
+            })?;
+        }
         let value = match ch {
             '(' => {
                 if stack.len() > maximum_depth {
@@ -213,10 +220,23 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn nesting_limit_is_checked_at_the_offending_open_parenthesis() {
-    assert!(parse_with_limit("(a (b))", 2).is_ok());
-    let error = parse_with_limit("(a\n (b (c)))", 2)
+    assert!(parse_with_limit("(a (b))", 2, MAX_NODES).is_ok());
+    let error = parse_with_limit("(a\n (b (c)))", 2, MAX_NODES)
         .unwrap_err()
         .to_string();
     assert!(error.contains("nesting limit"));
     assert!(error.contains("line 2, column 5"), "{error}");
+}
+
+#[cfg(test)]
+#[test]
+fn wide_lists_respect_the_decoded_node_budget() {
+    assert!(parse_with_limit("(root a b c)", MAX_NESTING, 5).is_ok());
+    let error = parse_with_limit("(root a b c d)", MAX_NESTING, 5)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("node budget exceeded at line 1, column 13"),
+        "{error}"
+    );
 }
