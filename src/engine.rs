@@ -284,6 +284,9 @@ enum Transaction {
     RestoreBackup {
         path: PathBuf,
     },
+    Deduplicate {
+        path: PathBuf,
+    },
     RestorePublication {
         source: PathBuf,
         destination: PathBuf,
@@ -539,6 +542,22 @@ impl Engine {
             );
         }
         Ok(destination)
+    }
+
+    pub fn deduplicate_project(&self, path: &Path) -> Result<Value> {
+        let destination = resolve_destination(&std::path::absolute(path)?)?;
+        if file_and_lock(&self.project)?
+            .iter()
+            .any(|path| overlaps(path, &destination))
+            || overlaps(&resolve_suffix(&self.project, ".pending")?, &destination)
+        {
+            return Err("Snapshot storage copy overlaps the active project".into());
+        }
+        self.check_catalog_output(&destination)?;
+        let source = read_snapshot(&self.project)?;
+        let revision = source.head();
+        source.save_deduplicated_copy(&destination)?;
+        Ok(json!({"revision":revision,"native":crate::native_path::encode(&destination)}))
     }
 
     pub fn restore_publication(&self, source: &Path, destination: &Path) -> Result<Value> {
@@ -1143,6 +1162,9 @@ impl Engine {
                         crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
                     return Ok(json!({"verified": true, "revision": backup.head()}));
                 }
+                if let Transaction::Deduplicate { path } = &transaction {
+                    return self.deduplicate_project(path);
+                }
                 if let Transaction::RestorePublication {
                     source,
                     destination,
@@ -1256,7 +1278,8 @@ impl Engine {
                             }
                             Transaction::VerifyBackup { .. }
                             | Transaction::RestoreBackup { .. }
-                            | Transaction::RestorePublication { .. } => {
+                            | Transaction::RestorePublication { .. }
+                            | Transaction::Deduplicate { .. } => {
                                 unreachable!(
                                     "artifact transactions are handled without opening the project"
                                 )

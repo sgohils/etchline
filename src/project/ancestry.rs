@@ -8,6 +8,8 @@ struct ProjectTopology {
     revisions: Vec<RevisionLink>,
     #[serde(default)]
     checkpoints: BTreeMap<String, u64>,
+    #[serde(default)]
+    snapshots: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -15,6 +17,7 @@ struct RevisionLink {
     parent: Option<u64>,
     #[serde(default)]
     board: serde_json::Value,
+    snapshot_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -40,7 +43,19 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
     let project: ProjectTopology = serde_json::from_reader(reader)?;
     let mut audit = audit_links(project.head, &project.revisions, project.checkpoints);
     for (revision, entry) in project.revisions.into_iter().enumerate() {
-        let invalid = match serde_json::from_value::<super::Board>(entry.board) {
+        let payload = if let Some(id) = entry.snapshot_id {
+            let Some(saved) = project.snapshots.get(&id) else {
+                audit.issues.push(AncestryIssue::InvalidBoard {
+                    revision: revision as u64,
+                    message: format!("Missing board snapshot {id}"),
+                });
+                continue;
+            };
+            saved.clone()
+        } else {
+            entry.board
+        };
+        let invalid = match serde_json::from_value::<super::Board>(payload) {
             Err(error) => Some(error.to_string()),
             Ok(mut board) => super::normalize_legacy_pour(&mut board)
                 .and_then(|()| super::validate_saved_board(&board))
@@ -157,6 +172,7 @@ mod tests {
             .map(|parent| RevisionLink {
                 parent: *parent,
                 board: serde_json::Value::Null,
+                snapshot_id: None,
             })
             .collect();
         audit_links(

@@ -12,6 +12,7 @@ mod ancestry;
 pub(crate) mod backup;
 pub(crate) mod metadata;
 pub(crate) mod recovery;
+mod storage;
 
 pub(crate) use ancestry::audit_reader;
 
@@ -54,6 +55,7 @@ const ASSEMBLY_DATUM_FORMAT: u32 = 36;
 const BOTTOM_PLACEMENT_FORMAT: u32 = 37;
 const PLACEMENT_GROUP_FORMAT: u32 = 38;
 const PLACEMENT_CONSTRAINT_FORMAT: u32 = 39;
+const DEDUPLICATED_SNAPSHOT_FORMAT: u32 = 40;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -93,7 +95,7 @@ pub(crate) fn supported_format_range() -> [u32; 2] {
         .map(|(format, _, _)| format)
         .max()
         .unwrap_or(TWO_LAYER_FORMAT);
-    [TWO_LAYER_FORMAT, maximum]
+    [TWO_LAYER_FORMAT, maximum.max(DEDUPLICATED_SNAPSHOT_FORMAT)]
 }
 
 pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
@@ -336,13 +338,12 @@ struct Revision {
     board: Board,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone)]
 pub struct Project {
     format: u32,
     head: u64,
     revisions: Vec<Revision>,
     checkpoints: BTreeMap<String, u64>,
-    #[serde(skip)]
     descendants: OnceLock<Vec<Vec<u64>>>,
 }
 
@@ -655,12 +656,16 @@ impl Project {
                 json!({"format": format, "feature": feature, "first_revision": first_revision})
             })
             .collect();
-        json!({
+        let mut report = json!({
             "revision": self.head,
             "format": self.format,
             "minimum_format": minimum_format,
             "features": features,
-        })
+        });
+        if self.format == DEDUPLICATED_SNAPSHOT_FORMAT {
+            report["snapshot_storage"] = json!("deduplicated");
+        }
+        report
     }
 
     fn read(path: &Path) -> Result<Self> {
@@ -713,6 +718,7 @@ impl Project {
                 | PLACEMENT_GROUP_FORMAT
                 | PLACEMENT_CONSTRAINT_FORMAT
                 | PAIR_TERMINALS_FORMAT
+                | DEDUPLICATED_SNAPSHOT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),

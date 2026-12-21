@@ -253,3 +253,69 @@ fn snapshot_identity_matches_equal_boards_across_distinct_parent_histories() {
     assert_eq!(early["snapshot_id"].as_str().unwrap().len(), 64);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn opt_in_deduplicated_format_saves_equal_boards_once_and_reopens_the_same_history() {
+    let directory = workspace();
+    let original = directory.join("original.etch");
+    let detached = directory.join("deduplicated.etch");
+    let engine = dense_series(&original);
+    let source = std::fs::read(&original).unwrap();
+    let outcome = engine
+        .call("tx", json!({"action":"deduplicate","path":detached}))
+        .unwrap();
+    assert_eq!(outcome["revision"], 14);
+    let copied = std::fs::read(&detached).unwrap();
+    assert!(copied.len() < source.len());
+    let saved: Value = serde_json::from_slice(&copied).unwrap();
+    assert_eq!(saved["format"], 40);
+    assert_eq!(saved["revisions"].as_array().unwrap().len(), 15);
+    assert_eq!(saved["snapshots"].as_object().unwrap().len(), 4);
+    assert_eq!(
+        saved["revisions"][2]["snapshot_id"],
+        saved["revisions"][8]["snapshot_id"]
+    );
+    assert_ne!(
+        saved["revisions"][2]["parent"],
+        saved["revisions"][8]["parent"]
+    );
+    let legacy: etchline::project::Project = serde_json::from_slice(&source).unwrap();
+    let reopened: etchline::project::Project = serde_json::from_slice(&copied).unwrap();
+    for revision in 0..=legacy.head() {
+        assert_eq!(
+            legacy.board(revision).unwrap(),
+            reopened.board(revision).unwrap()
+        );
+    }
+
+    let copy = Engine::new(&detached, None);
+    assert_eq!(
+        copy.call("tx", json!({"action":"history"})).unwrap(),
+        engine.call("tx", json!({"action":"history"})).unwrap()
+    );
+    assert_eq!(
+        copy.call("tx", json!({"action":"format"})).unwrap()["snapshot_storage"],
+        "deduplicated"
+    );
+    assert_eq!(
+        copy.call("tx", json!({"action":"metadata"})).unwrap()["revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        15
+    );
+    assert_eq!(
+        copy.call("tx", json!({"action":"audit"})).unwrap()["issues"],
+        json!([])
+    );
+    copy.call(
+        "apply",
+        json!({"revision":14,"edits":[{"op":"set_board_thickness","thickness_mm":2.1}]}),
+    )
+    .unwrap();
+    let updated: Value = serde_json::from_slice(&std::fs::read(&detached).unwrap()).unwrap();
+    assert_eq!(updated["format"], 40);
+    assert_eq!(updated["snapshots"].as_object().unwrap().len(), 5);
+    assert_eq!(std::fs::read(&original).unwrap(), source);
+    std::fs::remove_dir_all(directory).unwrap();
+}

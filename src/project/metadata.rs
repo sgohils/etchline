@@ -13,13 +13,14 @@ struct ProjectHeader {
     head: u64,
     revisions: Vec<RevisionHeader>,
     checkpoints: BTreeMap<String, u64>,
+    snapshots: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
 struct RevisionHeader {
     parent: Option<u64>,
-    #[serde(rename = "board")]
-    _board: IgnoredAny,
+    board: Option<IgnoredAny>,
+    snapshot_id: Option<IgnoredAny>,
 }
 
 const INDEX_VERSION: u32 = 1;
@@ -91,7 +92,13 @@ fn report_digest(report: &Value) -> Result<String> {
 fn read_header(reader: impl Read) -> Result<Value> {
     let project: ProjectHeader = serde_json::from_reader(reader)?;
     let [minimum, maximum] = super::supported_format_range();
-    if !(minimum..=maximum).contains(&project.format)
+    let deduplicated = project.format == super::DEDUPLICATED_SNAPSHOT_FORMAT;
+    let storage_matches = project.snapshots.is_some() == deduplicated
+        && project.revisions.iter().all(|entry| {
+            entry.board.is_some() != deduplicated && entry.snapshot_id.is_some() == deduplicated
+        });
+    if !storage_matches
+        || !(minimum..=maximum).contains(&project.format)
         || !super::valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
