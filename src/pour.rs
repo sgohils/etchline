@@ -349,6 +349,33 @@ pub struct Region {
 }
 
 impl Region {
+    pub(crate) fn copper_gap(&self, copper: &Copper) -> f64 {
+        gap(
+            &self.contours_um,
+            bounds(&self.contours_um[0]),
+            copper.clone(),
+            f64::from(crate::model::LIMIT) * 4.0,
+        )
+    }
+
+    pub(crate) fn region_gap(&self, other: &Self) -> f64 {
+        if self.contains(other.contours_um[0][0]) || other.contains(self.contours_um[0][0]) {
+            return 0.0;
+        }
+        self.contours_um
+            .iter()
+            .flat_map(|path| edges(path))
+            .map(|(a, b)| {
+                other
+                    .contours_um
+                    .iter()
+                    .flat_map(|path| edges(path))
+                    .map(|(c, d)| crate::geometry::segment_distance(a, b, c, d))
+                    .fold(f64::INFINITY, f64::min)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
     pub(crate) fn contains(&self, point: Point) -> bool {
         self.contours_um
             .split_first()

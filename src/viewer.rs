@@ -234,6 +234,11 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
             Err(_) => respond(&mut stream, 400, "text/plain", b"invalid drill snap query"),
         }
+    } else if let Some(query) = path.strip_prefix("/copper-gap.json?") {
+        match review::copper_gap(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(&mut stream, 400, "text/plain", b"invalid copper gap query"),
+        }
     } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
         match review::hits(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

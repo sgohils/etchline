@@ -1,7 +1,7 @@
 use crate::engine::Engine;
-use crate::geometry::{CopperLayer, items};
+use crate::geometry::{Copper, CopperLayer, Item, items};
 use crate::model::{Board, LIMIT, Point, Result};
-use crate::pour::FillSnapshot;
+use crate::pour::{FillSnapshot, Region};
 use serde::Serialize;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -87,7 +87,7 @@ pub(super) fn hits(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         for (name, net, fill) in fills.named_layer_fills(layer) {
             for region in &fill.regions {
                 if region.contains(point) {
-                    let id = format!("pour/{}/{}", name.unwrap_or("default"), region.id);
+                    let id = pour_id(name, region);
                     hits.insert(
                         (3, id.clone()),
                         Hit {
@@ -141,6 +141,114 @@ pub(super) fn drill_snap(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         let snap = selected.map(|(_, id, center)| json!({"id":id,"center_um":center}));
         Ok(serde_json::to_vec(
             &json!({"revision":revision,"snap":snap}),
+        )?)
+    })
+}
+
+fn pour_id(name: Option<&str>, region: &Region) -> String {
+    format!("pour/{}/{}", name.unwrap_or("default"), region.id)
+}
+
+enum PickedCopper<'a> {
+    Lands {
+        shapes: Vec<Copper>,
+        net: Option<&'a str>,
+    },
+    Pour {
+        region: &'a Region,
+        net: &'a str,
+    },
+}
+
+impl<'a> PickedCopper<'a> {
+    fn find(
+        id: &str,
+        layer: CopperLayer,
+        items: &'a [Item<'_>],
+        fills: &'a FillSnapshot,
+    ) -> Result<Self> {
+        if id.starts_with("pour/") {
+            for (name, net, fill) in fills.named_layer_fills(layer) {
+                if let Some(region) = fill
+                    .regions
+                    .iter()
+                    .find(|region| pour_id(name, region) == id)
+                {
+                    return Ok(Self::Pour { region, net });
+                }
+            }
+        } else {
+            let mut shapes = Vec::new();
+            let mut net = None;
+            for item in items.iter().filter(|item| item.id == id) {
+                let copper = item.copper_on_layer(layer).cloned().or_else(|| {
+                    item.has_layer_overrides()
+                        .then(|| item.bore())
+                        .flatten()
+                        .filter(|bore| bore.layers.includes(layer))
+                });
+                if let Some(copper) = copper {
+                    shapes.push(copper);
+                    net = item.net;
+                }
+            }
+            if !shapes.is_empty() {
+                return Ok(Self::Lands { shapes, net });
+            }
+        }
+        Err("picked copper object is unavailable on the layer".into())
+    }
+
+    fn net(&self) -> Option<&str> {
+        match self {
+            Self::Lands { net, .. } => *net,
+            Self::Pour { net, .. } => Some(net),
+        }
+    }
+
+    fn gap(&self, other: &Self) -> f64 {
+        match (self, other) {
+            (Self::Lands { shapes: a, .. }, Self::Lands { shapes: b, .. }) => a
+                .iter()
+                .flat_map(|first| b.iter().map(move |second| first.gap(second)))
+                .fold(f64::INFINITY, f64::min),
+            (Self::Lands { shapes, .. }, Self::Pour { region, .. })
+            | (Self::Pour { region, .. }, Self::Lands { shapes, .. }) => shapes
+                .iter()
+                .map(|land| region.copper_gap(land))
+                .fold(f64::INFINITY, f64::min),
+            (Self::Pour { region: a, .. }, Self::Pour { region: b, .. }) => a.region_gap(b),
+        }
+    }
+}
+
+pub(super) fn copper_gap(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "layer", "first", "second"])?;
+    let revision = query.get("revision").parse()?;
+    let first = query.get("first");
+    let second = query.get("second");
+    if first == second {
+        return Err("select two distinct copper objects".into());
+    }
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let layer = layer(board, query.get("layer"))?;
+        let items = items(board);
+        let fills = FillSnapshot::evaluate(board, &items);
+        let a = PickedCopper::find(first, layer, &items, &fills)?;
+        let b = PickedCopper::find(second, layer, &items, &fills)?;
+        let resolved = board.resolved_net_names();
+        let [net_a, net_b] = [a.net(), b.net()].map(|net| net.and_then(|id| resolved.get(id)));
+        let clearance = if net_a.is_some() && net_a == net_b {
+            None
+        } else {
+            Some(board.copper_clearance(a.net(), b.net()))
+        };
+        let gap = a.gap(&b);
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"first":first,"second":second,
+            "gap_um":gap,"clearance_um":clearance,
+            "below_clearance":clearance.is_some_and(|minimum|gap < minimum-1e-7)}),
         )?)
     })
 }

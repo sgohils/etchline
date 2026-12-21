@@ -69,6 +69,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     </span>
     <button id="cycle-hit" type="button" disabled>Next object</button>
     <output id="object-hit" aria-live="polite"></output>
+    <button id="pick-gap" type="button" disabled>Pick for copper gap</button>
+    <output id="copper-gap" aria-live="polite"></output>
     <span id="overlay-controls" hidden>
       <label>Adjacent layer <select id="overlay-layer"></select></label>
       <label>Overlay opacity <input id="overlay-opacity" type="range" min="0" max="100" value="45"></label>
@@ -333,6 +335,10 @@ function paintBoard() {
 
 const hitOutput = document.getElementById("object-hit");
 const cycleHit = document.getElementById("cycle-hit");
+const pickGap = document.getElementById("pick-gap");
+const copperGap = document.getElementById("copper-gap");
+let gapFirst = null;
+let gapContext = 0;
 let boardHits = [];
 let hitIndex = 0;
 let hitRequest = 0;
@@ -411,11 +417,36 @@ function showHit() {
   const hit = boardHits[hitIndex];
   hitOutput.textContent = hit ? hit.kind + " " + hit.id + " (" + (hitIndex + 1) + "/" + boardHits.length + ")" : "No object";
   cycleHit.disabled = boardHits.length < 2;
+  pickGap.disabled = !hit;
 }
 
 cycleHit.addEventListener("click", () => {
   hitIndex = (hitIndex + 1) % boardHits.length;
   showHit();
+});
+
+pickGap.addEventListener("click", async () => {
+  const hit = boardHits[hitIndex];
+  if (!hit) return;
+  if (!gapFirst) {
+    gapFirst = hit.id;
+    copperGap.textContent = "Select another object";
+    return;
+  }
+  if (gapFirst === hit.id) return;
+  const context = ++gapContext;
+  const query = new URLSearchParams({revision:selectedRevision,layer:layer.value,first:gapFirst,second:hit.id});
+  gapFirst = null;
+  try {
+    const response = await fetch("/copper-gap.json?" + query);
+    if (!response.ok || context !== gapContext) return;
+    const data = await response.json();
+    if (context !== gapContext) return;
+    copperGap.textContent = (data.gap_um / 1000).toFixed(3) + " mm"
+      + (data.below_clearance ? " · below required clearance" : "");
+  } catch {
+    if (context === gapContext) copperGap.textContent = "Copper gap unavailable";
+  }
 });
 
 async function inspectPoint(point) {
@@ -695,6 +726,10 @@ function render() {
     distanceOutput.textContent = "";
   }
   hitRequest++;
+  gapContext++;
+  gapFirst = null;
+  copperGap.textContent = "";
+  pickGap.disabled = true;
   boardHits = [];
   hitOutput.textContent = "";
   cycleHit.disabled = true;

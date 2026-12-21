@@ -822,3 +822,40 @@ fn ruler_drill_snap_resolves_offsets_and_ties() {
     assert!(miss["snap"].is_null());
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn picked_copper_gap_matches_the_engine_clearance_finding() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"A","pads":["R.1"]},
+        {"op":"connect","net":"B","pads":["R.2"]},
+        {"op":"track","id":"a","net":"A","side":"top","from":[2,5],"to":[12,5],"width":0.2},
+        {"op":"track","id":"b","net":"B","side":"top","from":[2,5.3],"to":[12,5.3],"width":0.2}
+    ]})).unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let gap = viewer_json(
+        url,
+        "/copper-gap.json?revision=1&layer=top&first=track%2Fa&second=track%2Fb",
+    );
+    let report = engine.call("inspect", json!({"revision":1})).unwrap();
+    let report: Value =
+        serde_json::from_reader(fs::File::open(report["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let issue = report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|issue| issue["code"] == "clearance")
+        .unwrap();
+    let mut issue_ids = issue["items"].as_array().unwrap().clone();
+    issue_ids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    assert_eq!(issue_ids, vec![json!("track/a"), json!("track/b")]);
+    assert_eq!(gap["gap_um"], 100.0);
+    assert_eq!(gap["clearance_um"], etchline::model::CLEARANCE);
+    assert_eq!(gap["below_clearance"], true);
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}
