@@ -64,6 +64,22 @@ Pin positions are relative to the symbol. Use negative X for a left-hand tip and
 
 ERC detects required pins without another endpoint on the net, reporting required input pins as `floating_input`; other required pin types use `dangling_required_pin`. It reports `unpowered_power_input` when a connected `power_in` pin has no connected `power_out` source or explicit power flag. Power flags assert external power for ERC only. It also reports missing or duplicate mappings, multiple assignments to the same pad, connected no-connects, and `multiple_outputs` when a net has more than one declared output. Each conflicting driver pair is also reported as `pin_direction_conflict`, with the net, endpoint IDs, and pin directions. Missing or mismatched hierarchical ports are reported separately; parent and child directions must be complementary input/output or both bidirectional. An explicit no-connect records an intentional open pin. Generic pin types contribute to limited coverage. The FT232RL rules use the documented package and pin types. [FTDI FT232R datasheet, §3](https://www.ftdichip.com/Support/Documents/DataSheets/ICs/DS_FT232R_V212.pdf#page=7)
 
+### Review voltage domains and open-drain buses
+
+Declare a voltage domain on same-named parent and child ports to catch an accidental rail crossing. The `schematic_ports_report_exact_incompatible_voltage_domain_paths` fixture starts with a root `3V3` output bound to a child `1V8` input and checks the `voltage_domain_mismatch` paths and values. It then changes the child declaration to `3V3` and verifies the finding clears. Run it with:
+
+```sh
+cargo test --locked --test schematic schematic_ports_report_exact_incompatible_voltage_domain_paths -- --exact
+```
+
+An open-drain bus may share a net with another open-drain driver and a `power_out` pull-up source. A push-pull output on that same net is a conflict. The `schematic_distinguishes_open_drain_and_bidirectional_driver_rules` fixture checks the accepted bus, the conflicting `FAULT` pair, and the clear result after disconnecting that pair:
+
+```sh
+cargo test --locked --test schematic schematic_distinguishes_open_drain_and_bidirectional_driver_rules -- --exact
+```
+
+The fixtures use the same `inspect --erc` report shown above; each resolution changes a revisioned edit and reruns ERC against the new revision.
+
 Existing schematics with declared power-input pins on externally powered nets may now report `unpowered_power_input`. Add a `power_out` symbol on the source net or use `schematic_power_flag` when the source is outside the schematic.
 
 Adding or removing pads on a routed net marks the previous copper stale. `apply` reports affected net counts and up to eight names per category. Board `inspect` gives the complete DRC report including stale nets and nets with missing board pads. Place pending components, clear affected routes, and reroute before fabrication can pass. ERC and fabrication DRC report different checks. The latter also checks board geometry and actual copper connectivity.

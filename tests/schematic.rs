@@ -3554,6 +3554,23 @@ fn schematic_distinguishes_open_drain_and_bidirectional_driver_rules() {
                     && issue["directions"] == json!(["open_drain", "output"])
             })
     );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"disconnect_pins","net":"FAULT","pins":["U1.4","U1.5"]}]),
+    );
+    let resolved = report(
+        &engine
+            .call("inspect", json!({"revision":2,"view":"erc"}))
+            .unwrap(),
+    );
+    assert!(
+        !resolved["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["net"] == "FAULT" && issue["code"] == "pin_direction_conflict" })
+    );
 }
 
 #[test]
