@@ -169,6 +169,7 @@ fn direct_descendant_index_stays_current_after_undo_checkpoints_and_reopening() 
         history.restore(4, "base")?;
         assert_eq!(history.direct_descendants(3)?, &[4]);
         assert_eq!(history.direct_descendants(4)?, &[5]);
+        assert!(history.selected(4)?.direct_descendants(4)?.is_empty());
         assert_eq!(history.checkpoints()["fork"], 4);
         assert!(history.direct_descendants(999).is_err());
         Ok(())
@@ -186,5 +187,46 @@ fn direct_descendant_index_stays_current_after_undo_checkpoints_and_reopening() 
             .unwrap();
         assert_eq!(response, json!({"revision":revision,"children":children}));
     }
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn cached_metadata_rebuilds_for_an_old_index_version_corruption_and_new_revision() {
+    let directory = workspace();
+    let project = directory.join("topology.etch");
+    let engine = dense_series(&project);
+    let plain = engine.call("tx", json!({"action":"metadata"})).unwrap();
+    let index_path = directory.join("topology.etch.etchline-topology-index.json");
+    let cached = || {
+        engine
+            .call("tx", json!({"action":"metadata","cache":true}))
+            .unwrap()
+    };
+    let check = |mut report: Value, status| {
+        let cache = report.as_object_mut().unwrap().remove("cache").unwrap();
+        assert_eq!(cache["status"], status);
+        assert_eq!(report, plain);
+    };
+    check(cached(), "rebuilt");
+    check(cached(), "hit");
+    let mut index: Value = serde_json::from_slice(&std::fs::read(&index_path).unwrap()).unwrap();
+    index["version"] = json!(0);
+    std::fs::write(&index_path, index.to_string()).unwrap();
+    check(cached(), "rebuilt");
+    let mut index: Value = serde_json::from_slice(&std::fs::read(&index_path).unwrap()).unwrap();
+    index["report"]["revisions"][8]["parent"] = json!(6);
+    std::fs::write(&index_path, index.to_string()).unwrap();
+    check(cached(), "rebuilt");
+    assert_eq!(cached()["cache"]["status"], "hit");
+
+    engine
+        .call(
+            "apply",
+            json!({"revision":14,"edits":[{"op":"set_board_thickness","thickness_mm":2.1}]}),
+        )
+        .unwrap();
+    let updated = cached();
+    assert_eq!(updated["cache"]["status"], "rebuilt");
+    assert_eq!(updated["revision"], 15);
     std::fs::remove_dir_all(directory).unwrap();
 }

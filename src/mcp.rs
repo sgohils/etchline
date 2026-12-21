@@ -629,7 +629,7 @@ fn build_full_tools() -> Value {
                 "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
         {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
             "inputSchema":object(json!({"action":{"enum":["status","format","history","metadata","descendants","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","restore_publication","checkpoint","restore","undo"]},
-                "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text}), &["action"])},
+                "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text,"cache":boolean}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":export_input},
         {"name":"library", "description":"Manage parts and local packs. See inspect topic library.",

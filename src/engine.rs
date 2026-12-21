@@ -253,7 +253,10 @@ enum Transaction {
     Status,
     Format,
     History,
-    Metadata,
+    Metadata {
+        #[serde(default)]
+        cache: bool,
+    },
     Descendants {
         revision: u64,
     },
@@ -1118,8 +1121,14 @@ impl Engine {
             }
             "tx" => {
                 let transaction: Transaction = args(input)?;
-                if matches!(transaction, Transaction::Metadata) {
-                    return crate::project::metadata::read(&self.project);
+                if let Transaction::Metadata { cache } = transaction {
+                    if cache {
+                        self.check_catalog_output(&resolve_suffix(
+                            &self.project,
+                            ".etchline-topology-index.json",
+                        )?)?;
+                    }
+                    return crate::project::metadata::read(&self.project, cache);
                 }
                 if matches!(transaction, Transaction::Audit) {
                     let file = std::fs::File::open(&self.project)?;
@@ -1246,7 +1255,7 @@ impl Engine {
                                     "artifact transactions are handled without opening the project"
                                 )
                             }
-                            Transaction::Metadata
+                            Transaction::Metadata { .. }
                             | Transaction::Audit
                             | Transaction::Pending
                             | Transaction::RecoverPending { .. } => {

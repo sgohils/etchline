@@ -607,6 +607,7 @@ impl Project {
         let mut selected = self.clone();
         selected.head = revision;
         selected.revisions.truncate(revision as usize + 1);
+        selected.descendants = OnceLock::new();
         selected.checkpoints.retain(|_, saved| *saved <= revision);
         selected.format = selected
             .format_requirements()
