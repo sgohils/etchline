@@ -227,12 +227,25 @@ pub(crate) fn render(
     overlays: Overlays<'_>,
     isolated_net: Option<&str>,
 ) -> Result<String> {
+    render_in_frame(board, side, inner, ratsnest, overlays, isolated_net, None)
+}
+
+pub(crate) fn render_in_frame(
+    board: &Board,
+    side: Option<Side>,
+    inner: Option<usize>,
+    ratsnest: bool,
+    overlays: Overlays<'_>,
+    isolated_net: Option<&str>,
+    shared: Option<crate::model::Rect>,
+) -> Result<String> {
     let Overlays {
         courtyards,
         pair,
         probe,
     } = overlays;
-    let frame = Frame::new(board)?;
+    let own_frame = Frame::new(board)?;
+    let frame = shared.map_or(own_frame, |outline| Frame { outline });
     let view = preview::View {
         outline: frame.outline,
         side,
@@ -256,10 +269,21 @@ pub(crate) fn render(
     );
     let at = |p| frame.position(view.position(p)).map(mm);
     let clipped = profile(&mut svg, board, at, view.side == Some(Side::Bottom))?;
-    if !clipped {
+    if !clipped && shared.is_none() {
         writeln!(
             svg,
             r#"<rect id="outline" width="{width}" height="{height}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#
+        )?;
+    } else if !clipped {
+        let outline = board.outline.expect("validated outline");
+        let [ax, ay] = at(outline.min);
+        let [bx, by] = at(outline.max);
+        writeln!(
+            svg,
+            r#"<rect id="outline" x="{}" y="{ay}" width="{}" height="{}" fill="{background}" stroke="{edge}" stroke-width="0.24"/>"#,
+            ax.min(bx),
+            (ax - bx).abs(),
+            by - ay
         )?;
     }
     keepouts(&mut svg, board, selected_layer, at)?;

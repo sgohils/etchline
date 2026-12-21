@@ -16,9 +16,12 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #viewport:is([data-schematic],[data-board]) { touch-action:none; cursor:grab }
 #viewport:is([data-schematic],[data-board]):active { cursor:grabbing }
 #viewport:is([data-schematic],[data-board]) img { pointer-events:none }
-#view, #overlay-view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+#view, #overlay-view, #comparison-view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
 #overlay-view { position:absolute; inset:0; pointer-events:none }
 #overlay-view[hidden] { display:none }
+#comparison-pane { position:absolute; inset:0; pointer-events:none }
+#comparison-divider { position:absolute; top:0; bottom:0; width:1rem; transform:translateX(-50%); cursor:ew-resize; touch-action:none }
+#comparison-divider::after { content:""; position:absolute; inset:0 auto 0 50%; width:2px; background:#5895c5 }
 </style>
 <header>
   <strong>Etchline</strong>
@@ -32,6 +35,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
   <label>To <select id="to"></select></label>
   <label>Diff <select id="kind"><option value="copper">Copper</option><option value="silkscreen">Silkscreen</option><option value="schematic">Schematic</option></select></label>
   <button id="show-diff">Show diff</button>
+  <button id="show-comparison">Compare side by side</button>
 </header>
 <main>
   <nav id="hierarchy" aria-label="Schematic hierarchy" hidden>
@@ -93,6 +97,9 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
   <div id="viewport" tabindex="0" aria-label="Drawing viewport">
     <img id="view" alt="Etchline local project view">
     <img id="overlay-view" alt="" aria-hidden="true" hidden>
+    <div id="comparison-pane" hidden><img id="comparison-view" alt="Later revision"></div>
+    <div id="comparison-divider" role="slider" aria-label="Revision divider" aria-valuemin="0" aria-valuemax="100"
+      aria-orientation="horizontal" tabindex="0" hidden></div>
   </div>
 </main>
 <script>
@@ -851,7 +858,47 @@ ratsnestNext.addEventListener("click", async () => {
   viewport.focus();
 });
 
+const comparisonPane = document.getElementById("comparison-pane");
+const comparisonView = document.getElementById("comparison-view");
+const comparisonDivider = document.getElementById("comparison-divider");
+let comparisonAmount = 50;
+
+function positionComparison(percent) {
+  comparisonAmount = clamp(percent,0,100);
+  comparisonPane.style.clipPath = "inset(0 0 0 " + comparisonAmount + "%)";
+  comparisonDivider.style.left = comparisonAmount + "%";
+  comparisonDivider.setAttribute("aria-valuenow", Math.round(comparisonAmount));
+}
+
+function dragComparison(event) {
+  const rect = viewport.getBoundingClientRect();
+  positionComparison((event.clientX - rect.left) * 100 / rect.width);
+}
+
+comparisonDivider.addEventListener("pointerdown", event => {
+  comparisonDivider.setPointerCapture(event.pointerId);
+  dragComparison(event);
+});
+comparisonDivider.addEventListener("pointermove", event => {
+  if (comparisonDivider.hasPointerCapture(event.pointerId)) dragComparison(event);
+});
+comparisonDivider.addEventListener("keydown", event => {
+  const value = {ArrowLeft:comparisonAmount-5,ArrowRight:comparisonAmount+5,Home:0,End:100}[event.key];
+  if (value === undefined) return;
+  event.preventDefault();
+  positionComparison(value);
+});
+
+function renderComparison() {
+  const config = {layer:layer.value};
+  view.src = "/comparison.svg?" + new URLSearchParams({...config,revision:from.value,against:to.value});
+  comparisonView.src = "/comparison.svg?" + new URLSearchParams({...config,revision:to.value,against:from.value});
+  positionComparison(comparisonAmount);
+}
+
 function render() {
+  comparisonPane.hidden = mode !== "comparison";
+  comparisonDivider.hidden = comparisonPane.hidden;
   reviewFindings.hidden = !boardActive();
   ratsnestNext.hidden = !boardActive();
   if (!boardActive() || ratsnestReview?.revision !== selectedRevision) ratsnestGroup.textContent = "";
@@ -918,6 +965,10 @@ function render() {
     showHierarchy(path, selectedRevision);
     loadReferences(selectedRevision).catch(() => {});
     showErc(selectedRevision).catch(() => {});
+    return;
+  }
+  if (mode === "comparison") {
+    renderComparison();
     return;
   }
   const kind = document.getElementById("kind").value;
@@ -1001,7 +1052,14 @@ document.getElementById("show-diff").addEventListener("click", () => {
   mode = "diff";
   render();
 });
-layer.addEventListener("change", () => copper());
+document.getElementById("show-comparison").addEventListener("click", () => {
+  mode = "comparison";
+  render();
+});
+for (const revision of [from,to]) revision.addEventListener("change", () => {
+  if (mode === "comparison" || mode === "diff") render();
+});
+layer.addEventListener("change", () => mode === "comparison" ? render() : copper());
 addEventListener("popstate", () => {
   const address = selectedSheet();
   if (address) selectSheet(address, false);

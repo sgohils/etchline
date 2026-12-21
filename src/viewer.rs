@@ -272,6 +272,16 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
                 b"invalid ratsnest review query",
             ),
         }
+    } else if let Some(query) = path.strip_prefix("/comparison.svg?") {
+        match review::comparison_svg(engine, query) {
+            Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
+            Err(_) => respond(
+                &mut stream,
+                404,
+                "text/plain",
+                b"comparison drawing unavailable",
+            ),
+        }
     } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
         match review::hits(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

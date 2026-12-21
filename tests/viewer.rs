@@ -955,3 +955,33 @@ fn ratsnest_group_navigation_lists_each_disconnected_group_once() {
     assert_eq!(viewer_json(url, "/review-ratsnest.json?revision=1"), result);
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn divider_revisions_share_one_frame_for_different_extents() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[1,2],"max":[11,12]}]}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"outline","min":[-1,-2],"max":[9,14]}]}),
+        )
+        .unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    for layer in ["top", "bottom"] {
+        for (revision, against) in [(1, 2), (2, 1)] {
+            let drawing = get_viewer(
+                url,
+                &format!("/comparison.svg?revision={revision}&against={against}&layer={layer}"),
+            );
+            assert!(drawing.contains("viewBox=\"0 0 12 16\""), "{drawing}");
+        }
+    }
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

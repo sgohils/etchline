@@ -272,6 +272,14 @@ pub(super) fn copper_gap(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
     })
 }
 
+fn view_layer(board: &Board, name: &str) -> Result<(Option<crate::model::Side>, Option<usize>)> {
+    Ok(match layer(board, name)? {
+        CopperLayer::Top => (Some(crate::model::Side::Top), None),
+        CopperLayer::Bottom => (Some(crate::model::Side::Bottom), None),
+        CopperLayer::Inner(index) => (None, Some(index)),
+    })
+}
+
 pub(super) fn isolated_svg(
     engine: &Engine,
     revision: u64,
@@ -282,11 +290,7 @@ pub(super) fn isolated_svg(
         let board = project.board(revision)?;
         let net_names = board.resolved_net_names();
         let canonical = net_names.get(net).ok_or("unknown isolated net")?;
-        let (side, inner) = match layer(board, name)? {
-            CopperLayer::Top => (Some(crate::model::Side::Top), None),
-            CopperLayer::Bottom => (Some(crate::model::Side::Bottom), None),
-            CopperLayer::Inner(index) => (None, Some(index)),
-        };
+        let (side, inner) = view_layer(board, name)?;
         Ok(crate::visual::svg::render(
             board,
             side,
@@ -294,6 +298,33 @@ pub(super) fn isolated_svg(
             false,
             Default::default(),
             Some(canonical),
+        )?
+        .into_bytes())
+    })
+}
+
+pub(super) fn comparison_svg(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "against", "layer"])?;
+    let revision = query.get("revision").parse()?;
+    let against = query.get("against").parse()?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let other = project.board(against)?;
+        let own = board.outline.ok_or("selected revision has no outline")?;
+        let compare = other.outline.ok_or("comparison revision has no outline")?;
+        let shared = crate::model::Rect {
+            min: std::array::from_fn(|axis| own.min[axis].min(compare.min[axis])),
+            max: std::array::from_fn(|axis| own.max[axis].max(compare.max[axis])),
+        };
+        let (side, inner) = view_layer(board, query.get("layer"))?;
+        Ok(crate::visual::svg::render_in_frame(
+            board,
+            side,
+            inner,
+            false,
+            Default::default(),
+            None,
+            Some(shared),
         )?
         .into_bytes())
     })
