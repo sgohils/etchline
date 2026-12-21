@@ -123,6 +123,7 @@ struct Selected {
     minimum_region_area_um2: Option<u64>,
     rule_point: Option<[f64; 2]>,
     rule_layer: Option<String>,
+    rule_class: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -839,6 +840,7 @@ impl Engine {
                     minimum_region_area_um2,
                     rule_point,
                     rule_layer,
+                    rule_class,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -1080,6 +1082,7 @@ impl Engine {
                                 &path,
                                 rule_point,
                                 rule_layer.as_deref(),
+                                rule_class.as_deref(),
                             );
                         }
                         Some(InspectView::Pour) => {

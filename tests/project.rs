@@ -84,9 +84,11 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
             json!({"revision":0,"edits":[
                 {"op":"outline","min":[0,0],"max":[20,15]},
                 {"op":"set_copper_layers","inner":["L2"]},
+                {"op":"net_class","name":"fast","revision":1,"trace_width":0.25,"clearance":0.3,"via_land":0.6,"via_drill":0.3},
                 {"op":"rule_region","id":"quiet-zone","polygon":[[2,2],[12,2],[12,10],[2,10]],"precedence":10,"clearance_mm":0.4},
                 {"op":"rule_region","id":"priority-zone","polygon":[[8,5],[16,5],[16,12],[8,12]],"precedence":20,"clearance_mm":0.75},
-                {"op":"rule_region","id":"inner-only","polygon":[[8,5],[16,5],[16,12],[8,12]],"layers":["L2"],"precedence":30,"clearance_mm":1.0}
+                {"op":"rule_region","id":"inner-only","polygon":[[8,5],[16,5],[16,12],[8,12]],"layers":["L2"],"precedence":30,"clearance_mm":1.0},
+                {"op":"rule_region","id":"class-only","polygon":[[8,5],[16,5],[16,12],[8,12]],"net_class":"fast","precedence":40,"clearance_mm":0.8}
             ]}),
         )
         .unwrap();
@@ -132,6 +134,31 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
         serde_json::from_slice(&std::fs::read(outer["report"].as_str().unwrap()).unwrap()).unwrap();
     assert_eq!(
         outer["regional_clearance"]["resolution"]["selected_region"],
+        "priority-zone"
+    );
+    let fast = reopened
+        .call(
+            "inspect",
+            json!({"view":"rules","rule_point":[9,6],"rule_class":"fast"}),
+        )
+        .unwrap();
+    let fast: Value =
+        serde_json::from_slice(&std::fs::read(fast["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        fast["regional_clearance"]["resolution"]["selected_region"],
+        "class-only"
+    );
+    let default = reopened
+        .call(
+            "inspect",
+            json!({"view":"rules","rule_point":[9,6],"rule_class":"default"}),
+        )
+        .unwrap();
+    let default: Value =
+        serde_json::from_slice(&std::fs::read(default["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        default["regional_clearance"]["resolution"]["selected_region"],
         "priority-zone"
     );
 

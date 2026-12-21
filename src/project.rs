@@ -1143,6 +1143,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
         }) {
             return Err(format!("rule region {name} names an unknown copper layer").into());
         }
+        if region.net_class.as_ref().is_some_and(|class| {
+            class != crate::rules::DEFAULT && !board.net_classes.contains_key(class)
+        }) {
+            return Err(format!("rule region {name} names an unknown net class").into());
+        }
     }
     for clearance in board.mechanical.mating_clearances.values() {
         if !board.components.contains_key(&clearance.component) {
