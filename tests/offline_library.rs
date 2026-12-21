@@ -181,6 +181,52 @@ fn catalog_qualification_is_bound_to_a_named_drawing_and_exact_footprint_revisio
 }
 
 #[test]
+fn qualification_policy_accepts_only_approved_mechanical_package_families() {
+    let root = Workspace::new(None);
+    let project = root.path("package-family.etch");
+    let catalog = root.path("package-family.json");
+    let client = engine(&project, &[&catalog]);
+    seed(&client);
+    let mut compact = publish();
+    compact["metadata"]["package_family"] = json!("qfn-32");
+    compact["metadata"]["qualification"] = json!({
+        "drawing":{"document":"drawings/controller.pdf","revision":"C"},
+        "footprint_revision":1,"reviewer":"hardware-review",
+        "permitted_package_families":["qfn-32","qfn-32-wide"]
+    });
+    client.call("library", compact.clone()).unwrap();
+
+    let mut wide = compact.clone();
+    wide["key"]["part"] = json!("UART-TEST-3-WIDE");
+    wide["metadata"]["package"] = json!("UART-TEST-3-WIDE");
+    wide["metadata"]["package_family"] = json!("qfn-32-wide");
+    client.call("library", wide.clone()).unwrap();
+    let saved = Catalog::open(&catalog).unwrap();
+    let first = saved
+        .parts()
+        .iter()
+        .find(|part| part.metadata.package_family.as_deref() == Some("qfn-32"))
+        .unwrap();
+    let second = saved
+        .parts()
+        .iter()
+        .find(|part| part.metadata.package_family.as_deref() == Some("qfn-32-wide"))
+        .unwrap();
+    assert_eq!(first.metadata.electrical, second.metadata.electrical);
+    assert_ne!(
+        first.metadata.package_family,
+        second.metadata.package_family
+    );
+    assert_eq!(first.metadata.qualification, second.metadata.qualification);
+
+    wide["key"]["part"] = json!("UART-TEST-3-BGA");
+    wide["metadata"]["package"] = json!("UART-TEST-3-BGA");
+    wide["metadata"]["package_family"] = json!("bga-32");
+    let error = client.call("library", wide).unwrap_err().to_string();
+    assert!(error.contains("package family is not permitted"));
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},

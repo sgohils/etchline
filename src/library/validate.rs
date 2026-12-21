@@ -33,6 +33,16 @@ impl Part {
             )
             .into());
         }
+        if let Some(qualification) = &self.metadata.qualification
+            && !qualification.permitted_package_families.is_empty()
+            && self
+                .metadata
+                .package_family
+                .as_ref()
+                .is_none_or(|family| !qualification.permitted_package_families.contains(family))
+        {
+            return Err("package family is not permitted by the qualification policy".into());
+        }
         if let Some(model) = &self.model {
             model.validate()?;
             if self.footprint.geometry.body.is_none() {
@@ -46,6 +56,9 @@ impl Part {
 impl Metadata {
     fn validate(&self) -> Result<()> {
         printable(&self.package, 80)?;
+        if let Some(family) = &self.package_family {
+            printable(family, 80)?;
+        }
         if let Some(number) = &self.manufacturer_part_number {
             printable(number, 100)?;
         }
@@ -83,6 +96,9 @@ impl Metadata {
                 printable(revision, 100)?;
             }
             printable(&qualification.reviewer, 128)?;
+            for family in &qualification.permitted_package_families {
+                printable(family, 80)?;
+            }
             if qualification.footprint_revision == 0 {
                 return Err("qualification footprint revision must be positive".into());
             }

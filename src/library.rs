@@ -87,6 +87,8 @@ pub struct Metadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_height_um: Option<i32>,
     pub package: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_family: Option<String>,
     pub electrical: BTreeMap<String, String>,
     pub verification: Verification,
     pub sources: Vec<Source>,
@@ -100,6 +102,8 @@ pub struct Qualification {
     pub drawing: Source,
     pub footprint_revision: u32,
     pub reviewer: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub permitted_package_families: std::collections::BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]

@@ -82,13 +82,14 @@ fn build_full_tools() -> Value {
         &["namespace", "part", "revision"],
     );
     let metadata = object(
-        json!({"manufacturer_part_number":text,"package":text,
+        json!({"manufacturer_part_number":text,"package":text,"package_family":text,
             "manufacturer":text,"supplier_sku":text,
             "package_height_um":{"type":"integer","minimum":1},
             "electrical":electrical,"verification":verification,"sources":{"type":"array",
                 "items":object(json!({"document":text,"revision":text}), &["document"])},
             "qualification":object(json!({"drawing":object(json!({"document":text,"revision":text}), &["document"]),
-                "footprint_revision":library_rev,"reviewer":text}), &["drawing","footprint_revision","reviewer"])
+                "footprint_revision":library_rev,"reviewer":text,
+                "permitted_package_families":{"type":"array","uniqueItems":true,"items":text}}), &["drawing","footprint_revision","reviewer"])
         }),
         &[],
     );
