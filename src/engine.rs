@@ -12,6 +12,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 mod dry_run;
+mod inspection;
 mod library;
 
 #[derive(Clone)]
@@ -517,6 +518,9 @@ impl Engine {
                 }),
             },
             "inspect" => {
+                if input["view"] == "components" {
+                    return self.inspect_page(args(input)?);
+                }
                 let Selected {
                     revision,
                     other_bundle,

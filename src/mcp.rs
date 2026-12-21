@@ -533,8 +533,13 @@ fn build_full_tools() -> Value {
         "radius_steps":{"type":"integer","minimum":1,"maximum":4}}),
         &["group", "step_mm", "radius_steps"],
     );
+    let page = object(
+        json!({"limit":{"type":"integer","minimum":1,"maximum":200},
+        "cursor":{"type":"string","maxLength":128}}),
+        &[],
+    );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"view":{"enum":["board","components","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -683,7 +688,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"panel":{"type":"object"},"placement_trials":{"type":"object"},"bundle":{"type":"string"},"other_bundle":{"type":"string"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
+                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"panel":{"type":"object"},"placement_trials":{"type":"object"},"bundle":{"type":"string"},"other_bundle":{"type":"string"},"view":{"type":"string"},"page":{"type":"object"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
                             "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},

@@ -1,0 +1,98 @@
+use super::Engine;
+use crate::error::CallError;
+use crate::model::Result;
+use crate::project::with_project;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+const MAX_PAGE: usize = 200;
+const DEFAULT_PAGE: usize = 50;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Request {
+    view: String,
+    revision: Option<u64>,
+    #[serde(default)]
+    page: Page,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Page {
+    limit: Option<usize>,
+    cursor: Option<String>,
+}
+
+struct Window {
+    revision: u64,
+    start: usize,
+    end: usize,
+    total: usize,
+}
+
+impl Page {
+    fn window(&self, view: &str, revision: u64, total: usize) -> Result<Window> {
+        let limit = self.limit.unwrap_or(DEFAULT_PAGE);
+        if !(1..=MAX_PAGE).contains(&limit) {
+            return Err(
+                CallError::new("invalid_arguments", "Page limit must be in 1..=200")
+                    .at("page")
+                    .into(),
+            );
+        }
+        let start = if let Some(cursor) = &self.cursor {
+            let mut fields = cursor.split(':');
+            let valid = match (fields.next(), fields.next(), fields.next(), fields.next()) {
+                (Some(kind), Some(saved), Some(offset), None)
+                    if kind == view && saved.parse::<u64>().ok() == Some(revision) =>
+                {
+                    offset.parse::<usize>().ok().filter(|start| *start < total)
+                }
+                _ => None,
+            };
+            valid.ok_or_else(|| {
+                CallError::new(
+                    "stale_cursor",
+                    "Cursor does not match this inspection revision",
+                )
+                .at("page")
+                .at_revision(revision)
+            })?
+        } else {
+            0
+        };
+        Ok(Window {
+            revision,
+            start,
+            end: start.saturating_add(limit).min(total),
+            total,
+        })
+    }
+}
+
+impl Window {
+    fn response(&self, view: &str, rows: Vec<Value>) -> Value {
+        let next =
+            (self.end < self.total).then(|| format!("{view}:{}:{}", self.revision, self.end));
+        json!({"revision":self.revision,"view":view,"total":self.total,"rows":rows,"next_cursor":next})
+    }
+}
+
+impl Engine {
+    pub(super) fn inspect_page(&self, request: Request) -> Result<Value> {
+        with_project(&self.project, false, |project| {
+            let revision = request.revision.unwrap_or_else(|| project.head());
+            let board = project.board(revision)?;
+            let view = request.view.as_str();
+            let window = request
+                .page
+                .window(view, revision, board.components.len())?;
+            let rows=board.components.iter().skip(window.start).take(window.end-window.start)
+                .map(|(reference,component)|json!({"reference":reference,"part":component.part,
+                    "library_revision":component.library_revision,"at_um":component.at,
+                    "side":component.side,"rotation_mdeg":component.rotation_mdeg.unwrap_or(i32::from(component.rotation)*1000)})).collect();
+            Ok(window.response(view, rows))
+        })
+    }
+}

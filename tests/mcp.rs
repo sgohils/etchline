@@ -1082,3 +1082,35 @@ fn oversized_batches_are_rejected_before_trial_or_commit() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn component_pages_concatenate_to_the_full_stable_order() {
+    let dir = temporary("component-pages");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let all = engine
+        .call("inspect", json!({"revision":1,"view":"components"}))
+        .unwrap();
+    let mut pages = Vec::new();
+    let mut cursor = Value::Null;
+    loop {
+        let page = engine
+            .call(
+                "inspect",
+                json!({"revision":1,"view":"components",
+            "page":{"limit":2,"cursor":cursor}}),
+            )
+            .unwrap();
+        pages.extend(page["rows"].as_array().unwrap().clone());
+        cursor = page["next_cursor"].clone();
+        if cursor.is_null() {
+            break;
+        }
+    }
+    assert_eq!(all["total"], 6);
+    assert_eq!(pages, all["rows"].as_array().unwrap().clone());
+    std::fs::remove_dir_all(dir).unwrap();
+}
