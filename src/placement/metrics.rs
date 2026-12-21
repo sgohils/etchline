@@ -106,3 +106,12 @@ pub(crate) fn edge_distances(board: &Board, courtyards: &Courtyards<'_>) -> Valu
     }
     json!(positions)
 }
+
+pub(crate) fn cost_by_net(nets: &BTreeMap<&str, crate::ratsnest::Net<'_>>) -> Value {
+    let mut total = 0u64;
+    let contributions:BTreeMap<_,_>=nets.iter().map(|(name,net)|{
+        total+=net.estimated_placement_um;
+        (name,json!({"cost_um":net.estimated_placement_um,"remaining_um":net.estimated_remaining_um}))
+    }).collect();
+    json!({"total_um":total,"nets":contributions,"metric":"minimum spanning tree of pad centers"})
+}

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod metrics;
-pub(crate) use metrics::edge_distances;
+pub(crate) use metrics::{cost_by_net, edge_distances};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

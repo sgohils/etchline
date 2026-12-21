@@ -1435,6 +1435,8 @@ impl Engine {
             let courtyards = placement::courtyards(board);
             let mut details = json!({"revision":revision,"courtyards":courtyards});
             details["edge_distances"] = placement::edge_distances(board, &courtyards);
+            let nets = crate::ratsnest::Ratsnest::new(board);
+            details["placement_cost"] = placement::cost_by_net(&nets.nets());
             let mut summary = json!({"revision":revision,"issue_count":courtyards.issues.len(),
                 "missing_courtyards":courtyards.missing,"outline_present":board.outline.is_some()});
             if !board.locked_components.is_empty() {

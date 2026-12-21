@@ -2923,3 +2923,24 @@ fn placement_review_points_to_the_nearest_outline_segment_and_courtyard_point() 
     assert_eq!(distance["courtyard_point_um"][0], 1000.0);
     assert_eq!(distance["profile_point_um"][0], 0.0);
 }
+
+#[test]
+fn placement_per_net_costs_reconcile_to_the_reported_total() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"one","pads":["A.1","B.1"]},
+        {"op":"connect","net":"two","pads":["A.2","B.2"]}
+    ]})).unwrap();
+    let result = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let report: Value =
+        serde_json::from_reader(fs::File::open(result["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let costs = &report["placement_cost"];
+    assert_eq!(costs["nets"]["one"]["cost_um"], 6000);
+    assert_eq!(costs["nets"]["two"]["cost_um"], 6000);
+    assert_eq!(costs["total_um"], 12000);
+}
