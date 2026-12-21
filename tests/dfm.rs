@@ -2269,3 +2269,35 @@ fn copper_geometry_summary_distinguishes_an_aperture_rename_from_a_moved_flash()
         1
     );
 }
+
+#[test]
+fn fabrication_bundle_diff_reports_drill_diameter_substitutions() {
+    let dir = Workspace::new();
+    let build = |name, diameter| {
+        let engine = Engine::new(dir.path(name), None);
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[
+                    {"op":"outline","min":[0,0],"max":[12,12]},
+                    {"op":"hole","id":"H","at":[5,5],"diameter":diameter}
+                ]}),
+            )
+            .unwrap();
+        engine.call("export", json!({"format":"fab"})).unwrap()
+    };
+    let first = build("first.etch", 0.8);
+    let second = build("second.etch", 0.9);
+    let result = cli(&[
+        "fab-compare",
+        first["zip"].as_str().unwrap(),
+        second["zip"].as_str().unwrap(),
+    ]);
+    assert_eq!(
+        result["drill_tools"][0]["changes"],
+        json!([
+            {"diameter_um":800,"before":1,"after":0,"delta":-1},
+            {"diameter_um":900,"before":0,"after":1,"delta":1}
+        ])
+    );
+}

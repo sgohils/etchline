@@ -538,6 +538,7 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     let a = roles(&left)?;
     let b = roles(&right)?;
     let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    let mut drill_tools = Vec::new();
     let mut copper = Vec::new();
     let mut differences = Vec::new();
     for key in keys {
@@ -551,6 +552,28 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
             digests.sort_unstable();
             digests
         };
+        if key.starts_with("drill/") {
+            let combine = |files: &[(&str, &[u8])]| -> Result<BTreeMap<i32, usize>> {
+                let mut result = BTreeMap::new();
+                for (_, body) in files {
+                    for (diameter, hits) in drill_counts(std::str::from_utf8(body)?)? {
+                        *result.entry(diameter).or_default() += hits;
+                    }
+                }
+                Ok(result)
+            };
+            let before = combine(from)?;
+            let after = combine(to)?;
+            let sizes: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+            let changes:Vec<_>=sizes.into_iter().filter_map(|diameter|{
+                let a=before.get(diameter).copied().unwrap_or(0);
+                let b=after.get(diameter).copied().unwrap_or(0);
+                (a!=b).then(||json!({"diameter_um":diameter,"before":a,"after":b,"delta":b as i64-a as i64}))
+            }).collect();
+            if !changes.is_empty() {
+                drill_tools.push(json!({"role":key,"changes":changes}));
+            }
+        }
         if key.starts_with("gerber/Copper,") && content(from) != content(to) {
             let before = copper_operations(from)?;
             let after = copper_operations(to)?;
@@ -568,7 +591,9 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
             differences.push(json!({"role":key,"left":files(from),"right":files(to)}));
         }
     }
-    Ok(json!({"matches":differences.is_empty(),"differences":differences,"copper_geometry":copper}))
+    Ok(
+        json!({"matches":differences.is_empty(),"differences":differences,"copper_geometry":copper,"drill_tools":drill_tools}),
+    )
 }
 
 fn copper_operations(members: &[(&str, &[u8])]) -> Result<BTreeSet<String>> {
