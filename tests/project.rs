@@ -413,6 +413,36 @@ fn regional_via_capture_restriction_checks_land_not_only_drill() {
 }
 
 #[test]
+fn batch_rejects_a_track_in_a_regional_clearance_violation() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-adjustment.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"A1","part":"R-0805","library_revision":1,"at":[2,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"A2","part":"R-0805","library_revision":1,"at":[18,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"B1","part":"R-0805","library_revision":1,"at":[2,4.8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B2","part":"R-0805","library_revision":1,"at":[18,4.8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N1","pads":["A1.1","A2.1"]},
+        {"op":"connect","net":"N2","pads":["B1.1","B2.1"]},
+        {"op":"track","id":"T1","net":"N1","side":"top","from":[4,4],"to":[16,4],"width":0.2},
+        {"op":"track","id":"T0","net":"N1","side":"top","from":[4,3],"to":[4,4],"width":0.2},
+        {"op":"track","id":"T3","net":"N1","side":"top","from":[16,4],"to":[16,5],"width":0.2},
+        {"op":"track","id":"T2","net":"N2","side":"top","from":[4,4.8],"to":[16,4.8],"width":0.2}
+    ]})).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let failed = engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"rule_region","id":"tight","polygon":[[1,3],[19,3],[19,5],[1,5]],"net":"N1","clearance_mm":0.8},
+        {"op":"slide_track","track":"T1","offset_mm":0.1}
+    ]}));
+    let message = failed.unwrap_err().to_string();
+    assert!(message.contains("regional clearance"), "{message}");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

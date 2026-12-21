@@ -2356,6 +2356,7 @@ impl Engine {
         command: Value,
         dry_run: bool,
     ) -> Result<ApplyOutcome> {
+        let previous_tracks = board.tracks.clone();
         let edits: Vec<Value> = args(edits).map_err(|error| {
             CallError::new(tool_codes::INVALID_BATCH, error)
                 .at("edits")
@@ -2462,6 +2463,7 @@ impl Engine {
                 error
             })?;
         crate::rules::validate_via_capture_regions(board)?;
+        crate::rules::validate_regional_clearances(board, Some(&previous_tracks))?;
         board.schematic.validate(board)?;
         Ok(ApplyOutcome {
             unresolved,

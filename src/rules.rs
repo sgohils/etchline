@@ -155,6 +155,70 @@ pub(crate) fn route_trace_width(board: &Board, net: &str) -> i32 {
         .fold(rules.trace_width, i32::max)
 }
 
+pub(crate) fn validate_regional_clearances(
+    board: &Board,
+    previous: Option<&std::collections::BTreeMap<String, crate::model::Track>>,
+) -> Result<()> {
+    let items = crate::geometry::items(board);
+    for (track_id, track) in &board.tracks {
+        if previous.is_some_and(|old| old.get(track_id).is_none_or(|old_track| old_track == track))
+        {
+            continue;
+        }
+        let layer = match &track.layer {
+            crate::model::TrackLayer::Outer {
+                side: crate::model::Side::Top,
+            } => "top",
+            crate::model::TrackLayer::Outer {
+                side: crate::model::Side::Bottom,
+            } => "bottom",
+            crate::model::TrackLayer::Inner { layer } => layer,
+        };
+        let midpoint = [(track.a[0] + track.b[0]) / 2, (track.a[1] + track.b[1]) / 2];
+        let class = board.class_name(&track.net);
+        let regional =
+            regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
+        let Some(required) = regional.clearance_um else {
+            continue;
+        };
+        let subjects: Vec<_> = items
+            .iter()
+            .filter(|item| item.id == format!("track/{track_id}"))
+            .collect();
+        if subjects.is_empty() {
+            continue;
+        }
+        let mut clearance_failure = None;
+        for subject in &subjects {
+            for other in &items {
+                if other.id.starts_with(&format!("track/{track_id}"))
+                    || subject.net.is_some() && subject.net == other.net
+                    || subject.net_identity.is_some() && subject.net_identity == other.net_identity
+                    || !subject.copper.layers_overlap(&other.copper)
+                    || !subject.copper.near(&other.copper, f64::from(required))
+                {
+                    continue;
+                }
+                if subject.copper.gap(&other.copper) + 1e-7 < f64::from(required) {
+                    clearance_failure = Some(other.id.clone());
+                    break;
+                }
+            }
+            if clearance_failure.is_some() {
+                break;
+            }
+        }
+        if let Some(other) = clearance_failure {
+            return Err(format!(
+                "track {track_id} violates regional clearance to {other} in region {}",
+                regional.selected_region.as_deref().unwrap_or("<overlap>")
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RegionalClearance {
     pub selected_region: Option<String>,
@@ -694,7 +758,7 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>
 
 #[cfg(test)]
 mod regional_tests {
-    use super::{RegionalClearance, RuleRegion, regional_clearance};
+    use super::{RegionalClearance, RuleRegion, regional_clearance, validate_regional_clearances};
     use crate::model::Board;
 
     fn square(min: i32, max: i32) -> Vec<[i32; 2]> {
@@ -752,6 +816,45 @@ mod regional_tests {
                 source: "tied_precedence".into(),
                 tied_regions: vec!["base".into(), "priority".into()]
             }
+        );
+    }
+
+    #[test]
+    fn moved_track_is_checked_against_the_regional_clearance() {
+        let mut board = Board::default();
+        let track = |net: &str, y| crate::model::Track {
+            a: [0, y],
+            b: [10_000, y],
+            arc: None,
+            taper_end_width_um: None,
+            layer: crate::model::TrackLayer::Outer {
+                side: crate::model::Side::Top,
+            },
+            width: 200,
+            net: net.into(),
+        };
+        board.tracks.insert("N1".into(), track("N1", 0));
+        board.tracks.insert("N2".into(), track("N2", 800));
+        board.rule_regions.insert(
+            "tight-clearance".into(),
+            RuleRegion {
+                polygon: square(-1000, 11_000),
+                layers: Default::default(),
+                net_class: None,
+                net: Some("N1".into()),
+                minimum_via_diameter_um: None,
+                minimum_via_drill_um: None,
+                minimum_trace_width_um: None,
+                forbid_via_capture: false,
+                precedence: 0,
+                clearance_um: Some(800),
+            },
+        );
+        assert!(
+            validate_regional_clearances(&board, None)
+                .unwrap_err()
+                .to_string()
+                .contains("tight-clearance")
         );
     }
 }
