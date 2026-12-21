@@ -131,6 +131,46 @@ fn cli_writes_artifacts_to_the_exact_non_utf8_directory() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_reads_native_batch_and_transcript_paths_without_changing_inputs() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let batch = workspace.join(OsString::from_vec(b"batch-\xff.json".to_vec()));
+    let transcript = workspace.join(OsString::from_vec(b"transcript-\xfe.jsonl".to_vec()));
+    let batch_content = include_bytes!("../fixtures/usb-uart.json");
+    let transcript_content = include_bytes!("../fixtures/mcp-replay.jsonl");
+    std::fs::write(&batch, batch_content).unwrap();
+    std::fs::write(&transcript, transcript_content).unwrap();
+    let apply = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["apply", "batch.etch", "0"])
+        .arg(&batch)
+        .output()
+        .unwrap();
+    let replay = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["replay", "replay.etch"])
+        .arg(&transcript)
+        .output()
+        .unwrap();
+    let files = std::fs::read(&batch).unwrap() == batch_content
+        && std::fs::read(&transcript).unwrap() == transcript_content;
+    let projects =
+        workspace.join("batch.etch").is_file() && workspace.join("replay.etch").is_file();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert!(apply.status.success(), "{:?}", apply.stderr);
+    assert!(replay.status.success(), "{:?}", replay.stderr);
+    assert!(files && projects);
+    let replay = String::from_utf8(replay.stdout).unwrap();
+    assert_eq!(replay.lines().count(), 2);
+    assert!(replay.contains("$ARTIFACTS/drc-r1.json"));
+}
+
 #[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(

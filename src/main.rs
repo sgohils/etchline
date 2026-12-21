@@ -114,6 +114,20 @@ fn import_source_argument(args: &[&str]) -> Option<usize> {
     }
 }
 
+fn request_file_argument(args: &[&str]) -> Option<usize> {
+    match args {
+        ["library" | "replay", _, _, ..] => Some(2),
+        ["find", _, "--batch", _]
+        | ["inspect", _, "--request", _, ..]
+        | ["export", _, "--panel", _, ..] => Some(3),
+        ["apply", _, _, "--auto-place-options", _, ..] => Some(4),
+        ["apply", _, _, "--auto-place", ..] => None,
+        ["apply", _, _, _, ..] => Some(3),
+        ["import", _, _, "kicad" | "kicad-pcb", _, "--options", _, ..] => Some(6),
+        _ => None,
+    }
+}
+
 fn dispatch(arguments: &[OsString]) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
@@ -149,13 +163,15 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
     let args = text.as_slice();
     let artifact_index = artifact_argument(args);
     let import_index = import_source_argument(args);
+    let request_index = request_file_argument(args);
     let native_artifacts = artifact_index
         .filter(|&index| native[index].to_str().is_none())
         .map(|index| PathBuf::from(&native[index]));
     for (index, argument) in native.iter().enumerate() {
         if !(index == 1 && uses_project
             || Some(index) == artifact_index
-            || Some(index) == import_index)
+            || Some(index) == import_index
+            || Some(index) == request_index)
         {
             text_argument(offset + index, argument)?;
         }
@@ -412,13 +428,13 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
     let (tool, artifacts, input) = match args {
         ["find", _] => ("find", None, json!({})),
         ["find", _, query] => ("find", None, json!({"query":query})),
-        ["find", _, "--batch", file] => ("find", None, read_json(file)?),
-        ["library", _, file] => ("library", None, read_json(file)?),
-        ["apply", _, rev, "--auto-place-options", file]
-        | ["apply", _, rev, "--auto-place-options", file, "--dry-run"] => (
+        ["find", _, "--batch", _] => ("find", None, read_json(&native[3])?),
+        ["library", _, _] => ("library", None, read_json(&native[2])?),
+        ["apply", _, rev, "--auto-place-options", _]
+        | ["apply", _, rev, "--auto-place-options", _, "--dry-run"] => (
             "apply",
             None,
-            json!({"revision":revision(rev)?,"auto_place":read_json(file)?,"dry_run":args.len() == 6}),
+            json!({"revision":revision(rev)?,"auto_place":read_json(&native[4])?,"dry_run":args.len() == 6}),
         ),
         ["apply", _, rev, "--auto-place", tail @ ..]
             if matches!(tail, [] | ["--dry-run"] | [_] | [_, "--dry-run"]) =>
@@ -441,10 +457,10 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                 json!({"revision":revision(rev)?,"auto_place":limit,"dry_run":dry_run}),
             )
         }
-        ["apply", _, rev, batch] | ["apply", _, rev, batch, "--dry-run"] => (
+        ["apply", _, rev, _] | ["apply", _, rev, _, "--dry-run"] => (
             "apply",
             None,
-            json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(batch)
+            json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(&native[3])
                 .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
         ["import", _, rev, _] | ["import", _, rev, _, "--preview"] => (
@@ -467,8 +483,8 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             let revision = revision(rev)?;
             let options = match tail {
                 [] => None,
-                ["--options", options] if matches!(*format, "kicad" | "kicad-pcb") => {
-                    Some(read_json(options)?)
+                ["--options", _] if matches!(*format, "kicad" | "kicad-pcb") => {
+                    Some(read_json(&native[6])?)
                 }
                 _ => return Err(USAGE.into()),
             };
@@ -529,8 +545,8 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             None,
             json!({"view":"fabrication_bundle","bundle":left,"other_bundle":right}),
         ),
-        ["export", _, "--panel", request, tail @ ..] if tail.len() <= 1 => {
-            let mut input = read_json(request)?;
+        ["export", _, "--panel", _, tail @ ..] if tail.len() <= 1 => {
+            let mut input = read_json(&native[3])?;
             input["format"] = json!("panel");
             ("export", tail.first().map(PathBuf::from), input)
         }
@@ -540,9 +556,11 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             json!({"view":"fabrication_bundle","bundle":path}),
         ),
         ["inspect", _, "--help-topic", topic] => ("inspect", None, json!({"topic":topic})),
-        ["inspect", _, "--request", file, tail @ ..] if tail.len() <= 1 => {
-            ("inspect", tail.first().map(PathBuf::from), read_json(file)?)
-        }
+        ["inspect", _, "--request", _, tail @ ..] if tail.len() <= 1 => (
+            "inspect",
+            tail.first().map(PathBuf::from),
+            read_json(&native[3])?,
+        ),
         [tool @ ("inspect" | "export"), _, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;
             (
