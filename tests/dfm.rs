@@ -2433,3 +2433,27 @@ fn panel_grid_checks_dimension_and_total_copy_limits() {
     }
     assert_eq!(inspect(2, 3).unwrap()["copy_count"], 6);
 }
+
+#[test]
+fn panel_placement_translates_a_nonzero_source_origin_with_unequal_gutters() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[2,3],"max":[10,9]}]}),
+        )
+        .unwrap();
+    let info = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":2,"columns":2,"gap_mm":[1,2]}}),
+        )
+        .unwrap();
+    assert_eq!(info["size_um"], json!([17000, 14000]));
+    assert_eq!(info["instances"][3]["offset_um"], json!([9000, 8000]));
+    assert_eq!(
+        info["instances"][3]["native_translation_um"],
+        json!([7000, -17000])
+    );
+}

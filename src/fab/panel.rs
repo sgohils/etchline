@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 pub(crate) struct Input {
     rows: u16,
     columns: u16,
+    #[serde(default)]
+    gap_mm: [f64; 2],
 }
 
 impl Input {
@@ -22,9 +24,78 @@ impl Input {
         Ok(count)
     }
 
-    pub(crate) fn inspect(&self, revision: u64, _board: &Board) -> Result<Value> {
+    fn layout(&self, board: &Board) -> Result<Layout> {
+        let count = self.copy_count()?;
+        let outline = board.outline.ok_or("panel source has no board outline")?;
+        if let Some(profile) = &board.profile {
+            let corners = crate::pour::polygon::corners(outline);
+            if profile.has_arcs()
+                || !profile.cutouts.is_empty()
+                || profile.outer.len() != 4
+                || !corners.iter().all(|corner| profile.outer.contains(corner))
+            {
+                return Err(
+                    "panel source must have a rectangular perimeter without routed cutouts".into(),
+                );
+            }
+        }
+        let gap = self.gap_mm.map(crate::model::um);
+        let [x, y] = gap;
+        let gap = [x?, y?];
+        if gap.iter().any(|&axis| axis < 0) {
+            return Err("panel gaps must be nonnegative".into());
+        }
+        let extent: [i32; 2] = std::array::from_fn(|axis| outline.max[axis] - outline.min[axis]);
+        if extent.iter().any(|&axis| axis <= 0) {
+            return Err("panel source outline must have positive dimensions".into());
+        }
+        let stride: [i64; 2] =
+            std::array::from_fn(|axis| i64::from(extent[axis]) + i64::from(gap[axis]));
+        let panel_size = [
+            stride[0] * i64::from(self.columns) - i64::from(gap[0]),
+            stride[1] * i64::from(self.rows) - i64::from(gap[1]),
+        ];
+        let mut instances = Vec::with_capacity(count);
+        for row in 0..self.rows {
+            for column in 0..self.columns {
+                let drawing = [i64::from(column) * stride[0], i64::from(row) * stride[1]];
+                instances.push(Instance {
+                    row,
+                    column,
+                    offset_um: drawing,
+                    native_translation_um: [
+                        drawing[0] - i64::from(outline.min[0]),
+                        -drawing[1] - i64::from(outline.max[1]),
+                    ],
+                });
+            }
+        }
+        Ok(Layout {
+            source_um: extent,
+            size_um: panel_size,
+            instances,
+        })
+    }
+
+    pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {
+        let layout = self.layout(board)?;
         Ok(
-            json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":self.copy_count()?}),
+            json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
+            "source_size_um":layout.source_um,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
+}
+
+#[derive(Debug, serde::Serialize)]
+struct Instance {
+    row: u16,
+    column: u16,
+    offset_um: [i64; 2],
+    native_translation_um: [i64; 2],
+}
+
+struct Layout {
+    source_um: [i32; 2],
+    size_um: [i64; 2],
+    instances: Vec<Instance>,
 }
