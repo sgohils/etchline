@@ -99,6 +99,13 @@ impl Drills {
         json!({"maximum":maximum,"issue_count":issue_count,"tools":tools})
     }
 
+    pub(super) fn add_tooling_hit(&mut self, position: Point, diameter: i32) {
+        self.non_plated
+            .entry(diameter)
+            .or_default()
+            .insert([position; 2]);
+    }
+
     pub(super) fn add_copy(&mut self, source: &Self, offset: [i64; 2]) -> crate::model::Result<()> {
         fn add(target: &mut Hits, source: &Hits, offset: [i64; 2]) -> crate::model::Result<()> {
             for (&diameter, points) in source {

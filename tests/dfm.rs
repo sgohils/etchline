@@ -2635,3 +2635,37 @@ fn panel_rails_expand_the_outer_envelope_and_offset_board_copies() {
     assert_eq!(result["rail_um"], 3000);
     assert_eq!(result["instances"][1]["offset_um"], json!([3000, 13000]));
 }
+
+#[test]
+fn panel_tooling_holes_respect_unit_and_panel_edges() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let panel = |location| {
+        json!({"format":"panel","panel":{"rows":1,"columns":1,"rail_mm":3,
+        "tooling_holes":[{"at_mm":location,"diameter_mm":1.5}]}})
+    };
+    assert!(
+        engine
+            .call("export", panel([3.0, 4.0]))
+            .unwrap_err()
+            .to_string()
+            .contains("cut path")
+    );
+    let exported = engine.call("export", panel([1.5, 1.5])).unwrap();
+    let data = fs::read(exported["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut drill = String::new();
+    archive
+        .by_name("non-plated.drl")
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert!(drill.contains("C1.500"));
+    assert!(drill.contains("X1.500Y1.500"));
+}

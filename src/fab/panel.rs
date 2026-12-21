@@ -14,6 +14,8 @@ pub(crate) struct Input {
     silk_labels: bool,
     #[serde(default)]
     rail_mm: f64,
+    #[serde(default)]
+    tooling_holes: Vec<CircleInput>,
 }
 
 impl Input {
@@ -109,11 +111,24 @@ impl Input {
         })
     }
 
+    fn tooling(&self, layout: &Layout) -> Result<Vec<PanelCircle>> {
+        self.tooling_holes
+            .iter()
+            .map(CircleInput::native)
+            .map(|circle| {
+                let circle = circle?;
+                validate_circle(layout, circle)?;
+                Ok(circle)
+            })
+            .collect()
+    }
+
     pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {
         let layout = self.layout(board)?;
+        let tooling = self.tooling(&layout)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"size_um":layout.size_um,"instances":layout.instances}),
+            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -125,6 +140,28 @@ struct Instance {
     column: u16,
     offset_um: [i64; 2],
     native_translation_um: [i64; 2],
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CircleInput {
+    at_mm: [f64; 2],
+    diameter_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+struct PanelCircle {
+    at_um: crate::model::Point,
+    diameter_um: i32,
+}
+
+impl CircleInput {
+    fn native(&self) -> Result<PanelCircle> {
+        Ok(PanelCircle {
+            at_um: crate::model::point(self.at_mm)?,
+            diameter_um: crate::model::size(self.diameter_mm)?,
+        })
+    }
 }
 
 struct Layout {
@@ -144,6 +181,7 @@ impl Input {
     ) -> Result<Value> {
         let revision = snapshot.revision;
         let layout = self.layout(snapshot.board)?;
+        let tooling = self.tooling(&layout)?;
         let board = snapshot.board;
         let source = super::Bundle::build_with_options(
             snapshot,
@@ -180,6 +218,9 @@ impl Input {
         for instance in &layout.instances {
             repeated.add_copy(&drills, instance.native_translation_um)?;
         }
+        for hole in &tooling {
+            repeated.add_tooling_hit([hole.at_um[0], -hole.at_um[1]], hole.diameter_um);
+        }
         let drill_frame = super::Frame { origin: [0, 0] };
         let copper_layers = board.inner_copper_layers.len() + 2;
         for (_, group) in repeated.files(drill_frame, copper_layers) {
@@ -196,7 +237,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels});
+            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
@@ -283,6 +324,31 @@ impl Input {
         }
         Ok(marks.iter().map(|mark| mark.id.to_owned()).collect())
     }
+}
+
+fn validate_circle(layout: &Layout, circle: PanelCircle) -> Result<()> {
+    let radius = f64::from(circle.diameter_um) / 2.0 + crate::model::EDGE;
+    let center = circle.at_um.map(f64::from);
+    if (0..2)
+        .any(|axis| center[axis] < radius || center[axis] + radius > layout.size_um[axis] as f64)
+    {
+        return Err("panel tooling or fiducial overlaps the panel perimeter".into());
+    }
+    for instance in &layout.instances {
+        let distance: [f64; 2] = std::array::from_fn(|axis| {
+            let start = instance.offset_um[axis] as f64;
+            let end = start + f64::from(layout.source_um[axis]);
+            (start - center[axis]).max(center[axis] - end).max(0.0)
+        });
+        if distance[0].hypot(distance[1]) < radius {
+            return Err(format!(
+                "panel tooling or fiducial is too close to board cut path {}",
+                instance.id
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn repeat_gerber(text: &str, layout: &Layout) -> Result<String> {
