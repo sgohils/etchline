@@ -882,3 +882,21 @@ fn isolated_copper_retains_a_net_through_its_vias() {
     assert!(top.contains("data-item=\"track/visible\""), "{top}");
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn via_navigation_lists_only_the_blind_span() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"set_copper_layers","inner":["plane","power"]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["R.1"]},
+        {"op":"via","id":"blind","net":"N","at":[7,5],"diameter":0.8,"drill":0.4,"span":{"from":"top","to":"plane"}}
+    ]})).unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let via = viewer_json(url, "/via-span.json?revision=1&id=via%2Fblind");
+    assert_eq!(via["layers"], json!(["top", "plane"]));
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

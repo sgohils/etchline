@@ -298,3 +298,29 @@ pub(super) fn isolated_svg(
         .into_bytes())
     })
 }
+
+pub(super) fn via_span(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "id"])?;
+    let revision = query.get("revision").parse()?;
+    let id = query
+        .get("id")
+        .strip_prefix("via/")
+        .ok_or("expected via id")?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let via = board.vias.get(id).ok_or("unknown via")?;
+        let (from, to) = if let Some(span) = &via.span {
+            span.indices(&board.inner_copper_layers)?
+        } else {
+            (0, board.inner_copper_layers.len() + 1)
+        };
+        let layers = board
+            .copper_layer_names()
+            .skip(from)
+            .take(to - from + 1)
+            .collect::<Vec<_>>();
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"id":id,"at_um":via.at,"layers":layers}),
+        )?)
+    })
+}

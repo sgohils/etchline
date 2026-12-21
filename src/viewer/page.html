@@ -69,6 +69,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     </span>
     <button id="cycle-hit" type="button" disabled>Next object</button>
     <output id="object-hit" aria-live="polite"></output>
+    <label id="via-targets" hidden>Via layers <select id="via-layers"></select></label>
     <button id="isolate-net" type="button" disabled>Isolate net</button>
     <button id="clear-isolation" type="button" hidden>Show all nets</button>
     <button id="pick-gap" type="button" disabled>Pick for copper gap</button>
@@ -420,12 +421,39 @@ function pointerBoardPoint(event) {
     ? native : null;
 }
 
+const viaTargets = document.getElementById("via-targets");
+const viaLayers = document.getElementById("via-layers");
+let viaLocation = null;
+let viaRequest = 0;
+
+async function showVia(hit) {
+  const serial = ++viaRequest;
+  viaTargets.hidden = true;
+  if (hit?.kind !== "via") return;
+  const query = new URLSearchParams({revision:selectedRevision,id:hit.id});
+  const response = await fetch("/via-span.json?" + query);
+  if (!response.ok) return;
+  const data = await response.json();
+  if (serial !== viaRequest || data.revision !== selectedRevision || !boardActive()) return;
+  viaLocation = data.at_um;
+  viaLayers.replaceChildren(new Option("Choose a layer",""), ...data.layers.map(name => new Option(name,name)));
+  viaTargets.hidden = false;
+}
+
+viaLayers.addEventListener("change", () => {
+  if (!viaLayers.value || !viaLocation) return;
+  layer.value = viaLayers.value;
+  boardCenter = viaLocation;
+  copper();
+});
+
 function showHit() {
   const hit = boardHits[hitIndex];
   hitOutput.textContent = hit ? hit.kind + " " + hit.id + " (" + (hitIndex + 1) + "/" + boardHits.length + ")" : "No object";
   cycleHit.disabled = boardHits.length < 2;
   pickGap.disabled = !hit;
   isolateNet.disabled = !hit?.net;
+  showVia(hit).catch(() => {});
 }
 
 cycleHit.addEventListener("click", () => {
@@ -747,6 +775,8 @@ function render() {
     distanceOutput.textContent = "";
   }
   hitRequest++;
+  viaRequest++;
+  viaTargets.hidden = true;
   isolateNet.disabled = true;
   clearIsolation.hidden = !boardActive() || isolatedNet?.revision !== selectedRevision;
   gapContext++;
