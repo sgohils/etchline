@@ -304,6 +304,14 @@ impl Bundle {
         if files.contains_key(fabrication_stackup) {
             manifest["fabrication_stackup"] = json!(fabrication_stackup);
         }
+        if let Some(stackup) = &board.physical_stackup {
+            manifest["stackup"] = json!({
+                "fabrication_profile":stackup.fabrication_profile,
+                "fabrication_profile_version":stackup.fabrication_profile_version,
+                "materials":stackup.materials,
+                "dielectric_intervals":stackup.dielectrics,
+            });
+        }
         if layer_count > 2 {
             manifest["copper_layers"] = json!(copper_layers);
         }
@@ -479,6 +487,42 @@ mod tests {
         assert_eq!(frame.point([-3000, 7000]), [0, 0]);
         assert_eq!(frame.point([4000, 2000]), [7000, 5000]);
         assert_eq!(frame.point([-3001, 7001]).map(mm), ["-0.001", "-0.001"]);
+    }
+
+    #[test]
+    fn manifest_contains_fabrication_profile_and_interval_material_metadata() {
+        let mut board = Board::default();
+        for edit in [
+            json!({"op":"outline","min":[0,0],"max":[20,12]}),
+            json!({"op":"set_physical_stackup","inner":[],
+                "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+                "materials":{"FR4":{"name":"Standard FR-4","source":"Fabricator sheet"}},
+                "dielectrics":[{"id":"core-main","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"FR4"}],
+                "thickness_mm":1.6,"fabrication_profile":"prototype"}),
+        ] {
+            crate::model::edit(
+                &mut board,
+                serde_json::from_value(edit).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        let bundle = Bundle::build(Snapshot {
+            revision: 1,
+            board: &board,
+        })
+        .unwrap();
+        let manifest: Value = serde_json::from_str(&bundle.files()["manifest.json"]).unwrap();
+        assert_eq!(manifest["stackup"]["fabrication_profile"], "prototype");
+        assert_eq!(manifest["stackup"]["fabrication_profile_version"], 1);
+        assert_eq!(
+            manifest["stackup"]["dielectric_intervals"][0]["id"],
+            "core-main"
+        );
+        assert_eq!(
+            manifest["stackup"]["dielectric_intervals"][0]["material_id"],
+            "FR4"
+        );
     }
 }
 
