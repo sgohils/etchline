@@ -12,6 +12,7 @@ pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 const PROTOCOL: &str = "2025-11-25";
 pub(crate) const TOOL_RESPONSE_VERSION: u64 = 1;
 const TOOL_RESPONSE_VERSION_KEY: &str = "com.github.sgohils.etchline/responseVersion";
+const TOOL_RECOVERY_KEY: &str = "com.github.sgohils.etchline/recoveryAction";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
@@ -837,6 +838,9 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "errors" => json!({
             "tool_response_version":TOOL_RESPONSE_VERSION,
             "codes":crate::error::tool_codes::ALL,
+            "recovery":crate::error::tool_codes::ALL.iter().copied()
+                .filter_map(|code| crate::error::tool_codes::recovery(code).map(|action| (code, action)))
+                .collect::<std::collections::BTreeMap<_, _>>(),
         }),
         "tx" => json!({"schema":schema("tx")}),
         "quickstart" => json!({
@@ -1130,9 +1134,15 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value>
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let (text, failed) = match engine.call(name, args) {
-                Ok(result) => (result.to_string(), false),
-                Err(error) => (error.to_string(), true),
+            let (text, failed, recovery) = match engine.call(name, args) {
+                Ok(result) => (result.to_string(), false, None),
+                Err(error) => (
+                    error.to_string(),
+                    true,
+                    error
+                        .downcast_ref::<crate::error::CallError>()
+                        .and_then(|error| error.recovery()),
+                ),
             };
             let mut result = json!({
                 "content":[{"type":"text","text":text}],
@@ -1140,6 +1150,9 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value>
             });
             if failed {
                 result["isError"] = json!(true);
+            }
+            if let Some(action) = recovery {
+                result["_meta"][TOOL_RECOVERY_KEY] = json!(action);
             }
             result
         }

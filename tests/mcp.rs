@@ -1126,6 +1126,49 @@ fn tool_validation_errors_reference_stable_catalog_codes() {
 }
 
 #[test]
+fn tool_diagnostics_expose_distinct_catalog_recovery_actions() {
+    let dir = temporary("mcp-error-recovery");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (catalog, _) = client.tool("inspect", json!({"topic":"errors"}));
+    for (name, arguments, code, action) in [
+        (
+            "apply",
+            json!({"revision":8}),
+            "stale_revision",
+            "refresh_revision",
+        ),
+        (
+            "apply",
+            json!({"revision":false}),
+            "invalid_arguments",
+            "correct_input",
+        ),
+        (
+            "import",
+            json!({"revision":0,"format":"svg","path":dir.join("absent.svg")}),
+            "missing_artifact",
+            "provide_artifact",
+        ),
+    ] {
+        let (result, _) = client.request("tools/call", json!({"name":name,"arguments":arguments}));
+        assert_eq!(result["isError"], true, "{result}");
+        let diagnostic: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(diagnostic["code"], code);
+        assert_eq!(
+            result["_meta"]["com.github.sgohils.etchline/recoveryAction"],
+            action
+        );
+        assert_eq!(catalog["help"]["recovery"][code], action);
+    }
+    let (status, _) = client.tool("tx", json!({"action":"status"}));
+    assert_eq!(status["revision"], 0);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

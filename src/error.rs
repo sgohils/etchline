@@ -17,10 +17,26 @@ pub(crate) mod tool_codes {
         INVALID_EDIT = "invalid_edit",
         INVALID_IMPORT = "invalid_import",
         INVALID_ROUTE = "invalid_route",
+        MISSING_ARTIFACT = "missing_artifact",
         OUTPUT_FILE = "output_file",
         STALE_CURSOR = "stale_cursor",
         STALE_FINGERPRINT = "stale_fingerprint",
         STALE_REVISION = "stale_revision",
+    }
+
+    pub(crate) fn recovery(code: &str) -> Option<&'static str> {
+        Some(match code {
+            STALE_REVISION => "refresh_revision",
+            INVALID_ARGUMENTS | INVALID_BATCH | INVALID_EDIT | INVALID_IMPORT | INVALID_ROUTE => {
+                "correct_input"
+            }
+            MISSING_ARTIFACT => "provide_artifact",
+            STALE_CURSOR => "restart_inspection",
+            STALE_FINGERPRINT => "repeat_preview",
+            IMPORT_BLOCKED => "review_report",
+            OUTPUT_FILE => "choose_writable_output",
+            _ => return None,
+        })
     }
 }
 
@@ -65,6 +81,10 @@ impl CallError {
             report: None,
             details: None,
         }
+    }
+
+    pub(crate) fn recovery(&self) -> Option<&'static str> {
+        tool_codes::recovery(self.code)
     }
 
     pub fn at(mut self, field: &'static str) -> Self {

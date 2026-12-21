@@ -1801,10 +1801,17 @@ impl Engine {
     ) -> Result<Value> {
         if !preview {
             return with_project(&self.project, true, |project| {
-                let invalid = |error| {
-                    CallError::new(tool_codes::INVALID_IMPORT, error)
-                        .at(field)
-                        .at_revision(revision)
+                let invalid = |error: Box<dyn std::error::Error>| {
+                    let code = if field == "path"
+                        && error
+                            .downcast_ref::<io::Error>()
+                            .is_some_and(|error| error.kind() == io::ErrorKind::NotFound)
+                    {
+                        tool_codes::MISSING_ARTIFACT
+                    } else {
+                        tool_codes::INVALID_IMPORT
+                    };
+                    CallError::new(code, error).at(field).at_revision(revision)
                 };
                 let omissions = project.apply(revision, |board| {
                     let mut plan = prepare(board).map_err(invalid)?;
