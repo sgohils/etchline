@@ -2477,3 +2477,31 @@ fn panel_rejects_oversize_arrays_before_plotting() {
         .unwrap_err();
     assert!(error.to_string().contains("panel extent 32000 × 16500 µm"));
 }
+
+#[test]
+fn panel_instance_names_are_stable_and_unique_for_each_row_and_column() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[8,6]}]}),
+        )
+        .unwrap();
+    let info = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":2,"columns":3}}),
+        )
+        .unwrap();
+    let names: Vec<_> = info["instances"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|instance| instance["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["R01C01", "R01C02", "R01C03", "R02C01", "R02C02", "R02C03"]
+    );
+}

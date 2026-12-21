@@ -78,6 +78,7 @@ impl Input {
             for column in 0..self.columns {
                 let drawing = [i64::from(column) * stride[0], i64::from(row) * stride[1]];
                 instances.push(Instance {
+                    id: format!("R{:02}C{:02}", row + 1, column + 1),
                     row,
                     column,
                     offset_um: drawing,
@@ -106,6 +107,7 @@ impl Input {
 
 #[derive(Debug, serde::Serialize)]
 struct Instance {
+    id: String,
     row: u16,
     column: u16,
     offset_um: [i64; 2],
