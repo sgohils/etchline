@@ -12,11 +12,13 @@ button { cursor:pointer }
 main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #breadcrumbs, #child-sheets { display:flex; flex-wrap:wrap; gap:.7rem; margin:.5rem 0; padding:0; list-style:none }
 #breadcrumbs li + li::before { content:"/"; margin-right:.7rem; color:#526c80 }
-#viewport { overflow:hidden }
+#viewport { overflow:hidden; position:relative }
 #viewport:is([data-schematic],[data-board]) { touch-action:none; cursor:grab }
 #viewport:is([data-schematic],[data-board]):active { cursor:grabbing }
 #viewport:is([data-schematic],[data-board]) img { pointer-events:none }
-#view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+#view, #overlay-view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+#overlay-view { position:absolute; inset:0; pointer-events:none }
+#overlay-view[hidden] { display:none }
 </style>
 <header>
   <strong>Etchline</strong>
@@ -60,9 +62,14 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
     <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
     <button type="button" id="fit-sheet">Fit</button>
+    <span id="overlay-controls" hidden>
+      <label>Adjacent layer <select id="overlay-layer"></select></label>
+      <label>Overlay opacity <input id="overlay-opacity" type="range" min="0" max="100" value="45"></label>
+    </span>
   </div>
   <div id="viewport" tabindex="0" aria-label="Drawing viewport">
     <img id="view" alt="Etchline local project view">
+    <img id="overlay-view" alt="" aria-hidden="true" hidden>
   </div>
 </main>
 <script>
@@ -273,12 +280,48 @@ function moveBoard(deltaX, deltaY) {
     clamp(value - delta[axis] / scale, boardFrame.min_um[axis], boardFrame.max_um[axis]));
 }
 
+const overlayControls = document.getElementById("overlay-controls");
+const overlayLayer = document.getElementById("overlay-layer");
+const overlayOpacity = document.getElementById("overlay-opacity");
+const overlayView = document.getElementById("overlay-view");
+
+function copperUrl(name, revision) {
+  return "/copper.svg?layer=" + encodeURIComponent(name) + "&revision=" + revision;
+}
+
+function showOverlay() {
+  overlayControls.hidden = !boardActive();
+  if (overlayControls.hidden) {
+    overlayView.hidden = true;
+    return;
+  }
+  const previous = overlayLayer.value;
+  const index = layer.selectedIndex;
+  const neighbors = [layer.options[index - 1], layer.options[index + 1]].filter(Boolean);
+  overlayLayer.replaceChildren(new Option("Off",""), ...neighbors.map(option => new Option(option.value, option.value)));
+  if (neighbors.some(option => option.value === previous)) overlayLayer.value = previous;
+  overlayView.hidden = !overlayLayer.value;
+  if (!overlayView.hidden) {
+    overlayView.src = copperUrl(overlayLayer.value, selectedRevision);
+    overlayView.style.opacity = Number(overlayOpacity.value) / 100;
+    paintBoard();
+  }
+}
+
+overlayLayer.addEventListener("change", showOverlay);
+overlayOpacity.addEventListener("input", () => {
+  overlayView.style.opacity = Number(overlayOpacity.value) / 100;
+});
+
 function paintBoard() {
   const midpoint = boardMidpoint();
   const scale = boardScale();
   const x = boardDirection() * (midpoint[0] - boardCenter[0]) * scale;
   const y = (midpoint[1] - boardCenter[1]) * scale;
-  view.style.transform = "translate(" + x + "px," + y + "px) scale(" + boardZoom + ")";
+  const transform = "translate(" + x + "px," + y + "px) scale(" + boardZoom + ")";
+  view.style.transform = transform;
+  const reflectOverlay = (layer.value === "bottom") !== (overlayLayer.value === "bottom");
+  overlayView.style.transform = transform + (reflectOverlay ? " scaleX(-1)" : "");
 }
 
 function boardActive() {
@@ -527,6 +570,7 @@ async function showTemplateDiff(first,last) {
 }
 
 function render() {
+  showOverlay();
   viewport.toggleAttribute("data-board", boardActive());
   hierarchy.hidden = true;
   templateReview.hidden = true;
@@ -555,7 +599,7 @@ function render() {
   }
   if (mode === "copper") {
     if (layer.value && selectedRevision !== null) {
-      view.src = "/copper.svg?layer=" + encodeURIComponent(layer.value) + "&revision=" + selectedRevision;
+      view.src = copperUrl(layer.value, selectedRevision);
     }
     return;
   }
