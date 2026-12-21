@@ -58,6 +58,15 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
       <p id="probe-status" role="status"></p>
     </div>
   </section>
+  <details id="review-findings" hidden>
+    <summary>Board findings</summary>
+    <label>Severity <select id="finding-severity">
+      <option value="">All</option><option value="error">Error</option><option value="warning">Warning</option>
+    </select></label>
+    <label><input id="finding-current-layer" type="checkbox"> Current layer</label>
+    <output id="finding-count" aria-live="polite"></output>
+    <ul id="finding-results"></ul>
+  </details>
   <div id="viewport-tools" hidden>
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
     <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
@@ -767,7 +776,52 @@ async function showTemplateDiff(first,last) {
   }
 }
 
+const reviewFindings = document.getElementById("review-findings");
+const findingSeverity = document.getElementById("finding-severity");
+const findingCurrentLayer = document.getElementById("finding-current-layer");
+const findingCount = document.getElementById("finding-count");
+const findingResults = document.getElementById("finding-results");
+let findingsRequest = 0;
+
+async function loadFindings() {
+  const serial = ++findingsRequest;
+  if (!reviewFindings.open || !boardActive()) return;
+  const query = new URLSearchParams({revision:selectedRevision});
+  if (findingSeverity.value) query.set("severity",findingSeverity.value);
+  if (findingCurrentLayer.checked) query.set("layer",layer.value);
+  const response = await fetch("/review-findings.json?" + query);
+  if (!response.ok || serial !== findingsRequest) return;
+  const data = await response.json();
+  if (serial !== findingsRequest || !boardActive()) return;
+  const total = data.source_counts.error + data.source_counts.warning;
+  findingCount.textContent = data.visible_count + " of " + total;
+  findingResults.replaceChildren();
+  for (const finding of data.findings) {
+    const item = document.createElement("li");
+    const issue = finding.issue;
+    item.textContent = finding.severity + " · " + issue.code.replaceAll("_"," ") + " · " + (issue.items ?? []).join(", ");
+    if (issue.at_um) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Go to finding";
+      button.addEventListener("click", () => {
+        boardCenter = issue.at_um;
+        paintBoard();
+        viewport.focus();
+      });
+      item.append(" ", button);
+    }
+    findingResults.append(item);
+  }
+}
+
+for (const [element, event] of [[reviewFindings,"toggle"],[findingSeverity,"change"],[findingCurrentLayer,"change"]]) {
+  element.addEventListener(event, () => loadFindings().catch(() => {}));
+}
+
 function render() {
+  reviewFindings.hidden = !boardActive();
+  loadFindings().catch(() => {});
   measureControls.hidden = !boardActive();
   if (measureControls.hidden || (rulerStart && rulerStartRevision !== selectedRevision)) {
     rulerContext++;

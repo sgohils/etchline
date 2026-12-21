@@ -252,6 +252,16 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
             Err(_) => respond(&mut stream, 404, "text/plain", b"via unavailable"),
         }
+    } else if let Some(query) = path.strip_prefix("/review-findings.json?") {
+        match review::findings(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(
+                &mut stream,
+                400,
+                "text/plain",
+                b"invalid review findings query",
+            ),
+        }
     } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
         match review::hits(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

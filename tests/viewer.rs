@@ -900,3 +900,33 @@ fn via_navigation_lists_only_the_blind_span() {
     assert_eq!(via["layers"], json!(["top", "plane"]));
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn review_findings_counts_reconcile_with_board_and_fabrication_reports() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"A","pads":["R.1"]},
+        {"op":"connect","net":"B","pads":["R.2"]},
+        {"op":"track","id":"a","net":"A","side":"top","from":[2,5],"to":[12,5],"width":0.1},
+        {"op":"track","id":"b","net":"B","side":"top","from":[2,5.17],"to":[12,5.17],"width":0.1}
+    ]})).unwrap();
+    let drc = engine.call("inspect", json!({"revision":1})).unwrap();
+    let dfm = engine
+        .call("inspect", json!({"revision":1,"view":"dfm"}))
+        .unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let all = viewer_json(url, "/review-findings.json?revision=1");
+    assert_eq!(all["source_counts"]["error"], drc["issue_count"]);
+    assert_eq!(all["source_counts"]["warning"], dfm["issue_count"]);
+    let top = viewer_json(
+        url,
+        "/review-findings.json?revision=1&layer=top&severity=error",
+    );
+    assert!(top["visible_count"].as_u64().unwrap() > 0);
+    assert_eq!(top["source_counts"], all["source_counts"]);
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

@@ -324,3 +324,73 @@ pub(super) fn via_span(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         )?)
     })
 }
+
+fn inspect_report(engine: &Engine, revision: u64, view: &str) -> Result<serde_json::Value> {
+    let reply = engine.call("inspect", json!({"revision":revision,"view":view}))?;
+    if let Some(path) = reply["report"].as_str() {
+        Ok(serde_json::from_reader(std::fs::File::open(path)?)?)
+    } else {
+        Ok(reply)
+    }
+}
+
+pub(super) fn findings(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "?layer", "?severity"])?;
+    let revision = query.get("revision").parse()?;
+    let severity = query.0.get("severity").map(String::as_str);
+    if !matches!(severity, None | Some("error" | "warning")) {
+        return Err("unknown review severity".into());
+    }
+    let selected = query.0.get("layer").map(String::as_str);
+    let drc = inspect_report(engine, revision, "board")?;
+    let dfm = inspect_report(engine, revision, "dfm")?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let selected_layer = selected.map(|name| layer(board, name)).transpose()?;
+        let mut item_layers = BTreeMap::<String, Vec<CopperLayer>>::new();
+        if selected_layer.is_some() {
+            let items = items(board);
+            let count = board.inner_copper_layers.len() + 2;
+            for item in &items {
+                item_layers.entry(item.id.clone()).or_insert_with(|| {
+                    (0..count)
+                        .map(|index| CopperLayer::at(index, count))
+                        .filter(|layer| item.copper_on_layer(*layer).is_some())
+                        .collect()
+                });
+            }
+        }
+        let errors = drc["issues"].as_array().ok_or("missing DRC issues")?;
+        let warnings = dfm["issues"].as_array().ok_or("missing DFM issues")?;
+        let mut findings = Vec::new();
+        for (kind, issues) in [("error", errors), ("warning", warnings)] {
+            if severity.is_some_and(|severity| severity != kind) {
+                continue;
+            }
+            for issue in issues {
+                if let Some(layer) = selected_layer {
+                    let explicit = issue["layer"].as_str().or_else(|| issue["side"].as_str());
+                    let matches = explicit.map_or_else(
+                        || {
+                            issue["items"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|item| item.as_str())
+                                .filter_map(|id| item_layers.get(id))
+                                .any(|layers| layers.contains(&layer))
+                        },
+                        |name| Some(name) == selected,
+                    );
+                    if !matches {
+                        continue;
+                    }
+                }
+                findings.push(json!({"severity":kind,"issue":issue}));
+            }
+        }
+        Ok(serde_json::to_vec(&json!({"revision":revision,
+            "source_counts":{"error":errors.len(),"warning":warnings.len()},
+            "visible_count":findings.len(),"findings":findings}))?)
+    })
+}
