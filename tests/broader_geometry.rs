@@ -1261,3 +1261,37 @@ fn fabrication_stackup_reconciles_each_physical_conductor_with_its_real_gerber_m
     let files = readers::zip(&artifact(&legacy, "zip"));
     assert!(!files.contains_key("stackup.json"));
 }
+
+#[test]
+fn fabrication_edge_fixture_cross_checks_independent_readers() {
+    let mut board = Board::default();
+    let mut edits: Vec<etchline::model::Edit> =
+        serde_json::from_str(include_str!("../fixtures/fab-edge-cases.json")).unwrap();
+    edits.push(
+        serde_json::from_value(serde_json::json!({"op":"board_slot","id":"fixture-slot",
+            "slot":{"center":[8,17],"width":0.6,"length":3.0,"rotation":0}
+        }))
+        .unwrap(),
+    );
+    for edit in edits {
+        etchline::model::edit(&mut board, edit, etchline::parts::get).unwrap();
+    }
+    let result = etchline::fab::Bundle::build(etchline::fab::Snapshot {
+        revision: 1,
+        board: &board,
+    })
+    .unwrap();
+    let files = result.files();
+    for file in [
+        "copper-top.gbr",
+        "copper-bottom.gbr",
+        "mask-top.gbr",
+        "mask-bottom.gbr",
+    ] {
+        readers::gerber(files[file].as_bytes(), &board);
+    }
+    let (outline, _) = readers::gerber(files["outline.gbr"].as_bytes(), &board);
+    assert_eq!(outline.len(), 4);
+    let slots = readers::slots(files["non-plated.drl"].as_bytes(), &board, false);
+    assert_eq!(slots.get(&[[6800, 17000], [9200, 17000]]), Some(&600));
+}

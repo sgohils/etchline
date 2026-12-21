@@ -22,5 +22,7 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - name: Cross-check the fabrication edge fixture with independent readers
+        run: cargo test --locked --test broader_geometry fabrication_edge_fixture_cross_checks_independent_readers -- --exact
       - name: Check portable routing search budgets
         run: cargo test --locked --lib router::tests::benchmark_route_density -- --ignored --nocapture
