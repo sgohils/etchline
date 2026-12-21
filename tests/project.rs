@@ -1080,6 +1080,46 @@ fn alternate_fabrication_profile_preview_does_not_replace_saved_stackup() {
 }
 
 #[test]
+fn stackup_revision_comparison_classifies_layer_interval_and_material_changes() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-revision-comparison.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"M":{"name":"Material one","source":"Spec"}},
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"M"}],"thickness_mm":1.6}
+    ]})).unwrap();
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.04},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"M":{"name":"Material two","source":"Spec"}},
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.525,"material_id":"M"}],"thickness_mm":1.6}
+    ]})).unwrap();
+    let report = Engine::new(&path, None)
+        .call(
+            "inspect",
+            json!({"view":"stackup","revision":2,"stackup_against":1}),
+        )
+        .unwrap();
+    assert_eq!(
+        report["revision_comparison"]["changed_copper_layers"][0],
+        "top"
+    );
+    assert_eq!(
+        report["revision_comparison"]["changed_dielectric_intervals"][0],
+        "core"
+    );
+    assert_eq!(
+        report["revision_comparison"]["changed_material_records"][0],
+        "M"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

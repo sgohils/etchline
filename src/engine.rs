@@ -116,6 +116,7 @@ struct Selected {
     placement_trials: Option<crate::placement::trials::Options>,
     view: Option<InspectView>,
     alternative_profile: Option<String>,
+    stackup_against: Option<u64>,
     variant: Option<String>,
     sheet: Option<String>,
     harness: Option<String>,
@@ -837,6 +838,7 @@ impl Engine {
                     placement_trials,
                     view,
                     alternative_profile,
+                    stackup_against,
                     variant,
                     sheet,
                     harness,
@@ -941,6 +943,7 @@ impl Engine {
                         || ownership.is_some()
                         || priority_swap.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
+                    || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
                     || (track_point.is_some()
                         && !matches!(
                             view,
@@ -1271,6 +1274,80 @@ impl Engine {
                                         "saved_dielectrics_unchanged": physical.dielectrics,
                                     });
                                 }
+                            }
+                            if let Some(before_revision) = stackup_against {
+                                let before = project.board(before_revision)?;
+                                let before_stack = before.physical_stackup.as_ref();
+                                let after_stack = board.physical_stackup.as_ref();
+                                let before_copper = before_stack.map(|stack| &stack.copper_um);
+                                let after_copper = after_stack.map(|stack| &stack.copper_um);
+                                let copper_names: std::collections::BTreeSet<_> = before_copper
+                                    .into_iter()
+                                    .flat_map(|values| values.keys())
+                                    .chain(
+                                        after_copper.into_iter().flat_map(|values| values.keys()),
+                                    )
+                                    .collect();
+                                let changed_copper: Vec<_> = copper_names
+                                    .into_iter()
+                                    .filter(|name| {
+                                        before_copper.and_then(|values| values.get(*name))
+                                            != after_copper.and_then(|values| values.get(*name))
+                                    })
+                                    .collect();
+                                let before_intervals = before_stack.map(|stack| &stack.dielectrics);
+                                let after_intervals = after_stack.map(|stack| &stack.dielectrics);
+                                let intervals =
+                                    |values: Option<&Vec<crate::stackup::Dielectric>>| {
+                                        values
+                                            .into_iter()
+                                            .flatten()
+                                            .enumerate()
+                                            .map(|(index, interval)| {
+                                                (
+                                                    interval.id.clone().unwrap_or_else(|| {
+                                                        format!("interval-{index}")
+                                                    }),
+                                                    interval.clone(),
+                                                )
+                                            })
+                                            .collect::<std::collections::BTreeMap<_, _>>()
+                                    };
+                                let before_intervals = intervals(before_intervals);
+                                let after_intervals = intervals(after_intervals);
+                                let interval_ids: std::collections::BTreeSet<_> = before_intervals
+                                    .keys()
+                                    .chain(after_intervals.keys())
+                                    .cloned()
+                                    .collect();
+                                let changed_intervals: Vec<_> = interval_ids
+                                    .into_iter()
+                                    .filter(|id| {
+                                        before_intervals.get(id) != after_intervals.get(id)
+                                    })
+                                    .collect();
+                                let before_materials = before_stack.map(|stack| &stack.materials);
+                                let after_materials = after_stack.map(|stack| &stack.materials);
+                                let material_ids: std::collections::BTreeSet<_> = before_materials
+                                    .into_iter()
+                                    .flat_map(|values| values.keys())
+                                    .chain(
+                                        after_materials
+                                            .into_iter()
+                                            .flat_map(|values| values.keys()),
+                                    )
+                                    .collect();
+                                let changed_materials: Vec<_> = material_ids
+                                    .into_iter()
+                                    .filter(|id| {
+                                        before_materials.and_then(|values| values.get(*id))
+                                            != after_materials.and_then(|values| values.get(*id))
+                                    })
+                                    .collect();
+                                stackup["revision_comparison"] = json!({"against":before_revision,
+                                    "changed_copper_layers":changed_copper,
+                                    "changed_dielectric_intervals":changed_intervals,
+                                    "changed_material_records":changed_materials});
                             }
                             if !board.vias.is_empty() {
                                 let depths: std::collections::BTreeMap<_, _> = board
