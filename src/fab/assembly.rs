@@ -444,6 +444,53 @@ pub(super) fn variant_tables<'a>(
     output
 }
 
+pub(crate) fn procurement_notes(
+    board: &Board,
+    variant: Option<&Variant>,
+    variant_name: &str,
+) -> String {
+    let alternates = board.assembly_variant_alternates.get(variant_name);
+    let mut output = String::from(
+        "variant,reference,selected_part,library_revision,alternate,status,reason,manufacturer,manufacturer_part_number,supplier_sku\r\n",
+    );
+    for (reference, component) in &board.components {
+        let alternate = alternates.and_then(|parts| parts.get(reference));
+        let (part, revision) = alternate.map_or(
+            (component.part.as_str(), component.library_revision),
+            |target| (target.part.as_str(), target.library_revision),
+        );
+        let populated = Variant::populated(variant, reference);
+        let metadata = if alternate.is_some() {
+            library_metadata(board, part, revision)
+        } else {
+            effective_metadata(board, component)
+        };
+        row_fields(
+            &mut output,
+            &[
+                variant_name,
+                reference,
+                part,
+                &revision.to_string(),
+                if alternate.is_some() { "yes" } else { "no" },
+                if populated { "selected" } else { "blocked" },
+                if populated {
+                    ""
+                } else {
+                    "not_populated_by_variant"
+                },
+                metadata.manufacturer.as_deref().unwrap_or_default(),
+                metadata
+                    .manufacturer_part_number
+                    .as_deref()
+                    .unwrap_or_default(),
+                metadata.supplier_sku.as_deref().unwrap_or_default(),
+            ],
+        );
+    }
+    output
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum BottomMirror {

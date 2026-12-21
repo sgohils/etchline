@@ -302,7 +302,11 @@ fn usb_uart_variants_match_across_zip_and_preview() {
     for (name, bytes) in &full {
         if !matches!(
             name.as_str(),
-            "bom.csv" | "placement.csv" | "paste-top.gbr" | "manifest.json"
+            "bom.csv"
+                | "placement.csv"
+                | "paste-top.gbr"
+                | "manifest.json"
+                | "procurement-notes.csv"
         ) {
             assert_eq!(*bytes, partial[name], "{name}");
         }
@@ -322,6 +326,11 @@ fn usb_uart_variants_match_across_zip_and_preview() {
             .filter(|line| !line.starts_with("C2,"))
             .collect::<String>(),
         text(&partial, "placement.csv")
+    );
+    assert!(!text(&full, "procurement-notes.csv").contains("full,C2,USB-CABLE,1,no,blocked"));
+    assert!(
+        text(&partial, "procurement-notes.csv")
+            .contains("partial,C2,C-0805,1,no,blocked,not_populated_by_variant")
     );
 
     let (without_stencil, _) = mcp.tool("export", json!({"format":"fab","variant":"partial"}));

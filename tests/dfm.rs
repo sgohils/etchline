@@ -1891,14 +1891,24 @@ fn an_approved_variant_alternate_keeps_the_installed_footprint_compatibility() {
         {"op":"outline","min":[0,0],"max":[20,12]},
         define("primary",2),define("approved",2),define("incompatible",3),
         {"op":"place","id":"P","part":"primary","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
-        {"op":"assembly_variant","name":"source-b","populate":{}}
+        {"op":"assembly_variant","name":"source-b","populate":{}},
+        {"op":"assembly_variant","name":"source-c","populate":{"P":false}}
     ]})).unwrap();
-    let set = |part| {
-        json!({"revision":1,"edits":[{"op":"set_assembly_variant_alternate","variant":"source-b","component":"P",
+    let set = |revision, variant, part| {
+        json!({"revision":revision,"edits":[{"op":"set_assembly_variant_alternate","variant":variant,"component":"P",
         "alternate":{"part":part,"library_revision":1}}]})
     };
-    assert!(engine.call("apply", set("incompatible")).is_err());
-    engine.call("apply", set("approved")).unwrap();
+    assert!(
+        engine
+            .call("apply", set(1, "source-b", "incompatible"))
+            .is_err()
+    );
+    engine
+        .call("apply", set(1, "source-b", "approved"))
+        .unwrap();
+    engine
+        .call("apply", set(2, "source-c", "approved"))
+        .unwrap();
     let export = engine
         .call("export", json!({"format":"fab","variant":"source-b"}))
         .unwrap();
@@ -1910,6 +1920,29 @@ fn an_approved_variant_alternate_keeps_the_installed_footprint_compatibility() {
         .read_to_string(&mut bom)
         .unwrap();
     assert!(bom.lines().any(|line| line.starts_with("approved,1,")));
+    let mut notes = String::new();
+    zip.by_name("procurement-notes.csv")
+        .unwrap()
+        .read_to_string(&mut notes)
+        .unwrap();
+    assert!(notes.contains("source-b,P,approved,1,yes,selected,,"));
+
+    let blocked_export = engine
+        .call("export", json!({"format":"fab","variant":"source-c"}))
+        .unwrap();
+    let bytes = fs::read(blocked_export["zip"].as_str().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut blocked = String::new();
+    zip.by_name("procurement-notes.csv")
+        .unwrap()
+        .read_to_string(&mut blocked)
+        .unwrap();
+    assert!(blocked.contains("source-c,P,approved,1,yes,blocked,not_populated_by_variant"));
+
+    let default = engine.call("export", json!({"format":"fab"})).unwrap();
+    let bytes = fs::read(default["zip"].as_str().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert!(zip.by_name("procurement-notes.csv").is_err());
 }
 
 #[test]

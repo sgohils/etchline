@@ -176,6 +176,12 @@ impl Bundle {
         let tables = assembly::variant_tables(board, frame, variant, options.variant);
         files.insert("bom.csv".into(), tables.bom);
         files.insert("placement.csv".into(), tables.placement);
+        if let Some(name) = options.variant {
+            files.insert(
+                "procurement-notes.csv".into(),
+                assembly::procurement_notes(board, variant, name),
+            );
+        }
         let mut stencil_layers = Vec::new();
         for (side, name) in [
             (Side::Top, "paste-top.gbr"),
