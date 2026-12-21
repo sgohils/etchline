@@ -2,6 +2,7 @@ use etchline::engine::{Engine, read_json};
 use etchline::error::CallError;
 use etchline::{mcp, model::Result};
 use serde_json::json;
+use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
@@ -56,48 +57,58 @@ fn revision(value: &str) -> Result<u64> {
 }
 
 fn run() -> Result<()> {
-    let args: Vec<_> = std::env::args_os()
-        .skip(1)
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    dispatch(&args)
+}
+
+fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
+    argument.to_str().ok_or_else(|| {
+        CallError::new(
+            "invalid_arguments",
+            format!("Command-line argument {} must be valid UTF-8.", index + 1),
+        )
+        .at("arguments")
+        .into()
+    })
+}
+
+fn dispatch(mut native: &[OsString]) -> Result<()> {
+    let text = native
+        .iter()
         .enumerate()
-        .map(|(index, argument)| {
-            argument.into_string().map_err(|_| {
-                CallError::new(
-                    "invalid_arguments",
-                    format!("Command-line argument {} must be valid UTF-8.", index + 1),
-                )
-                .at("arguments")
-                .into()
-            })
-        })
+        .map(|(index, argument)| text_argument(index, argument))
         .collect::<Result<Vec<_>>>()?;
-    let mut args = args.iter().map(String::as_str).collect::<Vec<_>>();
+    let mut args = text.as_slice();
     let mut catalogs = Vec::new();
-    while let ["--catalog", path, ..] = args.as_slice() {
+    while let [flag, path, tail @ ..] = native
+        && flag == "--catalog"
+    {
         catalogs.push(PathBuf::from(path));
-        args.drain(..2);
+        native = tail;
+        args = &args[2..];
     }
-    if args == ["--version"] {
+    if native == ["--version"] {
         println!("etchline {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
+    if native.is_empty() || native == ["--help"] || native == ["-h"] {
         println!("{USAGE}");
         return Ok(());
     }
-    if let ["replay", project, transcript, rest @ ..] = args.as_slice() {
+    if let ["replay", _, _, rest @ ..] = args {
         if rest.len() > 1 {
             return Err(USAGE.into());
         }
         let artifacts = rest.first().map(PathBuf::from).unwrap_or_else(|| {
-            let mut name = std::ffi::OsString::from(project);
+            let mut name = native[1].clone();
             name.push(".artifacts");
             PathBuf::from(name)
         });
-        let engine = Engine::new(*project, Some(artifacts.clone())).with_catalogs(catalogs)?;
-        let input = std::io::BufReader::new(std::fs::File::open(transcript)?);
+        let engine = Engine::new(&native[1], Some(artifacts.clone())).with_catalogs(catalogs)?;
+        let input = std::io::BufReader::new(std::fs::File::open(&native[2])?);
         return mcp::replay(&engine, &artifacts, input, std::io::stdout().lock());
     }
-    if let ["mcp", path, tail @ ..] = args.as_slice() {
+    if let ["mcp", _, tail @ ..] = args {
         let (full_schema, artifacts) = match tail.strip_suffix(&["--full-schema"]) {
             Some(artifacts) => (true, artifacts),
             None => (false, tail),
@@ -105,8 +116,8 @@ fn run() -> Result<()> {
         if artifacts.len() > 1 {
             return Err(USAGE.into());
         }
-        let engine =
-            Engine::new(*path, artifacts.first().map(PathBuf::from)).with_catalogs(catalogs)?;
+        let engine = Engine::new(&native[1], artifacts.first().map(PathBuf::from))
+            .with_catalogs(catalogs)?;
         return mcp::serve_with_schema(
             &engine,
             std::io::stdin().lock(),
@@ -114,7 +125,7 @@ fn run() -> Result<()> {
             full_schema,
         );
     }
-    if let ["view", project, tail @ ..] = args.as_slice() {
+    if let ["view", _, tail @ ..] = args {
         if tail.len() > 2 {
             return Err(USAGE.into());
         }
@@ -122,7 +133,7 @@ fn run() -> Result<()> {
             .first()
             .map_or(Ok(8765), |value| value.parse::<u16>())?;
         let engine =
-            Engine::new(*project, tail.get(1).map(PathBuf::from)).with_catalogs(catalogs)?;
+            Engine::new(&native[1], tail.get(1).map(PathBuf::from)).with_catalogs(catalogs)?;
         let started = engine.call("viewer", json!({"action":"start","port":port}))?;
         println!("{}\nPress Enter to stop the local viewer.", started["url"]);
         let mut input = String::new();
@@ -130,7 +141,7 @@ fn run() -> Result<()> {
         engine.call("viewer", json!({"action":"stop"}))?;
         return Ok(());
     }
-    if let ["render", project, tail @ ..] = args.as_slice() {
+    if let ["render", _, tail @ ..] = args {
         let split = tail
             .iter()
             .position(|value| value.starts_with("--"))
@@ -179,7 +190,7 @@ fn run() -> Result<()> {
         let input = json!({"format":"glb","revision":rev,"render":settings});
         println!(
             "{}",
-            Engine::new(*project, selection.get(1).map(PathBuf::from))
+            Engine::new(&native[1], selection.get(1).map(PathBuf::from))
                 .with_catalogs(catalogs)?
                 .call("export", input)?
         );
@@ -192,9 +203,7 @@ fn run() -> Result<()> {
     let mut issue_ledger = false;
     let mut release = false;
     let mut uncoupled_pair = None;
-    let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args
-        .as_slice()
-    {
+    let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args {
         [
             "inspect",
             _,
@@ -239,16 +248,7 @@ fn run() -> Result<()> {
             None,
             false,
         ),
-        ["export", _, "--panel", _, ..] => (
-            args.as_slice(),
-            None,
-            false,
-            false,
-            None,
-            false,
-            None,
-            false,
-        ),
+        ["export", _, "--panel", _, ..] => (args, None, false, false, None, false, None, false),
         ["export", _, tail @ ..] => {
             let positional_count = tail.iter().take_while(|arg| !arg.starts_with("--")).count();
             let (mut format, mut board_only, mut experimental, mut side) =
@@ -323,37 +323,20 @@ fn run() -> Result<()> {
                 stencil,
             )
         }
-        _ => (
-            args.as_slice(),
-            None,
-            false,
-            false,
-            None,
-            false,
-            None,
-            false,
-        ),
+        _ => (args, None, false, false, None, false, None, false),
     };
-    let (tool, project, artifacts, input) = match args {
-        ["find", path] => ("find", *path, None, json!({})),
-        ["find", path, query] => ("find", *path, None, json!({"query":query})),
-        ["find", path, "--batch", file] => ("find", *path, None, read_json(file)?),
-        ["library", path, file] => ("library", *path, None, read_json(file)?),
-        ["apply", path, rev, "--auto-place-options", file]
-        | [
+    let (tool, artifacts, input) = match args {
+        ["find", _] => ("find", None, json!({})),
+        ["find", _, query] => ("find", None, json!({"query":query})),
+        ["find", _, "--batch", file] => ("find", None, read_json(file)?),
+        ["library", _, file] => ("library", None, read_json(file)?),
+        ["apply", _, rev, "--auto-place-options", file]
+        | ["apply", _, rev, "--auto-place-options", file, "--dry-run"] => (
             "apply",
-            path,
-            rev,
-            "--auto-place-options",
-            file,
-            "--dry-run",
-        ] => (
-            "apply",
-            *path,
             None,
             json!({"revision":revision(rev)?,"auto_place":read_json(file)?,"dry_run":args.len() == 6}),
         ),
-        ["apply", path, rev, "--auto-place", tail @ ..]
+        ["apply", _, rev, "--auto-place", tail @ ..]
             if matches!(tail, [] | ["--dry-run"] | [_] | [_, "--dry-run"]) =>
         {
             let (limit, dry_run) = match tail {
@@ -370,40 +353,36 @@ fn run() -> Result<()> {
             };
             (
                 "apply",
-                *path,
                 None,
                 json!({"revision":revision(rev)?,"auto_place":limit,"dry_run":dry_run}),
             )
         }
-        ["apply", path, rev, batch] | ["apply", path, rev, batch, "--dry-run"] => (
+        ["apply", _, rev, batch] | ["apply", _, rev, batch, "--dry-run"] => (
             "apply",
-            *path,
             None,
             json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(batch)
                 .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
-        ["import", path, rev, file] | ["import", path, rev, file, "--preview"] => (
+        ["import", _, rev, file] | ["import", _, rev, file, "--preview"] => (
             "import",
-            *path,
             None,
             json!({"revision":revision(rev)?,"footprint":read_json(file)?,"preview":args.len() == 5}),
         ),
         [
             "import",
-            path,
+            _,
             rev,
             format @ ("netlist" | "dxf" | "svg" | "kicad-netlist"),
             file,
             tail @ ..,
         ] if matches!(tail, [] | ["--preview"]) => (
             "import",
-            *path,
             None,
             json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":!tail.is_empty()}),
         ),
         [
             "import",
-            path,
+            _,
             rev,
             format @ ("kicad" | "kicad-pcb"),
             file,
@@ -419,9 +398,9 @@ fn run() -> Result<()> {
                 ["--options", options] => args["options"] = read_json(options)?,
                 _ => return Err(USAGE.into()),
             }
-            ("import", *path, None, args)
+            ("import", None, args)
         }
-        [operation @ ("route" | "reroute"), path, rev, selector @ ..] => {
+        [operation @ ("route" | "reroute"), _, rev, selector @ ..] => {
             let (selector, dry_run) = selector
                 .strip_suffix(&["--dry-run"])
                 .map_or((selector, false), |selector| (selector, true));
@@ -432,14 +411,13 @@ fn run() -> Result<()> {
                 .join(" ");
             (
                 "apply",
-                *path,
                 None,
                 json!({"revision":revision(rev)?,"route":command,"dry_run":dry_run}),
             )
         }
         [
             "inspect",
-            path,
+            _,
             rev,
             "--copper-diff",
             against,
@@ -447,61 +425,42 @@ fn run() -> Result<()> {
             tail @ ..,
         ] if tail.len() <= 1 => (
             "inspect",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"view":"compare","revision":revision(rev)?,"against":revision(against)?,"copper_diff":layer}),
         ),
-        [
+        ["inspect", _, rev, "--silk-diff", against, side, tail @ ..] if tail.len() <= 1 => (
             "inspect",
-            path,
-            rev,
-            "--silk-diff",
-            against,
-            side,
-            tail @ ..,
-        ] if tail.len() <= 1 => (
-            "inspect",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"view":"compare","revision":revision(rev)?,"against":revision(against)?,"silk_diff":side}),
         ),
-        ["inspect", path, rev, "--schematic-diff", against, tail @ ..] if tail.len() <= 1 => (
+        ["inspect", _, rev, "--schematic-diff", against, tail @ ..] if tail.len() <= 1 => (
             "inspect",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"view":"compare","revision":revision(rev)?,"against":revision(against)?,"schematic_diff":true}),
         ),
         ["fab-compare", left, right] => (
             "inspect",
-            *left,
             None,
             json!({"view":"fabrication_bundle","bundle":left,"other_bundle":right}),
         ),
-        ["export", project, "--panel", request, tail @ ..] if tail.len() <= 1 => {
+        ["export", _, "--panel", request, tail @ ..] if tail.len() <= 1 => {
             let mut input = read_json(request)?;
             input["format"] = json!("panel");
-            ("export", *project, tail.first().map(PathBuf::from), input)
+            ("export", tail.first().map(PathBuf::from), input)
         }
         ["fab-inspect", path] => (
             "inspect",
-            *path,
             None,
             json!({"view":"fabrication_bundle","bundle":path}),
         ),
-        ["inspect", path, "--help-topic", topic] => {
-            ("inspect", *path, None, json!({"topic":topic}))
+        ["inspect", _, "--help-topic", topic] => ("inspect", None, json!({"topic":topic})),
+        ["inspect", _, "--request", file, tail @ ..] if tail.len() <= 1 => {
+            ("inspect", tail.first().map(PathBuf::from), read_json(file)?)
         }
-        ["inspect", path, "--request", file, tail @ ..] if tail.len() <= 1 => (
-            "inspect",
-            *path,
-            tail.first().map(PathBuf::from),
-            read_json(file)?,
-        ),
-        [tool @ ("inspect" | "export"), path, selection @ ..] if selection.len() <= 2 => {
+        [tool @ ("inspect" | "export"), _, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;
             (
                 *tool,
-                *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
                     json!({"revision":rev,"format":option,"kicad_version":kicad_version,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
@@ -511,64 +470,51 @@ fn run() -> Result<()> {
                 },
             )
         }
-        ["tx", path, "status"] => ("tx", *path, None, json!({"action":"status"})),
-        ["tx", path, "format"] => ("tx", *path, None, json!({"action":"format"})),
-        ["tx", path, "history"] => ("tx", *path, None, json!({"action":"history"})),
-        ["tx", path, "storage"] => ("tx", *path, None, json!({"action":"storage"})),
-        ["tx", path, "recover-pending", candidate, tail @ ..] if tail.len() <= 1 => (
+        ["tx", _, "status"] => ("tx", None, json!({"action":"status"})),
+        ["tx", _, "format"] => ("tx", None, json!({"action":"format"})),
+        ["tx", _, "history"] => ("tx", None, json!({"action":"history"})),
+        ["tx", _, "storage"] => ("tx", None, json!({"action":"storage"})),
+        ["tx", _, "recover-pending", candidate, tail @ ..] if tail.len() <= 1 => (
             "tx",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"action":"recover_pending","candidate":candidate}),
         ),
-        ["tx", path, "pending"] => ("tx", *path, None, json!({"action":"pending"})),
-        ["tx", path, "audit"] => ("tx", *path, None, json!({"action":"audit"})),
-        ["tx", path, "prune-preview"] => ("tx", *path, None, json!({"action":"prune_preview"})),
-        ["tx", path, "backup", tail @ ..] if tail.len() <= 1 => (
+        ["tx", _, "pending"] => ("tx", None, json!({"action":"pending"})),
+        ["tx", _, "audit"] => ("tx", None, json!({"action":"audit"})),
+        ["tx", _, "prune-preview"] => ("tx", None, json!({"action":"prune_preview"})),
+        ["tx", _, "backup", tail @ ..] if tail.len() <= 1 => (
             "tx",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"action":"backup"}),
         ),
-        ["tx", path, "restore-backup", backup] => (
+        ["tx", _, "restore-backup", backup] => {
+            ("tx", None, json!({"action":"restore_backup","path":backup}))
+        }
+        ["tx", _, "verify-backup", backup] => {
+            ("tx", None, json!({"action":"verify_backup","path":backup}))
+        }
+        ["tx", _, "compact", tail @ ..] if tail.len() <= 1 => (
             "tx",
-            *path,
-            None,
-            json!({"action":"restore_backup","path":backup}),
-        ),
-        ["tx", path, "verify-backup", backup] => (
-            "tx",
-            *path,
-            None,
-            json!({"action":"verify_backup","path":backup}),
-        ),
-        ["tx", path, "compact", tail @ ..] if tail.len() <= 1 => (
-            "tx",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"action":"compact"}),
         ),
-        ["tx", path, "lineage", name, tail @ ..] if tail.len() <= 1 => (
+        ["tx", _, "lineage", name, tail @ ..] if tail.len() <= 1 => (
             "tx",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"action":"lineage","name":name}),
         ),
-        ["tx", path, "snapshot", rev, tail @ ..] if tail.len() <= 1 => (
+        ["tx", _, "snapshot", rev, tail @ ..] if tail.len() <= 1 => (
             "tx",
-            *path,
             tail.first().map(PathBuf::from),
             json!({"action":"snapshot","revision":revision(rev)?}),
         ),
-        ["tx", path, "undo", rev] => (
+        ["tx", _, "undo", rev] => (
             "tx",
-            *path,
             None,
             json!({"action":"undo","revision":revision(rev)?}),
         ),
-        ["tx", path, action @ ("checkpoint" | "restore"), rev, name] => (
+        ["tx", _, action @ ("checkpoint" | "restore"), rev, name] => (
             "tx",
-            *path,
             None,
             json!({"action":action,"revision":revision(rev)?,"name":name}),
         ),
@@ -576,7 +522,7 @@ fn run() -> Result<()> {
     };
     println!(
         "{}",
-        Engine::new(project, artifacts)
+        Engine::new(&native[1], artifacts)
             .with_catalogs(catalogs)?
             .call(tool, input)?
     );
