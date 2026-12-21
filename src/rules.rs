@@ -548,6 +548,7 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
                 .and_then(|name| board.rule_regions.get(name))
                 .and_then(|region| region.minimum_trace_width_um);
             json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
+                "actual_trace_width_um":track.width,
                 "region":rule.selected_region,"clearance_um":rule.clearance_um,
                 "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source})
         })
@@ -759,6 +760,7 @@ pub(crate) fn report(
             (
                 net,
                 json!({"class":board.class_name(net),"minimums_um":board.net_rules(net),
+                    "effective_route_trace_width_um":route_trace_width(board, net),
                     "source":if board.class_name(net) == DEFAULT {"board_default"} else {"net_class"},
                     "routing_via_land_drill_um":board.routing_via(net)}),
             )

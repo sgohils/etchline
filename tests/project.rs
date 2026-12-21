@@ -557,6 +557,48 @@ fn rule_region_layer_scope_follows_reordering_and_blocks_removal() {
 }
 
 #[test]
+fn placement_route_and_rule_review_share_regional_width_resolution() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-route-review.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"rule_region","id":"wide-channel","polygon":[[0,0],[20,0],[20,12],[0,12]],"layers":["top"],"net":"N","minimum_trace_width_mm":0.5,"clearance_mm":0.3},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["A.1","B.1"]}
+    ]})).unwrap();
+    let routed = engine
+        .call("apply", json!({"revision":1,"edits":[],"route":"route N"}))
+        .unwrap();
+    assert_eq!(routed["unresolved"], json!([]));
+    let copper = engine
+        .call("inspect", json!({"view":"copper","revision":2,"net":"N"}))
+        .unwrap();
+    let copper: Value =
+        serde_json::from_slice(&std::fs::read(copper["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(
+        copper["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["id"].as_str().unwrap().starts_with("track/"))
+            .all(|item| item["diameter_um"].as_f64().unwrap() >= 500.0)
+    );
+    let rules = engine.call("inspect", json!({"view":"rules","revision":2,"rule_point":[10,5],"rule_layer":"top","rule_net":"N"})).unwrap();
+    let rules: Value =
+        serde_json::from_slice(&std::fs::read(rules["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(rules["nets"]["N"]["effective_route_trace_width_um"], 500);
+    assert_eq!(
+        rules["regional_clearance"]["resolution"]["selected_region"],
+        "wide-channel"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
