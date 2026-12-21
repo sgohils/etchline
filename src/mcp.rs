@@ -10,6 +10,8 @@ use std::sync::OnceLock;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 const PROTOCOL: &str = "2025-11-25";
+pub(crate) const TOOL_RESPONSE_VERSION: u64 = 1;
+const TOOL_RESPONSE_VERSION_KEY: &str = "com.github.sgohils.etchline/responseVersion";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
@@ -1112,12 +1114,18 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value>
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match engine.call(name, args) {
-                Ok(result) => json!({"content":[{"type":"text","text":result.to_string()}]}),
-                Err(error) => {
-                    json!({"content":[{"type":"text","text":error.to_string()}],"isError":true})
-                }
+            let (text, failed) = match engine.call(name, args) {
+                Ok(result) => (result.to_string(), false),
+                Err(error) => (error.to_string(), true),
+            };
+            let mut result = json!({
+                "content":[{"type":"text","text":text}],
+                "_meta":{(TOOL_RESPONSE_VERSION_KEY):TOOL_RESPONSE_VERSION}
+            });
+            if failed {
+                result["isError"] = json!(true);
             }
+            result
         }
         _ => return Some(error(id, -32601, "Method not found")),
     };

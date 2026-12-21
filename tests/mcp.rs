@@ -45,6 +45,46 @@ fn parallel_temporary_directories_are_distinct() {
 }
 
 #[test]
+fn mcp_tool_envelope_version_preserves_legacy_success_and_failure_payloads() {
+    let dir = temporary("mcp-envelope-version");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/mcp-response-envelopes.json")).unwrap();
+    let requests = fixture["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut output = Vec::new();
+    etchline::mcp::serve(&engine, requests.as_bytes(), &mut output).unwrap();
+    let output = String::from_utf8(output).unwrap();
+    let captured = fixture["legacy"].as_array().unwrap();
+    assert_eq!(output.lines().count(), captured.len());
+    for (legacy, line) in captured.iter().zip(output.lines()) {
+        let mut current: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(
+            current["result"]["_meta"]["com.github.sgohils.etchline/responseVersion"],
+            1
+        );
+        for envelope in [legacy, &current] {
+            let payload: Value =
+                serde_json::from_str(envelope["result"]["content"][0]["text"].as_str().unwrap())
+                    .unwrap();
+            if envelope["result"]["isError"] == true {
+                assert_eq!(payload["code"], "stale_revision");
+            } else {
+                assert_eq!(payload["revision"], 0);
+            }
+        }
+        current["result"].as_object_mut().unwrap().remove("_meta");
+        assert_eq!(&current, legacy);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn five_call_reference_workflow() {
     reference_workflow(false, "ETCHLINE_DEMO_DIR");
 }

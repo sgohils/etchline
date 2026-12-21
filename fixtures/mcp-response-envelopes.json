@@ -1,0 +1,66 @@
+{
+  "requests": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "tools/call",
+      "params": {
+        "name": "tx",
+        "arguments": {
+          "action": "status"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "method": "tools/call",
+      "params": {
+        "name": "apply",
+        "arguments": {
+          "revision": 2,
+          "edits": [
+            {
+              "op": "outline",
+              "min": [
+                0,
+                0
+              ],
+              "max": [
+                10,
+                10
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "legacy": [
+    {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"checkpoints\":{},\"revision\":0}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"code\":\"stale_revision\",\"message\":\"Retry with the current revision.\",\"field\":\"revision\",\"current_revision\":0,\"expected_revision\":2}",
+            "type": "text"
+          }
+        ],
+        "isError": true
+      }
+    }
+  ]
+}
