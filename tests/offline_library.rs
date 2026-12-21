@@ -1191,6 +1191,42 @@ fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
 }
 
 #[test]
+fn approved_manufacturer_alias_matches_exactly_without_matching_nearby_codes() {
+    let root = Workspace::new(None);
+    let catalog = root.path("manufacturer-alias.json");
+    let project = root.path("manufacturer-alias.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut request = publish();
+    request["metadata"]["manufacturer_part_number"] = json!("ORDER-731A");
+    request["metadata"]["manufacturer_aliases"] = json!(["ACME-X9"]);
+    design.call("library", request).unwrap();
+
+    let approved = design
+        .call("find", json!({"queries":["acme x9"],"exact":true}))
+        .unwrap();
+    assert_eq!(approved["results"][0]["parts"][0]["part"], PART);
+    let near_match = design
+        .call("find", json!({"queries":["ACME-X90"],"exact":true}))
+        .unwrap();
+    assert!(
+        near_match["results"][0]["parts"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let saved = Catalog::open(&catalog).unwrap();
+    let part = saved
+        .parts()
+        .iter()
+        .find(|part| part.key.qualified() == PART)
+        .unwrap();
+    assert!(part.matches_manufacturer_part_number("acme-x9"));
+    assert!(!part.matches_manufacturer_part_number("acme-x90"));
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");

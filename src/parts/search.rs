@@ -97,6 +97,9 @@ impl Entry<'_> {
             || self
                 .part_number()
                 .is_some_and(|number| number.eq_ignore_ascii_case(query))
+            || self
+                .part
+                .is_some_and(|part| part.matches_manufacturer_part_number(query))
     }
 
     fn rank(&self, query: &str, terms: &[&str], exact: bool) -> Option<u8> {

@@ -89,6 +89,8 @@ pub struct Source {
 #[serde(default, deny_unknown_fields)]
 pub struct Metadata {
     pub manufacturer_part_number: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manufacturer_aliases: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manufacturer: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -144,6 +146,28 @@ pub struct Part {
     pub metadata: Metadata,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Model>,
+}
+
+impl Part {
+    /// Returns whether an exact manufacturer ordering code or explicitly approved alias matches.
+    pub fn matches_manufacturer_part_number(&self, query: &str) -> bool {
+        let query = normalize_ordering_code(query);
+        !query.is_empty()
+            && self
+                .metadata
+                .manufacturer_part_number
+                .iter()
+                .chain(&self.metadata.manufacturer_aliases)
+                .any(|code| normalize_ordering_code(code) == query)
+    }
+}
+
+fn normalize_ordering_code(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_uppercase)
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

@@ -75,6 +75,21 @@ impl Metadata {
         if let Some(number) = &self.manufacturer_part_number {
             printable(number, 100)?;
         }
+        if self.manufacturer_aliases.len() > 32 {
+            return Err("a part supports at most 32 approved manufacturer aliases".into());
+        }
+        let mut aliases = BTreeSet::new();
+        for alias in &self.manufacturer_aliases {
+            printable(alias, 100)?;
+            let normalized: String = alias
+                .chars()
+                .filter(|character| character.is_ascii_alphanumeric())
+                .flat_map(char::to_uppercase)
+                .collect();
+            if normalized.is_empty() || !aliases.insert(normalized) {
+                return Err("manufacturer aliases must be unique ordering codes".into());
+            }
+        }
         if let Some(manufacturer) = &self.manufacturer {
             printable(manufacturer, 256)?;
         }
