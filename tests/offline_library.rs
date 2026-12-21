@@ -1326,6 +1326,58 @@ fn qualification_search_distinguishes_missing_drawing_from_pin_failure() {
 }
 
 #[test]
+fn library_pack_preserves_substitution_recommendations_for_offline_search() {
+    let root = Workspace::new(None);
+    let source_catalog = root.path("substitutions-source.json");
+    let destination_catalog = root.path("substitutions-offline.json");
+    let source_project = root.path("substitutions-source.etch");
+    let offline_project = root.path("substitutions-offline.etch");
+    let pack = root.path("substitutions.zip");
+    let source = engine(&source_project, &[&source_catalog]);
+    seed(&source);
+    let mut request = publish();
+    request["metadata"]["replacements"] = json!([{
+        "key":{"namespace":"etchline-ref","part":"UART-ALT-3","revision":1},
+        "reason":"same package and signal order","package_compatible":true,"pin_compatible":true,
+        "electrical_differences":["voltage range differs"]
+    }]);
+    source.call("library", request).unwrap();
+    source.call("library", export_pack(0, &pack)).unwrap();
+
+    let offline = engine(&offline_project, &[&destination_catalog]);
+    offline
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":pack}),
+        )
+        .unwrap();
+    let found = offline
+        .call(
+            "find",
+            json!({"queries":["UART-TEST-3"],"exact":true,"source":true}),
+        )
+        .unwrap();
+    let part = found["results"][0]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == PART)
+        .unwrap();
+    assert_eq!(
+        part["metadata"]["replacements"][0]["reason"],
+        "same package and signal order"
+    );
+    assert_eq!(
+        part["metadata"]["replacements"][0]["key"]["part"],
+        "UART-ALT-3"
+    );
+    assert_eq!(
+        part["metadata"]["replacements"][0]["electrical_differences"],
+        json!(["voltage range differs"])
+    );
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");
