@@ -1179,6 +1179,37 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
 }
 
 #[test]
+fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+        {"op":"place","id":"P1","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[16,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"RETURN","pads":["P1.POS","P2.POS"]},
+        {"op":"connect","net":"SIGNAL","pads":["P1.GND"]},
+        {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"},
+        {"op":"track","id":"SPLIT-TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+        {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN"}]}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"dfm"}))
+        .unwrap();
+    let evidence = &report["reference_planes"]["SPLIT-TRACE"][0];
+    assert_eq!(evidence["covered"], false);
+    assert_eq!(evidence["reference_islands"].as_array().unwrap().len(), 1);
+    let spans = evidence["unsupported_intervals"].as_array().unwrap();
+    assert_eq!(spans.len(), 1, "{spans:?}");
+    assert_eq!(spans[0]["from_um"][1], 7000.0);
+    assert_eq!(spans[0]["to_um"][1], 7000.0);
+    assert!((spans[0]["from_um"][0].as_f64().unwrap() - 9500.0).abs() < 1.0);
+    assert!((spans[0]["to_um"][0].as_f64().unwrap() - 10500.0).abs() < 1.0);
+}
+
+#[test]
 fn stripline_diagnoses_asymmetry_between_two_explicit_return_planes() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path.join("board.etch"), None);

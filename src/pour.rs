@@ -602,45 +602,76 @@ impl FillSnapshot {
             })
     }
 
-    pub(crate) fn named_plane_covering_regions(
+    pub(crate) fn named_plane_route_support(
         &self,
         id: &str,
         track: &crate::model::Track,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, Vec<Value>) {
         if track.arc.is_some() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
-        let margin = f64::from(
-            track
-                .width
-                .max(track.taper_end_width_um.unwrap_or(track.width)),
-        ) / 2.0;
-        self.layers
+        let candidates: Vec<_> = self
+            .layers
             .iter()
             .filter(|(name, _, _, _, _, fill)| {
                 name.as_deref() == Some(id) && fill.failure.is_none()
             })
-            .flat_map(|(_, _, _, _, _, fill)| {
-                fill.regions.iter().filter_map(move |region| {
-                    let (outer, holes) = region.contours_um.split_first()?;
-                    let covered = polygon::contains(outer, track.a)
-                        && polygon::contains(outer, track.b)
-                        && holes.iter().all(|hole| {
-                            !polygon::contains(hole, track.a) && !polygon::contains(hole, track.b)
-                        })
-                        && region.contours_um.iter().all(|contour| {
-                            contour
-                                .iter()
-                                .zip(contour.iter().cycle().skip(1))
-                                .all(|(&a, &b)| {
-                                    crate::geometry::segment_distance(a, b, track.a, track.b)
-                                        >= margin
-                                })
-                        });
-                    covered.then(|| region.id.clone())
-                })
-            })
-            .collect()
+            .flat_map(|(_, _, _, _, _, fill)| fill.regions.iter())
+            .collect();
+        let cross = |a: [f64; 2], b: [f64; 2]| a[0] * b[1] - a[1] * b[0];
+        let start = track.a.map(f64::from);
+        let end = track.b.map(f64::from);
+        let direction = [end[0] - start[0], end[1] - start[1]];
+        let mut parameters = vec![0.0, 1.0];
+        for region in &candidates {
+            for contour in &region.contours_um {
+                for (from, to) in crate::profile::edges(contour) {
+                    let edge_start = from.map(f64::from);
+                    let edge = [f64::from(to[0] - from[0]), f64::from(to[1] - from[1])];
+                    let denominator = cross(direction, edge);
+                    if denominator.abs() < f64::EPSILON {
+                        continue;
+                    }
+                    let offset = [edge_start[0] - start[0], edge_start[1] - start[1]];
+                    let along_track = cross(offset, edge) / denominator;
+                    let along_edge = cross(offset, direction) / denominator;
+                    if (0.0..=1.0).contains(&along_track) && (0.0..=1.0).contains(&along_edge) {
+                        parameters.push(along_track);
+                    }
+                }
+            }
+        }
+        parameters.sort_by(f64::total_cmp);
+        parameters.dedup_by(|left, right| (*left - *right).abs() < 1e-10);
+        let point_at = |parameter: f64| {
+            [
+                start[0] + direction[0] * parameter,
+                start[1] + direction[1] * parameter,
+            ]
+        };
+        let length = direction[0].hypot(direction[1]);
+        let mut islands = BTreeSet::new();
+        let mut unsupported = Vec::<Value>::new();
+        for pair in parameters.windows(2) {
+            let from = pair[0];
+            let to = pair[1];
+            if to - from < 1e-10 {
+                continue;
+            }
+            let midpoint = point_at((from + to) / 2.0).map(|value| value.round() as i32);
+            let region = candidates.iter().find(|region| region.contains(midpoint));
+            if let Some(region) = region {
+                islands.insert(region.id.clone());
+                continue;
+            }
+            let start_point = point_at(from);
+            let end_point = point_at(to);
+            unsupported.push(json!({
+                "from_um":start_point,"to_um":end_point,
+                "start_distance_um":from * length,"end_distance_um":to * length,
+            }));
+        }
+        (islands.into_iter().collect(), unsupported)
     }
 
     pub(crate) fn thermal_spoke_findings(&self, minimum: u8) -> Vec<Value> {

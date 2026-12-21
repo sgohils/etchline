@@ -787,6 +787,7 @@ pub(crate) struct PlaneEvidence<'a> {
     pub(crate) layer: Option<&'a str>,
     pub(crate) covered: bool,
     pub(crate) reference_islands: Vec<String>,
+    pub(crate) unsupported_intervals: Vec<serde_json::Value>,
 }
 
 pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
@@ -900,12 +901,13 @@ pub(crate) fn reference_review<'a>(
                             .filter(|pour| pour.net == reference.net)
                             .and_then(pour_conductor)
                             .filter(|&layer| layer != track.layer.conductor_name());
-                        let reference_islands = if layer.is_some() {
-                            fills.map_or_else(Vec::new, |fill| {
-                                fill.named_plane_covering_regions(&reference.pour, track)
-                            })
+                        let (reference_islands, unsupported_intervals) = if layer.is_some() {
+                            fills.map_or_else(
+                                || (Vec::new(), Vec::new()),
+                                |fill| fill.named_plane_route_support(&reference.pour, track),
+                            )
                         } else {
-                            Vec::new()
+                            (Vec::new(), Vec::new())
                         };
                         PlaneEvidence {
                             track_id: id,
@@ -913,8 +915,9 @@ pub(crate) fn reference_review<'a>(
                             net: &reference.net,
                             net_class: reference.net_class.as_deref(),
                             layer,
-                            covered: !reference_islands.is_empty(),
+                            covered: track.arc.is_none() && unsupported_intervals.is_empty(),
                             reference_islands,
+                            unsupported_intervals,
                         }
                     })
                     .collect();
