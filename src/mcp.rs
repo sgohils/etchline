@@ -754,6 +754,17 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     discovery
 }
 
+fn export_feature_gates() -> Value {
+    json!({
+        "step":{"request":{"format":"step","experimental":true}},
+        "blend":{"request":{"format":"blend","experimental":true}},
+        "modern_kicad_board":{
+            "request":{"format":"kicad_pcb","kicad_version":"modern"},
+            "board_format_version":crate::kicad_export::MODERN_BOARD_VERSION
+        }
+    })
+}
+
 pub(crate) fn capabilities(engine: &Engine) -> Value {
     let [minimum, maximum] = crate::project::supported_format_range();
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -785,6 +796,7 @@ pub(crate) fn capabilities(engine: &Engine) -> Value {
     };
     json!({"topic":"capabilities","help":{
         "project_format":{"minimum":minimum,"maximum":maximum},
+        "feature_gates":{"export":export_feature_gates()},
         "tool_response_version":TOOL_RESPONSE_VERSION,
         "protocol":PROTOCOL,
         "catalogs":{"configured":engine.has_catalogs()},
@@ -838,8 +850,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             let mut operations = discovery["tools"].clone();
             for operation in operations.as_array_mut().expect("tools array") {
                 let name = operation["name"].as_str().expect("operation name");
+                let export = name == "export";
                 operation["responseSchemas"] = responses::shapes(name);
-                operation["aliases"] = if operation["name"] == "export" {
+                if export {
+                    operation["featureGates"] = export_feature_gates();
+                }
+                operation["aliases"] = if export {
                     json!({"format":{"kicad":"kicad_pcb"}})
                 } else {
                     json!({})

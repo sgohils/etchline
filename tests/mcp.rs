@@ -1478,6 +1478,42 @@ fn search_rejects_legacy_and_current_query_fields_in_the_same_request() {
 }
 
 #[test]
+fn feature_gates_discover_model_and_modern_kicad_variants_without_writing() {
+    let dir = temporary("mcp-feature-gates");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut client = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (capabilities, _) = client.tool("inspect", json!({"topic":"capabilities"}));
+    let gates = &capabilities["help"]["feature_gates"]["export"];
+    assert_eq!(
+        gates["step"]["request"],
+        json!({"format":"step","experimental":true})
+    );
+    assert_eq!(
+        gates["blend"]["request"],
+        json!({"format":"blend","experimental":true})
+    );
+    assert_eq!(
+        gates["modern_kicad_board"],
+        json!({"request":{"format":"kicad_pcb","kicad_version":"modern"},
+            "board_format_version":20241229})
+    );
+    let (reference, _) = client.tool("inspect", json!({"topic":"operations"}));
+    let export = reference["help"]["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|operation| operation["name"] == "export")
+        .unwrap();
+    assert_eq!(&export["featureGates"], gates);
+    assert!(!project.exists());
+    assert!(!dir.join("board.etch.lock").exists());
+    assert!(!artifacts.exists());
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

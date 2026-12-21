@@ -261,6 +261,8 @@ pub(crate) enum BoardVersion {
     Modern,
 }
 
+pub(crate) const MODERN_BOARD_VERSION: u32 = 20241229;
+
 pub(crate) fn board(
     board: &Board,
     revision: u64,
@@ -288,8 +290,8 @@ pub(crate) fn board(
         Some(BoardVersion::Legacy) if !stacks.is_empty() => {
             return Err("Legacy KiCad export cannot preserve per-layer pad stacks".into());
         }
-        Some(BoardVersion::Modern) => 20241229,
-        _ if !stacks.is_empty() => 20241229,
+        Some(BoardVersion::Modern) => MODERN_BOARD_VERSION,
+        _ if !stacks.is_empty() => MODERN_BOARD_VERSION,
         _ => 20240108,
     };
     if !board.stale_routes.is_empty() {
