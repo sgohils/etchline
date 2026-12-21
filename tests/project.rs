@@ -599,6 +599,50 @@ fn placement_route_and_rule_review_share_regional_width_resolution() {
 }
 
 #[test]
+fn legacy_project_without_regional_rules_replays_homogeneous_routing() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let source = workspace.join("legacy-source.etch");
+    let reopened = workspace.join("legacy-reopened.etch");
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    Engine::new(&source, None)
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let bytes = std::fs::read(&source).unwrap();
+    assert!(!String::from_utf8_lossy(&bytes).contains("rule_regions"));
+    std::fs::write(&reopened, &bytes).unwrap();
+    let first = Engine::new(&source, None);
+    let second = Engine::new(&reopened, None);
+    let first_route = first
+        .call("apply", json!({"revision":1,"edits":[],"route":"route"}))
+        .unwrap();
+    let second_route = second
+        .call("apply", json!({"revision":1,"edits":[],"route":"route"}))
+        .unwrap();
+    assert_eq!(first_route["unresolved"], second_route["unresolved"]);
+    let first_copper = first
+        .call("inspect", json!({"view":"copper","revision":2}))
+        .unwrap();
+    let second_copper = second
+        .call("inspect", json!({"view":"copper","revision":2}))
+        .unwrap();
+    let first_report: Value =
+        serde_json::from_slice(&std::fs::read(first_copper["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let second_report: Value =
+        serde_json::from_slice(&std::fs::read(second_copper["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(first_report["objects"], second_report["objects"]);
+    let rules = first
+        .call("inspect", json!({"view":"rules","revision":2}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(rules["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(report["portable_resolved_rules"]["regions"], json!([]));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
