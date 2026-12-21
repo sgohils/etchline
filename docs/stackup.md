@@ -77,3 +77,40 @@ KiCad board export writes a sibling `.etchline-stackup.json` sidecar when physic
 - Use `set_reference_planes` with a signal layer, a named copper pour, and its return net. For example, `{"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"ground-pour","net":"GND"}]}` associates top traces with the existing ground pour. Derived microstrip requires a filled adjacent plane covering the projected uniform track and known dielectric permittivity. Derived stripline requires covered adjacent planes on both sides and equal dielectrics. The worked `signal` layer has unequal dielectric gaps and will receive an asymmetry diagnostic if both neighboring return pours are selected.
 - Manual impedance parameters take precedence when supplied. The impedance estimates omit finite conductor thickness in the field model, solder mask, roughness, dispersion, nearby traces and plane discontinuities outside the tested projection. Verify controlled-impedance designs with the fabricator's stack and a field solver.
 - Set `maximum_drill_aspect_ratio` to compare depth against tool diameter or slot width. A restricted via needs complete physical data for a drill-aspect estimate. The report does not validate a drilling or plating process.
+
+### Split plane review drill
+
+This synthetic board creates two return-copper islands on the bottom layer with a full-height copper keepout, then routes a signal across their gap. Save the following edits as `plane-review.json`:
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[20,12]},
+  {"op":"set_physical_stackup","inner":[],"thickness_mm":1.6,
+   "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+   "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+  {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[16,4],"rotation":0,"side":"top"},
+  {"op":"connect","net":"RETURN","pads":["P.POS","P2.POS"]},
+  {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+  {"op":"keepout","id":"split-channel","min":[9.5,0.5],"max":[10.5,11.5]},
+  {"op":"copper_pour","id":"return-plane","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
+  {"op":"track","id":"TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+  {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-plane","net":"RETURN"}]}
+]
+```
+
+Apply the fixture and inspect the finding and its layer overlay:
+
+```sh
+etchline apply plane-review.etch 0 plane-review.json
+etchline inspect plane-review.etch 1 --dfm
+etchline inspect plane-review.etch 1 --request reference-overlay-request.json
+```
+
+Use this request in `reference-overlay-request.json`:
+
+```json
+{"revision":1,"view":"reference_overlay"}
+```
+
+The overlay report identifies `TRACE`, its top signal layer, the bottom reference layer, named pour, island keys, and the unsupported interval. Repair the split by deleting `split-channel`, apply the repair at revision 1, and inspect DFM at revision 2. The trace should then report full reference coverage. The overlay is a local report artifact; the review does not alter the board.
