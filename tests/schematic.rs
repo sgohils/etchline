@@ -4011,6 +4011,19 @@ fn mating_preview_accounts_for_backside_mounting_and_keying() {
         1
     );
     assert_eq!(preview["keying_mismatches"], json!([]));
+    let assembly_report = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+            .unwrap(),
+    );
+    let assembly = assembly_report["connector_table"].as_array().unwrap();
+    assert!(assembly.iter().any(|row| row["instance"] == "root/DST"
+        && row["marking"] == "A"
+        && row["mounting_side"] == "back"
+        && row["assembly_position"] == -1));
+    assert!(assembly.iter().any(|row| row["instance"] == "root/SRC"
+        && row["marking"] == "A"
+        && row["assembly_position"] == 1));
     apply(
         &engine,
         1,

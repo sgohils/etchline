@@ -1766,6 +1766,7 @@ pub(crate) fn template_report(
         })
         .collect::<Vec<_>>();
     let mut contacts = Vec::new();
+    let mut connector_table = Vec::new();
     for (path, template_id) in &instances {
         let template = &board.schematic.templates[*template_id];
         for (local_ref, symbol) in &template.symbols {
@@ -1777,13 +1778,38 @@ pub(crate) fn template_report(
                             local == *local_ref && assigned_pad == *pad
                         })
                 });
-                contacts.push(json!({"instance":path,"local_ref":local_ref,"pad":pad,
+                let assembly_position = contact.mating_position.map(|position| {
+                    position
+                        * if contact.mounting_side.as_deref() == Some("back") {
+                            -1
+                        } else {
+                            1
+                        }
+                });
+                let row = json!({"instance":path,"local_ref":local_ref,"pad":pad,
                     "key":contact.key,"state":contact.state,"group":contact.group,
                     "required":contact.required,"polarity":contact.polarity,
-                    "equivalence_group":contact.equivalence_group,"connected":connected}));
+                    "equivalence_group":contact.equivalence_group,"connected":connected,
+                    "mating_position":contact.mating_position,"assembly_position":assembly_position,
+                    "mounting_side":contact.mounting_side,"marking":contact.key,
+                    "keying":contact.keying});
+                contacts.push(row.clone());
+                connector_table.push(row);
             }
         }
     }
+    connector_table.sort_by(|left, right| {
+        left["instance"]
+            .as_str()
+            .cmp(&right["instance"].as_str())
+            .then_with(|| left["local_ref"].as_str().cmp(&right["local_ref"].as_str()))
+            .then_with(|| {
+                left["assembly_position"]
+                    .as_i64()
+                    .cmp(&right["assembly_position"].as_i64())
+            })
+            .then_with(|| left["key"].as_str().cmp(&right["key"].as_str()))
+    });
     let expanded_pins = board.schematic.expanded_template_pins(board)?;
     let mut wiring_schedules = Vec::new();
     let mut wiring_list = Vec::new();
@@ -1847,6 +1873,7 @@ pub(crate) fn template_report(
         "symbols":board.schematic.expanded_template_symbols()?,
         "interfaces":interfaces,
         "contacts":contacts,
+        "connector_table":connector_table,
         "harnesses":board.schematic.harnesses,
         "wiring_schedules":wiring_schedules,
         "wiring_list":wiring_list,
