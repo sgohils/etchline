@@ -436,6 +436,32 @@ fn saved_substitution_decision_reports_catalog_drift_from_preview_inputs() {
 }
 
 #[test]
+fn catalog_rejects_ambiguous_ordering_aliases_with_both_source_rows() {
+    let root = Workspace::new(None);
+    let catalog = root.path("alias-import.json");
+    let project = root.path("alias-import.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut first = publish();
+    first["metadata"]["manufacturer_aliases"] = json!(["UART-ALT-3"]);
+    first["metadata"]["verification"] = json!("source_checked");
+    first["metadata"]["sources"] =
+        json!([{"document":"reviewed-aliases.csv:2","revision":"batch-A"}]);
+    design.call("library", first).unwrap();
+
+    let mut second = publish();
+    second["key"]["part"] = json!("UART-ALT-3");
+    second["metadata"]["manufacturer_part_number"] = json!("UART-ALT-3");
+    second["metadata"]["verification"] = json!("source_checked");
+    second["metadata"]["sources"] =
+        json!([{"document":"reviewed-aliases.csv:7","revision":"batch-A"}]);
+    let error = design.call("library", second).unwrap_err().to_string();
+    assert!(error.contains("ambiguous manufacturer ordering alias UART-ALT-3"));
+    assert!(error.contains("reviewed-aliases.csv:2"));
+    assert!(error.contains("reviewed-aliases.csv:7"));
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},

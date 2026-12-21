@@ -242,8 +242,49 @@ impl Catalog {
             return Err("catalog part revisions must be unique and sorted".into());
         }
         let mut referenced = BTreeSet::new();
+        let mut ordering_codes = BTreeMap::<String, (&Part, bool)>::new();
         for part in &self.parts {
             part.validate()?;
+            let canonical = part
+                .metadata
+                .manufacturer_part_number
+                .iter()
+                .map(String::as_str);
+            for (code, alias) in canonical.map(|code| (code, false)).chain(
+                part.metadata
+                    .manufacturer_aliases
+                    .iter()
+                    .map(|code| (code.as_str(), true)),
+            ) {
+                let normalized: String = code
+                    .chars()
+                    .filter(|character| character.is_ascii_alphanumeric())
+                    .flat_map(char::to_uppercase)
+                    .collect();
+                if let Some((existing, existing_alias)) = ordering_codes.get(&normalized)
+                    && (alias || *existing_alias)
+                    && existing.key.qualified() != part.key.qualified()
+                {
+                    let sources = |candidate: &Part| {
+                        candidate
+                            .metadata
+                            .sources
+                            .iter()
+                            .map(|source| source.document.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    return Err(format!(
+                        "ambiguous manufacturer ordering alias {code}: {} source rows [{}] conflicts with {} source rows [{}]",
+                        existing.key,
+                        sources(existing),
+                        part.key,
+                        sources(part)
+                    )
+                    .into());
+                }
+                ordering_codes.entry(normalized).or_insert((part, alias));
+            }
             if let Some(model) = &part.model {
                 if let Some(text) = self.models.get(&model.sha256) {
                     if require_models {
