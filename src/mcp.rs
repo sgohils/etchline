@@ -298,7 +298,7 @@ fn build_full_tools() -> Value {
         &["positive", "negative"],
     );
     let copper_thicknesses = json!({"type":"array","items":object(json!({
-        "layer":name,"thickness_mm":dimension
+        "layer":name,"thickness_mm":dimension,"foil_thickness_mm":dimension
     }), &["layer","thickness_mm"])});
     let reject_loss = json!({"type":"array","uniqueItems":true,
         "items":{"enum":["connectivity","fabrication","display"]}});

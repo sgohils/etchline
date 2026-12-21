@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub(crate) struct Stackup {
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) foil_um: BTreeMap<String, i32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) materials: BTreeMap<String, DielectricMaterial>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) dielectrics: Vec<Dielectric>,
@@ -19,27 +21,43 @@ pub(crate) struct Stackup {
 pub struct CopperInput {
     layer: String,
     thickness_mm: f64,
+    foil_thickness_mm: Option<f64>,
 }
 
-fn native_copper(layers: Vec<CopperInput>) -> Result<BTreeMap<String, i32>> {
-    let mut copper = BTreeMap::new();
+fn native_copper(
+    layers: Vec<CopperInput>,
+) -> Result<(BTreeMap<String, i32>, BTreeMap<String, i32>)> {
+    let mut finished = BTreeMap::new();
+    let mut foil = BTreeMap::new();
     for layer in layers {
         let amount = size(layer.thickness_mm)?;
-        if copper.insert(layer.layer.clone(), amount).is_some() {
+        let foil_amount = layer.foil_thickness_mm.map(size).transpose()?;
+        if foil_amount.is_some_and(|value| value > amount) {
+            return Err(format!(
+                "foil thickness exceeds finished copper thickness for {}",
+                layer.layer
+            )
+            .into());
+        }
+        if finished.insert(layer.layer.clone(), amount).is_some() {
             return Err(format!("duplicate copper thickness for {}", layer.layer).into());
         }
+        if let Some(foil_amount) = foil_amount {
+            foil.insert(layer.layer, foil_amount);
+        }
     }
-    Ok(copper)
+    Ok((finished, foil))
 }
 
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         copper_um: BTreeMap::new(),
+        foil_um: BTreeMap::new(),
         materials: BTreeMap::new(),
         dielectrics: Vec::new(),
         reference_planes: Vec::new(),
     });
-    next.copper_um = native_copper(layers)?;
+    (next.copper_um, next.foil_um) = native_copper(layers)?;
     next.validate(board)?;
     board.physical_stackup = Some(next);
     Ok(())
@@ -192,6 +210,15 @@ impl Stackup {
             .find(|name| !expected.contains(&name.as_str()))
         {
             return Err(format!("unknown copper thickness layer {name}").into());
+        }
+        for (name, thickness) in &self.foil_um {
+            let finished = self
+                .copper_um
+                .get(name)
+                .ok_or_else(|| format!("unknown copper foil layer {name}"))?;
+            if !(1..=*finished).contains(thickness) {
+                return Err(format!("invalid copper foil thickness for {name}").into());
+            }
         }
         let mut seen = std::collections::BTreeSet::new();
         for reference in &self.reference_planes {
@@ -395,6 +422,7 @@ pub(crate) fn set_dielectrics(board: &mut Board, intervals: Vec<DielectricInput>
 pub(crate) struct Conductor<'a> {
     pub(crate) layer: &'a str,
     pub(crate) thickness_um: i32,
+    pub(crate) foil_thickness_um: Option<i32>,
     pub(crate) top_um: f64,
     pub(crate) bottom_um: f64,
 }
@@ -421,6 +449,7 @@ impl Stackup {
                     Conductor {
                         layer,
                         thickness_um,
+                        foil_thickness_um: self.foil_um.get(layer).copied(),
                         top_um,
                         bottom_um,
                     }
@@ -525,11 +554,14 @@ pub(crate) fn cross_section(board: &Board) -> Result<String> {
     for (index, conductor) in conductors.iter().enumerate() {
         let y = 46 + 48 * index;
         let layer = crate::visual::svg::escape(conductor.layer);
+        let thickness_label = conductor.foil_thickness_um.map_or_else(
+            || format!("finished {} µm", conductor.thickness_um),
+            |foil| format!("finished {} µm · foil {foil} µm", conductor.thickness_um),
+        );
         writeln!(
             svg,
-            r##"<rect x="16" y="{y}" width="130" height="24" fill="#b87333"/><text x="160" y="{}">{layer} · {} µm</text>"##,
+            r##"<rect x="16" y="{y}" width="130" height="24" fill="#b87333"/><text x="160" y="{}">{layer} · {thickness_label}</text>"##,
             y + 17,
-            conductor.thickness_um
         )?;
         if let Some(interval) = stack.dielectrics.get(index) {
             let y = y + 24;

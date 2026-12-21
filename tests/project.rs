@@ -880,6 +880,33 @@ fn nominal_and_guaranteed_dielectric_thicknesses_are_distinct() {
 }
 
 #[test]
+fn copper_foil_and_finished_thicknesses_round_trip_separately() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("copper-foil-finished.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]},
+                {"op":"set_copper_thicknesses","layers":[
+                    {"layer":"top","foil_thickness_mm":0.018,"thickness_mm":0.035},
+                    {"layer":"bottom","thickness_mm":0.035}
+                ]}
+            ]}),
+        )
+        .unwrap();
+    let reopened = Engine::new(&path, None);
+    let stackup = reopened
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(stackup["physical_stackup"]["copper_um"]["top"], 35);
+    assert_eq!(stackup["physical_stackup"]["foil_um"]["top"], 18);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
