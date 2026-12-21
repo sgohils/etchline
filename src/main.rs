@@ -24,6 +24,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
     inspect PROJECT --help-topic TOPIC\n\
+    export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
@@ -203,6 +204,16 @@ fn run() -> Result<()> {
             } else {
                 &option[2..]
             }),
+            false,
+            false,
+            None,
+            false,
+            None,
+            false,
+        ),
+        ["export", _, "--panel", _, ..] => (
+            args.as_slice(),
+            None,
             false,
             false,
             None,
@@ -430,6 +441,11 @@ fn run() -> Result<()> {
             None,
             json!({"view":"fabrication_bundle","bundle":left,"other_bundle":right}),
         ),
+        ["export", project, "--panel", request, tail @ ..] if tail.len() <= 1 => {
+            let mut input = read_json(request)?;
+            input["format"] = json!("panel");
+            ("export", *project, tail.first().map(PathBuf::from), input)
+        }
         ["fab-inspect", path] => (
             "inspect",
             *path,

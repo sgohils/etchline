@@ -368,19 +368,7 @@ impl Bundle {
     }
 
     pub fn publish(&self, path: &Path) -> Result<Value> {
-        publish_atomic(path, |out| {
-            let mut archive = zip::ZipWriter::new(out);
-            let options = SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored)
-                .last_modified_time(zip::DateTime::default())
-                .unix_permissions(0o644);
-            for (name, contents) in self.files() {
-                archive.start_file(name, options)?;
-                archive.write_all(contents.as_bytes())?;
-            }
-            archive.finish()?;
-            Ok(())
-        })?;
+        publish_archive(path, self.files())?;
         let mut reply = json!({
             "zip": path,
             "revision": self.revision,
@@ -396,6 +384,22 @@ impl Bundle {
         }
         Ok(reply)
     }
+}
+
+pub(crate) fn publish_archive(path: &Path, files: &BTreeMap<String, String>) -> Result<()> {
+    publish_atomic(path, |out| {
+        let mut archive = zip::ZipWriter::new(out);
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .last_modified_time(zip::DateTime::default())
+            .unix_permissions(0o644);
+        for (name, contents) in files {
+            archive.start_file(name, options)?;
+            archive.write_all(contents.as_bytes())?;
+        }
+        archive.finish()?;
+        Ok(())
+    })
 }
 
 pub(crate) fn variant_suffix(variant: Option<&str>) -> String {

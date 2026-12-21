@@ -201,6 +201,7 @@ fn reference_workflow(fab: bool, retain_env: &str) {
             json!([
                 "preview",
                 "fab",
+                "panel",
                 "schematic",
                 "schematic_hierarchy",
                 "schematic_print",

@@ -119,3 +119,79 @@ struct Layout {
     size_um: [i64; 2],
     instances: Vec<Instance>,
 }
+
+impl Input {
+    pub(crate) fn publish(
+        &self,
+        snapshot: super::Snapshot<'_>,
+        variant: Option<&str>,
+        stencil: bool,
+        path: &std::path::Path,
+    ) -> Result<Value> {
+        let revision = snapshot.revision;
+        let layout = self.layout(snapshot.board)?;
+        let source = super::Bundle::build_with_options(
+            snapshot,
+            super::Options {
+                variant,
+                stencil,
+                ..Default::default()
+            },
+        )?;
+        let mut files = std::collections::BTreeMap::new();
+        for (name, text) in source
+            .files()
+            .iter()
+            .filter(|(name, _)| name.starts_with("copper-") && name.ends_with(".gbr"))
+        {
+            files.insert(name.clone(), repeat_gerber(text, &layout)?);
+        }
+        let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
+        let inventory: Vec<_> = files
+            .keys()
+            .map(String::as_str)
+            .chain(["manifest.json"])
+            .collect();
+        let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
+            "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
+            "instances":layout.instances,"source_size_um":layout.source_um,"files":inventory,"variant":variant});
+        files.insert(
+            "manifest.json".to_owned(),
+            serde_json::to_string_pretty(&manifest)? + "\n",
+        );
+        super::publish_archive(path, &files)?;
+        Ok(
+            json!({"zip":path,"revision":revision,"copy_count":layout.instances.len(),"status":manifest["status"]}),
+        )
+    }
+}
+
+fn repeat_gerber(text: &str, layout: &Layout) -> Result<String> {
+    use std::fmt::Write as _;
+    let lines: Vec<_> = text.lines().collect();
+    let Some(first) = lines.iter().position(|line| line.starts_with(['D', 'X'])) else {
+        return Ok(text.to_owned());
+    };
+    let mut output = String::new();
+    for line in &lines[..first] {
+        writeln!(output, "{line}")?;
+    }
+    for instance in &layout.instances {
+        let offset = instance.offset_um.map(|coordinate| coordinate * 1000);
+        output.push_str("G01*\n");
+        for line in lines[first..].iter().filter(|line| **line != "M02*") {
+            if let Some((x, tail)) = line.strip_prefix('X').and_then(|line| line.split_once('Y')) {
+                let end = tail
+                    .find(|character: char| !character.is_ascii_digit() && character != '-')
+                    .unwrap_or(tail.len());
+                let x = x.parse::<i64>()? + offset[0];
+                let y = tail[..end].parse::<i64>()? + offset[1];
+                writeln!(output, "X{x}Y{y}{}", &tail[end..])?;
+            } else {
+                writeln!(output, "{line}")?;
+            }
+        }
+    }
+    output.push_str("M02*\n");
+    Ok(output)
+}

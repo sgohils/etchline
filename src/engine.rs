@@ -179,6 +179,7 @@ enum InspectView {
 #[serde(rename_all = "lowercase")]
 enum ExportFormat {
     Preview,
+    Panel,
     Fab,
     Insertion,
     Polarity,
@@ -211,6 +212,7 @@ enum ExportFormat {
 #[serde(deny_unknown_fields)]
 struct Export {
     revision: Option<u64>,
+    panel: Option<crate::fab::panel::Input>,
     format: Option<ExportFormat>,
     side: Option<Side>,
     inner_layer: Option<String>,
@@ -1028,6 +1030,7 @@ impl Engine {
             "export" => {
                 let Export {
                     revision,
+                    panel,
                     format,
                     side,
                     inner_layer,
@@ -1082,6 +1085,19 @@ impl Engine {
                 }
                 let aperture_preview =
                     matches!(format, Some(ExportFormat::Mask | ExportFormat::Paste));
+                if matches!(format, Some(ExportFormat::Panel)) {
+                    let panel = panel.ok_or("panel export requires grid options")?;
+                    return with_project(&self.project, false, |project| {
+                        let snapshot = Snapshot::select(project, revision)?;
+                        let suffix = crate::fab::variant_suffix(variant.as_deref());
+                        let path =
+                            self.output_path(&format!("panel-r{}{suffix}.zip", snapshot.revision))?;
+                        panel.publish(snapshot, variant.as_deref(), stencil, &path)
+                    });
+                }
+                if panel.is_some() {
+                    return Err("panel options require a panel export".into());
+                }
                 let fab = matches!(format, Some(ExportFormat::Fab));
                 if release && !fab {
                     return Err("release mode requires a fabrication export".into());

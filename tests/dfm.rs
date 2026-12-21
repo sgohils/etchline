@@ -2505,3 +2505,31 @@ fn panel_instance_names_are_stable_and_unique_for_each_row_and_column() {
         ["R01C01", "R01C02", "R01C03", "R02C01", "R02C02", "R02C03"]
     );
 }
+
+#[test]
+fn panel_copper_reuses_apertures_and_translates_each_flash() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[2,3],"max":[12,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[6,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{"rows":1,"columns":2,"gap_mm":[1,0]}}),
+        )
+        .unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut copper = String::new();
+    archive
+        .by_name("copper-top.gbr")
+        .unwrap()
+        .read_to_string(&mut copper)
+        .unwrap();
+    assert_eq!(copper.matches("%TF.FileFunction").count(), 1);
+    assert_eq!(copper.matches("D03*").count(), 4);
+    assert!(copper.contains("X3050000Y6000000D03*"));
+    assert!(copper.contains("X14050000Y6000000D03*"));
+}
