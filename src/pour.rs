@@ -674,6 +674,52 @@ impl FillSnapshot {
         (islands.into_iter().collect(), unsupported)
     }
 
+    pub(crate) fn named_plane_near_regions(
+        &self,
+        id: &str,
+        point: Point,
+        maximum_distance_um: f64,
+    ) -> Vec<String> {
+        self.layers
+            .iter()
+            .filter(|(name, _, _, _, _, fill)| {
+                name.as_deref() == Some(id) && fill.failure.is_none()
+            })
+            .flat_map(|(_, _, _, _, _, fill)| {
+                fill.regions.iter().filter_map(move |region| {
+                    let distance = region
+                        .contours_um
+                        .iter()
+                        .flat_map(|contour| crate::profile::edges(contour))
+                        .map(|(a, b)| crate::geometry::segment_distance(point, point, a, b))
+                        .fold(f64::INFINITY, f64::min);
+                    (region.contains(point) || distance <= maximum_distance_um)
+                        .then(|| region.id.clone())
+                })
+            })
+            .collect()
+    }
+
+    pub(crate) fn named_plane_contact_regions(&self, id: &str, contact: &str) -> Vec<String> {
+        self.layers
+            .iter()
+            .filter(|(name, _, _, _, _, fill)| {
+                name.as_deref() == Some(id) && fill.failure.is_none()
+            })
+            .flat_map(|(_, _, _, _, _, fill)| {
+                fill.regions
+                    .iter()
+                    .filter(move |region| {
+                        region
+                            .contact_ids
+                            .iter()
+                            .any(|candidate| candidate == contact)
+                    })
+                    .map(|region| region.id.clone())
+            })
+            .collect()
+    }
+
     pub(crate) fn thermal_spoke_findings(&self, minimum: u8) -> Vec<Value> {
         let mut findings = Vec::new();
         for (id, _, _, _, _, fill) in &self.layers {

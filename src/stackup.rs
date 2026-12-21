@@ -945,7 +945,10 @@ pub(crate) fn reference_review<'a>(
     )
 }
 
-pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
+pub(crate) fn reference_transitions(
+    board: &Board,
+    fills: Option<&crate::pour::FillSnapshot>,
+) -> Vec<serde_json::Value> {
     let Some(stack) = board
         .physical_stackup
         .as_ref()
@@ -984,6 +987,12 @@ pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
         let to_plane_layer = to_pour.and_then(|pour| pour_conductor(pour));
         let from_index = from_plane_layer.and_then(layer_index);
         let to_index = to_plane_layer.and_then(layer_index);
+        let from_islands = fills.map_or_else(Vec::new, |snapshot| {
+            snapshot.named_plane_near_regions(&from_reference.pour, signal_via.at, 1_500.0)
+        });
+        let to_islands = fills.map_or_else(Vec::new, |snapshot| {
+            snapshot.named_plane_near_regions(&to_reference.pour, signal_via.at, 1_500.0)
+        });
         let from_net = names
             .get(&from_reference.net)
             .map_or(from_reference.net.as_str(), String::as_str);
@@ -991,7 +1000,9 @@ pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
             .get(&to_reference.net)
             .map_or(to_reference.net.as_str(), String::as_str);
         let mut contacts = Vec::new();
-        let status = if from_net != to_net {
+        let status = if from_islands.is_empty() || to_islands.is_empty() {
+            "missing_reference_continuity"
+        } else if from_net != to_net {
             "different_reference_nets"
         } else if from_index.is_some() && from_index == to_index {
             "same_reference_layer"
@@ -1015,12 +1026,23 @@ pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
                 if via_from > low || via_to < high {
                     continue;
                 }
+                let contact_id = format!("via/{candidate_id}");
+                let from_contacts = fills.map_or_else(Vec::new, |snapshot| {
+                    snapshot.named_plane_contact_regions(&from_reference.pour, &contact_id)
+                });
+                let to_contacts = fills.map_or_else(Vec::new, |snapshot| {
+                    snapshot.named_plane_contact_regions(&to_reference.pour, &contact_id)
+                });
+                if from_contacts.is_empty() || to_contacts.is_empty() {
+                    continue;
+                }
                 let distance = f64::from(candidate.at[0] - signal_via.at[0])
                     .hypot(f64::from(candidate.at[1] - signal_via.at[1]));
                 if distance <= 3_000.0 {
                     contacts.push(serde_json::json!({"via_id":candidate_id,"net":candidate.net,
                         "distance_um":distance,"from":candidate.span.as_ref().map_or("top",|span|span.from.as_str()),
-                        "to":candidate.span.as_ref().map_or("bottom",|span|span.to.as_str())}));
+                        "to":candidate.span.as_ref().map_or("bottom",|span|span.to.as_str()),
+                        "from_reference_islands":from_contacts,"to_reference_islands":to_contacts}));
                 }
             }
             if contacts.is_empty() {
@@ -1033,6 +1055,7 @@ pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
         };
         result.push(serde_json::json!({"signal_via_id":signal_id,"signal_net":signal_via.net,
             "signal_span":{"from":from,"to":to},"status":status,"stitching_contacts":contacts,
+            "from_reference_islands":from_islands,"to_reference_islands":to_islands,
             "from_reference":{"pour":from_reference.pour,"net":from_reference.net,"layer":from_plane_layer},
             "to_reference":{"pour":to_reference.pour,"net":to_reference.net,"layer":to_plane_layer}}));
     }

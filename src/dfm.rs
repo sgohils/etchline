@@ -1037,7 +1037,8 @@ impl Preset {
         }
         if let Some(review) = references {
             report["reference_planes"] = json!(review);
-            report["reference_transitions"] = json!(crate::stackup::reference_transitions(board));
+            report["reference_transitions"] =
+                json!(crate::stackup::reference_transitions(board, fills));
         }
         if let Some(tools) = drilled::tool_report(board, items) {
             report["drill_tools"] = tools;
