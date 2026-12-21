@@ -206,7 +206,7 @@ Etchline is early-stage. The reference builds verify digital artifacts and the c
 
 | Start here | Explore further |
 | --- | --- |
-| Build or run Etchline | [Archive quickstart](docs/release-quick-start.md) · [Packaged build verification](docs/mesh-release-verification.md) |
+| Build or run Etchline | [Archive quickstart](docs/release-quick-start.md) · [Packaged build verification](docs/mesh-release-verification.md) · [CLI scripting](docs/cli-scripting.md) |
 | Bring in an existing design | [Supported asset imports](docs/asset-imports.md) · [USB-to-UART import replay](docs/import-verification.md) |
 | Reproduce visual outputs | [Studio gallery and benchmarks](docs/rendering-verification.md) · [Design visual verification](docs/design-visual-verification.md) · [LED fixture](fixtures/led.json) |
 
