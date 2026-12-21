@@ -117,6 +117,7 @@ struct Selected {
     view: Option<InspectView>,
     alternative_profile: Option<String>,
     stackup_against: Option<u64>,
+    plane_continuity: Option<PlaneContinuityRequest>,
     variant: Option<String>,
     sheet: Option<String>,
     harness: Option<String>,
@@ -152,6 +153,15 @@ struct Selected {
     max_placements: Option<usize>,
     sides: Option<Vec<Side>>,
     rotations: Option<Vec<f64>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaneContinuityRequest {
+    pour: String,
+    layer: String,
+    net: String,
+    terminals: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -239,6 +249,8 @@ enum InspectView {
     Pads,
     Profile,
     Stackup,
+    #[serde(rename = "plane_continuity")]
+    PlaneContinuity,
     Mechanical,
     Stencil,
     #[serde(rename = "stencil_compare")]
@@ -839,6 +851,7 @@ impl Engine {
                     view,
                     alternative_profile,
                     stackup_against,
+                    plane_continuity,
                     variant,
                     sheet,
                     harness,
@@ -944,6 +957,8 @@ impl Engine {
                         || priority_swap.is_some())
                         && !matches!(view, Some(InspectView::Pour)))
                     || (stackup_against.is_some() && !matches!(view, Some(InspectView::Stackup)))
+                    || (plane_continuity.is_some()
+                        && !matches!(view, Some(InspectView::PlaneContinuity)))
                     || (track_point.is_some()
                         && !matches!(
                             view,
@@ -1363,6 +1378,17 @@ impl Engine {
                                 stackup["via_barrel_depth_um"] = json!(depths);
                             }
                             return Ok(stackup);
+                        }
+                        Some(InspectView::PlaneContinuity) => {
+                            let query = plane_continuity
+                                .ok_or("plane_continuity view requires a plane_continuity query")?;
+                            return crate::pour::plane_continuity(
+                                board,
+                                &query.pour,
+                                &query.layer,
+                                &query.net,
+                                &query.terminals,
+                            );
                         }
                         Some(InspectView::Mechanical) => {
                             let catalogs = self.model_catalogs(board);

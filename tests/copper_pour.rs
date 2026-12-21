@@ -49,7 +49,10 @@ fn refilled_board_keeps_deterministic_ids_for_connected_and_removed_islands() {
     let project_path = run.dir.join("board.etch");
     let mut edits: Vec<Value> =
         serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
-    edits.push(thermal_edit(Side::Bottom, [24.0, 16.0]));
+    edits.push(
+        json!({"op":"copper_pour","id":"ground","net":"GND","layer":"bottom",
+        "min":[0,0],"max":[24,16],"connection":"thermal","thermal_gap":0.3,"spoke_width":0.25}),
+    );
     Engine::new(&project_path, None)
         .call(
             "apply",
@@ -121,6 +124,44 @@ fn island_contacts_list_touching_terminals_and_omit_nearby_unconnected_pads() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn plane_continuity_groups_selected_terminals_and_reports_isolated_returns() {
+    let run = Run::new("plane-continuity");
+    let project_path = run.dir.join("board.etch");
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.push(
+        json!({"op":"copper_pour","id":"ground","net":"GND","layer":"bottom",
+        "min":[0,0],"max":[24,16],"connection":"thermal","thermal_gap":0.3,"spoke_width":0.25}),
+    );
+    Engine::new(&project_path, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":edits,"route":"route POWER through 8,11"}),
+        )
+        .unwrap();
+    let engine = Engine::new(&project_path, None);
+    let connected = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"plane_continuity","plane_continuity":{
+                "pour":"ground","layer":"bottom","net":"GND","terminals":["G1.1","G2.1"]}}),
+        )
+        .unwrap();
+    assert_eq!(connected["continuous"], true, "{connected}");
+    assert_eq!(connected["separated_groups"].as_object().unwrap().len(), 1);
+    let split = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"plane_continuity","plane_continuity":{
+                "pour":"ground","layer":"bottom","net":"GND","terminals":["G1.1","via/floating"]}}),
+        )
+        .unwrap();
+    assert_eq!(split["continuous"], false, "{split}");
+    assert_eq!(split["unattached_terminals"][0], "via/floating");
+    assert_eq!(split["isolated_islands"][0]["id"], "pour/ground/island/1");
 }
 
 impl Drop for Run {

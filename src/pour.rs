@@ -1084,6 +1084,100 @@ pub fn fill(board: &Board) -> Option<Fill> {
     FillSnapshot::evaluate(board, &geometry::items(board)).into_primary()
 }
 
+pub(crate) fn plane_continuity(
+    board: &Board,
+    pour_id: &str,
+    layer_name: &str,
+    net_name: &str,
+    terminals: &[String],
+) -> crate::model::Result<Value> {
+    if terminals.len() < 2 || terminals.iter().collect::<BTreeSet<_>>().len() != terminals.len() {
+        return Err("plane continuity requires at least two unique terminal IDs".into());
+    }
+    let pour = board
+        .pours
+        .get(pour_id)
+        .ok_or_else(|| format!("unknown named plane pour {pour_id}"))?;
+    let (layer, _) = pour_layer::from_name(layer_name, board)?;
+    if pour_layer::resolved(pour, board) != Some(layer) {
+        return Err("selected plane pour is not on the requested copper layer".into());
+    }
+    let resolved_names = board.resolved_net_names();
+    let plane_net = resolved_names
+        .get(&pour.net)
+        .map_or(pour.net.as_str(), String::as_str);
+    let requested_net = resolved_names
+        .get(net_name)
+        .map_or(net_name, String::as_str);
+    if plane_net != requested_net {
+        return Err("selected plane pour is not assigned to the requested reference net".into());
+    }
+    let items = geometry::items(board);
+    for terminal in terminals {
+        if !items
+            .iter()
+            .any(|item| item.id == *terminal && item.net.is_some())
+        {
+            return Err(format!("unknown terminal {terminal}").into());
+        }
+    }
+    let snapshot = FillSnapshot::evaluate(board, &items);
+    let fill = snapshot
+        .layers
+        .iter()
+        .find(|(id, candidate_layer, candidate_net, _, _, _)| {
+            id.as_deref() == Some(pour_id)
+                && *candidate_layer == layer
+                && *candidate_net == requested_net
+        })
+        .map(|(_, _, _, _, _, fill)| fill)
+        .ok_or("selected plane did not produce a fill")?;
+    if let Some(failure) = fill.failure {
+        return Err(format!("selected plane fill failed: {failure}").into());
+    }
+    let mut terminal_regions = BTreeMap::<String, Vec<String>>::new();
+    let mut groups = BTreeMap::<String, Vec<String>>::new();
+    for terminal in terminals {
+        let regions: Vec<_> = fill
+            .regions
+            .iter()
+            .filter(|region| region.contact_ids.contains(terminal))
+            .map(|region| region.id.clone())
+            .collect();
+        if let Some(region) = regions.first() {
+            groups
+                .entry(region.clone())
+                .or_default()
+                .push(terminal.clone());
+        }
+        terminal_regions.insert(terminal.clone(), regions);
+    }
+    let mut common_regions: Option<BTreeSet<String>> = None;
+    for terminal in terminals {
+        let regions: BTreeSet<_> = terminal_regions[terminal].iter().cloned().collect();
+        common_regions = Some(common_regions.map_or(regions.clone(), |current| {
+            current.intersection(&regions).cloned().collect()
+        }));
+    }
+    let common_region = common_regions.and_then(|regions| regions.into_iter().next());
+    let on_net = terminals.iter().all(|terminal| {
+        items
+            .iter()
+            .find(|item| item.id == *terminal)
+            .and_then(|item| item.net_identity.as_deref())
+            == Some(requested_net)
+    });
+    Ok(serde_json::json!({
+        "pour":pour_id,"layer":layer_name,"net":requested_net,
+        "continuous":on_net && common_region.is_some(),
+        "common_island":common_region,
+        "terminal_islands":terminal_regions,
+        "separated_groups":groups,
+        "unattached_terminals":terminals.iter().filter(|terminal| terminal_regions[*terminal].is_empty()).collect::<Vec<_>>(),
+        "isolated_islands":fill.removed_islands,
+    }))
+}
+
 fn keepout_paths(keepout: &Keepout) -> Vec<Contour> {
     match keepout {
         Keepout::Rectangle(rect) | Keepout::RestrictedRectangle { rect, .. } => vec![
