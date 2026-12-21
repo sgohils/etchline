@@ -782,6 +782,78 @@ fn project_relative_report_reference_resolves_after_automation_moves_the_workspa
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_managed_scan_excludes_unregistered_operator_outputs() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let artifacts = workspace.join("artifacts");
+    let group = artifacts.join("release");
+    std::fs::create_dir(&artifacts).unwrap();
+    std::fs::create_dir(artifacts.join("operator")).unwrap();
+    std::fs::write(artifacts.join("notes.txt"), "local meeting notes").unwrap();
+    std::fs::write(artifacts.join("operator/board-r1.svg"), "unmanaged svg").unwrap();
+    std::fs::write(artifacts.join("review.txt"), "declared review").unwrap();
+    std::fs::write(
+        workspace.join("project.json"),
+        json!({
+            "version":1,"project":"board.etch","artifacts":"artifacts",
+            "artifact_roles":{"review":"review.txt","missing":"absent.pdf"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("edits.json"),
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let run = |args: &[&str]| {
+        let output = Command::new(bin)
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["apply", "--workspace", "project.json", "0", "edits.json"]);
+    run(&[
+        "--publish-dir",
+        "artifacts/release",
+        "export",
+        "--workspace",
+        "project.json",
+        "1",
+        "--svg",
+    ]);
+    let managed = run(&[
+        "inspect",
+        "--workspace",
+        "project.json",
+        "--workspace-managed",
+    ]);
+    assert_eq!(
+        managed["roles"],
+        json!({"review":artifacts.join("review.txt")})
+    );
+    assert_eq!(
+        managed["publications"],
+        json!([{
+            "directory":group, "source_revision":1, "files":["board-r1.svg"]
+        }])
+    );
+    assert!(artifacts.join("notes.txt").is_file());
+    assert!(artifacts.join("operator/board-r1.svg").is_file());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

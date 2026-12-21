@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 
-const MANIFEST_NAME: &str = "publication-manifest.json";
+pub(super) const MANIFEST_NAME: &str = "publication-manifest.json";
 
 #[derive(Deserialize, Eq, PartialEq, Serialize)]
 struct Member {
@@ -20,10 +20,16 @@ struct Member {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Manifest {
+pub(super) struct Manifest {
     format: u32,
-    source_revision: Option<u64>,
+    pub(super) source_revision: Option<u64>,
     members: BTreeMap<String, Member>,
+}
+
+impl Manifest {
+    pub(super) fn files(&self) -> Vec<&str> {
+        self.members.keys().map(String::as_str).collect()
+    }
 }
 
 fn member(path: &Path) -> Result<Member> {
@@ -130,8 +136,8 @@ fn write_manifest(
     })
 }
 
-fn verify_manifest(directory: &Path) -> Result<()> {
-    let result: Result<()> = (|| {
+pub(super) fn verify_manifest(directory: &Path) -> Result<Manifest> {
+    let result: Result<Manifest> = (|| {
         let path = directory.join(MANIFEST_NAME);
         if !path.symlink_metadata()?.is_file() {
             return Err("Publication manifest must be a regular file".into());
@@ -143,7 +149,7 @@ fn verify_manifest(directory: &Path) -> Result<()> {
         {
             return Err("Publication members do not match the manifest".into());
         }
-        Ok(())
+        Ok(manifest)
     })();
     result.map_err(|error| {
         CallError::new(tool_codes::PUBLICATION_VERIFICATION, error)

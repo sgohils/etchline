@@ -368,3 +368,94 @@ pub fn resolve_report(project: &Path, reference: &serde_json::Value) -> Result<s
     };
     Ok(json!({"path":crate::native_path::encode(&path),"exists":exists}))
 }
+
+struct ManagedPublication {
+    directory: PathBuf,
+    manifest: publication::Manifest,
+}
+
+struct ManagedOutputs {
+    directory: PathBuf,
+    roles: BTreeMap<String, PathBuf>,
+    publications: Vec<ManagedPublication>,
+}
+
+impl ManagedOutputs {
+    fn scan(
+        project: &Path,
+        descriptor: Option<&Descriptor>,
+        explicit_artifacts: Option<&Path>,
+    ) -> Result<Self> {
+        let directory = effective_artifacts(
+            &std::path::absolute(project)?,
+            descriptor,
+            explicit_artifacts,
+        )?
+        .0;
+        let roles = descriptor
+            .into_iter()
+            .flat_map(|descriptor| &descriptor.artifact_roles)
+            .filter_map(|(role, relative)| {
+                let path = directory.join(relative);
+                path.symlink_metadata()
+                    .is_ok_and(|metadata| metadata.is_file())
+                    .then(|| (role.clone(), path))
+            })
+            .collect();
+        let mut publications = Vec::new();
+        if let Ok(manifest) = publication::verify_manifest(&directory) {
+            publications.push(ManagedPublication {
+                directory: directory.clone(),
+                manifest,
+            });
+        }
+        match directory.read_dir() {
+            Ok(entries) => {
+                for entry in entries {
+                    let entry = entry?;
+                    if !entry.file_type()?.is_dir() {
+                        continue;
+                    }
+                    let path = entry.path();
+                    if !path.join(publication::MANIFEST_NAME).is_file() {
+                        continue;
+                    }
+                    if let Ok(manifest) = publication::verify_manifest(&path) {
+                        publications.push(ManagedPublication {
+                            directory: path,
+                            manifest,
+                        });
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+        publications.sort_by(|a, b| a.directory.cmp(&b.directory));
+        Ok(Self {
+            directory,
+            roles,
+            publications,
+        })
+    }
+}
+
+pub fn managed_artifacts(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_artifacts: Option<&Path>,
+) -> Result<serde_json::Value> {
+    let managed = ManagedOutputs::scan(project, descriptor, explicit_artifacts)?;
+    let roles: BTreeMap<_, _> = managed
+        .roles
+        .iter()
+        .map(|(role, path)| (role, crate::native_path::encode(path)))
+        .collect();
+    let groups: Vec<_> = managed.publications.iter().map(|publication| {
+        json!({"directory":crate::native_path::encode(&publication.directory),
+            "source_revision":publication.manifest.source_revision,"files":publication.manifest.files()})
+    }).collect();
+    Ok(
+        json!({"directory":crate::native_path::encode(&managed.directory),"roles":roles,"publications":groups}),
+    )
+}
