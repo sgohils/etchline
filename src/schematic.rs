@@ -107,6 +107,18 @@ pub struct Pin {
     pub(crate) required: bool,
 }
 
+impl Pin {
+    pub(crate) fn unit(&self) -> &str {
+        self.number.split_once('/').map_or("A", |(unit, _)| unit)
+    }
+
+    pub(crate) fn pin_number(&self) -> &str {
+        self.number
+            .split_once('/')
+            .map_or(self.number.as_str(), |(_, number)| number)
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Kind {
@@ -841,6 +853,10 @@ pub(crate) fn define(
         artwork: Artwork::Box,
     };
     definition.validate()?;
+    if definition.pins.iter().any(|pin| pin.number.contains('/')) {
+        let footprint = board.footprint(symbol.part, symbol.library_revision, crate::parts::get)?;
+        definition.validate_mapping(&footprint)?;
+    }
     definition.pins.sort_by(|a, b| a.number.cmp(&b.number));
     board.schematic.custom.insert(reference, definition);
     Ok(())
@@ -874,16 +890,20 @@ impl Definition {
         let mut numbers = BTreeSet::new();
         let mut positions = BTreeSet::new();
         for pin in &self.pins {
-            id(&pin.number)?;
+            let unit = pin.unit();
+            let number = pin.pin_number();
+            id(unit)?;
+            id(number)?;
             if let Some(pad) = &pin.pad {
                 id(pad)?;
             }
             check_text(&pin.label)?;
             check_point(pin.at)?;
             let [x, y] = pin.at;
-            if x == 0 || !numbers.insert(&pin.number) || !positions.insert([x.signum(), y]) {
+            if x == 0 || !numbers.insert((unit, number)) || !positions.insert((unit, x.signum(), y))
+            {
                 return Err(
-                    "symbol pins require unique numbers, unique rows on each side and nonzero X"
+                    "symbol pins require unique unit numbers, unique rows per unit and nonzero X"
                         .into(),
                 );
             }

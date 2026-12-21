@@ -3551,3 +3551,56 @@ fn erc_pin_report_distinguishes_unused_outputs_from_manufacturer_no_connects() {
     assert_eq!(result["pins"]["U1.NC"]["expected_function"], "no_connect");
     assert_eq!(result["pins"]["U1.NC"]["no_connect"], true);
 }
+
+#[test]
+fn multi_unit_symbol_reports_complete_unit_pad_coverage_and_rejects_duplicate_assignment() {
+    let run = Run::new("multi-unit-symbol", false);
+    let project = run.root.join("multi-unit.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-MULTI","revision":1,"description":"two-unit symbol","source":"test",
+              "pads":{"P1":{"at":[0,0],"diameter":1},"P2":{"at":[2,0],"diameter":1},
+                       "P3":{"at":[4,0],"diameter":1},"P4":{"at":[6,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-MULTI","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Two logical units","pins":[
+                {"number":"A/1","pad":"P1","label":"A1","at":[-100,0],"kind":"input"},
+                {"number":"A/2","pad":"P2","label":"A2","at":[100,0],"kind":"output"},
+                {"number":"B/1","pad":"P3","label":"B1","at":[-100,24],"kind":"input"},
+                {"number":"B/2","pad":"P4","label":"B2","at":[100,24],"kind":"output"}
+            ]}
+        ]),
+    );
+    let result = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"erc"}))
+            .unwrap(),
+    );
+    assert_eq!(result["unit_coverage"]["U1"]["A"][0]["number"], "1");
+    assert_eq!(result["unit_coverage"]["U1"]["A"][0]["pad"], "P1");
+    assert_eq!(result["unit_coverage"]["U1"]["B"][1]["number"], "2");
+    assert_eq!(result["unit_coverage"]["U1"]["B"][1]["pad"], "P4");
+    assert_eq!(result["pins"]["U1.A/1"]["unit"], "A");
+    assert_eq!(result["pins"]["U1.B/1"]["unit"], "B");
+
+    let before = fs::read(&project).unwrap();
+    let conflict = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"define_symbol","id":"U1","name":"Conflicting units","pins":[
+                {"number":"A/1","pad":"P1","label":"A1","at":[-100,0]},
+                {"number":"A/2","pad":"P2","label":"A2","at":[100,0]},
+                {"number":"B/1","pad":"P3","label":"B1","at":[-100,24]},
+                {"number":"B/2","pad":"P3","label":"B2 duplicate","at":[100,24]}
+            ]}]}),
+        )
+        .unwrap_err();
+    assert!(
+        conflict
+            .to_string()
+            .contains("multiple symbol pins map to pad P3")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}

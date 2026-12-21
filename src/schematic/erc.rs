@@ -11,6 +11,7 @@ pub(super) struct Checks {
     pins: BTreeMap<String, Value>,
     power_roles: BTreeMap<String, Value>,
     bias_roles: BTreeMap<String, Value>,
+    unit_coverage: BTreeMap<String, Value>,
 }
 
 pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
@@ -73,7 +74,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
                 pins.insert(
                     endpoint,
-                    json!({"pad":pin.pad,"kind":pin.kind,"expected_function":pin.kind,
+                    json!({"pad":pin.pad,"unit":pin.unit(),"pin_number":pin.pin_number(),
+                        "kind":pin.kind,"expected_function":pin.kind,
                         "no_connect":marked || unmapped_no_connect,"nets":[]}),
                 );
                 continue;
@@ -185,7 +187,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             }
             pins.insert(
                 endpoint,
-                json!({"pad":pad,"kind":pin.kind,"expected_function":pin.kind,
+                json!({"pad":pad,"unit":pin.unit(),"pin_number":pin.pin_number(),
+                    "kind":pin.kind,"expected_function":pin.kind,
                     "no_connect":marked,"nets":nets}),
             );
         }
@@ -307,6 +310,19 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             let pull_up = pull_ups.get(&net).cloned().unwrap_or_default();
             let pull_down = pull_downs.get(&net).cloned().unwrap_or_default();
             (net, json!({"pull_up":pull_up,"pull_down":pull_down}))
+        })
+        .collect();
+    let unit_coverage = sheet
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let mut units = BTreeMap::<String, Vec<Value>>::new();
+            for pin in &symbol.definition.pins {
+                units.entry(pin.unit().to_owned()).or_default().push(json!({
+                    "number":pin.pin_number(),"pad":pin.pad,"kind":pin.kind
+                }));
+            }
+            (symbol.reference.to_owned(), json!(units))
         })
         .collect();
     for (net, pins) in power_inputs {
@@ -446,6 +462,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
         pins,
         power_roles,
         bias_roles,
+        unit_coverage,
     }
 }
 
@@ -519,11 +536,13 @@ pub(super) fn report(
         pins,
         power_roles,
         bias_roles,
+        unit_coverage,
     } = collect(board, sheet);
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
-        },"pins":pins,"net_groups":board.resolved_nets(),"power_roles":power_roles,"bias_roles":bias_roles
+        },"pins":pins,"unit_coverage":unit_coverage,"net_groups":board.resolved_nets(),
+        "power_roles":power_roles,"bias_roles":bias_roles
     });
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
