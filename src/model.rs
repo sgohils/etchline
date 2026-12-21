@@ -745,6 +745,17 @@ pub struct Component {
     pub metadata: AssemblyMetadata,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub metadata_cleared: BTreeSet<AssemblyMetadataField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub substitution_decision: Option<SubstitutionDecision>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SubstitutionDecision {
+    pub original: crate::library::Key,
+    pub selected: crate::library::Key,
+    pub reason: String,
+    pub sources: Vec<crate::library::Source>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1366,6 +1377,13 @@ pub enum Edit {
         metadata: AssemblyMetadataInput,
         #[serde(default)]
         clear: BTreeSet<AssemblyMetadataField>,
+    },
+    RecordSubstitutionDecision {
+        id: String,
+        original: crate::library::Key,
+        selected: crate::library::Key,
+        reason: String,
+        sources: Vec<crate::library::Source>,
     },
     Place {
         id: String,
@@ -2608,6 +2626,52 @@ pub(crate) fn edit_with_report(
             component.metadata = metadata;
             component.metadata_cleared = clear;
         }
+        Edit::RecordSubstitutionDecision {
+            id,
+            original,
+            selected,
+            reason,
+            sources,
+        } => {
+            original.validate()?;
+            selected.validate()?;
+            let component = board
+                .components
+                .get_mut(&id)
+                .ok_or_else(|| format!("unknown component {id}"))?;
+            let selected_part = component.part.rsplit(':').next().unwrap_or(&component.part);
+            if selected.part != selected_part || selected.revision != component.library_revision {
+                return Err(
+                    format!("selected substitution key does not match component {id}").into(),
+                );
+            }
+            if reason.trim().is_empty()
+                || reason.len() > 512
+                || reason.chars().any(char::is_control)
+            {
+                return Err("substitution reason must contain 1-512 printable bytes".into());
+            }
+            if sources.is_empty()
+                || sources.len() > 32
+                || sources.iter().any(|source| {
+                    source.document.trim().is_empty()
+                        || source.document.len() > 1000
+                        || source.document.chars().any(char::is_control)
+                        || source
+                            .revision
+                            .as_ref()
+                            .is_some_and(|value| value.trim().is_empty() || value.len() > 100)
+                })
+            {
+                return Err("substitution decision requires valid source identities".into());
+            }
+            component.substitution_decision = Some(SubstitutionDecision {
+                original,
+                selected,
+                reason,
+                sources,
+            });
+        }
         Edit::FlipPlacementGroup { id, pivot_x_mm } => {
             crate::placement::groups::flip(board, &id, pivot_x_mm)?
         }
@@ -2971,6 +3035,7 @@ pub(crate) fn edit_with_report(
                     pads,
                     metadata: AssemblyMetadata::default(),
                     metadata_cleared: BTreeSet::new(),
+                    substitution_decision: None,
                 },
             )?;
             board

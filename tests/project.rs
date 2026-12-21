@@ -2352,3 +2352,37 @@ fn footprint_contact_labels_and_mechanical_ids_survive_backup_restore() {
     .unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn local_substitution_decision_survives_project_reopen_with_source_identity() {
+    use serde_json::{Value, json};
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("substitution.etch");
+    let client = Engine::new(&path, None);
+    client.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"record_substitution_decision","id":"R1",
+            "original":{"namespace":"supplier-a","part":"RES-0805-1K","revision":3},
+            "selected":{"namespace":"etchline-ref","part":"R-0805","revision":1},
+            "reason":"Supplier part unavailable; equivalent resistance and package verified",
+            "sources":[{"document":"drawings/RES-0805-1K-rev-C.pdf","revision":"C"}]}
+    ]})).unwrap();
+    with_project(&path, false, |project| {
+        let board = project.board(project.head())?;
+        let decision = board.components["R1"]
+            .substitution_decision
+            .as_ref()
+            .unwrap();
+        assert_eq!(decision.original.part, "RES-0805-1K");
+        assert_eq!(decision.selected.part, "R-0805");
+        assert!(decision.reason.contains("unavailable"));
+        assert_eq!(decision.sources[0].revision.as_deref(), Some("C"));
+        let reopened: Value = serde_json::to_value(decision)?;
+        assert_eq!(reopened["original"]["namespace"], "supplier-a");
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+}
