@@ -451,3 +451,15 @@ pub(super) fn ratsnest(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         )?)
     })
 }
+
+pub(super) fn project_identity(engine: &Engine) -> String {
+    use sha2::{Digest, Sha256};
+    let original = engine.project_path();
+    let canonical = original
+        .canonicalize()
+        .unwrap_or_else(|_| original.to_path_buf());
+    format!(
+        "{:x}",
+        Sha256::digest(canonical.as_os_str().as_encoded_bytes())
+    )
+}

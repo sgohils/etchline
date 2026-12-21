@@ -282,6 +282,10 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
                 b"comparison drawing unavailable",
             ),
         }
+    } else if path == "/review-project.json" {
+        let identity = review::project_identity(engine);
+        let bytes = serde_json::to_vec(&json!({"identity":identity})).unwrap_or_default();
+        respond(&mut stream, 200, "application/json; charset=utf-8", &bytes)
     } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
         match review::hits(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
