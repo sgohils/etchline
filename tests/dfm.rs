@@ -2079,3 +2079,37 @@ fn fabrication_slot_comparison_rejects_transposed_axes_on_an_offset_slot() {
         json!([[[6300, 11000], [9700, 11000]]])
     );
 }
+
+#[test]
+fn fabrication_profile_reader_reports_a_gap_where_an_arc_meets_a_line() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let path = dir.path("profile.zip");
+    let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    for (name, body) in [
+        (
+            "manifest.json",
+            r#"{"status":"ready","files":["manifest.json","outline.gbr"]}"#,
+        ),
+        (
+            "outline.gbr",
+            "%TF.FileFunction,Profile,NP*%\nX1000000Y0D02*\nG03*\nX-1000000Y0I-1000000J0D01*\nG01*\nX-990000Y0D02*\nX1000000Y0D01*\n",
+        ),
+    ] {
+        writer
+            .start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(body.as_bytes()).unwrap();
+    }
+    writer.finish().unwrap();
+    let report = cli(&["fab-inspect", path.to_str().unwrap()]);
+    assert_eq!(report["profile_closure"]["closed"], false);
+    assert!(
+        report["profile_closure"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"] == "open_profile_endpoint"
+                && issue["at"] == json!([-1000000, 0]))
+    );
+}

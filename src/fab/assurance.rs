@@ -170,6 +170,62 @@ impl BundleContents {
         Ok(json!({"matches":issues.is_empty(),"issues":issues}))
     }
 
+    fn profile_closure(&self) -> Result<Value> {
+        let Some(body) = self.entries.get("outline.gbr") else {
+            return Ok(json!({"present":false}));
+        };
+        let shape = std::str::from_utf8(body)?;
+        let mut current = None;
+        let mut endpoints = BTreeMap::<[i64; 2], usize>::new();
+        let mut issues = Vec::new();
+        for (index, line) in shape.lines().enumerate() {
+            let Some(point) = plot_point(line) else {
+                continue;
+            };
+            if line.ends_with("D02*") {
+                current = Some(point);
+                continue;
+            }
+            if !line.ends_with("D01*") {
+                continue;
+            }
+            let Some(start) = current.replace(point) else {
+                issues.push(json!({"code":"profile_draw_without_start","line":index+1}));
+                continue;
+            };
+            *endpoints.entry(start).or_default() += 1;
+            *endpoints.entry(point).or_default() += 1;
+            if let Some((_, arc)) = line.split_once('I') {
+                let center = arc.split_once('J').and_then(|(i, j)| {
+                    Some([
+                        i.parse::<i32>().ok()?,
+                        j.split_once('D')?.0.parse::<i32>().ok()?,
+                    ])
+                });
+                if let Some([i, j]) = center {
+                    let [i, j] = [f64::from(i), f64::from(j)];
+                    let radii = [
+                        i.hypot(j),
+                        ((point[0] - start[0]) as f64 - i).hypot((point[1] - start[1]) as f64 - j),
+                    ];
+                    if (radii[0] - radii[1]).abs() > 1.0 {
+                        issues.push(json!({"code":"profile_arc_radius_discontinuity","line":index+1,"from":start,"to":point}));
+                    }
+                } else {
+                    issues.push(json!({"code":"invalid_profile_arc_offset","line":index+1}));
+                }
+            }
+        }
+        for (point, count) in endpoints {
+            if count % 2 != 0 {
+                issues.push(json!({"code":"open_profile_endpoint","at":point}));
+            }
+        }
+        Ok(
+            json!({"present":true,"closed":issues.is_empty(),"units":"gerber_4_6_mm","issues":issues}),
+        )
+    }
+
     fn report(&self) -> Result<Value> {
         let mut layers = Vec::new();
         let mut drills = Vec::new();
@@ -189,7 +245,7 @@ impl BundleContents {
         }
         Ok(
             json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],
-            "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"gerber_functions":self.gerber_functions()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
+            "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"gerber_functions":self.gerber_functions()?,"profile_closure":self.profile_closure()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
 }
@@ -249,19 +305,19 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
     Ok(report)
 }
 
+fn plot_point(line: &str) -> Option<[i64; 2]> {
+    let (x, tail) = line.strip_prefix('X')?.split_once('Y')?;
+    let y_end = tail
+        .find(|char: char| !char.is_ascii_digit() && char != '-')
+        .unwrap_or(tail.len());
+    Some([
+        i64::from(x.parse::<i32>().ok()?),
+        i64::from(tail[..y_end].parse::<i32>().ok()?),
+    ])
+}
+
 fn plot_coordinates(text: &str) -> Vec<[i64; 2]> {
-    text.lines()
-        .filter_map(|line| {
-            let (x, tail) = line.strip_prefix('X')?.split_once('Y')?;
-            let y_end = tail
-                .find(|char: char| !char.is_ascii_digit() && char != '-')
-                .unwrap_or(tail.len());
-            Some([
-                i64::from(x.parse::<i32>().ok()?),
-                i64::from(tail[..y_end].parse::<i32>().ok()?),
-            ])
-        })
-        .collect()
+    text.lines().filter_map(plot_point).collect()
 }
 
 fn compare_coordinate_frames(
