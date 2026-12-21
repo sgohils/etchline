@@ -2771,7 +2771,8 @@ fn render_footprint_drawing(
     Ok(
         json!({"revision":project_revision,"part":request.part,"footprint_revision":request.revision,
         "drawing_svg":svg,"named_dimensions":footprint.geometry.review_dimensions.keys().collect::<Vec<_>>(),
-        "mechanical_datum":footprint.geometry.mechanical_datum,"project_modified":false}),
+        "mechanical_datum":footprint.geometry.mechanical_datum,
+        "certificate_evidence":footprint.geometry.certificate_evidence,"project_modified":false}),
     )
 }
 

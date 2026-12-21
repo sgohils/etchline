@@ -1666,6 +1666,7 @@ fn footprint_dimensional_drawing_renders_named_dimensions_and_mechanical_datum()
         {"op":"outline","min":[0,0],"max":[16,12]},
         {"op":"footprint","id":"drawing-fixture","revision":1,"description":"Drawing fixture","source":"test",
             "mechanical_datum":[0,0],
+            "certificate_evidence":{"manufacturer_drawing":"documents/package-rev-e.pdf#page=4","inspection":"https://example.invalid/certificates/PKG-1"},
             "review_dimensions":{"lead_pitch":{"from":[-1,0],"to":[1,0],"label":"2.00 mm"}},
             "pads":{"1":{"at":[-1,0],"diameter":0.8},"2":{"at":[1,0],"diameter":0.8}}}
     ]})).unwrap();
@@ -1681,6 +1682,12 @@ fn footprint_dimensional_drawing_renders_named_dimensions_and_mechanical_datum()
     assert!(svg.contains("lead_pitch: 2.00 mm"));
     assert!(svg.contains("data-mechanical-datum=\"origin\""));
     assert_eq!(drawing["named_dimensions"], json!(["lead_pitch"]));
+    assert_eq!(
+        drawing["certificate_evidence"]["manufacturer_drawing"],
+        "documents/package-rev-e.pdf#page=4"
+    );
+    assert_eq!(drawing["part"], "drawing-fixture");
+    assert_eq!(drawing["footprint_revision"], 1);
 }
 
 #[test]

@@ -545,6 +545,8 @@ pub struct FootprintGeometry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mechanical_datum: Option<Point>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub certificate_evidence: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub courtyards: BTreeMap<Side, Vec<Vec<Point>>>,
 }
 
@@ -566,6 +568,7 @@ impl FootprintGeometry {
             && self.pin_one_marker.is_none()
             && self.review_dimensions.is_empty()
             && self.mechanical_datum.is_none()
+            && self.certificate_evidence.is_empty()
             && self.courtyards.is_empty()
     }
 }
@@ -1353,6 +1356,8 @@ pub enum Edit {
         review_dimensions: BTreeMap<String, FootprintDimensionInput>,
         #[serde(default)]
         mechanical_datum: Option<[f64; 2]>,
+        #[serde(default)]
+        certificate_evidence: BTreeMap<String, String>,
     },
     AssemblyMetadata {
         id: String,
@@ -2374,6 +2379,7 @@ pub(crate) fn edit_with_report(
             pin_one_marker,
             review_dimensions,
             mechanical_datum,
+            certificate_evidence,
         } => {
             let pads: BTreeMap<String, PadSpec> = pads
                 .into_iter()
@@ -2442,6 +2448,21 @@ pub(crate) fn edit_with_report(
                 })
                 .collect::<Result<BTreeMap<_, _>>>()?;
             let mechanical_datum = mechanical_datum.map(point).transpose()?;
+            for (certificate, reference) in &certificate_evidence {
+                id(certificate)?;
+                let lower = reference.to_ascii_lowercase();
+                if reference.trim().is_empty()
+                    || reference.len() > 512
+                    || reference.chars().any(char::is_control)
+                    || lower.starts_with("data:")
+                    || lower.starts_with("file:")
+                {
+                    return Err(format!(
+                        "invalid certificate evidence reference for {certificate}"
+                    )
+                    .into());
+                }
+            }
             if let Some(marker) = pin_one_marker {
                 for (contact, pad) in &pads {
                     let half = pad.diameter / 2;
@@ -2552,6 +2573,7 @@ pub(crate) fn edit_with_report(
                     pin_one_marker,
                     review_dimensions,
                     mechanical_datum,
+                    certificate_evidence,
                     ..FootprintGeometry::default()
                 },
             };
