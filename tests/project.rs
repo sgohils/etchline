@@ -525,6 +525,73 @@ fn cli_identifies_input_and_output_path_errors_by_role() {
 }
 
 #[test]
+fn cli_smoke_uses_native_separators_and_whitespace_paths() {
+    use std::path::Path;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let nested = Path::new(if cfg!(windows) {
+        r"Design review\Revision A"
+    } else {
+        "Design review/Revision A"
+    });
+    let name = if cfg!(unix) {
+        r"Board \ proof.etch"
+    } else {
+        "Board proof.etch"
+    };
+    let board = nested.join(name);
+    let batch = nested.join("Edit batch.json");
+    let artifacts = nested.join("Published artwork");
+    std::fs::create_dir_all(workspace.join(nested)).unwrap();
+    std::fs::write(
+        workspace.join(&batch),
+        include_bytes!("../fixtures/usb-uart.json"),
+    )
+    .unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_etchline"));
+        command.current_dir(&workspace);
+        command
+    };
+    let edit = command()
+        .arg("apply")
+        .arg(&board)
+        .arg("0")
+        .arg(batch)
+        .output()
+        .unwrap();
+    let export = command()
+        .arg("export")
+        .arg(&board)
+        .arg("1")
+        .arg(&artifacts)
+        .arg("--svg")
+        .output()
+        .unwrap();
+    #[cfg(windows)]
+    let board = std::path::PathBuf::from(board.to_str().unwrap().replace('\\', "/"));
+    let read = command()
+        .arg("tx")
+        .arg(&board)
+        .arg("status")
+        .output()
+        .unwrap();
+    let files = workspace.join(&board).is_file()
+        && workspace.join(artifacts).join("board-r1.svg").is_file();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert!(edit.status.success(), "{:?}", edit.stderr);
+    assert!(export.status.success(), "{:?}", export.stderr);
+    assert!(read.status.success(), "{:?}", read.stderr);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&read.stdout).unwrap()["revision"],
+        1
+    );
+    assert!(files);
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

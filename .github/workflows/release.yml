@@ -50,6 +50,10 @@ jobs:
           rustc -vV | grep -Fx "host: $RELEASE_TARGET"
       - name: Fetch locked target dependencies
         run: cargo fetch --locked --target "$RELEASE_TARGET"
+      - name: Verify native CLI paths
+        env:
+          CARGO_PROFILE_TEST_DEBUG: 0
+        run: cargo test --locked --offline --target "$RELEASE_TARGET" --test project cli_smoke_uses_native_separators_and_whitespace_paths -- --exact
       - name: Verify locked build without network
         env:
           CARGO_NET_OFFLINE: "true"
