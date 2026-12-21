@@ -1739,7 +1739,7 @@ impl Engine {
                         .at(field)
                         .at_revision(revision);
                         let report =
-                            json!({"revision":revision,"ready":false,"preview":plan.preview});
+                            json!({"revision":revision,"ready":false,"loss_categories":plan.preview.loss_categories(),"preview":plan.preview});
                         error.report = Some(self.write_report(
                             "import",
                             revision,
@@ -1786,7 +1786,11 @@ impl Engine {
             report.errors.push(error.to_string());
         }
         let ready = report.ready();
-        let reply = json!({"revision":revision,"ready":ready,"preview":report});
+        let losses = report.loss_categories();
+        let mut reply = json!({"revision":revision,"ready":ready,"preview":report});
+        if !losses.is_empty() {
+            reply["loss_categories"] = json!(losses);
+        }
         let bytes = serde_json::to_vec(&reply)?;
         if bytes.len() <= INLINE_REPORT_BYTES {
             return Ok(reply);

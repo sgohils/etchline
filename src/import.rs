@@ -69,11 +69,20 @@ pub(crate) struct SyntaxOmission {
     first_byte_range: Option<[usize; 2]>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum LossCategory {
+    Connectivity,
+    Fabrication,
+    Display,
+}
+
 #[derive(Serialize)]
 pub(crate) struct Fallback {
     pub object: String,
     pub feature: String,
     pub disposition: String,
+    pub consequence: LossCategory,
     pub reason: String,
 }
 
@@ -110,12 +119,39 @@ impl Preview {
         disposition: impl Into<String>,
         reason: impl Into<String>,
     ) {
+        let feature = feature.into();
+        let disposition = disposition.into();
+        let consequence = match feature.as_str() {
+            "pin_mapping" | "connectivity" => LossCategory::Connectivity,
+            "external_3d_model" => LossCategory::Display,
+            "silkscreen_text" if disposition == "omitted" => LossCategory::Display,
+            _ => LossCategory::Fabrication,
+        };
         self.fallbacks.push(Fallback {
             object: object.into(),
-            feature: feature.into(),
-            disposition: disposition.into(),
+            feature,
+            disposition,
+            consequence,
             reason: reason.into(),
         });
+    }
+
+    pub fn loss_categories(&self) -> std::collections::BTreeSet<LossCategory> {
+        let mut categories = self
+            .fallbacks
+            .iter()
+            .map(|fallback| fallback.consequence)
+            .collect::<std::collections::BTreeSet<_>>();
+        if !self.missing_mappings.is_empty() {
+            categories.insert(LossCategory::Connectivity);
+        }
+        if !self.unsupported_geometry.is_empty() {
+            categories.insert(LossCategory::Fabrication);
+        }
+        if !self.syntax_omissions.is_empty() {
+            categories.insert(LossCategory::Display);
+        }
+        categories
     }
 
     pub fn ready(&self) -> bool {
