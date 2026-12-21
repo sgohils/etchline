@@ -65,7 +65,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
                 pins.insert(
                     endpoint,
-                    json!({"pad":pin.pad,"no_connect":marked || unmapped_no_connect,"nets":[]}),
+                    json!({"pad":pin.pad,"kind":pin.kind,"no_connect":marked || unmapped_no_connect,"nets":[]}),
                 );
                 continue;
             };
@@ -90,7 +90,10 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 if marked || pin.kind == Kind::NoConnect {
                     issues.push(issue("connected_no_connect", &endpoint));
                 }
-                if matches!(pin.kind, Kind::Output | Kind::PowerOut) {
+                if matches!(
+                    pin.kind,
+                    Kind::Output | Kind::Bidirectional | Kind::OpenDrain | Kind::PowerOut
+                ) {
                     for net in nets {
                         drivers
                             .entry(*net)
@@ -107,7 +110,10 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             {
                 issues.push(issue("dangling_required_pin", &endpoint));
             }
-            pins.insert(endpoint, json!({"pad":pad,"no_connect":marked,"nets":nets}));
+            pins.insert(
+                endpoint,
+                json!({"pad":pad,"kind":pin.kind,"no_connect":marked,"nets":nets}),
+            );
         }
     }
     for pin in &sheet.no_connects {
@@ -130,20 +136,31 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
         }
     }
     for (net, drivers) in &drivers {
-        if drivers.len() > 1 {
+        let conflicting: Vec<_> = drivers
+            .iter()
+            .enumerate()
+            .flat_map(|(index, first)| {
+                drivers.iter().skip(index + 1).filter_map(move |second| {
+                    let open_drain_pullup = matches!(
+                        (first.1, second.1),
+                        (Kind::OpenDrain, Kind::PowerOut) | (Kind::PowerOut, Kind::OpenDrain)
+                    );
+                    (!(first.1 == Kind::OpenDrain && second.1 == Kind::OpenDrain)
+                        && !open_drain_pullup)
+                        .then_some((first, second))
+                })
+            })
+            .collect();
+        if !conflicting.is_empty() {
             let pins: Vec<_> = drivers.iter().map(|(pin, _)| pin).collect();
             issues.push(json!({"code":"multiple_outputs","net":net,"pins":pins}));
-            for first in 0..drivers.len() {
-                for second in first + 1..drivers.len() {
-                    let (first_pin, first_kind) = &drivers[first];
-                    let (second_pin, second_kind) = &drivers[second];
-                    issues.push(json!({
-                        "code":"pin_direction_conflict",
-                        "net":net,
-                        "pins":[first_pin,second_pin],
-                        "directions":[first_kind,second_kind]
-                    }));
-                }
+            for ((first_pin, first_kind), (second_pin, second_kind)) in conflicting {
+                issues.push(json!({
+                    "code":"pin_direction_conflict",
+                    "net":net,
+                    "pins":[first_pin,second_pin],
+                    "directions":[first_kind,second_kind]
+                }));
             }
         }
     }

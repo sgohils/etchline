@@ -3167,3 +3167,57 @@ fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     ]);
     assert_eq!(printed["index"], "print.html");
 }
+
+#[test]
+fn schematic_distinguishes_open_drain_and_bidirectional_driver_rules() {
+    let run = Run::new("open-drain-erc", false);
+    let project = run.root.join("open-drain.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-BUS","revision":1,"description":"ERC bus test","source":"test",
+              "pads":{"OD1":{"at":[0,0],"diameter":1},"OD2":{"at":[2,0],"diameter":1},
+                       "PU":{"at":[4,0],"diameter":1},"OD3":{"at":[6,0],"diameter":1},
+                       "PP":{"at":[8,0],"diameter":1},"IO":{"at":[10,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-BUS","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Open drain bus","pins":[
+                {"number":"1","pad":"OD1","label":"SDA A","at":[-100,0],"kind":"open_drain"},
+                {"number":"2","pad":"OD2","label":"SDA B","at":[-100,20],"kind":"open_drain"},
+                {"number":"3","pad":"PU","label":"PULLUP","at":[-100,40],"kind":"power_out"},
+                {"number":"4","pad":"OD3","label":"FAULT","at":[-100,60],"kind":"open_drain"},
+                {"number":"5","pad":"PP","label":"PUSH PULL","at":[-100,80],"kind":"output"},
+                {"number":"6","pad":"IO","label":"DATA IO","at":[-100,100],"kind":"bidirectional"}
+            ]},
+            {"op":"connect_pins","net":"I2C","pins":["U1.1","U1.2","U1.3"]},
+            {"op":"connect_pins","net":"FAULT","pins":["U1.4","U1.5"]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let inspection = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"schematic"}))
+            .unwrap(),
+    );
+    assert_eq!(inspection["pins"]["U1.1"]["kind"], "open_drain");
+    assert_eq!(inspection["pins"]["U1.6"]["kind"], "bidirectional");
+    assert!(
+        !inspection["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["net"] == "I2C" && issue["code"] == "pin_direction_conflict" })
+    );
+    assert!(
+        inspection["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["net"] == "FAULT"
+                    && issue["code"] == "pin_direction_conflict"
+                    && issue["directions"] == json!(["open_drain", "output"])
+            })
+    );
+}

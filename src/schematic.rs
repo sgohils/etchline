@@ -103,6 +103,7 @@ pub(crate) enum Kind {
     Input,
     Output,
     Bidirectional,
+    OpenDrain,
     PowerIn,
     PowerOut,
     NoConnect,
