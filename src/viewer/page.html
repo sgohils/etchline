@@ -76,6 +76,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
       <label><input id="snap-drill" type="checkbox"> Snap to drill</label>
       <output id="distance" aria-live="polite"></output>
     </span>
+    <button id="ratsnest-next" type="button" hidden>Next disconnected group</button>
+    <output id="ratsnest-group" aria-live="polite"></output>
     <button id="cycle-hit" type="button" disabled>Next object</button>
     <output id="object-hit" aria-live="polite"></output>
     <label id="via-targets" hidden>Via layers <select id="via-layers"></select></label>
@@ -819,8 +821,40 @@ for (const [element, event] of [[reviewFindings,"toggle"],[findingSeverity,"chan
   element.addEventListener(event, () => loadFindings().catch(() => {}));
 }
 
+const ratsnestNext = document.getElementById("ratsnest-next");
+const ratsnestGroup = document.getElementById("ratsnest-group");
+let ratsnestReview = null;
+let ratsnestIndex = 0;
+
+ratsnestNext.addEventListener("click", async () => {
+  if (!boardActive()) return;
+  const revision = selectedRevision;
+  if (ratsnestReview?.revision !== revision) {
+    const response = await fetch("/review-ratsnest.json?revision=" + revision);
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!boardActive() || revision !== selectedRevision) return;
+    ratsnestReview = data;
+    ratsnestIndex = 0;
+  }
+  const groups = ratsnestReview.groups;
+  if (!groups.length) {
+    ratsnestGroup.textContent = "No disconnected groups";
+    return;
+  }
+  const group = groups[ratsnestIndex];
+  boardCenter = group.at_um;
+  layer.value = group.layer;
+  copper();
+  ratsnestGroup.textContent = group.net + " · " + group.representative + " (" + (ratsnestIndex + 1) + "/" + groups.length + ")";
+  ratsnestIndex = (ratsnestIndex + 1) % groups.length;
+  viewport.focus();
+});
+
 function render() {
   reviewFindings.hidden = !boardActive();
+  ratsnestNext.hidden = !boardActive();
+  if (!boardActive() || ratsnestReview?.revision !== selectedRevision) ratsnestGroup.textContent = "";
   loadFindings().catch(() => {});
   measureControls.hidden = !boardActive();
   if (measureControls.hidden || (rulerStart && rulerStartRevision !== selectedRevision)) {

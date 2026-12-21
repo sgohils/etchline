@@ -930,3 +930,28 @@ fn review_findings_counts_reconcile_with_board_and_fabrication_reports() {
     assert_eq!(top["source_counts"], all["source_counts"]);
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn ratsnest_group_navigation_lists_each_disconnected_group_once() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[9,5],"rotation":0,"side":"bottom"},
+        {"op":"place","id":"R3","part":"R-0805","library_revision":1,"at":[15,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["R1.1","R2.1","R3.1"]}
+    ]})).unwrap();
+    let started = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = started["url"].as_str().unwrap();
+    let result = viewer_json(url, "/review-ratsnest.json?revision=1");
+    let groups = result["groups"].as_array().unwrap();
+    let targets = groups
+        .iter()
+        .map(|group| group["representative"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(targets, ["R1.1", "R2.1", "R3.1"]);
+    assert_eq!(groups[1]["layer"], "bottom");
+    assert_eq!(viewer_json(url, "/review-ratsnest.json?revision=1"), result);
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

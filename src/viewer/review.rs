@@ -394,3 +394,29 @@ pub(super) fn findings(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
             "visible_count":findings.len(),"findings":findings}))?)
     })
 }
+
+pub(super) fn ratsnest(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision"])?;
+    let revision = query.get("revision").parse()?;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let ratsnest = crate::ratsnest::Ratsnest::new(board);
+        let mut visits = Vec::new();
+        for (net, detail) in ratsnest.nets() {
+            if detail.groups.len() < 2 {
+                continue;
+            }
+            for group in detail.groups {
+                if let Some((id, pad)) = group
+                    .iter()
+                    .find_map(|id| board.pad(id).ok().map(|pad| (id, pad)))
+                {
+                    visits.push(json!({"net":net,"representative":id,"pads":group,"at_um":pad.a,"layer":pad.side}));
+                }
+            }
+        }
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"groups":visits}),
+        )?)
+    })
+}
