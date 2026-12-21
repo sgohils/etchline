@@ -1587,6 +1587,43 @@ fn footprint_pin_remap_preview_preserves_distinct_nets_and_rejects_shorting_them
 }
 
 #[test]
+fn footprint_upgrade_preview_keeps_equivalent_contact_assignments_and_route_items() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("equivalent-upgrade.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"equivalent-upgrade","revision":1,"description":"Base","source":"test",
+            "logical_pins":{"VDD":["1","2"]},
+            "pads":{"1":{"at":[-1,0],"diameter":1},"2":{"at":[1,0],"diameter":1}}},
+        {"op":"footprint","id":"equivalent-upgrade","revision":2,"description":"Candidate","source":"test",
+            "logical_pins":{"VDD":["1","2"]},
+            "pads":{"1":{"at":[-1,0],"diameter":1},"2":{"at":[1.2,0],"diameter":1}}},
+        {"op":"place","id":"U1","part":"equivalent-upgrade","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"VDD","pads":["U1.1","U1.2"]},
+        {"op":"track","id":"T1","net":"VDD","side":"top","from":[6,6],"to":[8,6],"width":0.2}
+    ]})).unwrap();
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade",
+        "footprint_upgrade_preview":{"part":"equivalent-upgrade","candidate_revision":2}}),
+        )
+        .unwrap();
+    let instance = &preview["instances"][0];
+    assert_eq!(instance["equivalent_assignments"][0]["logical_pin"], "VDD");
+    assert_eq!(
+        instance["equivalent_assignments"][0]["contacts"][0]["nets"],
+        json!(["VDD"])
+    );
+    assert_eq!(
+        instance["equivalent_assignments"][0]["contacts"][1]["nets"],
+        json!(["VDD"])
+    );
+    assert_eq!(instance["retained_route_item_count"], 1);
+    assert_eq!(preview["project_modified"], false);
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

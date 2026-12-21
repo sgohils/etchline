@@ -2851,6 +2851,49 @@ fn preview_footprint_upgrade(
         }
         changed_contacts.sort();
         changed_contacts.dedup();
+        let existing = board.local_footprint(&component.part, component.library_revision);
+        let mut equivalent_assignments = Vec::new();
+        for (logical_pin, contacts) in &candidate.geometry.logical_pin_contacts {
+            let was_equivalent = existing.is_some_and(|old| {
+                old.geometry.logical_pin_contacts.get(logical_pin) == Some(contacts)
+            });
+            if !was_equivalent {
+                continue;
+            }
+            let assignments: Vec<_> = contacts
+                .iter()
+                .map(|contact| {
+                    let endpoint = format!("{reference}.{contact}");
+                    let nets: Vec<_> = board
+                        .nets
+                        .iter()
+                        .filter_map(|(net, endpoints)| endpoints.contains(&endpoint).then_some(net))
+                        .collect();
+                    json!({"contact":contact,"nets":nets})
+                })
+                .collect();
+            equivalent_assignments.push(json!({"logical_pin":logical_pin,"contacts":assignments}));
+        }
+        let connected_nets: std::collections::BTreeSet<_> = board
+            .nets
+            .iter()
+            .filter(|(_, endpoints)| {
+                endpoints
+                    .iter()
+                    .any(|endpoint| endpoint.starts_with(&format!("{reference}.")))
+            })
+            .map(|(net, _)| net)
+            .collect();
+        let retained_routes = board
+            .tracks
+            .values()
+            .filter(|track| connected_nets.contains(&track.net))
+            .count()
+            + board
+                .vias
+                .values()
+                .filter(|via| connected_nets.contains(&via.net))
+                .count();
         instances.push(json!({
             "reference":reference,
             "current_revision":component.library_revision,
@@ -2859,6 +2902,8 @@ fn preview_footprint_upgrade(
             "rotation_mdeg":component.pose_rotation_mdeg(),
             "changed_contacts":changed_contacts,
             "candidate_contacts":candidate_contacts,
+            "equivalent_assignments":equivalent_assignments,
+            "retained_route_item_count":retained_routes,
         }));
     }
     if instances.is_empty() {
