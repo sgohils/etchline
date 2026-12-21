@@ -79,7 +79,14 @@ impl Project {
                 serde_json::to_writer(writer, &self)?;
                 Ok(())
             },
-            |pending| Self::read(pending).map(|_| ()),
+            |pending| {
+                self.verify_converted_copy(
+                    &Self::read(pending)?,
+                    &(0..=self.head)
+                        .map(|revision| (revision, revision))
+                        .collect(),
+                )
+            },
         )?;
         let revision_map: BTreeMap<_, _> = (0..=self.head)
             .map(|revision| (revision, revision))
@@ -197,5 +204,40 @@ impl Project {
             "native":crate::native_path::encode(&path.join("board.etch")),
             "retention_manifest":crate::native_path::encode(&path.join("retention.json")),
             "revision_map":mapping}))
+    }
+}
+
+impl Project {
+    fn verify_converted_copy(&self, copy: &Self, mapping: &BTreeMap<u64, u64>) -> Result<()> {
+        if mapping.get(&self.head) != Some(&copy.head) || mapping.len() != copy.revisions.len() {
+            return Err("Converted copy does not preserve revision identities".into());
+        }
+        for (&old, &new) in mapping {
+            let source = self.entry(old)?;
+            let target = copy.entry(new)?;
+            let parent = source
+                .parent
+                .map(|revision| {
+                    mapping
+                        .get(&revision)
+                        .copied()
+                        .ok_or("Converted copy lost a parent")
+                })
+                .transpose()?;
+            if target.parent != parent || target.board != source.board {
+                return Err(format!("Converted copy changed revision {old}").into());
+            }
+        }
+        let checkpoints: BTreeMap<_, _> = self
+            .checkpoints
+            .iter()
+            .filter_map(|(name, revision)| {
+                mapping.get(revision).map(|mapped| (name.clone(), *mapped))
+            })
+            .collect();
+        if copy.checkpoints != checkpoints {
+            return Err("Converted copy changed checkpoint identities".into());
+        }
+        Ok(())
     }
 }
