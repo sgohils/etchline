@@ -563,6 +563,53 @@ fn discontinued_component_upgrade_replays_offline_and_rolls_back_bad_candidate()
 }
 
 #[test]
+fn overlapping_local_catalog_matches_remain_distinct_and_deterministic() {
+    let root = Workspace::new(None);
+    let first_catalog = root.path("local-source-a.json");
+    let second_catalog = root.path("local-source-b.json");
+    let project = root.path("local-sources.etch");
+    let design = engine(&project, &[&first_catalog, &second_catalog]);
+    seed(&design);
+    let mut first = publish();
+    first["key"]["namespace"] = json!("supplier-a");
+    first["key"]["part"] = json!("ORDER-A");
+    first["metadata"]["manufacturer"] = json!("Common Devices");
+    first["metadata"]["manufacturer_part_number"] = json!("CD-100");
+    first["metadata"]["package"] = json!("QFN-24");
+    design.call("library", first).unwrap();
+
+    let mut second = publish();
+    second["catalog"] = json!(1);
+    second["key"]["namespace"] = json!("supplier-b");
+    second["key"]["part"] = json!("ORDER-B");
+    second["metadata"]["manufacturer"] = json!("Common Devices");
+    second["metadata"]["manufacturer_part_number"] = json!("CD-100");
+    second["metadata"]["package"] = json!("QFN-24");
+    design.call("library", second).unwrap();
+
+    let query = json!({
+        "queries":["CD-100"],"exact":true,"package":"QFN-24","source":true
+    });
+    let first_result = design.call("find", query.clone()).unwrap();
+    let second_result = design.call("find", query).unwrap();
+    assert_eq!(first_result, second_result);
+    assert_eq!(first_result["results"][0]["ambiguous"], true);
+    assert_eq!(
+        first_result["results"][0]["matching_catalogs"],
+        json!([0, 1])
+    );
+    assert_eq!(
+        first_result["results"][0]["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|part| part["part"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["supplier-a:ORDER-A", "supplier-b:ORDER-B"]
+    );
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
