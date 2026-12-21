@@ -82,6 +82,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     </span>
     <span id="bookmark-controls" hidden>
       <button id="save-bookmark" type="button">Save bookmark</button>
+      <label>Open bookmark <input id="open-bookmark" type="file" accept=".json,application/json"></label>
       <output id="bookmark-status" aria-live="polite"></output>
     </span>
     <button id="ratsnest-next" type="button" hidden>Next disconnected group</button>
@@ -934,6 +935,64 @@ document.getElementById("save-bookmark").addEventListener("click", async () => {
     bookmarkStatus.textContent = "Bookmark saved";
   } catch {
     bookmarkStatus.textContent = "Bookmark could not be saved";
+  }
+});
+
+function validBookmark(bookmark) {
+  return bookmark?.version === 1 && typeof bookmark.project === "string"
+    && Number.isSafeInteger(bookmark.revision) && bookmark.revision >= 0
+    && typeof bookmark.layer === "string"
+    && (bookmark.target === null || (typeof bookmark.target === "string" && bookmark.target.length <= 256))
+    && Array.isArray(bookmark.viewport?.center_um) && bookmark.viewport.center_um.length === 2
+    && bookmark.viewport.center_um.every(Number.isFinite) && Number.isFinite(bookmark.viewport.zoom);
+}
+
+async function restoreBookmark(bookmark) {
+  const identity = await reviewProjectIdentity();
+  if (bookmark.project !== identity) throw Error("Bookmark belongs to another project");
+  if (!boardActive()) return;
+  const revision = selectedRevision;
+  const found = Array.from(layer.options).some(option => option.value === bookmark.layer);
+  if (found) layer.value = bookmark.layer;
+  boardCenter = bookmark.viewport.center_um.map((value, axis) =>
+    clamp(value,boardFrame.min_um[axis],boardFrame.max_um[axis]));
+  boardZoom = clamp(bookmark.viewport.zoom,.25,8);
+  isolatedNet = null;
+  copper();
+  const notes = [];
+  if (bookmark.revision !== revision) notes.push("Saved at r" + bookmark.revision + ", opened at r" + revision);
+  if (!found) notes.push("Saved layer is unavailable");
+  if (bookmark.target) {
+    let hit = null;
+    if (found) {
+      const query = new URLSearchParams({revision,layer:layer.value,id:bookmark.target});
+      const response = await fetch("/review-target.json?" + query);
+      if (response.ok) hit = (await response.json()).target;
+    }
+    if (!boardActive() || revision !== selectedRevision || (found && layer.value !== bookmark.layer)) return;
+    if (hit) {
+      boardHits = [hit];
+      hitIndex = 0;
+      showHit();
+    } else {
+      notes.push("Saved object is unavailable");
+    }
+  }
+  bookmarkStatus.textContent = notes.join(" · ") || "Bookmark restored";
+}
+
+document.getElementById("open-bookmark").addEventListener("change", async event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  try {
+    if (file.size > 4096) throw Error("Bookmark is too large");
+    let bookmark;
+    try { bookmark = JSON.parse(await file.text()); } catch { throw Error("Invalid bookmark JSON"); }
+    if (!validBookmark(bookmark)) throw Error("Invalid bookmark fields");
+    await restoreBookmark(bookmark);
+  } catch (error) {
+    bookmarkStatus.textContent = error.message;
   }
 });
 

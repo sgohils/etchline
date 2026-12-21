@@ -985,3 +985,38 @@ fn divider_revisions_share_one_frame_for_different_extents() {
     }
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn bookmark_target_is_reported_missing_at_a_revised_board() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["R.1"]},
+        {"op":"via","id":"marked","net":"N","at":[7,5],"diameter":0.8,"drill":0.4}
+    ]})).unwrap();
+    let started = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = started["url"].as_str().unwrap();
+    assert_eq!(
+        viewer_json(
+            url,
+            "/review-target.json?revision=1&layer=top&id=via%2Fmarked"
+        )["target"]["id"],
+        "via/marked"
+    );
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"delete_copper","id":"via/marked"}]}),
+        )
+        .unwrap();
+    assert!(
+        viewer_json(
+            url,
+            "/review-target.json?revision=2&layer=top&id=via%2Fmarked"
+        )["target"]
+            .is_null()
+    );
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

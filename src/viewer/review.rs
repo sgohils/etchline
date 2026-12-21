@@ -463,3 +463,24 @@ pub(super) fn project_identity(engine: &Engine) -> String {
         Sha256::digest(canonical.as_os_str().as_encoded_bytes())
     )
 }
+
+pub(super) fn bookmark_target(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "layer", "id"])?;
+    let revision = query.get("revision").parse()?;
+    let id = query.get("id");
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let here = layer(board, query.get("layer"))?;
+        let items = items(board);
+        let fills = FillSnapshot::evaluate(board, &items);
+        let target = PickedCopper::find(id, here, &items, &fills)
+            .ok()
+            .map(|target| {
+                let kind = id.split_once('/').map_or("pad", |(kind, _)| kind);
+                json!({"id":id,"kind":kind,"net":target.net()})
+            });
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"target":target}),
+        )?)
+    })
+}
