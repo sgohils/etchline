@@ -1138,6 +1138,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     for (name, region) in &board.rule_regions {
         crate::model::id(name)?;
         region.validate()?;
+        if region.layers.iter().any(|layer| {
+            layer != "top" && layer != "bottom" && !board.inner_copper_layers.contains(layer)
+        }) {
+            return Err(format!("rule region {name} names an unknown copper layer").into());
+        }
     }
     for clearance in board.mechanical.mating_clearances.values() {
         if !board.components.contains_key(&clearance.component) {

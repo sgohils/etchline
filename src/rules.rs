@@ -10,6 +10,8 @@ pub const DEFAULT: &str = "default";
 #[serde(deny_unknown_fields)]
 pub struct RuleRegion {
     pub polygon: Vec<crate::model::Point>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub layers: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -28,6 +30,9 @@ impl RuleRegion {
         if validated != self.polygon {
             return Err("rule region polygon must use canonical non-repeated vertices".into());
         }
+        for layer in &self.layers {
+            id(layer)?;
+        }
         Ok(())
     }
 }
@@ -37,6 +42,8 @@ impl RuleRegion {
 pub struct RegionEdit {
     id: String,
     polygon: Vec<[f64; 2]>,
+    #[serde(default)]
+    layers: std::collections::BTreeSet<String>,
     #[serde(default)]
     precedence: i32,
     clearance_mm: Option<f64>,
@@ -52,10 +59,16 @@ impl RegionEdit {
             .collect::<Result<Vec<_>>>()?;
         let region = RuleRegion {
             polygon,
+            layers: self.layers,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
         };
         region.validate()?;
+        if region.layers.iter().any(|layer| {
+            layer != "top" && layer != "bottom" && !board.inner_copper_layers.contains(layer)
+        }) {
+            return Err("rule region names an unknown copper layer".into());
+        }
         board.rule_regions.insert(self.id, region);
         Ok(())
     }
@@ -68,12 +81,19 @@ pub struct RegionalClearance {
     pub tied_regions: Vec<String>,
 }
 
-pub fn regional_clearance(board: &Board, point: crate::model::Point) -> RegionalClearance {
+pub fn regional_clearance(
+    board: &Board,
+    point: crate::model::Point,
+    layer: Option<&str>,
+) -> RegionalClearance {
     let mut matches: Vec<_> = board
         .rule_regions
         .iter()
         .filter(|(_, region)| {
-            region.clearance_um.is_some() && crate::profile::contains(&region.polygon, point)
+            region.clearance_um.is_some()
+                && (region.layers.is_empty()
+                    || layer.is_some_and(|layer| region.layers.contains(layer)))
+                && crate::profile::contains(&region.polygon, point)
         })
         .collect();
     let Some(precedence) = matches.iter().map(|(_, region)| region.precedence).max() else {
@@ -262,6 +282,7 @@ pub(crate) fn report(
     revision: u64,
     path: &Path,
     rule_point: Option<crate::model::Point>,
+    rule_layer: Option<&str>,
 ) -> Result<Value> {
     let nets: BTreeMap<_, _> = board
         .nets
@@ -299,8 +320,8 @@ pub(crate) fn report(
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions});
     if let Some(point) = rule_point {
-        value["regional_clearance"] =
-            json!({"at_um":point,"resolution":regional_clearance(board, point)});
+        value["regional_clearance"] = json!({"at_um":point,"layer":rule_layer,
+                "resolution":regional_clearance(board, point, rule_layer)});
     }
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
@@ -333,6 +354,7 @@ mod regional_tests {
             "base".into(),
             RuleRegion {
                 polygon: square(0, 10_000),
+                layers: std::collections::BTreeSet::new(),
                 precedence: 10,
                 clearance_um: Some(400),
             },
@@ -341,12 +363,13 @@ mod regional_tests {
             "priority".into(),
             RuleRegion {
                 polygon: square(5_000, 15_000),
+                layers: std::collections::BTreeSet::new(),
                 precedence: 20,
                 clearance_um: Some(750),
             },
         );
         assert_eq!(
-            regional_clearance(&board, [7_000, 7_000]),
+            regional_clearance(&board, [7_000, 7_000], None),
             RegionalClearance {
                 selected_region: Some("priority".into()),
                 clearance_um: Some(750),
@@ -355,7 +378,7 @@ mod regional_tests {
         );
         board.rule_regions.get_mut("priority").unwrap().precedence = 10;
         assert_eq!(
-            regional_clearance(&board, [7_000, 7_000]),
+            regional_clearance(&board, [7_000, 7_000], None),
             RegionalClearance {
                 selected_region: None,
                 clearance_um: None,
