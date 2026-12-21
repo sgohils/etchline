@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Stackup {
     pub(crate) copper_um: BTreeMap<String, i32>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) total_tolerance_um: i32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) foil_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -14,6 +16,10 @@ pub(crate) struct Stackup {
     pub(crate) dielectrics: Vec<Dielectric>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) reference_planes: Vec<ReferencePlane>,
+}
+
+fn is_zero(value: &i32) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Deserialize)]
@@ -52,6 +58,7 @@ fn native_copper(
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         copper_um: BTreeMap::new(),
+        total_tolerance_um: 0,
         foil_um: BTreeMap::new(),
         materials: BTreeMap::new(),
         dielectrics: Vec::new(),
@@ -186,7 +193,9 @@ impl Stackup {
                     .map(|interval| i64::from(interval.thickness_um)),
             )
             .sum::<i64>();
-        if total != i64::from(requested) {
+        if self.total_tolerance_um < 0
+            || (total - i64::from(requested)).abs() > i64::from(self.total_tolerance_um)
+        {
             return Err(format!("physical stackup totals {total} um against board thickness {requested} um (difference {:+} um)",
                 total-i64::from(requested)).into());
         }
@@ -494,6 +503,7 @@ pub struct Replacement {
     dielectrics: Vec<DielectricInput>,
     #[serde(default)]
     materials: BTreeMap<String, DielectricMaterial>,
+    thickness_tolerance_mm: Option<f64>,
     thickness_mm: Option<f64>,
 }
 
@@ -524,6 +534,15 @@ impl Replacement {
             .as_mut()
             .expect("set_copper creates physical stackup")
             .materials = self.materials;
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .total_tolerance_um = self
+            .thickness_tolerance_mm
+            .map(|value| if value == 0.0 { Ok(0) } else { size(value) })
+            .transpose()?
+            .unwrap_or(0);
         set_dielectrics(&mut candidate, self.dielectrics)?;
         *board = candidate;
         Ok(())

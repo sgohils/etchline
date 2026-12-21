@@ -929,6 +929,42 @@ fn cross_section_preview_uses_the_selected_material_record() {
 }
 
 #[test]
+fn board_thickness_tolerance_allows_rounding_but_rejects_larger_mismatches() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-thickness-tolerance.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_board_thickness","thickness_mm":1.6},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.532}],
+            "thickness_mm":1.6,"thickness_tolerance_mm":0.003}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(report["physical_stackup"]["thickness_tolerance_um"], 3);
+
+    let rejected = engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.537}],
+            "thickness_mm":1.6,"thickness_tolerance_mm":0.003}
+    ]}));
+    assert!(rejected.is_err());
+    let unchanged = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(
+        unchanged["physical_stackup"]["dielectrics"][0]["thickness_um"],
+        1532
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
