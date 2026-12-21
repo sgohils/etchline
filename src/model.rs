@@ -1341,6 +1341,7 @@ pub enum Edit {
         anchor: String,
         edge: crate::placement::groups::Edge,
     },
+    SetPlacementPadDistance(crate::placement::constraints::DistanceInput),
     SetConnectorPlacement(crate::placement::constraints::ConnectorInput),
     SetPlacementGroup {
         id: String,
@@ -2345,6 +2346,7 @@ pub(crate) fn edit_with_report(
             anchor,
             edge,
         } => crate::placement::groups::align(board, &members, &anchor, edge)?,
+        Edit::SetPlacementPadDistance(input) => input.put(board)?,
         Edit::SetConnectorPlacement(input) => input.put(board)?,
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?

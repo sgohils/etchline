@@ -3188,3 +3188,22 @@ fn connector_constraints_check_overhang_and_the_local_facing_axis() {
     assert!(move_to(0.3, 0).is_err());
     assert!(move_to(0.8, 180).is_err());
 }
+
+#[test]
+fn placement_maximum_distance_uses_the_selected_transformed_pads() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":180,"side":"top"},
+        {"op":"set_placement_pad_distance","id":"near","pads":["A.2","B.2"],"maximum_mm":3.2}
+    ]})).unwrap();
+    let failed = engine.call(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"move_component","id":"B","at":[10,5],"rotation":0,"side":"top"}
+        ]}),
+    );
+    assert!(failed.is_err());
+}

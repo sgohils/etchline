@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub(crate) struct Constraints {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     connectors: BTreeMap<String, Connector>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    distances: BTreeMap<String, PadDistance>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,12 +71,16 @@ impl ConnectorInput {
 
 impl Constraints {
     pub(crate) fn is_empty(&self) -> bool {
-        self.connectors.is_empty()
+        self.connectors.is_empty() && self.distances.is_empty()
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (id, connector) in &self.connectors {
             connector.validate(board, id)?;
+        }
+        for (id, rule) in &self.distances {
+            crate::model::id(id)?;
+            rule.validate(board)?;
         }
         Ok(())
     }
@@ -133,7 +139,7 @@ fn placement_issue(
 }
 
 pub(super) fn is_hard(code: &str) -> bool {
-    code.starts_with("placement_connector_")
+    code.starts_with("placement_connector_") || code == "placement_pad_distance"
 }
 
 pub(super) fn findings(
@@ -211,5 +217,81 @@ pub(super) fn findings(
             push("placement_connector_facing", None, None);
         }
     }
+    for (id, rule) in &board.placement_constraints.distances {
+        let [a, b] = &rule.pads;
+        let Ok((first, second)) = board.pad(a).and_then(|first| Ok((first, board.pad(b)?))) else {
+            continue;
+        };
+        let distance = separation(first.a, second.a);
+        if distance > f64::from(rule.maximum_um) {
+            let mut issue = placement_issue(
+                "placement_pad_distance",
+                component(a),
+                format!("distance/{id}"),
+                first.side,
+                Some(distance.round() as i32),
+                Some(rule.maximum_um),
+            );
+            issue.items.insert(1, component(b).to_owned());
+            issues.push(issue);
+        }
+    }
     issues
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PadDistance {
+    pads: [String; 2],
+    maximum_um: i32,
+}
+
+fn component(endpoint: &str) -> &str {
+    endpoint
+        .split_once('.')
+        .map_or(endpoint, |(reference, _)| reference)
+}
+
+fn separation(a: Point, b: Point) -> f64 {
+    f64::from(a[0] - b[0]).hypot(f64::from(a[1] - b[1]))
+}
+
+impl PadDistance {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if component(&self.pads[0]) == component(&self.pads[1])
+            || !(1..=crate::model::LIMIT).contains(&self.maximum_um)
+        {
+            return Err(
+                "placement distance requires pads on different components and a positive distance"
+                    .into(),
+            );
+        }
+        board.pad(&self.pads[0])?;
+        board.pad(&self.pads[1])?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DistanceInput {
+    id: String,
+    pads: [String; 2],
+    maximum_mm: f64,
+}
+
+impl DistanceInput {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        crate::model::id(&self.id)?;
+        let distance = PadDistance {
+            pads: self.pads,
+            maximum_um: crate::model::size(self.maximum_mm)?,
+        };
+        distance.validate(board)?;
+        board
+            .placement_constraints
+            .distances
+            .insert(self.id, distance);
+        Ok(())
+    }
 }
