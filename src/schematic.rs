@@ -1412,6 +1412,36 @@ pub(crate) fn diff(
         }
     }
     report["unit_substitutions"] = serde_json::Value::Array(unit_substitutions);
+    let finding_keys = |board: &Board| -> Result<BTreeMap<String, serde_json::Value>> {
+        let checks = erc::collect(board, &Sheet::new(board));
+        checks
+            .issues
+            .into_iter()
+            .map(|finding| {
+                let key = serde_json::to_string(&finding)?;
+                Ok((key, finding))
+            })
+            .collect()
+    };
+    let old_findings = finding_keys(before)?;
+    let new_findings = finding_keys(after)?;
+    let mut new = Vec::new();
+    let mut cleared = Vec::new();
+    let mut carried = Vec::new();
+    for (key, finding) in &old_findings {
+        if new_findings.contains_key(key) {
+            carried.push(finding.clone());
+        } else {
+            cleared.push(finding.clone());
+        }
+    }
+    for (key, finding) in &new_findings {
+        if !old_findings.contains_key(key) {
+            new.push(finding.clone());
+        }
+    }
+    report["electrical_findings"] =
+        serde_json::json!({"new":new,"cleared":cleared,"carried":carried});
     if before.schematic.has_template_instances() || after.schematic.has_template_instances() {
         report["instances"] = templates::instance_connectivity_diff(before, after)?;
     }

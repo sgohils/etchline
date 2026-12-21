@@ -3189,6 +3189,47 @@ fn schematic_diff_reports_multi_unit_gate_substitutions_separately_from_nets_and
 }
 
 #[test]
+fn schematic_diff_classifies_electrical_findings_by_stable_pin_path() {
+    let run = Run::new("erc-revision-diff", false);
+    let project = run.root.join("erc-revision-diff.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-DIFF","revision":1,"description":"ERC diff input","source":"test",
+             "pads":{"IN":{"at":[0,0],"diameter":1},"OUT":{"at":[2,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-DIFF","library_revision":1},
+            {"op":"add_component","id":"R1","part":"ERC-DIFF","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Input","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[-100,0],"kind":"input","required":true},
+                {"number":"2","pad":"OUT","label":"unused","at":[100,0],"kind":"passive"}
+            ]},
+            {"op":"define_symbol","id":"R1","name":"Tie","pins":[
+                {"number":"1","pad":"OUT","label":"OUT","at":[100,0],"kind":"passive"},
+                {"number":"2","pad":"IN","label":"unused","at":[-100,0],"kind":"passive"}
+            ]}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"connect","net":"SIGNAL","pads":["U1.IN","R1.OUT"]}]),
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"compare","revision":2,"against":1,"schematic_diff":true}),
+        )
+        .unwrap();
+    let findings = &report(&result)["schematic_diff"]["electrical_findings"];
+    assert_eq!(findings["new"], json!([]));
+    assert_eq!(findings["carried"], json!([]));
+    assert_eq!(findings["cleared"][0]["code"], "floating_input");
+    assert_eq!(findings["cleared"][0]["endpoint"], "U1.1");
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");
