@@ -2562,3 +2562,28 @@ fn panel_paste_preserves_variant_omissions_on_every_copy() {
     assert_eq!(text.matches("D03*").count(), 4);
     assert!(archive.by_name("mask-top.gbr").is_ok());
 }
+
+#[test]
+fn panel_adds_stable_silk_labels_in_a_clear_interboard_gutter() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let result=engine.call("export",json!({"format":"panel","panel":{"rows":2,"columns":1,"gap_mm":[0,2],"silk_labels":true}})).unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let report: Value = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(report["silk_labels"], json!(["R01C01", "R02C01"]));
+    let mut silk = String::new();
+    archive
+        .by_name("silk-top.gbr")
+        .unwrap()
+        .read_to_string(&mut silk)
+        .unwrap();
+    assert!(silk.contains("%TF.FileFunction,Legend,Top*%"));
+    assert!(silk.contains("Y8650000"));
+}

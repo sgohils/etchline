@@ -10,6 +10,8 @@ pub(crate) struct Input {
     #[serde(default)]
     gap_mm: [f64; 2],
     maximum_size_mm: Option<[f64; 2]>,
+    #[serde(default)]
+    silk_labels: bool,
 }
 
 impl Input {
@@ -140,13 +142,18 @@ impl Input {
         )?;
         let mut files = std::collections::BTreeMap::new();
         for (name, text) in source.files().iter().filter(|(name, _)| {
-            ["copper-", "mask-", "paste-"]
+            ["copper-", "mask-", "paste-", "silk-"]
                 .iter()
                 .any(|prefix| name.starts_with(prefix))
                 && name.ends_with(".gbr")
         }) {
             files.insert(name.clone(), repeat_gerber(text, &layout)?);
         }
+        let labels = if self.silk_labels {
+            self.add_silk_labels(&layout, &mut files)?
+        } else {
+            Vec::new()
+        };
         let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
         let inventory: Vec<_> = files
             .keys()
@@ -155,7 +162,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"source_size_um":layout.source_um,"files":inventory,"variant":variant});
+            "instances":layout.instances,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
@@ -164,6 +171,83 @@ impl Input {
         Ok(
             json!({"zip":path,"revision":revision,"copy_count":layout.instances.len(),"status":manifest["status"]}),
         )
+    }
+
+    fn add_silk_labels(
+        &self,
+        layout: &Layout,
+        files: &mut std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<String>> {
+        use std::fmt::Write as _;
+        let gap = crate::model::um(self.gap_mm[1])?;
+        if gap < 1600 || self.rows < 2 || layout.source_um[0] < 3500 {
+            return Ok(Vec::new());
+        }
+        let marks: Vec<_> = layout
+            .instances
+            .iter()
+            .map(|instance| {
+                let [x, y] = instance.offset_um;
+                let y = if instance.row + 1 < self.rows {
+                    y + i64::from(layout.source_um[1]) + 650
+                } else {
+                    y - 180
+                };
+                let text = crate::silk::Text {
+                    text: instance.id.clone(),
+                    at: [(x + 350) as i32, -(y as i32)],
+                    side: crate::model::Side::Top,
+                    rotation: 0,
+                    rotation_mdeg: None,
+                    height: 450,
+                    width: 120,
+                    align: crate::silk::Align::Left,
+                    reference: None,
+                    automatic: false,
+                };
+                crate::silk::Marking {
+                    id: instance.id.as_str(),
+                    lines: text.strokes(),
+                }
+            })
+            .collect();
+        let filename = "silk-top.gbr";
+        if let Some(base) = files.get_mut(filename) {
+            let index = base
+                .lines()
+                .filter_map(|line| {
+                    let definition = line.strip_prefix("%ADD")?;
+                    let end = definition.find(|character: char| !character.is_ascii_digit())?;
+                    definition[..end].parse::<usize>().ok()
+                })
+                .max()
+                .unwrap_or(9)
+                + 1;
+            let select = base
+                .find("%LPD*%")
+                .ok_or("panel legend is missing a plot header")?;
+            base.insert_str(select, &format!("%ADD{index}C,0.120*%\n"));
+            let end = base.rfind("M02*").ok_or("panel legend has no plot end")?;
+            base.truncate(end);
+            writeln!(base, "G01*\nD{index}*")?;
+            for line in marks.iter().flat_map(|mark| &mark.lines) {
+                let [x, y] = [i64::from(line.a[0]) * 1000, -i64::from(line.a[1]) * 1000];
+                let [u, v] = [i64::from(line.b[0]) * 1000, -i64::from(line.b[1]) * 1000];
+                if [x, y] == [u, v] {
+                    writeln!(base, "X{x}Y{y}D03*")?;
+                } else {
+                    writeln!(base, "X{x}Y{y}D02*\nX{u}Y{v}D01*")?;
+                }
+            }
+            base.push_str("M02*\n");
+        } else if let Some(gerber) = super::gerber::silk_layer(
+            &marks,
+            super::Frame { origin: [0, 0] },
+            crate::model::Side::Top,
+        ) {
+            files.insert(filename.to_owned(), gerber);
+        }
+        Ok(marks.iter().map(|mark| mark.id.to_owned()).collect())
     }
 }
 
