@@ -33,7 +33,16 @@ impl Format {
             .and_then(|options| options.remove("reject_loss"))
             .map(serde_json::from_value::<std::collections::BTreeSet<LossCategory>>)
             .transpose()?;
-        if reject.is_some()
+        let tolerance = options
+            .as_mut()
+            .and_then(Value::as_object_mut)
+            .and_then(|options| options.remove("maximum_rounding_error_um"))
+            .map(serde_json::from_value::<f64>)
+            .transpose()?;
+        if tolerance.is_some_and(|limit| !(0.0..=0.5).contains(&limit)) {
+            return Err("maximum rounding error must be between 0 and 0.5 micrometers".into());
+        }
+        if (reject.is_some() || tolerance.is_some())
             && options
                 .as_ref()
                 .and_then(Value::as_object)
@@ -60,6 +69,15 @@ impl Format {
             _ => Err("this import format takes no options".into()),
         }?;
         plan.reject_loss = reject.unwrap_or_default();
+        if let Some(limit) = tolerance
+            && let Some(quantization) = &plan.preview.quantization
+            && quantization.maximum_error_um > limit + 1e-7
+        {
+            plan.preview.errors.push(format!(
+                "coordinate rounding error {:.6} micrometers exceeds {limit} micrometers",
+                quantization.maximum_error_um
+            ));
+        }
         Ok(plan)
     }
 }

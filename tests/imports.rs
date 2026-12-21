@@ -4903,3 +4903,22 @@ fn strict_loss_policy_blocks_apply_and_leaves_the_normal_preview_ready() {
     assert!(issue.to_string().contains("import_blocked"));
     assert!(!project.exists());
 }
+
+#[test]
+fn coordinate_rounding_tolerance_accepts_equality_and_reports_excess() {
+    let dir = Workspace::new();
+    let source =
+        r#"(footprint "ROUNDING" (pad "1" smd circle (at 1.0004 2) (size 1 1) (layers "F.Cu")))"#;
+    let asset_path = dir.asset("round.kicad_mod", source);
+    let engine = Engine::new(dir.project(), None);
+    for (limit, ready) in [(0.4, true), (0.399, false)] {
+        let mut request = asset(0, "kicad", &asset_path, true);
+        request["options"] = json!({"maximum_rounding_error_um":limit});
+        let response = report::read(engine.call("import", request).unwrap());
+        assert_eq!(response["ready"], ready, "{response}");
+        assert_eq!(
+            response["preview"]["quantization"]["coordinates_rounded"],
+            1
+        );
+    }
+}

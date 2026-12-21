@@ -16,7 +16,7 @@ enum Node {
 #[derive(Default, serde::Serialize)]
 pub(crate) struct Quantization {
     coordinates_rounded: usize,
-    maximum_error_um: f64,
+    pub(super) maximum_error_um: f64,
     largest_feature: String,
     largest_source_byte_range: Option<[usize; 2]>,
 }
