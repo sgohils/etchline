@@ -274,6 +274,8 @@ fn build_full_tools() -> Value {
     let copper_thicknesses = json!({"type":"array","items":object(json!({
         "layer":name,"thickness_mm":dimension
     }), &["layer","thickness_mm"])});
+    let reject_loss = json!({"type":"array","uniqueItems":true,
+        "items":{"enum":["connectivity","fabrication","display"]}});
     let dielectric_intervals = json!({"type":"array","items":object(json!({
         "upper":name,"lower":name,"thickness_mm":dimension,
         "material":{"type":"string","minLength":1,"maxLength":128},
@@ -578,11 +580,11 @@ fn build_full_tools() -> Value {
                 object(json!({"revision":revision,"footprint":footprint,"preview":{"type":"boolean"}}), &["revision","footprint"]),
                 object(json!({"revision":revision,"format":{"enum":["netlist","dxf","svg","kicad_netlist"]},"path":text,"preview":{"type":"boolean"}}), &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad_pcb"},"path":text,"preview":boolean,
-                    "options":object(json!({"model_roots":{"type":"array","maxItems":16,
+                    "options":object(json!({"reject_loss":reject_loss,"model_roots":{"type":"array","maxItems":16,
                         "items":object(json!({"alias":name,"path":{"type":"string","minLength":1}}),&["alias","path"])}}),&[])}),
                     &["revision","format","path"]),
                 object(json!({"revision":revision,"format":{"const":"kicad"},"path":text,"preview":{"type":"boolean"},
-                    "options":object(json!({"id":name,"library_revision":library_rev,"source":text,
+                    "options":object(json!({"reject_loss":reject_loss,"id":name,"library_revision":library_rev,"source":text,
                         "pin_map":{"type":"object","additionalProperties":{"anyOf":[name,{"type":"null"}]}},
                         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
                         "body":object(json!({"min":point,"max":point,"height":dimension}), &["min","max","height"]),

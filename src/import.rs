@@ -23,11 +23,25 @@ impl Format {
     pub fn prepare(
         self,
         path: &std::path::Path,
-        options: Option<Value>,
+        mut options: Option<Value>,
         board: &Board,
     ) -> Result<Plan> {
         let text = std::fs::read_to_string(path)?;
-        match self {
+        let reject = options
+            .as_mut()
+            .and_then(Value::as_object_mut)
+            .and_then(|options| options.remove("reject_loss"))
+            .map(serde_json::from_value::<std::collections::BTreeSet<LossCategory>>)
+            .transpose()?;
+        if reject.is_some()
+            && options
+                .as_ref()
+                .and_then(Value::as_object)
+                .is_some_and(|map| map.is_empty())
+        {
+            options = None;
+        }
+        let mut plan = match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadNetlist if options.is_none() => kicad::netlist::parse(&text),
             Self::KicadPcb => kicad::board::parse(&text, path, options),
@@ -42,7 +56,9 @@ impl Format {
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
-        }
+        }?;
+        plan.reject_loss = reject.unwrap_or_default();
+        Ok(plan)
     }
 }
 
@@ -93,6 +109,7 @@ pub(crate) struct Plan {
     pub footprint: Option<Footprint>,
     pub board: Option<Box<Board>>,
     pub lookup_pad_numbers: bool,
+    pub reject_loss: std::collections::BTreeSet<LossCategory>,
 }
 
 impl Preview {
@@ -210,6 +227,14 @@ impl Plan {
                 );
             }
         }
+    }
+
+    pub(crate) fn rejected_losses(&self) -> Vec<LossCategory> {
+        self.preview
+            .loss_categories()
+            .intersection(&self.reject_loss)
+            .copied()
+            .collect()
     }
 
     pub fn execute(self, board: &mut Board) -> Result<()> {

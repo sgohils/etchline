@@ -4873,3 +4873,33 @@ fn unsupported_local_model_omission_is_consistent_across_assembly_formats() {
     );
     assert_eq!(studio["component_models"]["imported_omissions"], expected);
 }
+
+#[test]
+fn strict_loss_policy_blocks_apply_and_leaves_the_normal_preview_ready() {
+    let dir = Workspace::new();
+    let source = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let (body, end) = source.trim_end().rsplit_once(')').unwrap();
+    assert!(end.is_empty());
+    let path = dir.asset(
+        "display-loss.kicad_pcb",
+        &format!("{body}\n  (gr_text \"unmapped annotation\" (at 5 5) (layer \"Dwgs.User\"))\n)"),
+    );
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let options = json!({"reject_loss":["display"]});
+    let mut preview = asset(0, "kicad_pcb", &path, true);
+    preview["options"] = options.clone();
+    let preview = report::read(engine.call("import", preview).unwrap());
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert!(
+        preview["loss_categories"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("display"))
+    );
+    let mut apply = asset(0, "kicad_pcb", &path, false);
+    apply["options"] = options;
+    let issue = engine.call("import", apply).unwrap_err();
+    assert!(issue.to_string().contains("import_blocked"));
+    assert!(!project.exists());
+}

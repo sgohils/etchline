@@ -1731,15 +1731,17 @@ impl Engine {
                 let omissions = project.apply(revision, |board| {
                     let mut plan = prepare(board).map_err(invalid)?;
                     plan.check_mappings(board);
-                    if !plan.preview.ready() {
+                    let rejected_loss=plan.rejected_losses();
+                    if !plan.preview.ready() || !rejected_loss.is_empty() {
                         let mut error = CallError::new(
                             "import_blocked",
                             "Review the report and correct the asset.",
                         )
                         .at(field)
                         .at_revision(revision);
-                        let report =
+                        let mut report =
                             json!({"revision":revision,"ready":false,"loss_categories":plan.preview.loss_categories(),"preview":plan.preview});
+                        if !rejected_loss.is_empty() { report["rejected_loss"]=json!(rejected_loss); }
                         error.report = Some(self.write_report(
                             "import",
                             revision,
