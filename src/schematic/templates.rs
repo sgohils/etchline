@@ -1786,6 +1786,7 @@ pub(crate) fn template_report(
     }
     let expanded_pins = board.schematic.expanded_template_pins(board)?;
     let mut wiring_schedules = Vec::new();
+    let mut wiring_list = Vec::new();
     for (id, harness) in &board.schematic.harnesses {
         let mut conductors = Vec::new();
         for contact in &harness.contacts {
@@ -1812,6 +1813,19 @@ pub(crate) fn template_report(
                         "destination":destination.map(|pin| endpoint(pin, path))})
                 })
                 .collect::<Vec<_>>();
+            for (index, branch) in branches.iter().enumerate() {
+                let destination = branch
+                    .get("destination")
+                    .cloned()
+                    .unwrap_or(serde_json::Value::Null);
+                wiring_list.push(json!({
+                    "conductor_id":format!("{id}:{contact}:{}", index + 1),
+                    "harness":id,"contact":contact,
+                    "signal":source.net,
+                    "source":endpoint(source,&harness.source_instance),
+                    "destination":destination
+                }));
+            }
             let destination = branches
                 .first()
                 .and_then(|branch| branch.get("destination"))
@@ -1835,6 +1849,7 @@ pub(crate) fn template_report(
         "contacts":contacts,
         "harnesses":board.schematic.harnesses,
         "wiring_schedules":wiring_schedules,
+        "wiring_list":wiring_list,
         "references":board.schematic.template_references,
         "net_groups":board.schematic.resolved_template_nets()?,
         "pins":board.schematic.expanded_template_pins(board)?,

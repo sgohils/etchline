@@ -3828,6 +3828,19 @@ fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
     assert_eq!(conductors[1]["contact"], "VCC");
     assert_eq!(conductors[1]["source"]["endpoint"], "J1.POS");
     assert_eq!(conductors[1]["destination"]["instance"], "root/DST");
+    let response_report = report(&response);
+    let wiring_list = response_report["wiring_list"].as_array().unwrap();
+    assert_eq!(wiring_list.len(), 2);
+    assert_eq!(wiring_list[0]["contact"], "RETURN");
+    assert_eq!(wiring_list[0]["signal"], "root/SRC/RETURN");
+    assert_eq!(wiring_list[0]["conductor_id"], "H1:RETURN:1");
+    let repeated = engine
+        .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+        .unwrap();
+    assert_eq!(
+        report(&repeated)["wiring_list"],
+        report(&response)["wiring_list"]
+    );
 }
 
 #[test]
