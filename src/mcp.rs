@@ -557,7 +557,7 @@ fn full_tools() -> Value {
             "inputSchema":selected},
         {"name":"viewer", "description":"Local loopback board viewer.",
             "inputSchema":object(json!({"action":{"enum":["start","stop"]},
-                "port":{"type":"integer","minimum":0,"maximum":65535}}), &["action"])},
+                "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
         {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
             "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
@@ -754,7 +754,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "schema":schema("viewer"),
             "start":{"action":"start","port":0},
             "stop":{"action":"stop"},
-            "details":"The server binds only to 127.0.0.1. It serves the current revision's board SVG locally and accepts only bounded same-host GET requests."
+            "details":"The server binds only to 127.0.0.1. It serves the session's pinned revision locally and accepts only bounded same-host GET requests."
         }),
         "schematics" => json!({
             "examples":[

@@ -675,3 +675,39 @@ assert.equal(hierarchyKeyTarget(targets,"root/U10/leaf","ArrowRight"),null);
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn viewer_keeps_the_started_revision_across_external_edits() {
+    let work = Workspace::new();
+    work.initialize();
+    let engine = Engine::new(work.project(), None);
+    let started = engine
+        .call("viewer", json!({"action":"start","revision":2}))
+        .unwrap();
+    let url = started["url"].as_str().unwrap();
+    assert_eq!(started["revision"], 2);
+    let get = |path: &str| {
+        request(
+            url,
+            &format!(
+                "GET {path} HTTP/1.1\r\nHost: {}\r\n\r\n",
+                url.trim_start_matches("http://")
+            ),
+        )
+    };
+    let original = get("/copper.svg?layer=top");
+    assert!(original.starts_with("HTTP/1.1 200 OK"));
+    engine
+        .call(
+            "apply",
+            json!({"revision":3,"edits":[{"op":"set_copper_layers","inner":["anotherPlane"]}]}),
+        )
+        .unwrap();
+    assert_eq!(get("/copper.svg?layer=top"), original);
+    let layers = get("/layers.json");
+    assert!(layers.ends_with("[\"top\",\"bottom\"]"));
+    let history = get("/history.json");
+    assert!(history.contains("\"head\":4"));
+    assert!(history.contains("\"pinned_revision\":2"));
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

@@ -532,9 +532,9 @@ async function refreshHistory() {
     const response = await fetch("/history.json", {cache:"no-store"});
     if (!response.ok) return;
     const data = await response.json();
-    const changed = head !== data.head;
+    const changed = head === null;
     setHistory(data, changed);
-    head = data.head;
+    head = data.pinned_revision;
     if (changed) render();
   } finally {
     polling = false;

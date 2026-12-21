@@ -19,6 +19,7 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 pub struct Request {
     action: Action,
     port: Option<u16>,
+    revision: Option<u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -30,6 +31,7 @@ enum Action {
 
 struct Active {
     url: String,
+    revision: u64,
     stop: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
@@ -47,12 +49,23 @@ pub(crate) fn call(engine: &Engine, request: Request) -> Result<Value> {
                 .lock()
                 .map_err(|_| "viewer registry is unavailable")?;
             if let Some(server) = active.get(&key) {
-                return Ok(json!({"running":true,"url":server.url}));
+                if request
+                    .revision
+                    .is_some_and(|revision| revision != server.revision)
+                {
+                    return Err("viewer already pins a different revision".into());
+                }
+                return Ok(json!({"running":true,"url":server.url,"revision":server.revision}));
             }
-            let server = start(engine.clone(), request.port.unwrap_or(0))?;
+            let revision = crate::project::with_project(engine.project_path(), false, |project| {
+                let revision = request.revision.unwrap_or_else(|| project.head());
+                project.board(revision)?;
+                Ok(revision)
+            })?;
+            let server = start(engine.clone(), request.port.unwrap_or(0), revision)?;
             let url = server.url.clone();
             active.insert(key, server);
-            Ok(json!({"running":true,"url":url,"host":"127.0.0.1"}))
+            Ok(json!({"running":true,"url":url,"host":"127.0.0.1","revision":revision}))
         }
         Action::Stop => {
             let server = servers()
@@ -70,7 +83,7 @@ pub(crate) fn call(engine: &Engine, request: Request) -> Result<Value> {
     }
 }
 
-fn start(engine: Engine, port: u16) -> Result<Active> {
+fn start(engine: Engine, port: u16, revision: u64) -> Result<Active> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     listener.set_nonblocking(true)?;
     let address = listener.local_addr()?;
@@ -82,7 +95,7 @@ fn start(engine: Engine, port: u16) -> Result<Active> {
         .spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
                 match listener.accept() {
-                    Ok((stream, _)) => serve(&engine, stream, address.port()),
+                    Ok((stream, _)) => serve(&engine, stream, address.port(), revision),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(20));
                     }
@@ -90,10 +103,15 @@ fn start(engine: Engine, port: u16) -> Result<Active> {
                 }
             }
         })?;
-    Ok(Active { url, stop, thread })
+    Ok(Active {
+        url,
+        revision,
+        stop,
+        thread,
+    })
 }
 
-fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
+fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
     let mut request = Vec::with_capacity(1024);
@@ -194,7 +212,7 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             GLB_PAGE.as_bytes(),
         )
     } else if path == "/scene.glb" {
-        match scene_glb(engine) {
+        match scene_glb(engine, pinned_revision) {
             Ok(glb) => respond(&mut stream, 200, "model/gltf-binary", &glb),
             Err(_) => respond(&mut stream, 500, "text/plain", b"GLB preview unavailable"),
         }
@@ -204,17 +222,17 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
         } else {
             "top"
         };
-        match board_svg(engine, side) {
+        match board_svg(engine, pinned_revision, side) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
     } else if path == "/layers.json" {
-        match copper_layers(engine) {
+        match copper_layers(engine, pinned_revision) {
             Ok(layers) => respond(&mut stream, 200, "application/json; charset=utf-8", &layers),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
     } else if path == "/history.json" {
-        match history(engine) {
+        match history(engine, pinned_revision) {
             Ok(revisions) => respond(
                 &mut stream,
                 200,
@@ -323,12 +341,12 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
     } else if let Some(layer) = copper_layer(path) {
-        match copper_svg(engine, layer) {
+        match copper_svg(engine, pinned_revision, layer) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
     } else if let Some(selection) = schematic_sheet(path) {
-        match schematic_svg(engine, selection) {
+        match schematic_svg(engine, selection, pinned_revision) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
                 &mut stream,
@@ -345,11 +363,7 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16) {
     }
 }
 
-fn board_svg(engine: &Engine, side: &str) -> Result<Vec<u8>> {
-    let status = engine.call("tx", json!({"action":"status"}))?;
-    let revision = status["revision"]
-        .as_u64()
-        .ok_or("project has no readable head revision")?;
+fn board_svg(engine: &Engine, revision: u64, side: &str) -> Result<Vec<u8>> {
     let output = engine.call(
         "export",
         json!({"revision":revision,"format":"svg","side":side}),
@@ -470,7 +484,11 @@ fn erc_navigation(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     )?)
 }
 
-fn schematic_svg(engine: &Engine, selection: SchematicSelection<'_>) -> Result<Vec<u8>> {
+fn schematic_svg(
+    engine: &Engine,
+    selection: SchematicSelection<'_>,
+    pinned_revision: u64,
+) -> Result<Vec<u8>> {
     let SchematicSelection {
         sheet,
         revision,
@@ -479,7 +497,7 @@ fn schematic_svg(engine: &Engine, selection: SchematicSelection<'_>) -> Result<V
     } = selection;
     let output = engine.call(
         "export",
-        json!({"revision":revision,"format":"schematic","sheet":sheet,"schematic_net":net,"erc_pin":pin}),
+        json!({"revision":revision.unwrap_or(pinned_revision),"format":"schematic","sheet":sheet,"schematic_net":net,"erc_pin":pin}),
     )?;
     let path = output["svg"]
         .as_str()
@@ -497,16 +515,12 @@ fn copper_layer(path: &str) -> Option<&str> {
     .then_some(layer)
 }
 
-fn copper_layers(engine: &Engine) -> Result<Vec<u8>> {
-    let stackup = engine.call("inspect", json!({"view":"stackup"}))?;
+fn copper_layers(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    let stackup = engine.call("inspect", json!({"view":"stackup","revision":revision}))?;
     Ok(serde_json::to_vec(&stackup["copper_layers"])?)
 }
 
-fn copper_svg(engine: &Engine, layer: &str) -> Result<Vec<u8>> {
-    let status = engine.call("tx", json!({"action":"status"}))?;
-    let revision = status["revision"]
-        .as_u64()
-        .ok_or("project has no readable head revision")?;
+fn copper_svg(engine: &Engine, revision: u64, layer: &str) -> Result<Vec<u8>> {
     let mut request = json!({"revision":revision,"format":"svg"});
     if layer.eq_ignore_ascii_case("top") {
         request["side"] = json!("top");
@@ -520,7 +534,7 @@ fn copper_svg(engine: &Engine, layer: &str) -> Result<Vec<u8>> {
     Ok(std::fs::read(path)?)
 }
 
-fn history(engine: &Engine) -> Result<Vec<u8>> {
+fn history(engine: &Engine, pinned_revision: u64) -> Result<Vec<u8>> {
     const MAX_REVISIONS: u64 = 100;
     let status = engine.call("tx", json!({"action":"status"}))?;
     let head = status["revision"]
@@ -529,16 +543,12 @@ fn history(engine: &Engine) -> Result<Vec<u8>> {
     let first = head.saturating_sub(MAX_REVISIONS - 1);
     let revisions: Vec<_> = (first..=head).collect();
     Ok(serde_json::to_vec(
-        &json!({"head":head,"revisions":revisions}),
+        &json!({"head":head,"pinned_revision":pinned_revision,"revisions":revisions}),
     )?)
 }
 
-fn scene_glb(engine: &Engine) -> Result<Vec<u8>> {
+fn scene_glb(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     const MAX_GLB_BYTES: u64 = 64 * 1024 * 1024;
-    let status = engine.call("tx", json!({"action":"status"}))?;
-    let revision = status["revision"]
-        .as_u64()
-        .ok_or("project has no readable head revision")?;
     let output = engine.call("export", json!({"revision":revision,"format":"glb"}))?;
     let path = output["glb"].as_str().ok_or("GLB export has no path")?;
     let metadata = std::fs::metadata(path)?;
