@@ -105,7 +105,6 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
     while let [flag, path, tail @ ..] = native
         && flag == "--catalog"
     {
-        text_argument(arguments.len() - native.len() + 1, path)?;
         catalogs.push(PathBuf::from(path));
         native = tail;
     }

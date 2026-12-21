@@ -773,6 +773,71 @@ fn new_revision_preserves_an_existing_parts_geometry_and_symbol_mapping() {
     assert_eq!(report["pins"]["J3.TX"]["pad"], "RX");
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_resolves_and_installs_parts_from_a_non_utf8_catalog() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let root = Workspace::new(None);
+    let catalog = root
+        .root
+        .join(OsString::from_vec(b"catalog-\xff.json".to_vec()));
+    let source = engine(&root.path("source.etch"), &[&catalog]);
+    seed(&source);
+    source.call("library", publish()).unwrap();
+    let catalog_bytes = fs::read(&catalog).unwrap();
+
+    let project = root.path("destination.etch");
+    let query = root.path("query.json");
+    fs::write(
+        &query,
+        json!({"queries":[PART],"exact":true,"source":true}).to_string(),
+    )
+    .unwrap();
+    let find = Command::new(BIN)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("find")
+        .arg(&project)
+        .arg("--batch")
+        .arg(&query)
+        .output()
+        .unwrap();
+    assert!(find.status.success(), "{:?}", find.stderr);
+    let found: Value = serde_json::from_slice(&find.stdout).unwrap();
+    let parts = found["results"][0]["parts"].as_array().unwrap();
+    let part = parts.iter().find(|part| part["part"] == PART).unwrap();
+    assert_eq!(part["catalog"], 0);
+    assert_eq!(part["metadata"]["sources"][0]["revision"], "b6a268b");
+
+    let batch = root.path("install.json");
+    fs::write(
+        &batch,
+        json!([{"op":"use_part","part":PART,"library_revision":1,"catalog":0}]).to_string(),
+    )
+    .unwrap();
+    let install = Command::new(BIN)
+        .arg("--catalog")
+        .arg(&catalog)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(install.status.success(), "{:?}", install.stderr);
+    let board = board_at(&project);
+    assert_eq!(board.library[PART][&1].key.qualified(), PART);
+    assert_eq!(
+        board.library[PART][&1].metadata.sources[0]
+            .revision
+            .as_deref(),
+        Some("b6a268b")
+    );
+    assert_eq!(fs::read(&catalog).unwrap(), catalog_bytes);
+}
+
 #[test]
 fn filtered_search_is_ranked_and_exact_catalog_matches_are_disambiguated() {
     let root = Workspace::new(None);
