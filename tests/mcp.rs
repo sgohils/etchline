@@ -1035,3 +1035,22 @@ fn invalid_edit_enum_lists_supported_values_on_demand() {
     );
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_skips_an_oversized_record_and_handles_the_next_request() {
+    let dir = temporary("request-limit");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let mut input = vec![b' '; etchline::mcp::MAX_REQUEST_BYTES + 1];
+    input.extend_from_slice(b"\n{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"ping\"}\n");
+    let mut output = Vec::new();
+    etchline::mcp::serve(&engine, std::io::Cursor::new(input), &mut output).unwrap();
+    let responses = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(responses.len(), 2);
+    assert_eq!(responses[0]["error"]["code"], -32001);
+    assert_eq!(responses[1], json!({"jsonrpc":"2.0","id":42,"result":{}}));
+    std::fs::remove_dir_all(dir).unwrap();
+}

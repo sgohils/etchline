@@ -7,6 +7,8 @@ use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
 use std::sync::OnceLock;
 
+pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
 const PROTOCOL: &str = "2025-11-25";
 
 fn object(properties: Value, required: &[&str]) -> Value {
@@ -1121,18 +1123,45 @@ pub fn serve(engine: &Engine, input: impl BufRead, output: impl Write) -> Result
     serve_with_schema(engine, input, output, false)
 }
 
+// Consume the entire record on an over-limit request so the next record can be served.
+fn bounded_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<Option<bool>> {
+    line.clear();
+    let mut oversized = false;
+    loop {
+        let buffer = input.fill_buf()?;
+        if buffer.is_empty() {
+            return Ok((oversized || !line.is_empty()).then_some(oversized));
+        }
+        let newline = buffer.iter().position(|byte| *byte == b'\n');
+        let end = newline.unwrap_or(buffer.len());
+        if !oversized && end <= MAX_REQUEST_BYTES - line.len() {
+            line.extend_from_slice(&buffer[..end]);
+        } else {
+            oversized = true;
+        }
+        input.consume(end + usize::from(newline.is_some()));
+        if newline.is_some() {
+            return Ok(Some(oversized));
+        }
+    }
+}
+
 pub fn serve_with_schema(
     engine: &Engine,
-    input: impl BufRead,
+    mut input: impl BufRead,
     mut output: impl Write,
     full_schema: bool,
 ) -> Result<()> {
     let discovery = tools(full_schema, engine.has_catalogs());
-    for line in input.lines() {
-        let line = line?;
-        let response = match serde_json::from_str(&line) {
-            Ok(request) => dispatch(engine, &discovery, request),
-            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+    let mut line = Vec::new();
+    while let Some(oversized) = bounded_line(&mut input, &mut line)? {
+        let response = if oversized {
+            Some(error(&Value::Null, -32001, "Request exceeds 1048576 bytes"))
+        } else {
+            match serde_json::from_slice(&line) {
+                Ok(request) => dispatch(engine, &discovery, request),
+                Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+            }
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut output, &response)?;
