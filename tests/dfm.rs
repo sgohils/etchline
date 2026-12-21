@@ -2533,3 +2533,32 @@ fn panel_copper_reuses_apertures_and_translates_each_flash() {
     assert!(copper.contains("X3050000Y6000000D03*"));
     assert!(copper.contains("X14050000Y6000000D03*"));
 }
+
+#[test]
+fn panel_paste_preserves_variant_omissions_on_every_copy() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"lite","populate":{"B":false}}
+    ]})).unwrap();
+    let result = engine
+        .call(
+            "export",
+            json!({"format":"panel","variant":"lite","stencil":true,
+        "panel":{"rows":1,"columns":2,"gap_mm":[1,0]}}),
+        )
+        .unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut text = String::new();
+    archive
+        .by_name("paste-top.gbr")
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    assert_eq!(text.matches("D03*").count(), 4);
+    assert!(archive.by_name("mask-top.gbr").is_ok());
+}

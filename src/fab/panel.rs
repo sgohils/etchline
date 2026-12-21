@@ -139,11 +139,12 @@ impl Input {
             },
         )?;
         let mut files = std::collections::BTreeMap::new();
-        for (name, text) in source
-            .files()
-            .iter()
-            .filter(|(name, _)| name.starts_with("copper-") && name.ends_with(".gbr"))
-        {
+        for (name, text) in source.files().iter().filter(|(name, _)| {
+            ["copper-", "mask-", "paste-"]
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
+                && name.ends_with(".gbr")
+        }) {
             files.insert(name.clone(), repeat_gerber(text, &layout)?);
         }
         let source_manifest: Value = serde_json::from_str(&source.files()["manifest.json"])?;
