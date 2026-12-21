@@ -155,8 +155,12 @@ fn smoke(path: &Path) -> Result<()> {
     {
         return Err("unpacked executable version disagrees with archive filename".into());
     }
-    let project = scratch.0.join("led.etch");
-    let artifacts = scratch.0.join("artifacts");
+    let unicode_root = scratch.0.join("Etchline – revisión Ω");
+    fs::create_dir_all(&unicode_root)?;
+    smoke_quickstart(&binary, &unicode_root)?;
+    let project = unicode_root.join("démonstration.etch");
+    let artifacts = unicode_root.join("sorties locales");
+    fs::create_dir_all(&artifacts)?;
     let status = Command::new(&binary)
         .current_dir(&scratch.0)
         .arg("tx")
@@ -202,6 +206,49 @@ fn smoke(path: &Path) -> Result<()> {
     assert_eq!(stl.len(), 84 + 50 * count);
     server.close();
     println!("verified {filename} checksum, archive contents, unpacked CLI and MCP STL export");
+    Ok(())
+}
+
+fn smoke_quickstart(binary: &Path, workspace: &Path) -> Result<()> {
+    let input = workspace.join("exemple.json");
+    let project = workspace.join("exemple.etch");
+    let artifacts = workspace.join("exemple-sorties");
+    fs::write(
+        &input,
+        serde_json::to_vec(&json!([
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"hole","id":"H1","at":[3,4],"diameter":1,"drill_offset":[0.2,-0.1]}
+        ]))?,
+    )?;
+    let apply = Command::new(binary)
+        .current_dir(workspace)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(&input)
+        .output()?;
+    if !apply.status.success() {
+        return Err(format!(
+            "packaged quickstart apply failed: {}",
+            String::from_utf8_lossy(&apply.stderr)
+        )
+        .into());
+    }
+    let export = Command::new(binary)
+        .current_dir(workspace)
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .arg(&artifacts)
+        .args(["--3mf", "--board-only"])
+        .output()?;
+    if !export.status.success() || !artifacts.join("board-r1-bare.3mf").is_file() {
+        return Err(format!(
+            "packaged quickstart 3MF export failed: {}",
+            String::from_utf8_lossy(&export.stderr)
+        )
+        .into());
+    }
     Ok(())
 }
 
