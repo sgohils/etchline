@@ -238,6 +238,33 @@ fn cli_distinguishes_an_unknown_command_from_an_unsupported_option() {
 }
 
 #[test]
+fn cli_reports_closed_stdout_for_help_inspection_and_replay() {
+    use std::process::{Command, Stdio};
+
+    let workspace = cli_path_workspace();
+    let transcript = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/mcp-replay.jsonl");
+    for args in [
+        vec!["--help"],
+        vec!["inspect", "board.etch", "0"],
+        vec!["replay", "replay.etch", transcript],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(args)
+            .stdout(Stdio::from(writer))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let error: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["code"], "broken_pipe");
+        assert_eq!(error["field"], "stdout");
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

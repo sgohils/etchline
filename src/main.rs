@@ -4,6 +4,7 @@ use etchline::{mcp, model::Result};
 use serde_json::json;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
+use std::io::{self, Write};
 use std::path::PathBuf;
 
 const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> [--] PROJECT\n\
@@ -44,7 +45,16 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> [--] PROJECT
 
 fn main() {
     if let Err(error) = run() {
-        eprintln!("{error}");
+        let mut stderr = io::stderr().lock();
+        if error
+            .downcast_ref::<io::Error>()
+            .is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
+        {
+            let error = CallError::new("broken_pipe", "The output pipe closed.").at("stdout");
+            let _ = writeln!(stderr, "{error}");
+        } else {
+            let _ = writeln!(stderr, "{error}");
+        }
         std::process::exit(1);
     }
 }
@@ -66,7 +76,7 @@ fn revision(value: &str) -> Result<u64> {
 
 fn run() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    dispatch(&args)
+    dispatch(&args, io::stdout().lock())
 }
 
 fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
@@ -136,7 +146,7 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
     }
 }
 
-fn dispatch(arguments: &[OsString]) -> Result<()> {
+fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
     while let [flag, path, tail @ ..] = native
@@ -196,11 +206,11 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         }
     }
     if native.as_ref() == ["--version"] {
-        println!("etchline {}", env!("CARGO_PKG_VERSION"));
+        writeln!(output, "etchline {}", env!("CARGO_PKG_VERSION"))?;
         return Ok(());
     }
     if native.is_empty() || matches!(native.as_ref(), [flag] if flag == "--help" || flag == "-h") {
-        println!("{USAGE}");
+        writeln!(output, "{USAGE}")?;
         return Ok(());
     }
     if !uses_project && !matches!(args, ["fab-compare" | "fab-inspect", ..]) {
@@ -227,7 +237,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             });
         let engine = Engine::new(&native[1], Some(artifacts.clone())).with_catalogs(catalogs)?;
         let input = std::io::BufReader::new(std::fs::File::open(&native[2])?);
-        return mcp::replay(&engine, &artifacts, input, std::io::stdout().lock());
+        return mcp::replay(&engine, &artifacts, input, &mut output);
     }
     if let ["mcp", _, tail @ ..] = args {
         let (full_schema, artifacts) = match tail.strip_suffix(&["--full-schema"]) {
@@ -242,12 +252,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             native_artifacts.or_else(|| artifacts.first().map(PathBuf::from)),
         )
         .with_catalogs(catalogs)?;
-        return mcp::serve_with_schema(
-            &engine,
-            std::io::stdin().lock(),
-            std::io::stdout().lock(),
-            full_schema,
-        );
+        return mcp::serve_with_schema(&engine, std::io::stdin().lock(), &mut output, full_schema);
     }
     if let ["view", _, tail @ ..] = args {
         if tail.len() > 2 {
@@ -262,7 +267,12 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         )
         .with_catalogs(catalogs)?;
         let started = engine.call("viewer", json!({"action":"start","port":port}))?;
-        println!("{}\nPress Enter to stop the local viewer.", started["url"]);
+        writeln!(
+            output,
+            "{}\nPress Enter to stop the local viewer.",
+            started["url"]
+        )?;
+        output.flush()?;
         let mut input = String::new();
         std::io::stdin().read_line(&mut input)?;
         engine.call("viewer", json!({"action":"stop"}))?;
@@ -315,7 +325,8 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         }
         let rev = selection.first().map(|value| revision(value)).transpose()?;
         let input = json!({"format":"glb","revision":rev,"render":settings});
-        println!(
+        writeln!(
+            output,
             "{}",
             Engine::new(
                 &native[1],
@@ -323,7 +334,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             )
             .with_catalogs(catalogs)?
             .call("export", input)?
-        );
+        )?;
         return Ok(());
     }
     let mut kicad_version = None;
@@ -520,7 +531,8 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             };
             let format = serde_json::from_value(json!(format.replace('-', "_")))?;
             let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
-            println!(
+            writeln!(
+                output,
                 "{}",
                 engine.import_asset(
                     revision,
@@ -529,7 +541,7 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                     options,
                     preview,
                 )?
-            );
+            )?;
             return Ok(());
         }
         [operation @ ("route" | "reroute"), _, rev, selector @ ..] => {
@@ -659,11 +671,12 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             return Err(USAGE.into());
         }
     };
-    println!(
+    writeln!(
+        output,
         "{}",
         Engine::new(&native[1], native_artifacts.or(artifacts))
             .with_catalogs(catalogs)?
             .call(tool, input)?
-    );
+    )?;
     Ok(())
 }
