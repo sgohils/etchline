@@ -277,6 +277,15 @@ enum Transaction {
         name: String,
     },
     PrunePreview,
+    RetentionPreview {
+        #[serde(default)]
+        publications: Vec<PathBuf>,
+    },
+    CompactCopy {
+        path: PathBuf,
+        #[serde(default)]
+        publications: Vec<PathBuf>,
+    },
     Compact,
     Backup,
     Pending,
@@ -1184,6 +1193,13 @@ impl Engine {
                         crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
                     return Ok(json!({"verified": true, "revision": backup.head()}));
                 }
+                if let Transaction::RetentionPreview { publications } = &transaction {
+                    return read_snapshot(&self.project)?.retention_preview(publications);
+                }
+                if let Transaction::CompactCopy { path, publications } = &transaction {
+                    return read_snapshot(&self.project)?
+                        .save_retained_copy(&self.publication_destination(path)?, publications);
+                }
                 if let Transaction::ConvertMinimum { path } = &transaction {
                     return self.convert_project_minimum(path);
                 }
@@ -1309,7 +1325,9 @@ impl Engine {
                             | Transaction::RestoreBackup { .. }
                             | Transaction::RestorePublication { .. }
                             | Transaction::Deduplicate { .. }
-                            | Transaction::ConvertMinimum { .. } => {
+                            | Transaction::ConvertMinimum { .. }
+                            | Transaction::RetentionPreview { .. }
+                            | Transaction::CompactCopy { .. } => {
                                 unreachable!(
                                     "artifact transactions are handled without opening the project"
                                 )

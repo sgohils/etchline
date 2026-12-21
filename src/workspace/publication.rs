@@ -19,17 +19,17 @@ pub(super) struct Member {
     pub(super) sha256: String,
 }
 
-#[derive(Deserialize, Serialize)]
-pub(super) struct Manifest {
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct Manifest {
     format: u32,
-    pub(super) source_revision: Option<u64>,
+    pub(crate) source_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) board_sha256: Option<String>,
+    pub(crate) board_sha256: Option<String>,
     members: BTreeMap<String, Member>,
 }
 
 impl Manifest {
-    pub(super) fn files(&self) -> Vec<&str> {
+    pub(crate) fn files(&self) -> Vec<&str> {
         self.members.keys().map(String::as_str).collect()
     }
 }
@@ -140,7 +140,7 @@ fn write_manifest(
     })
 }
 
-pub(super) fn verify_manifest(directory: &Path) -> Result<Manifest> {
+pub(crate) fn verify_manifest(directory: &Path) -> Result<Manifest> {
     let result: Result<Manifest> = (|| {
         let path = directory.join(MANIFEST_NAME);
         if !path.symlink_metadata()?.is_file() {
@@ -340,7 +340,7 @@ fn lock_destination(destination: &Path) -> Result<File> {
     Ok(lock)
 }
 
-pub(super) fn publish_fresh_directory(
+pub(crate) fn publish_fresh_directory(
     destination: &Path,
     write: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<()> {
@@ -421,32 +421,56 @@ pub(crate) fn publish(
     Ok(response)
 }
 
+fn copy_verified_members(source: &Path, stage: &Path, manifest: &Manifest) -> Result<()> {
+    for (name, expected) in &manifest.members {
+        let input = source.join(name);
+        if !input.symlink_metadata()?.is_file() {
+            return Err(CallError::new(
+                tool_codes::PUBLICATION_VERIFICATION,
+                format!("Unexpected historical member {name:?}"),
+            )
+            .at("source")
+            .into());
+        }
+        let output = stage.join(name);
+        fs::copy(input, &output)?;
+        if &member(&output)? != expected {
+            return Err(CallError::new(
+                tool_codes::PUBLICATION_VERIFICATION,
+                format!("Historical member {name:?} changed while restoring."),
+            )
+            .at("source")
+            .into());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn copy_verified_group(
+    source: &Path,
+    destination: &Path,
+    manifest: &Manifest,
+) -> Result<()> {
+    fs::create_dir(destination)?;
+    copy_verified_members(source, destination, manifest)?;
+    fs::copy(source.join(MANIFEST_NAME), destination.join(MANIFEST_NAME))?;
+    if verify_manifest(destination)? != *manifest {
+        return Err(CallError::new(
+            tool_codes::PUBLICATION_VERIFICATION,
+            "Historical manifest changed while copying its publication.",
+        )
+        .at("source")
+        .into());
+    }
+    Ok(())
+}
+
 pub(crate) fn restore(source: &Path, destination: &Path) -> Result<Value> {
     let source = source.canonicalize()?;
     let manifest = verify_manifest(&source)?;
     let filenames: Vec<_> = manifest.members.keys().cloned().collect();
     publish(destination, &filenames, false, |stage| {
-        for (name, expected) in &manifest.members {
-            let input = source.join(name);
-            if !input.symlink_metadata()?.is_file() {
-                return Err(CallError::new(
-                    tool_codes::PUBLICATION_VERIFICATION,
-                    format!("Unexpected historical member {name:?}"),
-                )
-                .at("source")
-                .into());
-            }
-            let output = stage.join(name);
-            fs::copy(input, &output)?;
-            if &member(&output)? != expected {
-                return Err(CallError::new(
-                    tool_codes::PUBLICATION_VERIFICATION,
-                    format!("Historical member {name:?} changed while restoring."),
-                )
-                .at("source")
-                .into());
-            }
-        }
+        copy_verified_members(&source, stage, &manifest)?;
         Ok(serde_json::json!({
             "revision":manifest.source_revision,"publication_board_sha256":manifest.board_sha256,
             "restored_from":crate::native_path::encode(&source)

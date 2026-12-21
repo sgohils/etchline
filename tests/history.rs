@@ -403,3 +403,71 @@ fn minimum_conversion_keeps_projection_and_revision_mapping_on_a_detached_copy()
     assert_eq!(std::fs::read(&deduplicated).unwrap(), before);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn compact_copy_keeps_exactly_the_previewed_boards_and_publications() {
+    let directory = workspace();
+    let original = directory.join("history.etch");
+    let selected = directory.join("selected");
+    let omitted = directory.join("omitted");
+    let destination = directory.join("compact");
+    let engine = dense_series(&original);
+    for (revision, group) in [(6, &selected), (7, &omitted)] {
+        engine
+            .publish_export(json!({"revision":revision,"format":"svg"}), group)
+            .unwrap();
+    }
+    let baseline = engine
+        .call("tx", json!({"action":"retention_preview"}))
+        .unwrap();
+    assert_eq!(baseline["removed_revisions"], json!([6, 7]));
+    let plan = engine
+        .call(
+            "tx",
+            json!({"action":"retention_preview","publications":[selected]}),
+        )
+        .unwrap();
+    assert_eq!(plan["removed_revisions"], json!([7]));
+    assert_eq!(plan["publications"].as_array().unwrap().len(), 1);
+    assert_eq!(plan["publications"][0]["source_revision"], 6);
+    let copy = engine
+        .call(
+            "tx",
+            json!({"action":"compact_copy","path":destination,"publications":[selected]}),
+        )
+        .unwrap();
+    assert!(copy["revision_map"].get("7").is_none());
+    let saved: Value =
+        serde_json::from_slice(&std::fs::read(destination.join("retention.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved["plan"], plan);
+    assert_eq!(saved["revision_map"], copy["revision_map"]);
+    let files = &plan["publications"][0]["files"];
+    for file in files.as_array().unwrap() {
+        let name = file.as_str().unwrap();
+        assert_eq!(
+            std::fs::read(selected.join(name)).unwrap(),
+            std::fs::read(destination.join("publications/0").join(name)).unwrap()
+        );
+    }
+    assert_eq!(
+        std::fs::read_dir(destination.join("publications"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert!(omitted.join("board-r7.svg").is_file());
+    let copied = Engine::new(destination.join("board.etch"), None);
+    assert_eq!(
+        copied.call("tx", json!({"action":"history"})).unwrap()["revisions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        14
+    );
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        14
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}

@@ -68,7 +68,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | audit [--revision REVISION] | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -237,6 +237,7 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
     match args {
         ["library" | "replay", _, _, ..] => Some(2),
         ["tx", _, "restore-publication", _, _] => Some(3),
+        ["tx", _, "retention-preview" | "compact-copy", _] => Some(3),
         ["find", _, "--batch", _]
         | [
             "inspect",
@@ -1010,6 +1011,14 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             json!({"action":"audit","revision":revision(rev)?}),
         ),
         ["tx", _, "prune-preview"] => ("tx", None, json!({"action":"prune_preview"})),
+        ["tx", _, action @ ("retention-preview" | "compact-copy"), _] => {
+            let mut input = read_input_json(&native[3])?;
+            let fields = input
+                .as_object_mut()
+                .ok_or("Retention request must be a JSON object")?;
+            fields.insert("action".into(), json!(action.replace('-', "_")));
+            ("tx", None, input)
+        }
         ["tx", _, "backup", tail @ ..] if tail.len() <= 1 => (
             "tx",
             tail.first().map(PathBuf::from),
