@@ -204,3 +204,33 @@ The second preview reports an empty `drc.added` array and a centerline length ch
 | --- | --- | --- |
 | `first` | `[3000,4000]` → `[7000,4000]` | `[3000,4000]` → `[3000,6000]` |
 | `second` | `[7000,10000]` → `[7000,4000]` | `[7000,10000]` → `[3000,6000]` |
+
+## Place a connector against a board edge
+
+The first outline segment in this rectangular example runs from `[0,0]` to `[16,0]`. The connector's local top edge faces outside the board. With its center 0.8 mm from the edge and a 1 mm half-height courtyard, the connector overhang is 0.2 mm. The selected pads are 3.2 mm apart.
+
+Save the following edits to `connector.json` and apply them to an empty project.
+
+```json
+[
+  {"op":"outline","min":[0,0],"max":[16,12]},
+  {"op":"footprint","id":"port","revision":1,"description":"Edge connector example","source":"Etchline example","courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+  {"op":"place","id":"J1","part":"port","library_revision":1,"at":[7,0.8],"rotation":0,"side":"top"},
+  {"op":"place","id":"J2","part":"port","library_revision":1,"at":[7,4],"rotation":0,"side":"top"},
+  {"op":"set_connector_placement","component":"J1","segment":0,"facing":"top","maximum_setback_mm":0.2,"maximum_overhang_mm":0.3},
+  {"op":"set_placement_pad_distance","id":"short-feed","pads":["J1.1","J2.1"],"maximum_mm":3.5}
+]
+```
+
+```sh
+etchline apply connector.etch 0 connector.json
+etchline inspect connector.etch --placement
+```
+
+Open the placement JSON and check `edge_distances` for the closest profile segment and courtyard point. The `constraint_conflicts` entry records the measured and allowed values when a move exceeds a limit. Try the following request with `etchline inspect connector.etch --request move.json`.
+
+```json
+{"view":"placement","revision":1,"movement":{"id":"J2","at":[7,4.5],"rotation":0,"side":"top"}}
+```
+
+The selected pad distance becomes 3.7 mm. The preview reports a 200 µm excess against `short-feed`, and the saved board stays at revision 1.
