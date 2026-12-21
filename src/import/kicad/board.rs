@@ -388,8 +388,11 @@ pub(super) fn silk_text(node: &Expr, side: Side, value: &str) -> Result<Option<c
         } else {
             BTreeSet::new()
         };
-    if !justified.contains("top") || justified.contains("bottom") || justified.contains("mirror") {
-        return Err("text requires top alignment and cannot be mirrored".into());
+    if !justified.contains("top") || justified.contains("bottom") {
+        return Err("text requires top alignment".into());
+    }
+    if justified.contains("mirror") && side != Side::Bottom {
+        return Err("mirrored text requires backside silkscreen".into());
     }
     let align = match (justified.contains("left"), justified.contains("right")) {
         (true, false) => crate::silk::Align::Left,
@@ -1524,4 +1527,20 @@ fn connectivity_import_detects_a_missing_pin_with_equal_net_counts() {
     let report = compare_connectivity(&source, &native);
     assert_eq!(report["matches"], false);
     assert_eq!(report["missing"], json!([["A", "R2.1"]]));
+}
+
+#[cfg(test)]
+#[test]
+fn mirrored_backside_text_uses_back_face_strokes() {
+    let source = r#"(gr_text "R" (at 4 5) (effects (font (size 1 1) (thickness 0.15)) (justify top left mirror)))"#;
+    let node = sexpr::parse(source).unwrap();
+    let text = silk_text(&node, Side::Bottom, "R").unwrap().unwrap();
+    assert!(
+        text.strokes()
+            .iter()
+            .all(|stroke| stroke.side == Side::Bottom
+                && stroke.a[0] <= 4000
+                && stroke.b[0] <= 4000)
+    );
+    assert!(silk_text(&node, Side::Top, "R").is_err());
 }
