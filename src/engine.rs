@@ -294,6 +294,9 @@ enum Transaction {
     BundleHistory {
         revision: Option<u64>,
     },
+    CompareHistory {
+        other: PathBuf,
+    },
     Pending,
     RecoverPending {
         candidate: String,
@@ -578,6 +581,10 @@ impl Engine {
         }
         self.check_catalog_output(&destination)?;
         Ok(destination)
+    }
+
+    pub fn compare_history_bundles(&self, other: &Path) -> Result<Value> {
+        read_history_bundle(&self.project)?.compare_archived_history(&read_history_bundle(other)?)
     }
 
     pub fn write_history_bundle(&self, path: &Path) -> Result<Value> {
@@ -1218,6 +1225,9 @@ impl Engine {
                 if let Transaction::HistoryBundle { path } = &transaction {
                     return self.write_history_bundle(path);
                 }
+                if let Transaction::CompareHistory { other } = &transaction {
+                    return self.compare_history_bundles(other);
+                }
                 if let Transaction::BundleHistory { revision } = transaction {
                     return inspect_history_bundle(&self.project, revision);
                 }
@@ -1350,7 +1360,8 @@ impl Engine {
                             | Transaction::RetentionPreview { .. }
                             | Transaction::CompactCopy { .. }
                             | Transaction::HistoryBundle { .. }
-                            | Transaction::BundleHistory { .. } => {
+                            | Transaction::BundleHistory { .. }
+                            | Transaction::CompareHistory { .. } => {
                                 unreachable!(
                                     "artifact transactions are handled without opening the project"
                                 )

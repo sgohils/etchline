@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 mod ancestry;
 pub(crate) mod backup;
 mod conversion;
+mod history_bundle;
 pub(crate) mod metadata;
 pub(crate) mod recovery;
 mod storage;

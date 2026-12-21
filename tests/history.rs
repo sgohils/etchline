@@ -510,3 +510,83 @@ fn portable_history_bundle_exposes_checkpoint_and_board_data_without_a_lock() {
     assert_eq!(std::fs::read_dir(&relocated_dir).unwrap().count(), 1);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn archived_history_comparison_separates_topology_board_checkpoint_and_feature_changes() {
+    let directory = workspace();
+    let left_path = directory.join("left.etch");
+    let right_path = directory.join("right.etch");
+    let left_zip = directory.join("left.zip");
+    let right_zip = directory.join("right.zip");
+    let left = Engine::new(&left_path, None);
+    left.call(
+        "apply",
+        json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+    )
+    .unwrap();
+    left.call(
+        "tx",
+        json!({"action":"checkpoint","revision":1,"name":"release"}),
+    )
+    .unwrap();
+    std::fs::copy(&left_path, &right_path).unwrap();
+    let right = Engine::new(&right_path, None);
+    left.call(
+        "apply",
+        json!({"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":1.8}]}),
+    )
+    .unwrap();
+    left.call(
+        "apply",
+        json!({"revision":2,"edits":[{"op":"set_board_thickness","thickness_mm":1.9}]}),
+    )
+    .unwrap();
+    right
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"set_copper_layers","inner":["power"]}]}),
+        )
+        .unwrap();
+    right
+        .call("tx", json!({"action":"undo","revision":2}))
+        .unwrap();
+    right
+        .call(
+            "tx",
+            json!({"action":"checkpoint","revision":3,"name":"release"}),
+        )
+        .unwrap();
+    left.call("tx", json!({"action":"history_bundle","path":left_zip}))
+        .unwrap();
+    right
+        .call("tx", json!({"action":"history_bundle","path":right_zip}))
+        .unwrap();
+    let result = Engine::new(&left_zip, None)
+        .call("tx", json!({"action":"compare_history","other":right_zip}))
+        .unwrap();
+    assert_eq!(
+        result["changed_parents"],
+        json!([{"revision":3,"before":2,"after":0}])
+    );
+    assert_eq!(
+        result["changed_checkpoints"],
+        json!([{"name":"release","before":1,"after":3}])
+    );
+    assert_eq!(
+        result["changed_features"],
+        json!([{"feature":"inner_copper_layers","before":null,
+        "after":{"format":2,"first_revision":2}}])
+    );
+    let boards: Vec<_> = result["changed_boards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["revision"].as_u64().unwrap())
+        .collect();
+    assert_eq!(boards, [2, 3]);
+    assert_eq!(result["added_revisions"], json!([]));
+    assert_eq!(result["retired_revisions"], json!([]));
+    assert!(!directory.join("left.zip.lock").exists());
+    assert!(!directory.join("right.zip.lock").exists());
+    std::fs::remove_dir_all(directory).unwrap();
+}
