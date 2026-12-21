@@ -224,6 +224,30 @@ fn smoke(path: &Path) -> Result<()> {
     let edits: Value = serde_json::from_str(include_str!("../fixtures/led.json"))?;
     let (applied, _) = server.tool("apply", json!({"revision":0,"edits":edits}));
     assert_eq!(applied["revision"], 1);
+    let original = fs::read(&project)?;
+    let invalid = json!([
+        {"op":"set_board_thickness","thickness_mm":2.2},
+        {"op":"unknown_release_rollback_operation"}
+    ]);
+    let (failed, _) = server.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":1,"edits":invalid}}),
+    );
+    if failed["isError"] != true || fs::read(&project)? != original {
+        return Err("packaged client failed to roll back an invalid batch".into());
+    }
+    let rollback = unicode_root.join("invalid-batch.json");
+    fs::write(&rollback, serde_json::to_vec(&invalid)?)?;
+    let status = Command::new(&binary)
+        .arg("apply")
+        .arg(&project)
+        .arg("1")
+        .arg(&rollback)
+        .output()?;
+    if status.status.success() || fs::read(&project)? != original {
+        return Err("packaged CLI changed the project after an invalid batch".into());
+    }
+
     let (saved, _) = server.tool(
         "export",
         json!({"revision":1,"format":"stl","board_only":true}),
