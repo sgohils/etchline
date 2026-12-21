@@ -216,6 +216,7 @@ enum ExportFormat {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Export {
+    kicad_version: Option<crate::kicad_export::BoardVersion>,
     revision: Option<u64>,
     panel: Option<crate::fab::panel::Input>,
     format: Option<ExportFormat>,
@@ -1089,6 +1090,7 @@ impl Engine {
             }
             "export" => {
                 let Export {
+                    kicad_version,
                     revision,
                     panel,
                     format,
@@ -1215,6 +1217,9 @@ impl Engine {
                 if board_only && solid.is_none() {
                     return Err("board_only requires a mesh export format".into());
                 }
+                if kicad_version.is_some() && !matches!(format, Some(ExportFormat::KicadPcb)) {
+                    return Err("KiCad version requires a KiCad board export".into());
+                }
                 with_project(&self.project, false, |project| {
                     if fab {
                         let options = crate::fab::Options {
@@ -1272,7 +1277,7 @@ impl Engine {
                         let board = project.board(revision)?;
                         return if matches!(format, Some(ExportFormat::KicadPcb)) {
                             let path = self.output_path(&format!("board-r{revision}.kicad_pcb"))?;
-                            crate::kicad_export::board(board, revision, &path)
+                            crate::kicad_export::board(board, revision, &path, kicad_version)
                         } else {
                             let path =
                                 self.output_path(&format!("footprints-r{revision}-kicad.zip"))?;

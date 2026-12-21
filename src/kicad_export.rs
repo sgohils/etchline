@@ -254,7 +254,19 @@ fn reject_stack_loss(board: &Board) -> Result<()> {
     .into())
 }
 
-pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BoardVersion {
+    Legacy,
+    Modern,
+}
+
+pub(crate) fn board(
+    board: &Board,
+    revision: u64,
+    path: &Path,
+    mode: Option<BoardVersion>,
+) -> Result<Value> {
     let mut stacks = BTreeMap::new();
     for (reference, component) in &board.components {
         for (pin, pad) in &component.pads {
@@ -266,14 +278,20 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
             }
         }
     }
-    let version = if stacks.is_empty() {
-        20240108
-    } else {
-        20241229
-    };
-    if crate::apertures::has_via_tenting(board) {
-        return Err("KiCad export cannot preserve Etchline via tenting settings".into());
+    let via_overrides = crate::apertures::has_via_tenting(board);
+    if via_overrides && !matches!(mode, Some(BoardVersion::Modern)) {
+        return Err(
+            "KiCad export cannot preserve Etchline via tenting settings in legacy mode".into(),
+        );
     }
+    let version = match mode {
+        Some(BoardVersion::Legacy) if !stacks.is_empty() => {
+            return Err("Legacy KiCad export cannot preserve per-layer pad stacks".into());
+        }
+        Some(BoardVersion::Modern) => 20241229,
+        _ if !stacks.is_empty() => 20241229,
+        _ => 20240108,
+    };
     if !board.stale_routes.is_empty() {
         return Err("resolve stale routes before exporting a KiCad board".into());
     }
@@ -549,9 +567,18 @@ pub(crate) fn board(board: &Board, revision: u64, path: &Path) -> Result<Value> 
         } else {
             ""
         };
+        let tenting = match (
+            crate::apertures::via_tented_on(board, via, Side::Top),
+            crate::apertures::via_tented_on(board, via, Side::Bottom),
+        ) {
+            (true, true) => "front back",
+            (true, false) => "front",
+            (false, true) => "back",
+            (false, false) => "none",
+        };
         writeln!(
             out,
-            "  (via {via_type}(at {at}) (size {size}) (drill {drill}) (layers \"{from}\" \"{to}\") (net {net}) (tenting front back){locked})"
+            "  (via {via_type}(at {at}) (size {size}) (drill {drill}) (layers \"{from}\" \"{to}\") (net {net}) (tenting {tenting}){locked})"
         )?;
     }
     let [[x, y], [u, v]] = [rect.min, rect.max];
@@ -742,7 +769,7 @@ fn unsupported_pad_stack_preserves_existing_kicad_artifacts() {
     for file in [&board_file, &library_file] {
         std::fs::write(file, b"existing artifact").unwrap();
     }
-    let board_error = board(&design, 0, &board_file).unwrap_err();
+    let board_error = board(&design, 0, &board_file, None).unwrap_err();
     let library_error = library(&design, 0, &library_file).unwrap_err();
     for (error, file) in [(board_error, board_file), (library_error, library_file)] {
         assert!(error.to_string().contains("per-layer pad stacks: J1.POS"));

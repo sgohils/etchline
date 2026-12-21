@@ -4929,3 +4929,45 @@ fn coordinate_rounding_tolerance_accepts_equality_and_reports_excess() {
         );
     }
 }
+
+#[test]
+fn newer_kicad_writer_reimports_explicit_via_tenting_and_preserves_legacy_mode() {
+    let dir = Workspace::new();
+    let source = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .replace("(tenting front back)", "(tenting front)");
+    let path = dir.asset("tenting.kicad_pcb", &source);
+    let engine = Engine::new(dir.project(), None);
+    engine
+        .call("import", asset(0, "kicad_pcb", &path, false))
+        .unwrap();
+    let legacy = engine.call(
+        "export",
+        json!({"format":"kicad_pcb","kicad_version":"legacy"}),
+    );
+    assert!(legacy.unwrap_err().to_string().contains("via tenting"));
+    let exported = engine
+        .call(
+            "export",
+            json!({"format":"kicad_pcb","kicad_version":"modern"}),
+        )
+        .unwrap();
+    let exported = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    assert!(
+        fs::read_to_string(exported)
+            .unwrap()
+            .contains("(tenting front)")
+    );
+    let destination = dir.0.join("copy.etch");
+    Engine::new(&destination, None)
+        .call("import", asset(0, "kicad_pcb", exported, false))
+        .unwrap();
+    with_project(&destination, false, |project| {
+        let via = project.board(1)?.vias.values().next().unwrap();
+        assert_eq!(
+            (via.tenting.top, via.tenting.bottom),
+            (Some(true), Some(false))
+        );
+        Ok(())
+    })
+    .unwrap();
+}

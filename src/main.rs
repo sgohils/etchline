@@ -27,7 +27,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb | --kicad-footprints\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb [--kicad-version legacy|modern] | --kicad-footprints\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--release]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--polarity|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
@@ -172,6 +172,7 @@ fn run() -> Result<()> {
         );
         return Ok(());
     }
+    let mut kicad_version = None;
     let mut inner_layer = None;
     let mut sheet = None;
     let mut member_digests = false;
@@ -259,6 +260,14 @@ fn run() -> Result<()> {
                     "--stackup-svg" if format.is_none() => format = Some("stackup_svg"),
                     "--mechanical-glb" if format.is_none() => format = Some("mechanical_glb"),
                     "--kicad" | "--kicad-pcb" if format.is_none() => format = Some("kicad_pcb"),
+                    "--kicad-version" if kicad_version.is_none() => {
+                        kicad_version = Some(
+                            options
+                                .next()
+                                .filter(|version| matches!(*version, "legacy" | "modern"))
+                                .ok_or(USAGE)?,
+                        );
+                    }
                     "--kicad-footprints" if format.is_none() => format = Some("kicad_footprints"),
                     "--board-only" if !board_only => board_only = true,
                     "--experimental" if !experimental => experimental = true,
@@ -482,7 +491,7 @@ fn run() -> Result<()> {
                 *path,
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
-                    json!({"revision":rev,"format":option,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
+                    json!({"revision":rev,"format":option,"kicad_version":kicad_version,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
                         "variant":variant,"stencil":stencil,"member_digests":member_digests,"issue_ledger":issue_ledger,"release":release,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
                 } else {
                     json!({"revision":rev,"view":option,"sheet":sheet})

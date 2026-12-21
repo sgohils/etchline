@@ -601,7 +601,7 @@ fn build_full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["status","format","history","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","compact","backup","verify_backup","restore_backup","checkpoint","restore","undo"]},
                 "revision":revision,"name":name,"path":text,"candidate":text}), &["action"])},
         {"name":"export", "description":"Export artifacts and return paths.",
-            "inputSchema":object(json!({"revision":revision,"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
+            "inputSchema":object(json!({"revision":revision,"kicad_version":{"enum":["legacy","modern"]},"panel":panel, "format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"],"default":"preview"},"board_only":{"type":"boolean"},"side":side,"inner_layer":name,"uncoupled_pair":name,"ratsnest":boolean,
                 "variant":name,"stencil":boolean,"member_digests":boolean,"issue_ledger":boolean,"release":boolean,
             "sheet":name,
             "render":{"type":"object","description":"GLB render scene. See visual-exports.md.","properties":{
@@ -684,7 +684,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 Some("export") => {
                     tool["inputSchema"] = object(
                         json!({"revision":{"type":"integer"},"panel":{"type":"object"},"format":{"enum":["preview","fab","panel","schematic","schematic_hierarchy","schematic_print","svg","mask","paste","glb","mechanical_glb","stackup_svg","insertion","polarity","stl","obj","3mf","kicad_pcb","kicad_footprints"]},
-                            "render":{"type":"object"},"variant":{"type":"string"},"member_digests":{"type":"boolean"},"issue_ledger":{"type":"boolean"},"release":{"type":"boolean"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
+                            "render":{"type":"object"},"kicad_version":{"enum":["legacy","modern"]},"variant":{"type":"string"},"member_digests":{"type":"boolean"},"issue_ledger":{"type":"boolean"},"release":{"type":"boolean"},"sheet":{"type":"string"},"uncoupled_pair":{"type":"string"}}),
                         &[],
                     );
                 }
