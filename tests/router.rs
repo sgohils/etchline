@@ -725,7 +725,8 @@ fn split_straight_track_preserves_net_width_layer_and_manual_ownership() {
         {"op":"track","id":"main","net":"N","side":"top","from":[2,7],"to":[12,7],"width":0.25}
     ]})).unwrap();
     let before = std::fs::read(&project).unwrap();
-    let split = json!({"op":"split_track","track":"main","new_id":"tail","at":[6.2,7.1]});
+    let split = json!({"op":"split_track","track":"main","new_id":"tail","at":[6.2,7.1],
+        "first_width_mm":0.3,"second_width_mm":0.45});
     engine
         .call(
             "apply",
@@ -759,9 +760,17 @@ fn split_straight_track_preserves_net_width_layer_and_manual_ownership() {
     assert_eq!(tail.b, [12000, 7000]);
     for track in [main, tail] {
         assert_eq!(track.net, "N");
-        assert_eq!(track.width, 250);
         assert_eq!(track.layer.face(), Some(Side::Top));
     }
+    assert_eq!(main.width, 300);
+    assert_eq!(tail.width, 450);
+    let reopened: etchline::project::Project =
+        serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    let inspected = reopened.board(2).unwrap();
+    assert_eq!(inspected.tracks["main"].b, [6200, 7000]);
+    assert_eq!(inspected.tracks["main"].width, 300);
+    assert_eq!(inspected.tracks["tail"].a, [6200, 7000]);
+    assert_eq!(inspected.tracks["tail"].width, 450);
     assert!(updated.automatic_copper.is_empty());
     let undo = engine
         .call("tx", json!({"action":"undo","revision":2}))

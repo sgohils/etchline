@@ -169,6 +169,8 @@ pub struct SplitTrack {
     track: String,
     new_id: String,
     at: [f64; 2],
+    first_width_mm: Option<f64>,
+    second_width_mm: Option<f64>,
 }
 
 impl SplitTrack {
@@ -202,14 +204,26 @@ impl SplitTrack {
         } else {
             (None, None)
         };
+        let first_width = self
+            .first_width_mm
+            .map(crate::model::size)
+            .transpose()?
+            .unwrap_or(original.width);
+        let second_width = self
+            .second_width_mm
+            .map(crate::model::size)
+            .transpose()?
+            .unwrap_or(original.width);
         let first = Track {
             b: split,
             arc: first_arc,
+            width: first_width,
             ..original.clone()
         };
         let second = Track {
             a: split,
             arc: second_arc,
+            width: second_width,
             ..original.clone()
         };
         board.tracks.insert(self.track, first);
