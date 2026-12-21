@@ -854,6 +854,106 @@ fn workspace_managed_scan_excludes_unregistered_operator_outputs() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_cleanup_preview_keeps_current_linked_and_checkpointed_publications() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let artifacts = workspace.join("artifacts");
+    std::fs::write(workspace.join("project.json"), json!({
+        "version":1,"project":"board.etch","artifacts":"artifacts","active_publications":["linked"]
+    }).to_string()).unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let run = |args: &[&str]| {
+        let output = Command::new(bin)
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    for (revision, group, edits) in [
+        (
+            1,
+            "stale",
+            json!([{"op":"outline","min":[0,0],"max":[20,15]}]),
+        ),
+        (
+            2,
+            "checkpointed",
+            json!([{"op":"set_board_thickness","thickness_mm":1.7}]),
+        ),
+        (
+            3,
+            "linked",
+            json!([{"op":"set_board_thickness","thickness_mm":1.8}]),
+        ),
+        (
+            4,
+            "current",
+            json!([{"op":"set_board_thickness","thickness_mm":1.9}]),
+        ),
+    ] {
+        std::fs::write(workspace.join("edits.json"), edits.to_string()).unwrap();
+        run(&[
+            "apply",
+            "--workspace",
+            "project.json",
+            &(revision - 1).to_string(),
+            "edits.json",
+        ]);
+        run(&[
+            "--publish-dir",
+            &format!("artifacts/{group}"),
+            "export",
+            "--workspace",
+            "project.json",
+            &revision.to_string(),
+            "--svg",
+        ]);
+        if revision == 2 {
+            run(&[
+                "tx",
+                "--workspace",
+                "project.json",
+                "checkpoint",
+                "2",
+                "release",
+            ]);
+        }
+    }
+    std::fs::write(artifacts.join("operator-notes.txt"), "leave these alone").unwrap();
+    let report = run(&[
+        "inspect",
+        "--workspace",
+        "project.json",
+        "--workspace-cleanup",
+    ]);
+    assert_eq!(report["revision"], 4);
+    assert_eq!(
+        report["stale_publications"],
+        json!([{
+            "directory":artifacts.join("stale"),"source_revision":1,"files":["board-r1.svg"]
+        }])
+    );
+    for group in ["stale", "checkpointed", "linked", "current"] {
+        assert!(
+            artifacts
+                .join(group)
+                .join("publication-manifest.json")
+                .is_file()
+        );
+    }
+    assert!(artifacts.join("operator-notes.txt").is_file());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

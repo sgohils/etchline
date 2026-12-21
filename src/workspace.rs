@@ -23,6 +23,8 @@ struct Document {
     inputs: Vec<InputRegistration>,
     #[serde(default)]
     artifact_roles: BTreeMap<String, PathBuf>,
+    #[serde(default)]
+    active_publications: Vec<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -53,6 +55,7 @@ pub struct Descriptor {
     catalogs: Vec<CatalogRegistration>,
     inputs: Vec<InputRegistration>,
     artifact_roles: BTreeMap<String, PathBuf>,
+    active_publications: Vec<PathBuf>,
 }
 
 impl Descriptor {
@@ -149,6 +152,17 @@ impl Descriptor {
                 .into());
             }
         }
+        if document
+            .active_publications
+            .iter()
+            .any(|path| !is_relative_file(path))
+        {
+            return Err(descriptor_error(
+                &source,
+                "An active publication needs a relative artifact directory.",
+            )
+            .into());
+        }
         Ok(Self {
             source,
             project,
@@ -156,6 +170,7 @@ impl Descriptor {
             catalogs: document.catalogs,
             inputs: document.inputs,
             artifact_roles: document.artifact_roles,
+            active_publications: document.active_publications,
         })
     }
 
@@ -458,4 +473,59 @@ pub fn managed_artifacts(
     Ok(
         json!({"directory":crate::native_path::encode(&managed.directory),"roles":roles,"publications":groups}),
     )
+}
+
+/// List obsolete managed publications without changing any files.
+pub fn cleanup_preview(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_artifacts: Option<&Path>,
+) -> Result<serde_json::Value> {
+    let managed = ManagedOutputs::scan(project, descriptor, explicit_artifacts)?;
+    let snapshot = crate::project::read_snapshot(project)?;
+    let head = snapshot.head();
+    let mut digests = BTreeMap::new();
+    let mut stale = Vec::new();
+    for group in &managed.publications {
+        let (Some(revision), Some(digest)) =
+            (group.manifest.source_revision, &group.manifest.board_sha256)
+        else {
+            continue;
+        };
+        if revision >= head
+            || snapshot
+                .checkpoints()
+                .values()
+                .any(|saved| *saved == revision)
+            || group.directory == managed.directory
+            || managed
+                .roles
+                .values()
+                .any(|path| path.starts_with(&group.directory))
+            || descriptor.is_some_and(|descriptor| {
+                descriptor
+                    .active_publications
+                    .iter()
+                    .any(|path| managed.directory.join(path) == group.directory)
+            })
+        {
+            continue;
+        }
+        let Ok(board) = snapshot.board(revision) else {
+            continue;
+        };
+        let actual = match digests.entry(revision) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(publication::board_digest(board)?)
+            }
+        };
+        if digest == actual {
+            stale.push(
+                json!({"directory":crate::native_path::encode(&group.directory),
+                "source_revision":revision,"files":group.manifest.files()}),
+            );
+        }
+    }
+    Ok(json!({"revision":head,"stale_publications":stale}))
 }

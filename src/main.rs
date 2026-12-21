@@ -53,7 +53,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts | --workspace-managed | --resolve-report REFERENCE.json\n\
+    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -435,6 +435,15 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         let resolved =
             etchline::workspace::resolve_report(std::path::Path::new(&native[1]), &reference)?;
         writeln!(output, "{resolved}")?;
+        return Ok(());
+    }
+    if let ["inspect", _, "--workspace-cleanup"] = args {
+        let report = etchline::workspace::cleanup_preview(
+            std::path::Path::new(&native[1]),
+            workspace.as_ref(),
+            artifact_directory.as_deref(),
+        )?;
+        writeln!(output, "{report}")?;
         return Ok(());
     }
     if let ["inspect", _, "--workspace-managed"] = args {

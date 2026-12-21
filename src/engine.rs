@@ -490,7 +490,15 @@ impl Engine {
         crate::workspace::publication::publish(&destination, &members, replace, |stage| {
             let mut engine = self.clone();
             engine.artifacts = stage.to_owned();
-            engine.call("export", input)
+            let mut output = engine.call("export", input)?;
+            if let Some(revision) = output["revision"].as_u64()
+                && let Ok(snapshot) = read_snapshot(&engine.project)
+                && let Ok(board) = snapshot.board(revision)
+            {
+                output["publication_board_sha256"] =
+                    json!(crate::workspace::publication::board_digest(board)?);
+            }
+            Ok(output)
         })
     }
 

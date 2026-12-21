@@ -23,6 +23,8 @@ struct Member {
 pub(super) struct Manifest {
     format: u32,
     pub(super) source_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) board_sha256: Option<String>,
     members: BTreeMap<String, Member>,
 }
 
@@ -30,6 +32,12 @@ impl Manifest {
     pub(super) fn files(&self) -> Vec<&str> {
         self.members.keys().map(String::as_str).collect()
     }
+}
+
+pub(crate) fn board_digest(board: &crate::model::Board) -> Result<String> {
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, board)?;
+    Ok(format!("{:x}", digest.finalize()))
 }
 
 fn member(path: &Path) -> Result<Member> {
@@ -111,6 +119,7 @@ fn collect_members(stage: &Path, verify: bool) -> Result<BTreeMap<String, Member
 fn write_manifest(
     stage: &Path,
     source_revision: Option<u64>,
+    board_sha256: Option<String>,
     expected: &BTreeSet<String>,
 ) -> Result<()> {
     let members = collect_members(stage, false)?;
@@ -128,6 +137,7 @@ fn write_manifest(
     let manifest = Manifest {
         format: 1,
         source_revision,
+        board_sha256,
         members,
     };
     crate::project::publish_atomic(&stage.join(MANIFEST_NAME), |output| {
@@ -241,7 +251,14 @@ pub(crate) fn publish(
     fs::create_dir(&working)?;
     let expected = reserve_members(&working, requested)?;
     let mut response = write(&working)?;
-    write_manifest(&working, response["revision"].as_u64(), &expected)?;
+    write_manifest(
+        &working,
+        response["revision"].as_u64(),
+        response["publication_board_sha256"]
+            .as_str()
+            .map(str::to_owned),
+        &expected,
+    )?;
     crate::native_path::rewrite(&mut response, |path| {
         let relative = path.strip_prefix(&working).ok()?;
         Some(crate::native_path::encode(&destination.join(relative)))
@@ -307,7 +324,7 @@ mod tests {
         let working = stage.0.as_deref().unwrap().join("next");
         fs::create_dir(&working).unwrap();
         fs::write(working.join("board.svg"), b"staged payload").unwrap();
-        write_manifest(&working, Some(2), &BTreeSet::new()).unwrap();
+        write_manifest(&working, Some(2), None, &BTreeSet::new()).unwrap();
         fs::write(working.join("board.svg"), b"corrupt payload").unwrap();
         let error = install(&mut stage, &working, &destination, true).unwrap_err();
         assert_eq!(
