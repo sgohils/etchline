@@ -1,5 +1,5 @@
 use super::{Engine, file_and_lock, overlaps, resolve_destination, resolve_suffix};
-use crate::library::{Catalog, Key, Metadata, Part, PinMapping, UpgradePreview};
+use crate::library::{Catalog, Key, Lifecycle, Metadata, Part, PinMapping, UpgradePreview};
 use crate::model::{Board, Result};
 use crate::project::read_snapshot;
 use serde::Deserialize;
@@ -70,6 +70,10 @@ pub(super) enum Request {
         parts: Vec<Key>,
         #[serde(default)]
         preview: bool,
+    },
+    Unpublish {
+        catalog: usize,
+        key: Key,
     },
 }
 
@@ -194,6 +198,10 @@ impl Engine {
                 }
                 let count = local.write_reduced_copy(&retained, &destination)?;
                 Ok(json!({"catalog":catalog,"path":destination,"count":count,"retained":retained}))
+            }
+            Request::Unpublish { catalog, key } => {
+                let changed = Catalog::unpublish(self.catalog_path(catalog)?, &key)?;
+                Ok(json!({"catalog":catalog,"key":key,"unpublished":changed}))
             }
             Request::UnusedRevisions { revision } => {
                 let project = read_snapshot(&self.project)?;
@@ -436,6 +444,12 @@ impl Engine {
         if let Some(index) = catalog {
             let local = Catalog::open(self.catalog_path(index)?)?;
             let part = Catalog::resolve(std::iter::once((index, &local)), &key)?;
+            if part.metadata.lifecycle == Lifecycle::Obsolete {
+                return Err(format!(
+                    "catalog revision {key} is no longer available for new placement"
+                )
+                .into());
+            }
             return board.embed_library_part(part.clone());
         }
         let catalogs = self.open_catalogs()?;
@@ -443,6 +457,11 @@ impl Engine {
             catalogs.iter().map(|(index, catalog)| (*index, catalog)),
             &key,
         )?;
+        if part.metadata.lifecycle == Lifecycle::Obsolete {
+            return Err(
+                format!("catalog revision {key} is no longer available for new placement").into(),
+            );
+        }
         board.embed_library_part(part.clone())
     }
 

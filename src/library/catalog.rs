@@ -1,5 +1,5 @@
 use super::model::{MAX_MODEL_BYTES, ModelTriangle, RenderModel};
-use super::{Key, Part};
+use super::{Key, Lifecycle, Part};
 use crate::model::Result;
 use crate::project::publish_atomic;
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,40 @@ pub struct PackConflicts {
 }
 
 impl Catalog {
+    /// Marks a published revision obsolete without erasing its provenance or qualification.
+    pub fn unpublish(path: &Path, key: &Key) -> Result<bool> {
+        key.validate()?;
+        let mut lock_path = path.as_os_str().to_owned();
+        lock_path.push(".lock");
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(lock_path)?;
+        lock.lock()?;
+        let mut catalog = Self::open(path)?;
+        let part = catalog
+            .parts
+            .iter_mut()
+            .find(|part| &part.key == key)
+            .ok_or_else(|| format!("unknown catalog part {key}"))?;
+        if part.metadata.lifecycle == Lifecycle::Obsolete {
+            return Ok(false);
+        }
+        part.metadata.lifecycle = Lifecycle::Obsolete;
+        catalog.validate(false)?;
+        let bytes = serde_json::to_vec(&Snapshot {
+            version: catalog.format_version(),
+            catalog,
+        })?;
+        publish_atomic(path, |output| {
+            output.write_all(&bytes)?;
+            Ok(())
+        })?;
+        Ok(true)
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let file = match File::open(path) {
             Ok(file) => file,

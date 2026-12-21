@@ -701,6 +701,8 @@ fn build_full_tools() -> Value {
                     "path":text,"preview":boolean}), &["action","path"]),
                 object(json!({"action":{"const":"write_reduced_catalog"},"catalog":catalog,"path":text}),
                     &["action","catalog","path"]),
+                object(json!({"action":{"const":"unpublish"},"catalog":catalog,"key":key}),
+                    &["action","catalog","key"]),
                 object(json!({"action":{"const":"unused_revisions"},"revision":revision}), &["action"]),
                 object(json!({"action":{"const":"audit_dependencies"},"revision":revision,"catalog":catalog}),
                     &["action","catalog"]),
@@ -749,6 +751,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                             | "dependency_manifest"
                             | "export_project_pack"
                             | "unused_revisions"
+                            | "unpublish"
                     )
                 )
             });

@@ -1429,6 +1429,69 @@ fn inventory_comparison_classifies_added_retired_substituted_and_modified_revisi
 }
 
 #[test]
+fn unpublishing_blocks_new_placement_and_preserves_qualification_evidence() {
+    let root = Workspace::new(None);
+    let catalog = root.path("unpublish.json");
+    let project = root.path("unpublish-source.etch");
+    let source = engine(&project, &[&catalog]);
+    seed(&source);
+    let mut request = publish();
+    request["metadata"]["qualification"] = json!({
+        "drawing":{"document":"drawings/uart-rev-d.pdf","revision":"D"},
+        "footprint_revision":1,"reviewer":"fixture-review"
+    });
+    source.call("library", request).unwrap();
+    assert_eq!(
+        source
+            .call(
+                "library",
+                json!({"action":"unpublish","catalog":0,"key":publish()["key"]})
+            )
+            .unwrap()["unpublished"],
+        true
+    );
+    let retired = Catalog::open(&catalog).unwrap();
+    let part = retired
+        .parts()
+        .iter()
+        .find(|part| part.key.qualified() == PART)
+        .unwrap();
+    assert_eq!(
+        part.metadata.lifecycle,
+        etchline::library::Lifecycle::Obsolete
+    );
+    assert_eq!(part.metadata.sources[0].document, "fixtures/usb-uart.json");
+    assert_eq!(
+        part.metadata
+            .qualification
+            .as_ref()
+            .unwrap()
+            .drawing
+            .revision
+            .as_deref(),
+        Some("D")
+    );
+
+    let new_project = root.path("unpublish-new-placement.etch");
+    let consumer = engine(&new_project, &[&catalog]);
+    let error = consumer
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"use_part","part":PART,"library_revision":1,"catalog":0}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("no longer available for new placement")
+    );
+    assert!(!new_project.exists());
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");
