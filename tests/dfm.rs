@@ -2301,3 +2301,38 @@ fn fabrication_bundle_diff_reports_drill_diameter_substitutions() {
         ])
     );
 }
+
+#[test]
+fn fabrication_draft_issue_ledger_groups_blocking_codes_with_object_identifiers() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,12]},
+        {"op":"place","id":"L","part":"R-0805","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"open","pads":["L.1","R.1"]}
+    ]})).unwrap();
+    let response = cli(&[
+        "export",
+        project.to_str().unwrap(),
+        "--fab",
+        "--issue-ledger",
+    ]);
+    let bytes = fs::read(response["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let ledger: Value =
+        serde_json::from_reader(archive.by_name("draft-issues.json").unwrap()).unwrap();
+    assert_eq!(ledger["status"], "draft");
+    let groups = ledger["groups"].as_object().unwrap();
+    assert!(
+        groups
+            .values()
+            .flat_map(|value| value.as_array().unwrap())
+            .any(|row| row["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| item == "L.1" || item == "R.1"))
+    );
+}

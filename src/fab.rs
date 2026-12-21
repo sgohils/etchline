@@ -19,6 +19,7 @@ pub struct Options<'a> {
     pub variant: Option<&'a str>,
     pub stencil: bool,
     pub member_digests: bool,
+    pub issue_ledger: bool,
 }
 
 pub struct Snapshot<'a> {
@@ -215,6 +216,19 @@ impl Bundle {
             text.push('\n');
             files.insert(fabrication_stackup.into(), text);
         }
+        let ledger_name = "draft-issues.json";
+        if options.issue_ledger && !issues.is_empty() {
+            let mut by_code = BTreeMap::<&str, Vec<&Issue>>::new();
+            for issue in &issues {
+                by_code.entry(issue.code).or_default().push(issue);
+            }
+            files.insert(
+                ledger_name.to_owned(),
+                serde_json::to_string_pretty(&json!({
+                    "source_revision":revision,"status":"draft","groups":by_code,
+                }))? + "\n",
+            );
+        }
         let manifest_name = "manifest.json";
         let names: Vec<_> = files
             .keys()
@@ -305,6 +319,9 @@ impl Bundle {
             });
         }
         manifest["board_sha256"] = json!(assurance::member_digest(&serde_json::to_vec(board)?));
+        if files.contains_key(ledger_name) {
+            manifest["draft_issue_ledger"] = json!(ledger_name);
+        }
         if options.member_digests {
             manifest["member_sha256"] = json!(
                 files
