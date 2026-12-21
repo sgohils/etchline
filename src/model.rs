@@ -1303,6 +1303,9 @@ pub enum Edit {
         intervals: Vec<crate::stackup::DielectricInput>,
     },
     SetDielectricMaterial(crate::stackup::DielectricMaterialInput),
+    RemoveDielectricMaterial {
+        id: String,
+    },
     SetReferencePlanes {
         references: Vec<crate::stackup::ReferencePlane>,
     },
@@ -2165,6 +2168,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::SetDielectrics { intervals } => crate::stackup::set_dielectrics(board, intervals)?,
         Edit::SetDielectricMaterial(material) => crate::stackup::set_material(board, material)?,
+        Edit::RemoveDielectricMaterial { id } => crate::stackup::remove_material(board, &id)?,
         Edit::SetCopperThicknesses { layers } => crate::stackup::set_copper(board, layers)?,
         Edit::SetReferencePlanes { references } => {
             crate::stackup::set_reference_planes(board, references)?

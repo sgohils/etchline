@@ -691,6 +691,75 @@ fn named_dielectric_material_records_persist_with_source_metadata() {
 }
 
 #[test]
+fn dielectric_intervals_bind_materials_and_keep_ids_when_layers_reorder() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("dielectric-identities.etch");
+    let engine = Engine::new(&path, None);
+    let original = json!({"op":"set_physical_stackup","inner":["L1","L2"],
+        "copper":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"L1","thickness_mm":0.035},
+            {"layer":"L2","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+        "materials":{"FR4":{"name":"Standard FR-4","source":"Local process card","source_revision":"A"}},
+        "dielectrics":[
+            {"id":"upper-core","upper":"top","lower":"L1","thickness_mm":0.48,"material_id":"FR4"},
+            {"id":"middle-core","upper":"L1","lower":"L2","thickness_mm":0.48,"material_id":"FR4"},
+            {"id":"lower-prepreg","upper":"L2","lower":"bottom","thickness_mm":0.5,"material_id":"FR4"}],
+        "thickness_mm":1.6});
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]},original
+            ]}),
+        )
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let removal = engine.call(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"remove_dielectric_material","id":"FR4"}
+        ]}),
+    );
+    assert!(
+        removal
+            .unwrap_err()
+            .to_string()
+            .contains("while a dielectric interval references it")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_physical_stackup","inner":["L2","L1"],
+            "copper":[
+                {"layer":"top","thickness_mm":0.035},{"layer":"L2","thickness_mm":0.035},
+                {"layer":"L1","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"FR4":{"name":"Standard FR-4","source":"Local process card","source_revision":"A"}},
+            "dielectrics":[
+                {"id":"upper-core","upper":"top","lower":"L2","thickness_mm":0.48,"material_id":"FR4"},
+                {"id":"middle-core","upper":"L2","lower":"L1","thickness_mm":0.48,"material_id":"FR4"},
+                {"id":"lower-prepreg","upper":"L1","lower":"bottom","thickness_mm":0.5,"material_id":"FR4"}],
+            "thickness_mm":1.6}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":2}))
+        .unwrap();
+    let intervals = report["physical_stackup"]["dielectrics"]
+        .as_array()
+        .unwrap();
+    assert_eq!(
+        intervals
+            .iter()
+            .map(|item| item["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["upper-core", "middle-core", "lower-prepreg"]
+    );
+    assert!(intervals.iter().all(|item| item["material_id"] == "FR4"));
+    assert_eq!(intervals[1]["upper"], "L2");
+    assert_eq!(intervals[1]["lower"], "L1");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

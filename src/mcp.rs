@@ -303,8 +303,10 @@ fn build_full_tools() -> Value {
     let reject_loss = json!({"type":"array","uniqueItems":true,
         "items":{"enum":["connectivity","fabrication","display"]}});
     let dielectric_intervals = json!({"type":"array","items":object(json!({
+        "id":name,
         "upper":name,"lower":name,"thickness_mm":dimension,
         "material":{"type":"string","minLength":1,"maxLength":128},
+        "material_id":name,
         "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}
     }), &["upper","lower","thickness_mm"])});
     #[rustfmt::skip]
@@ -314,12 +316,15 @@ fn build_full_tools() -> Value {
         edit("set_copper_thicknesses",json!({"layers":copper_thicknesses}), &["layers"]),
         edit("set_dielectrics",json!({"intervals":dielectric_intervals}), &["intervals"]),
         edit("set_dielectric_material",json!({"id":name,"name":text,"source":text,"source_revision":text}), &["id","name","source"]),
+        edit("remove_dielectric_material",json!({"id":name}), &["id"]),
         edit("set_reference_planes",json!({"references":{"type":"array","items":object(json!({
             "signal_layer":name,"pour":name,"net":name
         }), &["signal_layer","pour","net"])}}), &["references"]),
         edit("set_physical_stackup",json!({
             "inner":{"type":"array","items":name,"uniqueItems":true},"copper":copper_thicknesses,
-            "dielectrics":dielectric_intervals,"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}
+            "dielectrics":dielectric_intervals,
+            "materials":{"type":"object","additionalProperties":object(json!({"name":text,"source":text,"source_revision":text}), &["name","source"])},
+            "thickness_mm":{"type":"number","minimum":0.1,"maximum":10}
         }), &["inner","copper","dielectrics"]),
         edit("clear_physical_stackup",json!({}), &[]),
         edit("set_board_thickness",json!({"thickness_mm":{"type":"number","minimum":0.1,"maximum":10}}), &["thickness_mm"]),

@@ -92,6 +92,28 @@ pub(crate) fn set_material(board: &mut Board, input: DielectricMaterialInput) ->
     Ok(())
 }
 
+pub(crate) fn remove_material(board: &mut Board, id: &str) -> Result<()> {
+    crate::model::id(id)?;
+    let stackup = board
+        .physical_stackup
+        .as_mut()
+        .ok_or("there is no physical stackup")?;
+    if stackup
+        .dielectrics
+        .iter()
+        .any(|interval| interval.material_id.as_deref() == Some(id))
+    {
+        return Err(format!(
+            "cannot remove dielectric material {id} while a dielectric interval references it"
+        )
+        .into());
+    }
+    if stackup.materials.remove(id).is_none() {
+        return Err(format!("unknown dielectric material {id}").into());
+    }
+    Ok(())
+}
+
 impl Stackup {
     pub(crate) fn validate_total(&self, requested: i32) -> Result<()> {
         if self.dielectrics.is_empty() {
@@ -145,7 +167,7 @@ impl Stackup {
             }
         }
         if !self.dielectrics.is_empty() {
-            validate_intervals(&expected, &self.dielectrics)?;
+            validate_intervals(&expected, &self.dielectrics, &self.materials)?;
             self.validate_total(board.thickness_um())?;
         }
         Ok(())
@@ -155,11 +177,15 @@ impl Stackup {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Dielectric {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) id: Option<String>,
     pub(crate) upper: String,
     pub(crate) lower: String,
     pub(crate) thickness_um: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) material: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) material_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) relative_permittivity_milli: Option<i32>,
 }
@@ -167,10 +193,12 @@ pub(crate) struct Dielectric {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DielectricInput {
+    id: Option<String>,
     upper: String,
     lower: String,
     thickness_mm: f64,
     material: Option<String>,
+    material_id: Option<String>,
     relative_permittivity: Option<f64>,
 }
 
@@ -179,10 +207,12 @@ fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> 
         .into_iter()
         .map(|input| {
             Ok(Dielectric {
+                id: input.id,
                 upper: input.upper,
                 lower: input.lower,
                 thickness_um: size(input.thickness_mm)?,
                 material: input.material,
+                material_id: input.material_id,
                 relative_permittivity_milli: input
                     .relative_permittivity
                     .map(permittivity_milli)
@@ -203,7 +233,11 @@ fn permittivity_milli(value: f64) -> Result<i32> {
     Ok(scaled as i32)
 }
 
-fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()> {
+fn validate_intervals(
+    layers: &[&str],
+    dielectrics: &[Dielectric],
+    materials: &BTreeMap<String, DielectricMaterial>,
+) -> Result<()> {
     if dielectrics.len() + 1 != layers.len() {
         return Err(format!(
             "stackup needs exactly {} dielectric intervals",
@@ -211,6 +245,7 @@ fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()>
         )
         .into());
     }
+    let mut identifiers = std::collections::BTreeSet::new();
     for (adjacent, interval) in layers.windows(2).zip(dielectrics) {
         if (interval.upper.as_str(), interval.lower.as_str()) != (adjacent[0], adjacent[1]) {
             return Err(format!(
@@ -218,6 +253,17 @@ fn validate_intervals(layers: &[&str], dielectrics: &[Dielectric]) -> Result<()>
                 adjacent[0], adjacent[1]
             )
             .into());
+        }
+        if let Some(id) = &interval.id {
+            crate::model::id(id)?;
+            if !identifiers.insert(id) {
+                return Err(format!("duplicate dielectric interval id {id}").into());
+            }
+        }
+        if let Some(id) = &interval.material_id
+            && !materials.contains_key(id)
+        {
+            return Err(format!("unknown dielectric material {id}").into());
         }
         if let Some(material) = &interval.material
             && (material.trim().is_empty()
@@ -250,7 +296,7 @@ pub(crate) fn set_dielectrics(board: &mut Board, intervals: Vec<DielectricInput>
         .ok_or("define copper thicknesses before dielectric intervals")?;
     next.dielectrics = native_intervals(intervals)?;
     let layers: Vec<_> = board.copper_layer_names().collect();
-    validate_intervals(&layers, &next.dielectrics)?;
+    validate_intervals(&layers, &next.dielectrics, &next.materials)?;
     next.validate(board)?;
     board.physical_stackup = Some(next);
     Ok(())
@@ -328,6 +374,8 @@ pub struct Replacement {
     inner: Vec<String>,
     copper: Vec<CopperInput>,
     dielectrics: Vec<DielectricInput>,
+    #[serde(default)]
+    materials: BTreeMap<String, DielectricMaterial>,
     thickness_mm: Option<f64>,
 }
 
@@ -353,6 +401,11 @@ impl Replacement {
             )?;
         }
         set_copper(&mut candidate, self.copper)?;
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .materials = self.materials;
         set_dielectrics(&mut candidate, self.dielectrics)?;
         *board = candidate;
         Ok(())
