@@ -1038,6 +1038,8 @@ pub struct Board {
     pub assembly_variants: BTreeMap<String, crate::fab::assembly::Variant>,
     pub nets: BTreeMap<String, BTreeSet<String>>,
     pub tracks: BTreeMap<String, Track>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trace_profile_escapes: BTreeMap<String, crate::rules::TraceProfileEscape>,
     pub vias: BTreeMap<String, Via>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub locked_copper: BTreeSet<String>,
@@ -1551,6 +1553,7 @@ pub enum Edit {
         id: String,
     },
     NetClass(crate::rules::ClassEdit),
+    TraceProfileEscape(crate::rules::TraceProfileEscapeEdit),
     RuleRegion(crate::rules::RegionEdit),
     AssignNetClass {
         net: String,
@@ -2074,6 +2077,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
+        Edit::TraceProfileEscape(escape) => escape.put(board)?,
         Edit::RuleRegion(region) => region.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::DifferentialPair(pair) => pair.put(board)?,

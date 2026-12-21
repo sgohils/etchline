@@ -385,6 +385,35 @@ fn trace_profile_tolerance_accepts_equality_and_reports_exact_violating_segments
         report["trace_profile_violations"][0]["track_id"],
         "outside-boundary"
     );
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"trace_profile_escape","id":"connector-pad-transition","track":"outside-boundary",
+            "reason":"Required local neck-down at connector clearance boundary","revision":1,"expires_revision":5}
+    ]})).unwrap();
+    let inspection = engine
+        .call("inspect", json!({"revision":2,"view":"rules"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["trace_profile_exceptions"][0]["status"], "active");
+    assert_eq!(
+        report["trace_profile_exceptions"][0]["reason"],
+        "Required local neck-down at connector clearance boundary"
+    );
+    assert_eq!(
+        report["trace_profile_exceptions"][0]["measured_interval_um"],
+        json!([[8000, 8000], [11000, 8000]])
+    );
+    assert_eq!(
+        report["trace_profile_exceptions"][0]["actual_width_um"],
+        json!([601, 601])
+    );
+    assert!(
+        report["trace_profile_violations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

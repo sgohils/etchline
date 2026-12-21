@@ -239,6 +239,24 @@ pub(crate) fn trace_profile_measurements(board: &Board) -> Value {
     json!(measurements)
 }
 
+fn trace_profile_exceptions(board: &Board, revision: u64) -> Vec<Value> {
+    board.trace_profile_escapes.iter().map(|(id, escape)| {
+        let track = board.tracks.get(&escape.track_id);
+        let fingerprint = track.and_then(|track| serde_json::to_vec(track).ok())
+            .map(|bytes| format!("{:x}", sha2::Sha256::digest(bytes)));
+        let expired = escape.expires_revision.is_some_and(|expiry| revision > expiry);
+        let geometry_matches = fingerprint.as_deref() == Some(escape.track_fingerprint.as_str());
+        let profile = track.and_then(|track| board.net_rules(&track.net).trace_profile);
+        json!({"id":id,"track_id":escape.track_id,"reason":escape.reason,
+            "source_revision":escape.source_revision,"expires_revision":escape.expires_revision,
+            "measured_interval_um":track.map(|track| json!([track.a,track.b])),
+            "actual_width_um":track.map(|track| [track.width,track.taper_end_width_um.unwrap_or(track.width)]),
+            "target_width_um":profile.map(|profile| profile.trace_width_um),
+            "tolerance_um":profile.map(|profile| profile.tolerance_um),
+            "status":if track.is_none() {"missing_track"} else if expired {"expired"} else if !geometry_matches {"geometry_changed"} else {"active"}})
+    }).collect()
+}
+
 pub(crate) fn validate_regional_clearances(
     board: &Board,
     previous: Option<&std::collections::BTreeMap<String, crate::model::Track>>,
@@ -757,6 +775,66 @@ pub struct TraceProfileEdit {
     expected_return_net: Option<String>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceProfileEscape {
+    pub track_id: String,
+    pub reason: String,
+    pub source_revision: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_revision: Option<u64>,
+    pub track_fingerprint: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceProfileEscapeEdit {
+    id: String,
+    track: String,
+    reason: String,
+    revision: u64,
+    expires_revision: Option<u64>,
+}
+
+impl TraceProfileEscapeEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.revision == 0
+            || self
+                .expires_revision
+                .is_some_and(|expiry| expiry <= self.revision)
+        {
+            return Err("trace profile escape requires a positive source revision and a later optional expiry".into());
+        }
+        let reason = self.reason.trim();
+        if !(3..=500).contains(&reason.len()) {
+            return Err("trace profile escape reason must contain 3 to 500 bytes".into());
+        }
+        let track = board
+            .tracks
+            .get(&self.track)
+            .ok_or_else(|| format!("unknown track {}", self.track))?;
+        if board.net_rules(&track.net).trace_profile.is_none() {
+            return Err("trace profile escape requires a net with a trace profile".into());
+        }
+        if board.trace_profile_escapes.contains_key(&self.id) {
+            return Err(format!("duplicate trace profile escape {}", self.id).into());
+        }
+        let track_fingerprint = format!("{:x}", sha2::Sha256::digest(serde_json::to_vec(track)?));
+        board.trace_profile_escapes.insert(
+            self.id,
+            TraceProfileEscape {
+                track_id: self.track,
+                reason: reason.to_owned(),
+                source_revision: self.revision,
+                expires_revision: self.expires_revision,
+                track_fingerprint,
+            },
+        );
+        Ok(())
+    }
+}
+
 pub(crate) fn layer_bit(layer: crate::geometry::CopperLayer, _inner_count: usize) -> u64 {
     let index = match layer {
         crate::geometry::CopperLayer::Top => 0,
@@ -1134,15 +1212,23 @@ pub(crate) fn report(
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
         "regional_clearance_violations":regional_clearance_violations(board),
         "trace_profile_measurements":trace_profile_measurements(board)});
+    let profile_exceptions = trace_profile_exceptions(board, revision);
+    let active_escape_tracks: std::collections::BTreeSet<_> = profile_exceptions
+        .iter()
+        .filter(|exception| exception["status"] == "active")
+        .filter_map(|exception| exception["track_id"].as_str())
+        .collect();
     value["trace_profile_violations"] = json!(
         value["trace_profile_measurements"]
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|measurement| measurement["within_tolerance"] == false)
+            .filter(|measurement| measurement["within_tolerance"] == false
+                && !active_escape_tracks.contains(measurement["track_id"].as_str().unwrap_or("")))
             .cloned()
             .collect::<Vec<_>>()
     );
+    value["trace_profile_exceptions"] = json!(profile_exceptions);
     if let Some((previous, previous_revision)) = baseline {
         let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
             .into_iter()

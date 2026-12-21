@@ -440,6 +440,8 @@ fn build_full_tools() -> Value {
             "requested_impedance_ohm":{"type":"number","minimum":1,"maximum":1000,"multipleOf":0.001,
                 "description":"A stored design target in ohms. It is not a measured board property."}}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
+        edit("trace_profile_escape",json!({"id":name,"track":name,"reason":{"type":"string","minLength":3,"maxLength":500},
+            "revision":revision,"expires_revision":revision}), &["id","track","reason","revision"]),
         edit("rule_region",json!({"id":name,"polygon":{"type":"array","minItems":3,"items":point},
             "layers":{"type":"array","items":name,"uniqueItems":true},"net_class":name,"net":name,
             "precedence":{"type":"integer","default":0},"clearance_mm":dimension,
