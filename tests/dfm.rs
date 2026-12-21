@@ -2699,3 +2699,31 @@ fn panel_fiducial_requires_copper_isolation_and_an_enlarged_mask_opening() {
         assert!(plot.contains("X1500000Y1500000D03*"));
     }
 }
+
+#[test]
+fn routed_panel_requires_clearance_for_the_selected_cutter() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let inspect = |gap| {
+        engine.call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":1,"columns":2,
+        "gap_mm":[gap,0],"rail_mm":3,"route_width_mm":1.2}}),
+        )
+    };
+    assert!(
+        inspect(1)
+            .unwrap_err()
+            .to_string()
+            .contains("routing cutter")
+    );
+    let routed = inspect(2).unwrap();
+    assert_eq!(routed["channels"]["width_um"], 1200);
+    assert_eq!(routed["channels"]["paths"].as_array().unwrap().len(), 8);
+}

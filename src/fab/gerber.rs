@@ -124,6 +124,18 @@ pub fn profile(outline: Rect, frame: Frame) -> String {
     write(frame, "Profile,NP", "Positive", &edges)
 }
 
+pub(super) fn panel_profile(outline: Rect, channels: &[[Point; 2]], tool_um: i32) -> String {
+    let mut strokes: Vec<_> = crate::profile::edges(&crate::pour::polygon::corners(outline))
+        .map(|(a, b)| Stroke { a, b, width: 100 })
+        .collect();
+    strokes.extend(channels.iter().map(|&[a, b]| Stroke {
+        a,
+        b,
+        width: tool_um,
+    }));
+    write(Frame { origin: [0, 0] }, "Profile,NP", "Positive", &strokes)
+}
+
 pub(super) fn polygonal_profile(profile: &Profile, frame: Frame) -> String {
     let edges: Vec<_> = profile
         .contours()

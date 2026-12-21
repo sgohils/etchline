@@ -14,6 +14,7 @@ pub(crate) struct Input {
     silk_labels: bool,
     #[serde(default)]
     rail_mm: f64,
+    route_width_mm: Option<f64>,
     #[serde(default)]
     tooling_holes: Vec<CircleInput>,
     #[serde(default)]
@@ -148,13 +149,41 @@ impl Input {
         Ok(output)
     }
 
+    fn routed_channels(&self, layout: &Layout) -> Result<Option<Channels>> {
+        let Some(width) = self.route_width_mm.map(crate::model::size).transpose()? else {
+            return Ok(None);
+        };
+        let [horizontal, vertical] = self.gap_mm.map(crate::model::um);
+        if layout.rail_um < width
+            || (self.columns > 1 && horizontal? < width)
+            || (self.rows > 1 && vertical? < width)
+        {
+            return Err("panel routing cutter requires rail and neighboring board clearances at least equal to its diameter".into());
+        }
+        let paths = layout
+            .instances
+            .iter()
+            .flat_map(|instance| {
+                let [x, y] = instance.offset_um.map(|axis| axis as i32);
+                let [w, h] = layout.source_um;
+                let corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+                (0..4).map(move |i| [corners[i], corners[(i + 1) % 4]])
+            })
+            .collect();
+        Ok(Some(Channels {
+            width_um: width,
+            paths,
+        }))
+    }
+
     pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {
         let layout = self.layout(board)?;
+        let channels = self.routed_channels(&layout)?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -190,6 +219,12 @@ impl CircleInput {
     }
 }
 
+#[derive(Debug, serde::Serialize)]
+struct Channels {
+    width_um: i32,
+    paths: Vec<[crate::model::Point; 2]>,
+}
+
 struct Layout {
     source_um: [i32; 2],
     rail_um: i32,
@@ -207,6 +242,7 @@ impl Input {
     ) -> Result<Value> {
         let revision = snapshot.revision;
         let layout = self.layout(snapshot.board)?;
+        let channels = self.routed_channels(&layout)?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         let board = snapshot.board;
@@ -231,10 +267,18 @@ impl Input {
             min: [0, -(layout.size_um[1] as i32)],
             max: [layout.size_um[0] as i32, 0],
         };
-        files.insert(
-            "outline.gbr".to_owned(),
-            super::gerber::profile(outline, super::Frame { origin: [0, 0] }),
+        let profile = channels.as_ref().map_or_else(
+            || super::gerber::profile(outline, super::Frame { origin: [0, 0] }),
+            |channels| {
+                let paths: Vec<_> = channels
+                    .paths
+                    .iter()
+                    .map(|path| path.map(|[x, y]| [x, -y]))
+                    .collect();
+                super::gerber::panel_profile(outline, &paths, channels.width_um)
+            },
         );
+        files.insert("outline.gbr".into(), profile);
         if !fiducials.is_empty() {
             for (file, clearance) in [("copper-top.gbr", 0), ("mask-top.gbr", 400)] {
                 let plot = files.get_mut(file).ok_or("panel aperture layer missing")?;
@@ -270,7 +314,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials});
+            "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
