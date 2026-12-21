@@ -44,6 +44,48 @@ fn asset(revision: u64, format: &str, path: &Path, preview: bool) -> Value {
     json!({"revision":revision,"format":format,"path":path,"preview":preview})
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_previews_and_applies_a_footprint_from_a_non_utf8_path() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let dir = Workspace::new();
+    let project = dir.project();
+    let footprint = dir
+        .0
+        .join(OsString::from_vec(b"connector-\xff.kicad_mod".to_vec()));
+    let original = include_bytes!("../fixtures/imports/broader-connector.kicad_mod");
+    fs::write(&footprint, original).unwrap();
+
+    for preview in [true, false] {
+        let mut import = Command::new(BIN);
+        import
+            .arg("import")
+            .arg(&project)
+            .args(["0", "kicad"])
+            .arg(&footprint);
+        if preview {
+            import.arg("--preview");
+        }
+        let reply = import.output().unwrap();
+        assert!(reply.status.success(), "{:?}", reply.stderr);
+        let report: Value = serde_json::from_slice(&reply.stdout).unwrap();
+        if preview {
+            assert_eq!(report["ready"], true);
+            assert!(!project.exists());
+        } else {
+            assert_eq!(report["revision"], 1);
+        }
+    }
+    with_project(&project, false, |project| {
+        assert!(project.board(1)?.custom.contains_key("BROADER-CONNECTOR"));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fs::read(footprint).unwrap(), original);
+}
+
 #[test]
 fn imports_rotated_plated_slots_and_mirrors_their_offsets() {
     let dir = Workspace::new();

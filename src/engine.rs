@@ -11,6 +11,8 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+pub use crate::import::Format as AssetFormat;
+
 mod dry_run;
 mod inspection;
 mod library;
@@ -88,7 +90,7 @@ enum Import {
 #[serde(deny_unknown_fields)]
 struct AssetImport {
     revision: u64,
-    format: crate::import::Format,
+    format: AssetFormat,
     path: PathBuf,
     options: Option<Value>,
     #[serde(default)]
@@ -435,6 +437,20 @@ impl Engine {
         Ok(path)
     }
 
+    /// Import a local asset using its filesystem path.
+    pub fn import_asset(
+        &self,
+        revision: u64,
+        format: AssetFormat,
+        path: &Path,
+        options: Option<Value>,
+        preview: bool,
+    ) -> Result<Value> {
+        self.import(revision, preview, "path", |board| {
+            format.prepare(path, options, board)
+        })
+    }
+
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
         match name {
             "viewer" => crate::viewer::call(self, args(input)?),
@@ -523,9 +539,7 @@ impl Engine {
                     path,
                     options,
                     preview,
-                }) => self.import(revision, preview, "path", |board| {
-                    format.prepare(&path, options, board)
-                }),
+                }) => self.import_asset(revision, format, &path, options, preview),
             },
             "inspect" => {
                 if matches!(input["view"].as_str(), Some("components" | "drc_findings")) {

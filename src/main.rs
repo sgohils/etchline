@@ -99,6 +99,21 @@ fn artifact_argument(args: &[&str]) -> Option<usize> {
     }
 }
 
+fn import_source_argument(args: &[&str]) -> Option<usize> {
+    match args {
+        ["import", _, _, _] | ["import", _, _, _, "--preview"] => Some(3),
+        [
+            "import",
+            _,
+            _,
+            "netlist" | "dxf" | "svg" | "kicad-netlist" | "kicad" | "kicad-pcb",
+            _,
+            ..,
+        ] => Some(4),
+        _ => None,
+    }
+}
+
 fn dispatch(arguments: &[OsString]) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
@@ -133,11 +148,15 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
         .collect();
     let args = text.as_slice();
     let artifact_index = artifact_argument(args);
+    let import_index = import_source_argument(args);
     let native_artifacts = artifact_index
         .filter(|&index| native[index].to_str().is_none())
         .map(|index| PathBuf::from(&native[index]));
     for (index, argument) in native.iter().enumerate() {
-        if !(index == 1 && uses_project || Some(index) == artifact_index) {
+        if !(index == 1 && uses_project
+            || Some(index) == artifact_index
+            || Some(index) == import_index)
+        {
             text_argument(offset + index, argument)?;
         }
     }
@@ -428,42 +447,44 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(batch)
                 .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
         ),
-        ["import", _, rev, file] | ["import", _, rev, file, "--preview"] => (
+        ["import", _, rev, _] | ["import", _, rev, _, "--preview"] => (
             "import",
             None,
-            json!({"revision":revision(rev)?,"footprint":read_json(file)?,"preview":args.len() == 5}),
+            json!({"revision":revision(rev)?,"footprint":read_json(&native[3])?,"preview":args.len() == 5}),
         ),
         [
             "import",
             _,
             rev,
-            format @ ("netlist" | "dxf" | "svg" | "kicad-netlist"),
-            file,
-            tail @ ..,
-        ] if matches!(tail, [] | ["--preview"]) => (
-            "import",
-            None,
-            json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":!tail.is_empty()}),
-        ),
-        [
-            "import",
+            format @ ("netlist" | "dxf" | "svg" | "kicad-netlist" | "kicad" | "kicad-pcb"),
             _,
-            rev,
-            format @ ("kicad" | "kicad-pcb"),
-            file,
             tail @ ..,
         ] => {
             let (preview, tail) = match tail.strip_suffix(&["--preview"]) {
                 Some(rest) => (true, rest),
                 None => (false, tail),
             };
-            let mut args = json!({"revision":revision(rev)?,"format":format.replace('-', "_"),"path":file,"preview":preview});
-            match tail {
-                [] => {}
-                ["--options", options] => args["options"] = read_json(options)?,
+            let revision = revision(rev)?;
+            let options = match tail {
+                [] => None,
+                ["--options", options] if matches!(*format, "kicad" | "kicad-pcb") => {
+                    Some(read_json(options)?)
+                }
                 _ => return Err(USAGE.into()),
-            }
-            ("import", None, args)
+            };
+            let format = serde_json::from_value(json!(format.replace('-', "_")))?;
+            let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
+            println!(
+                "{}",
+                engine.import_asset(
+                    revision,
+                    format,
+                    std::path::Path::new(&native[4]),
+                    options,
+                    preview,
+                )?
+            );
+            return Ok(());
         }
         [operation @ ("route" | "reroute"), _, rev, selector @ ..] => {
             let (selector, dry_run) = selector

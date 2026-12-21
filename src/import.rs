@@ -10,7 +10,7 @@ mod sexpr;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Format {
+pub enum Format {
     Netlist,
     Kicad,
     KicadPcb,
@@ -20,7 +20,7 @@ pub(crate) enum Format {
 }
 
 impl Format {
-    pub fn prepare(
+    pub(crate) fn prepare(
         self,
         path: &std::path::Path,
         mut options: Option<Value>,
