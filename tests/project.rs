@@ -1213,6 +1213,38 @@ fn multilayer_stackup_provenance_and_tolerances_survive_backup_restore() {
 }
 
 #[test]
+fn stackup_without_material_records_still_reopens_exports_and_runs_drc() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("legacy-stackup-no-materials.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53}],"thickness_mm":1.6}
+    ]})).unwrap();
+    let reopened = Engine::new(&path, None);
+    let stackup = reopened
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(stackup["physical_stackup"]["copper_um"]["top"], 35);
+    assert!(
+        stackup["physical_stackup"]["materials"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    let exported = reopened
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    assert!(std::path::Path::new(exported["kicad_pcb"].as_str().unwrap()).is_file());
+    let drc = reopened.call("inspect", json!({"revision":1})).unwrap();
+    assert!(drc["ok"].is_boolean());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
