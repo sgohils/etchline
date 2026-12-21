@@ -462,6 +462,107 @@ fn catalog_rejects_ambiguous_ordering_aliases_with_both_source_rows() {
 }
 
 #[test]
+fn discontinued_component_upgrade_replays_offline_and_rolls_back_bad_candidate() {
+    let root = Workspace::new(None);
+    let source_catalog = root.path("discontinued-source.json");
+    let mut changed = fixture();
+    changed[1]["pads"]["TX"]["at"] = json!([0, 0.25]);
+    changed.push(uart_symbol());
+    changed.last_mut().unwrap()["pins"][0]["pad"] = json!("RX");
+    changed.last_mut().unwrap()["pins"][1]["pad"] = json!("TX");
+    uart_revision(&root, &source_catalog, 1, fixture(), None);
+    uart_revision(&root, &source_catalog, 2, fixture(), None);
+    uart_revision(&root, &source_catalog, 3, changed, None);
+
+    let source = Catalog::open(&source_catalog).unwrap();
+    let keys: Vec<_> = (1..=3)
+        .map(|revision| {
+            let mut key = publish()["key"].clone();
+            key["revision"] = json!(revision);
+            key
+        })
+        .collect();
+    let source_project = root.path("discontinued-pack.etch");
+    let pack = root.path("discontinued.zip");
+    let packer = engine(&source_project, &[&source_catalog]);
+    packer
+        .call("apply", json!({"revision":0,"edits":fixture()}))
+        .unwrap();
+    packer
+        .call(
+            "library",
+            json!({"action":"export_pack","catalog":0,"path":pack,"parts":keys}),
+        )
+        .unwrap();
+
+    let offline_catalog = root.path("discontinued-offline.json");
+    let project = root.path("discontinued-offline.etch");
+    let offline = engine(&project, &[&offline_catalog]);
+    offline
+        .call(
+            "library",
+            json!({"action":"import_pack","catalog":0,"path":pack}),
+        )
+        .unwrap();
+    let replay = Catalog::open(&offline_catalog).unwrap();
+    for revision in 1..=3 {
+        let mut key: etchline::library::Key =
+            serde_json::from_value(publish()["key"].clone()).unwrap();
+        key.revision = revision;
+        assert_eq!(
+            source.get(&key),
+            replay.get(&key),
+            "revision {revision} source parity"
+        );
+    }
+
+    offline
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[38,27]},
+            {"op":"use_part","part":PART,"library_revision":1,"catalog":0},
+            {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[5,8],"side":"top","rotation":0},
+            {"op":"connect","net":"TXD","pads":["J2.TX"]},
+            {"op":"track","id":"tx-route","net":"TXD","side":"top","from":[5,8],"to":[9,8],"width":0.25}
+        ]}))
+        .unwrap();
+    let mut from = publish()["key"].clone();
+    from["revision"] = json!(1);
+    let mut safe_target = from.clone();
+    safe_target["revision"] = json!(2);
+    let review = offline
+        .call(
+            "library",
+            json!({"action":"preview_upgrade","reference":"J2","target":safe_target,"catalog":0}),
+        )
+        .unwrap();
+    assert_eq!(
+        review["upgrade"]["comparison"]["compatibility"],
+        "identical"
+    );
+    offline
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{
+                "op":"upgrade_part","reference":"J2","from":from,"target":safe_target,"catalog":0
+            }]}),
+        )
+        .unwrap();
+    assert_eq!(board_at(&project).tracks.len(), 1);
+    let before = fs::read(&project).unwrap();
+    let mut bad_target = publish()["key"].clone();
+    bad_target["revision"] = json!(3);
+    let error = offline
+        .call("apply", json!({"revision":2,"edits":[{
+            "op":"upgrade_part","reference":"J2","from":safe_target,"target":bad_target,"catalog":0,
+            "pin_map":[{"from":"TX","to":"RX"},{"from":"RX","to":"TX"},{"from":"GND","to":"GND"}]
+        }]}))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("different electrical roles"), "{error}");
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
