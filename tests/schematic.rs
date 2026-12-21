@@ -3457,3 +3457,66 @@ fn level_shifter_checks_domain_direction_and_rejects_swapped_signal_pins() {
     );
     assert_eq!(fs::read(&project).unwrap(), before);
 }
+
+#[test]
+fn schematic_bias_intent_resolves_inputs_but_ordinary_resistance_does_not() {
+    let run = Run::new("bias-role-erc", false);
+    let project = run.root.join("bias-roles.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-INPUTS","revision":1,"description":"bias tests","source":"test",
+              "pads":{"I1":{"at":[0,0],"diameter":1},"I2":{"at":[2,0],"diameter":1},"I3":{"at":[4,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-INPUTS","library_revision":1},
+            {"op":"add_component","id":"R1","part":"R-0805","library_revision":1},
+            {"op":"add_component","id":"R2","part":"R-0805","library_revision":1},
+            {"op":"add_component","id":"R3","part":"R-0805","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Enable inputs","pins":[
+                {"number":"1","pad":"I1","label":"FLOAT","at":[-100,0],"kind":"enable_input","required":true},
+                {"number":"2","pad":"I2","label":"PULL UP","at":[-100,20],"kind":"enable_input","required":true},
+                {"number":"3","pad":"I3","label":"PULL DOWN","at":[-100,40],"kind":"enable_input","required":true}
+            ]},
+            {"op":"define_symbol","id":"R1","name":"Ordinary resistor","pins":[
+                {"number":"1","pad":"1","label":"A","at":[-100,0],"kind":"passive"},
+                {"number":"2","pad":"2","label":"B","at":[100,0],"kind":"passive"}
+            ]},
+            {"op":"define_symbol","id":"R2","name":"Pull-up resistor","pins":[
+                {"number":"1","pad":"1","label":"A","at":[-100,0],"kind":"pull_up"},
+                {"number":"2","pad":"2","label":"B","at":[100,0],"kind":"passive"}
+            ]},
+            {"op":"define_symbol","id":"R3","name":"Pull-down resistor","pins":[
+                {"number":"1","pad":"1","label":"A","at":[-100,0],"kind":"pull_down"},
+                {"number":"2","pad":"2","label":"B","at":[100,0],"kind":"passive"}
+            ]},
+            {"op":"connect_pins","net":"FLOAT_ENABLE","pins":["U1.1","R1.1"]},
+            {"op":"connect_pins","net":"FLOAT_RETURN","pins":["R1.2"]},
+            {"op":"connect_pins","net":"PULLUP_ENABLE","pins":["U1.2","R2.1"]},
+            {"op":"connect_pins","net":"PULLUP_RAIL","pins":["R2.2"]},
+            {"op":"connect_pins","net":"PULLDOWN_ENABLE","pins":["U1.3","R3.1"]},
+            {"op":"connect_pins","net":"PULLDOWN_RAIL","pins":["R3.2"]}
+        ]),
+    );
+    let result = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"erc"}))
+            .unwrap(),
+    );
+    let floating: Vec<_> = result["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["code"] == "floating_input")
+        .map(|issue| issue["endpoint"].as_str().unwrap())
+        .collect();
+    assert_eq!(floating, ["U1.1"]);
+    assert_eq!(
+        result["bias_roles"]["PULLUP_ENABLE"]["pull_up"],
+        json!(["R2.1"])
+    );
+    assert_eq!(
+        result["bias_roles"]["PULLDOWN_ENABLE"]["pull_down"],
+        json!(["R3.1"])
+    );
+}

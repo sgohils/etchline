@@ -10,6 +10,7 @@ pub(super) struct Checks {
     unknown: Vec<String>,
     pins: BTreeMap<String, Value>,
     power_roles: BTreeMap<String, Value>,
+    bias_roles: BTreeMap<String, Value>,
 }
 
 pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
@@ -27,6 +28,10 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     let mut power_inputs = BTreeMap::<String, Vec<String>>::new();
     let mut power_sources = BTreeMap::<String, Vec<String>>::new();
     let mut passive_ties = BTreeMap::<String, Vec<String>>::new();
+    let mut pull_ups = BTreeMap::<String, Vec<String>>::new();
+    let mut pull_downs = BTreeMap::<String, Vec<String>>::new();
+    let mut signal_sources = BTreeSet::new();
+    let mut required_inputs = Vec::<(String, Vec<String>)>::new();
     let mut pins = BTreeMap::new();
     for symbol in &sheet.symbols {
         if sheet.data.projected_reference(symbol.reference) {
@@ -73,6 +78,19 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 continue;
             };
             let nets = sheet.nets_for(symbol.reference, pad);
+            if pin.kind == Kind::EnableInput && pin.required && !marked {
+                required_inputs.push((
+                    endpoint.clone(),
+                    nets.iter()
+                        .map(|net| {
+                            resolved_names
+                                .get(*net)
+                                .map_or(*net, String::as_str)
+                                .to_owned()
+                        })
+                        .collect(),
+                ));
+            }
             if matches!(pin.kind, Kind::Input | Kind::LevelShiftInput)
                 && pin.required
                 && !marked
@@ -97,6 +115,38 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                     } else {
                         &mut passive_ties
                     };
+                    roles
+                        .entry(identity.to_owned())
+                        .or_default()
+                        .push(endpoint.clone());
+                }
+            }
+            if matches!(
+                pin.kind,
+                Kind::Output
+                    | Kind::Bidirectional
+                    | Kind::OpenDrain
+                    | Kind::PowerOut
+                    | Kind::TriState
+                    | Kind::LevelShiftOutput
+                    | Kind::PullUp
+                    | Kind::PullDown
+            ) {
+                signal_sources.extend(nets.iter().map(|net| {
+                    resolved_names
+                        .get(*net)
+                        .map_or(*net, String::as_str)
+                        .to_owned()
+                }));
+            }
+            if matches!(pin.kind, Kind::PullUp | Kind::PullDown) {
+                let roles = if pin.kind == Kind::PullUp {
+                    &mut pull_ups
+                } else {
+                    &mut pull_downs
+                };
+                for net in nets {
+                    let identity = resolved_names.get(*net).map_or(*net, String::as_str);
                     roles
                         .entry(identity.to_owned())
                         .or_default()
@@ -141,6 +191,11 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
     for pin in &sheet.no_connects {
         if !pins.contains_key(pin) {
             issues.push(issue("unknown_no_connect_pin", pin));
+        }
+    }
+    for (endpoint, nets) in required_inputs {
+        if !nets.iter().any(|net| signal_sources.contains(net)) {
+            issues.push(issue("floating_input", &endpoint));
         }
     }
     for (pad, nets) in &sheet.nets {
@@ -241,6 +296,15 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 json!({"sources":sources,"sinks":sinks,"passive_ties":ties,
                     "power_flag":power_flag,"powered":powered}),
             )
+        })
+        .collect();
+    let bias_nets: BTreeSet<_> = pull_ups.keys().chain(pull_downs.keys()).cloned().collect();
+    let bias_roles = bias_nets
+        .into_iter()
+        .map(|net| {
+            let pull_up = pull_ups.get(&net).cloned().unwrap_or_default();
+            let pull_down = pull_downs.get(&net).cloned().unwrap_or_default();
+            (net, json!({"pull_up":pull_up,"pull_down":pull_down}))
         })
         .collect();
     for (net, pins) in power_inputs {
@@ -379,6 +443,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
         unknown,
         pins,
         power_roles,
+        bias_roles,
     }
 }
 
@@ -445,11 +510,12 @@ pub(super) fn report(
         unknown,
         pins,
         power_roles,
+        bias_roles,
     } = collect(board, sheet);
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
-        },"net_groups":board.resolved_nets(),"power_roles":power_roles
+        },"net_groups":board.resolved_nets(),"power_roles":power_roles,"bias_roles":bias_roles
     });
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
