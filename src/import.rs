@@ -78,6 +78,8 @@ pub(crate) struct Preview {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub net_aliases: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub endpoint_aliases: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub component_models: Vec<Value>,

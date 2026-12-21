@@ -1357,6 +1357,13 @@ fn component(
         Some(apertures),
         Some(&board.inner_copper_layers),
     )?;
+    for mut mapping in parsed.preview.endpoint_aliases {
+        mapping["reference"] = json!(reference);
+        if let Some(pin) = mapping["native_pin"].as_str() {
+            mapping["native_endpoint"] = json!(format!("{reference}.{pin}"));
+        }
+        preview.endpoint_aliases.push(mapping);
+    }
     preview.omissions.extend(
         parsed
             .preview

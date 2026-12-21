@@ -880,6 +880,13 @@ fn parse_footprint(
             ));
             continue;
         };
+        if pin != number || numbers[number] > 1 {
+            let span = node.span().map(|range| [range.start, range.end]);
+            preview
+                .endpoint_aliases
+                .push(json!({"source_number":number,"source_selector":selector,
+                "native_pin":pin,"source_byte_range":span}));
+        }
         id(pin)?;
         if footprint.pads.insert(pin.into(), spec).is_some() {
             preview
