@@ -3398,3 +3398,51 @@ fn placement_trial_apply_checks_both_request_revision_and_trial_identity() {
             .is_err()
     );
 }
+
+#[test]
+fn portable_hub_compares_fixed_and_cost_ranked_placement() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/hub-render.json")).unwrap();
+    edits.extend([
+        json!({"op":"connect","net":"supply","pads":["R1.1","R2.1","J1.1"]}),
+        json!({"op":"set_placement_group","id":"channel","members":["R1","R2"]}),
+    ]);
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let fixed = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let fixed_report: Value =
+        serde_json::from_reader(fs::File::open(fixed["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let rats = engine
+        .call("inspect", json!({"view":"ratsnest","net":"supply"}))
+        .unwrap();
+    let trial = engine
+        .call(
+            "inspect",
+            json!({"view":"placement_trials","placement_trials":{
+        "group":"channel","step_mm":1,"radius_steps":2}}),
+        )
+        .unwrap();
+    let best = &trial["trials"][0];
+    assert!(
+        best["wirelength_um"].as_u64().unwrap()
+            <= fixed_report["placement_cost"]["total_um"].as_u64().unwrap()
+    );
+    assert_eq!(trial["candidate_limit"], 25);
+    assert_eq!(rats["connections"], 2);
+    let overlaps = fixed_report["courtyards"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|issue| issue["code"] == "courtyard_overlap")
+        .count();
+    println!(
+        "{}",
+        json!({"baseline_overlaps":overlaps,"baseline_unrouted_links":rats["connections"],
+        "baseline_wirelength_um":fixed_report["placement_cost"]["total_um"],"ranked_wirelength_um":best["wirelength_um"],
+        "search_candidate_limit":trial["candidate_limit"]})
+    );
+}
