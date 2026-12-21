@@ -536,6 +536,8 @@ pub struct FootprintGeometry {
     pub body: Option<Body>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub courtyard: Option<Rect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub courtyard_review_note: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub courtyards: BTreeMap<Side, Vec<Vec<Point>>>,
 }
@@ -554,6 +556,7 @@ impl FootprintGeometry {
             && self.silk_text.is_empty()
             && self.body.is_none()
             && self.courtyard.is_none()
+            && self.courtyard_review_note.is_none()
             && self.courtyards.is_empty()
     }
 }
@@ -1318,6 +1321,8 @@ pub enum Edit {
         assembly: Option<Assembly>,
         metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
+        #[serde(default)]
+        courtyard_review_note: Option<String>,
     },
     AssemblyMetadata {
         id: String,
@@ -2335,6 +2340,7 @@ pub(crate) fn edit_with_report(
             assembly,
             metadata,
             courtyard,
+            courtyard_review_note,
         } => {
             let pads: BTreeMap<String, PadSpec> = pads
                 .into_iter()
@@ -2403,6 +2409,11 @@ pub(crate) fn edit_with_report(
                     .into());
                 }
             }
+            if courtyard_review_note.as_ref().is_some_and(|note| {
+                note.trim().is_empty() || note.chars().any(char::is_control) || note.len() > 512
+            }) {
+                return Err("courtyard review note must contain 1-512 printable bytes".into());
+            }
             let mut assigned_contacts = BTreeSet::new();
             for (logical_pin, contacts) in &logical_pins {
                 id(logical_pin)?;
@@ -2469,6 +2480,7 @@ pub(crate) fn edit_with_report(
                     internal_short_groups: internal_shorts,
                     contact_testability: testability,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
+                    courtyard_review_note,
                     ..FootprintGeometry::default()
                 },
             };

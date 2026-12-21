@@ -1433,6 +1433,44 @@ fn footprint_testability_hints_are_per_contact_and_do_not_change_placement() {
 }
 
 #[test]
+fn courtyard_review_note_is_metadata_and_never_changes_the_clearance_geometry() {
+    let placement = |note: Option<&str>| {
+        let dir = Workspace::new();
+        let engine = Engine::new(dir.path("courtyard-note.etch"), None);
+        let mut footprint = json!({"op":"footprint","id":"courtyard-note","revision":1,
+            "description":"Courtyard note fixture","source":"test","assembly":"smd",
+            "courtyard":{"min":[-2,-2],"max":[2,2]},
+            "pads":{"1":{"at":[0,0],"diameter":1}}});
+        if let Some(note) = note {
+            footprint["courtyard_review_note"] = json!(note);
+        }
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[
+                    {"op":"outline","min":[0,0],"max":[16,12]},footprint,
+                    {"op":"place","id":"P","part":"courtyard-note","library_revision":1,
+                        "at":[6,6],"rotation":0,"side":"top"}
+                ]}),
+            )
+            .unwrap();
+        engine.call("inspect", json!({"view":"placement"})).unwrap()
+    };
+    let measured = placement(Some(
+        "Measured from the package datum; 0.20 mm nominal gap.",
+    ));
+    let undocumented = placement(None);
+    for key in [
+        "issue_count",
+        "missing_courtyards",
+        "outline_present",
+        "revision",
+    ] {
+        assert_eq!(measured[key], undocumented[key]);
+    }
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
