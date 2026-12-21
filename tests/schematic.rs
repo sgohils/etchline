@@ -3854,9 +3854,9 @@ fn harness_wye_reports_a_disconnected_branch_without_creating_continuity() {
             {"op":"set_sheet_template_symbols","id":"source","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
             {"op":"set_sheet_template_symbols","id":"destination","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
             {"op":"set_sheet_template_symbols","id":"destination_open","symbols":[{"local_ref":"J1","part":"POWER-2","library_revision":1}]},
-            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[{"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}]},
-            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":[{"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}]},
-            {"op":"set_sheet_template_contact_keys","id":"destination_open","local_ref":"J1","contacts":[{"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[{"pin":"POS","key":"SHIELD"},{"pin":"GND","key":"RETURN"}]},
+            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":[{"pin":"POS","key":"SHIELD"},{"pin":"GND","key":"RETURN"}]},
+            {"op":"set_sheet_template_contact_keys","id":"destination_open","local_ref":"J1","contacts":[{"pin":"POS","key":"SHIELD"},{"pin":"GND","key":"RETURN"}]},
             {"op":"set_sheet_template_pins","id":"source","connections":[{"pin":"J1.POS","net":"OUT"},{"pin":"J1.GND","net":"RETURN"}]},
             {"op":"set_sheet_template_pins","id":"destination","connections":[{"pin":"J1.POS","net":"IN"},{"pin":"J1.GND","net":"RETURN"}]},
             {"op":"set_sheet_template_pins","id":"destination_open","connections":[{"pin":"J1.GND","net":"RETURN"}]},
@@ -3864,20 +3864,30 @@ fn harness_wye_reports_a_disconnected_branch_without_creating_continuity() {
             {"op":"instantiate_sheet_template","path":"root/LEFT","template":"destination"},
             {"op":"instantiate_sheet_template","path":"root/RIGHT","template":"destination_open"},
             {"op":"define_harness","id":"W1","source_instance":"root/SRC","destination_instance":"root/LEFT",
-                "branch_instances":["root/RIGHT"],"contacts":["VCC","RETURN"]}
+                "branch_instances":["root/RIGHT"],"contacts":["SHIELD","RETURN"]},
+            {"op":"set_harness_termination","id":"W1","instance":"root/SRC","contact":"SHIELD","termination":"grounded"},
+            {"op":"set_harness_termination","id":"W1","instance":"root/LEFT","contact":"SHIELD","termination":"open"}
         ]),
     );
     let response = engine
         .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
         .unwrap();
     let schedule = &report(&response)["wiring_schedules"][0];
-    let vcc = schedule["conductors"]
+    let shield = schedule["conductors"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|wire| wire["contact"] == "VCC")
+        .find(|wire| wire["contact"] == "SHIELD")
         .unwrap();
-    let right = vcc["branches"]
+    assert_eq!(shield["source"]["termination"], "grounded");
+    let left = shield["branches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|branch| branch["instance"] == "root/LEFT")
+        .unwrap();
+    assert_eq!(left["destination"]["termination"], "open");
+    let right = shield["branches"]
         .as_array()
         .unwrap()
         .iter()

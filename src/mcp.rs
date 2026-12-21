@@ -448,6 +448,9 @@ fn build_full_tools() -> Value {
             "branch_instances":{"type":"array","uniqueItems":true,"items":text},
             "contacts":{"type":"array","minItems":1,"uniqueItems":true,"items":name}}),
             &["id","source_instance","destination_instance","contacts"]),
+        edit("set_harness_termination",json!({"id":name,"instance":text,"contact":name,
+            "termination":{"enum":["grounded","open","bonded"]}}),
+            &["id","instance","contact","termination"]),
         edit("set_sheet_template_nets",json!({
             "id":name,"nets":{"type":"array","uniqueItems":true,"items":name}
         }), &["id","nets"]),

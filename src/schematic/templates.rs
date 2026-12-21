@@ -1729,9 +1729,11 @@ pub(crate) fn template_report(
             };
             let source = locate(&harness.source_instance)
                 .ok_or_else(|| format!("harness {id} contact {contact} has no source endpoint"))?;
-            let endpoint = |pin: &ExpandedTemplatePin| {
+            let endpoint = |pin: &ExpandedTemplatePin, instance: &str| {
+                let termination = harness.terminations.get(&format!("{instance}\0{contact}"));
                 json!({"instance":pin.path,"reference":pin.reference,"pin":pin.pin,
-                    "pad":pin.pad,"net":pin.net,"endpoint":format!("{}.{}",pin.reference,pin.pad)})
+                    "pad":pin.pad,"net":pin.net,"endpoint":format!("{}.{}",pin.reference,pin.pad),
+                    "termination":termination})
             };
             let branches = harness
                 .destination_instances
@@ -1739,7 +1741,7 @@ pub(crate) fn template_report(
                 .map(|path| {
                     let destination = locate(path);
                     json!({"instance":path,"connected":destination.is_some(),
-                        "destination":destination.map(endpoint)})
+                        "destination":destination.map(|pin| endpoint(pin, path))})
                 })
                 .collect::<Vec<_>>();
             let destination = branches
@@ -1747,8 +1749,10 @@ pub(crate) fn template_report(
                 .and_then(|branch| branch.get("destination"))
                 .cloned()
                 .unwrap_or(serde_json::Value::Null);
-            conductors.push(json!({"contact":contact,"source":endpoint(source),
-                "destination":destination,"branches":branches}));
+            conductors.push(
+                json!({"contact":contact,"source":endpoint(source,&harness.source_instance),
+                "destination":destination,"branches":branches}),
+            );
         }
         wiring_schedules.push(json!({"id":id,"conductors":conductors}));
     }
@@ -1861,6 +1865,15 @@ pub(super) struct HarnessDefinition {
     pub(super) source_instance: String,
     pub(super) destination_instances: BTreeSet<String>,
     pub(super) contacts: BTreeSet<String>,
+    pub(super) terminations: BTreeMap<String, HarnessTermination>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum HarnessTermination {
+    Grounded,
+    Open,
+    Bonded,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1912,7 +1925,48 @@ impl DefineHarness {
                 source_instance: self.source_instance,
                 destination_instances: destinations,
                 contacts,
+                terminations: BTreeMap::new(),
             },
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHarnessTermination {
+    id: String,
+    instance: String,
+    contact: String,
+    termination: HarnessTermination,
+}
+
+impl SetHarnessTermination {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let harness = board
+            .schematic
+            .harnesses
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown harness {}", self.id))?;
+        if self.instance != harness.source_instance
+            && !harness.destination_instances.contains(&self.instance)
+        {
+            return Err(format!(
+                "instance {} is not an endpoint of harness {}",
+                self.instance, self.id
+            )
+            .into());
+        }
+        if !harness.contacts.contains(&self.contact) {
+            return Err(format!(
+                "contact {} is not part of harness {}",
+                self.contact, self.id
+            )
+            .into());
+        }
+        harness.terminations.insert(
+            format!("{}\0{}", self.instance, self.contact),
+            self.termination,
         );
         Ok(())
     }
