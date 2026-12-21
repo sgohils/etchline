@@ -521,7 +521,7 @@ pub(crate) fn circular_arc(start: Point, mid: Point, end: Point) -> Result<Circu
     })
 }
 
-fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
+pub(crate) fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
     let CircularArc {
         center,
         radius,

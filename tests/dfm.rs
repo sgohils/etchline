@@ -2903,3 +2903,23 @@ fn panel_zip_inherits_draft_status_and_does_not_modify_the_source_project() {
     assert_eq!(manifest["source_revision"], 1);
     assert_eq!(manifest["checks"]["status"], "fail");
 }
+
+#[test]
+fn placement_review_points_to_the_nearest_outline_segment_and_courtyard_point() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,12]},
+        {"op":"footprint","id":"case","revision":1,"description":"Fixture","source":"test",
+            "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+        {"op":"place","id":"P","part":"case","library_revision":1,"at":[2,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let result = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let report: Value =
+        serde_json::from_slice(&fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
+    let distance = &report["edge_distances"]["P"];
+    assert_eq!(distance["distance_um"], 1000);
+    assert_eq!(distance["profile_segment"], 3);
+    assert_eq!(distance["courtyard_point_um"][0], 1000.0);
+    assert_eq!(distance["profile_point_um"][0], 0.0);
+}
