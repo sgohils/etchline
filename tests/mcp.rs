@@ -1114,3 +1114,47 @@ fn component_pages_concatenate_to_the_full_stable_order() {
     assert_eq!(pages, all["rows"].as_array().unwrap().clone());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn drc_page_cursor_stays_attached_to_its_revision() {
+    let dir = temporary("drc-pages");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let first = engine
+        .call("inspect", json!({"view":"drc_findings","page":{"limit":1}}))
+        .unwrap();
+    let token = first["next_cursor"].as_str().unwrap();
+    let next = engine
+        .call(
+            "inspect",
+            json!({"view":"drc_findings","page":{"limit":1,"cursor":token}}),
+        )
+        .unwrap();
+    assert_eq!(next["revision"], 1);
+    assert_ne!(next["rows"], first["rows"]);
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.0}]}),
+        )
+        .unwrap();
+    let failure = engine
+        .call(
+            "inspect",
+            json!({"view":"drc_findings","page":{"limit":1,"cursor":token}}),
+        )
+        .unwrap_err();
+    let failure: Value = serde_json::from_str(&failure.to_string()).unwrap();
+    assert_eq!(failure["code"], "stale_cursor");
+    let pinned = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"drc_findings","page":{"limit":1,"cursor":token}}),
+        )
+        .unwrap();
+    assert_eq!(pinned, next);
+    std::fs::remove_dir_all(dir).unwrap();
+}

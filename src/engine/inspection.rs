@@ -85,6 +85,15 @@ impl Engine {
             let revision = request.revision.unwrap_or_else(|| project.head());
             let board = project.board(revision)?;
             let view = request.view.as_str();
+            if view == "drc_findings" {
+                let findings = crate::geometry::check(board);
+                let window = request.page.window(view, revision, findings.len())?;
+                let rows = findings[window.start..window.end]
+                    .iter()
+                    .map(serde_json::to_value)
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                return Ok(window.response(view, rows));
+            }
             let window = request
                 .page
                 .window(view, revision, board.components.len())?;

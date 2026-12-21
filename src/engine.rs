@@ -518,7 +518,7 @@ impl Engine {
                 }),
             },
             "inspect" => {
-                if input["view"] == "components" {
+                if matches!(input["view"].as_str(), Some("components" | "drc_findings")) {
                     return self.inspect_page(args(input)?);
                 }
                 let Selected {
