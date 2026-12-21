@@ -523,6 +523,8 @@ pub struct FootprintGeometry {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub logical_pin_contacts: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub internal_short_groups: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<MechanicalHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub silk: Vec<SilkLine>,
@@ -543,6 +545,7 @@ impl FootprintGeometry {
             && self.mechanical_pads.is_empty()
             && self.pad_numbers.is_empty()
             && self.logical_pin_contacts.is_empty()
+            && self.internal_short_groups.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
             && self.silk_text.is_empty()
@@ -1297,6 +1300,8 @@ pub enum Edit {
         pad_numbers: BTreeMap<String, String>,
         #[serde(default)]
         logical_pins: BTreeMap<String, Vec<String>>,
+        #[serde(default)]
+        internal_shorts: Vec<Vec<String>>,
         assembly: Option<Assembly>,
         metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
@@ -2312,6 +2317,7 @@ pub(crate) fn edit_with_report(
             pads,
             pad_numbers,
             logical_pins,
+            internal_shorts,
             assembly,
             metadata,
             courtyard,
@@ -2399,6 +2405,30 @@ pub(crate) fn edit_with_report(
                     }
                 }
             }
+            let mut internally_shortened = BTreeSet::new();
+            for group in &internal_shorts {
+                if group.len() < 2 {
+                    return Err(
+                        "an internal short group must contain at least two physical pads".into(),
+                    );
+                }
+                let mut unique_group = BTreeSet::new();
+                for contact in group {
+                    id(contact)?;
+                    if !pads.contains_key(contact) {
+                        return Err(format!(
+                            "internal short references unknown physical pad {contact}"
+                        )
+                        .into());
+                    }
+                    if !unique_group.insert(contact) || !internally_shortened.insert(contact) {
+                        return Err(format!(
+                            "physical pad {contact} appears in more than one internal short"
+                        )
+                        .into());
+                    }
+                }
+            }
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -2413,6 +2443,7 @@ pub(crate) fn edit_with_report(
                 geometry: FootprintGeometry {
                     pad_numbers,
                     logical_pin_contacts: logical_pins,
+                    internal_short_groups: internal_shorts,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     ..FootprintGeometry::default()
                 },

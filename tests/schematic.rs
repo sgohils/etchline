@@ -2516,6 +2516,42 @@ fn one_logical_footprint_pin_can_use_two_distinct_physical_contacts() {
 }
 
 #[test]
+fn internal_short_groups_do_not_bridge_an_isolated_physical_pad() {
+    let run = Run::new("footprint-isolated-short-groups", false);
+    let project = run.root.join("pad-groups.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[12,10]},
+            {"op":"footprint","id":"MIXED-PAD-GROUPS","revision":1,"description":"Isolated and shorted contacts",
+                "source":"local fixture","pads":{"ISOLATED":{"at":[0,0],"diameter":1},
+                    "SHORT_A":{"at":[2.54,0],"diameter":1},"SHORT_B":{"at":[5.08,0],"diameter":1}},
+                "internal_shorts":[["SHORT_A","SHORT_B"]]},
+            {"op":"place","id":"J1","part":"MIXED-PAD-GROUPS","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"ISOLATED","pads":["J1.ISOLATED"]},
+            {"op":"connect","net":"BRIDGE","pads":["J1.SHORT_A","J1.SHORT_B"]}
+        ]),
+    );
+    etchline::project::with_project(&project, false, |history| {
+        let board = history.board(1)?;
+        assert_eq!(
+            board.nets["ISOLATED"],
+            std::collections::BTreeSet::from(["J1.ISOLATED".to_owned()])
+        );
+        assert_eq!(
+            board.nets["BRIDGE"],
+            std::collections::BTreeSet::from(["J1.SHORT_A".to_owned(), "J1.SHORT_B".to_owned()])
+        );
+        Ok(())
+    })
+    .unwrap();
+    let saved = fs::read_to_string(&project).unwrap();
+    assert!(saved.contains("\"internal_short_groups\":[[\"SHORT_A\",\"SHORT_B\"]]"));
+}
+
+#[test]
 fn detached_template_sheet_keeps_board_references_and_routed_connectivity() {
     let run = Run::new("detach-template", false);
     let project = run.root.join("detached.etch");
