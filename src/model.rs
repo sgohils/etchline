@@ -1290,6 +1290,8 @@ pub enum Edit {
         description: String,
         source: String,
         pads: BTreeMap<String, PadInput>,
+        #[serde(default)]
+        pad_numbers: BTreeMap<String, String>,
         assembly: Option<Assembly>,
         metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
@@ -2303,11 +2305,12 @@ pub(crate) fn edit_with_report(
             description,
             source,
             pads,
+            pad_numbers,
             assembly,
             metadata,
             courtyard,
         } => {
-            let pads = pads
+            let pads: BTreeMap<String, PadSpec> = pads
                 .into_iter()
                 .map(|(pin, pad)| {
                     id(&pin)?;
@@ -2352,6 +2355,19 @@ pub(crate) fn edit_with_report(
                     Ok((pin, spec))
                 })
                 .collect::<Result<_>>()?;
+            for (pin, printed) in &pad_numbers {
+                if !pads.contains_key(pin) {
+                    return Err(format!(
+                        "printed terminal label references unknown physical pad {pin}"
+                    )
+                    .into());
+                }
+                if printed.trim().is_empty() || printed.chars().any(char::is_control) {
+                    return Err(
+                        format!("invalid printed terminal label on physical pad {pin}").into(),
+                    );
+                }
+            }
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -2364,6 +2380,7 @@ pub(crate) fn edit_with_report(
                     .transpose()?
                     .unwrap_or_default(),
                 geometry: FootprintGeometry {
+                    pad_numbers,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     ..FootprintGeometry::default()
                 },

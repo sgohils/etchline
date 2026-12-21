@@ -2452,6 +2452,38 @@ fn connector_interface_substitution_reports_changed_keying_and_mounting_facts() 
 }
 
 #[test]
+fn printed_terminal_label_keeps_physical_pad_and_net_identity() {
+    let run = Run::new("printed-terminal-label", false);
+    let project = run.root.join("terminal.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[12,10]},
+            {"op":"footprint","id":"TERMINAL","revision":1,"description":"Labeled test terminal",
+                "source":"local fixture","pads":{"CONTACT_A":{"at":[0,0],"diameter":1},
+                    "CONTACT_B":{"at":[2.54,0],"diameter":1}},
+                "pad_numbers":{"CONTACT_A":"VIN","CONTACT_B":"GND"}},
+            {"op":"place","id":"J1","part":"TERMINAL","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SUPPLY","pads":["J1.CONTACT_A"]}
+        ]),
+    );
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let text = fs::read_to_string(exported["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(
+        text.contains("(pad \"VIN\""),
+        "the printed terminal uses its presentation label"
+    );
+    assert!(
+        text.contains("(net 1 \"SUPPLY\")"),
+        "the net remains tied to the physical pad identity"
+    );
+}
+
+#[test]
 fn detached_template_sheet_keeps_board_references_and_routed_connectivity() {
     let run = Run::new("detach-template", false);
     let project = run.root.join("detached.etch");
