@@ -1354,3 +1354,47 @@ fn cli_and_mcp_reject_the_same_batch_and_recover_on_retry() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn discovery_token_cost_by_operation() {
+    let dir = temporary("discovery-token-metrics");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut compact = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let mut full =
+        mcp::Session::spawn_with_args(BIN, &project, &artifacts, None, &["--full-schema"]);
+    let tokenizer = tiktoken_rs::cl100k_base().unwrap();
+    let count = |value: &Value| tokenizer.encode_ordinary(&value.to_string()).len();
+    let (compact_schema, _) = compact.request("tools/list", json!({}));
+    let (full_schema, _) = full.request("tools/list", json!({}));
+    for operation in full_schema["tools"].as_array().unwrap() {
+        let name = &operation["name"];
+        let corresponding = compact_schema["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| &tool["name"] == name);
+        let (help, _) = compact.tool(
+            "inspect",
+            json!({"topic":format!("tool:{}",name.as_str().unwrap())}),
+        );
+        let compact_tokens = corresponding.map_or(0, count);
+        let full_tokens = count(operation);
+        let delta = full_tokens as i64 - compact_tokens as i64;
+        println!(
+            "{}",
+            json!({"operation":name,"compact_tokens":compact_tokens,"full_tokens":full_tokens,
+            "full_minus_compact":delta,"help_tokens":count(&help)})
+        );
+    }
+    let cli = Command::new(BIN).arg("--help").output().unwrap();
+    assert!(cli.status.success());
+    println!(
+        "{}",
+        json!({"cli_help_tokens":tokenizer.encode_ordinary(&String::from_utf8_lossy(&cli.stdout)).len()})
+    );
+    assert!(count(&compact_schema) < count(&full_schema));
+    compact.close();
+    full.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

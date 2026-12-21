@@ -24,5 +24,7 @@ jobs:
       - run: cargo test --locked
       - name: Cross-check the fabrication edge fixture with independent readers
         run: cargo test --locked --test broader_geometry fabrication_edge_fixture_cross_checks_independent_readers -- --exact
+      - name: Measure CLI and MCP discovery by operation
+        run: cargo test --locked --test mcp discovery_token_cost_by_operation -- --exact --nocapture
       - name: Check portable routing search budgets
         run: cargo test --locked --lib router::tests::benchmark_route_density -- --ignored --nocapture

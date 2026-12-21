@@ -687,14 +687,12 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                     );
                 }
                 Some("inspect") => {
-                    tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"panel":{"type":"object"},"placement_trials":{"type":"object"},"bundle":{"type":"string"},"other_bundle":{"type":"string"},"view":{"type":"string"},"page":{"type":"object"},"estimate_bytes":{"type":"boolean"},"inline_bytes":{"type":"integer"},"fields":{"type":"array","items":{"type":"string"}},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
-                            "sheet":{"type":"string"},
-                            "topic":{"type":"string"},"net":{"type":"string"},
-                            "movement":{"type":"object"},"against":{"type":"integer"},
-                            "copper_diff":{"type":"string"},"silk_diff":{"enum":["top","bottom"]},"schematic_diff":{"type":"boolean"},"trial_route":{"type":"boolean"}}),
-                        &[],
-                    );
+                    tool["description"] =
+                        json!("Inspect boards. Use topic tool:inspect for options.");
+                    tool["inputSchema"] = json!({"type":"object","properties":{
+                        "revision":{"type":"integer"},"view":{"type":"string"},
+                        "topic":{"type":"string"},"page":{"type":"object"}
+                    }});
                 }
                 Some("import") => {
                     let schema = &mut tool["inputSchema"];
