@@ -590,3 +590,65 @@ fn archived_history_comparison_separates_topology_board_checkpoint_and_feature_c
     assert!(!directory.join("right.zip.lock").exists());
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn revision_annotations_leave_board_identity_topology_and_fabrication_bytes_intact() {
+    let directory = workspace();
+    let project = directory.join("history.etch");
+    let engine = Engine::new(&project, Some(directory.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+        )
+        .unwrap();
+    let identity = engine
+        .call("tx", json!({"action":"snapshot_identity","revision":1}))
+        .unwrap();
+    let history = engine.call("tx", json!({"action":"history"})).unwrap();
+    let manufactured = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let manufactured_bytes = std::fs::read(manufactured["zip"].as_str().unwrap()).unwrap();
+    let annotation = json!({"title":"Design review","note":"Confirm the enclosure datum.","tags":["review","assembly"]});
+    let report = engine
+        .call(
+            "tx",
+            json!({"action":"annotate","revision":1,"annotation":annotation}),
+        )
+        .unwrap();
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["annotation"]["tags"], json!(["assembly", "review"]));
+    let reopened = Engine::new(&project, None);
+    assert_eq!(
+        reopened
+            .call("tx", json!({"action":"annotation","revision":1}))
+            .unwrap(),
+        report
+    );
+    assert_eq!(
+        reopened
+            .call("tx", json!({"action":"snapshot_identity","revision":1}))
+            .unwrap(),
+        identity
+    );
+    assert_eq!(
+        reopened.call("tx", json!({"action":"history"})).unwrap(),
+        history
+    );
+    let reopened_fab = reopened
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    assert_eq!(
+        std::fs::read(reopened_fab["zip"].as_str().unwrap()).unwrap(),
+        manufactured_bytes
+    );
+    let cleared = reopened
+        .call(
+            "tx",
+            json!({"action":"annotate","revision":1,"annotation":{}}),
+        )
+        .unwrap();
+    assert!(cleared["annotation"].is_null());
+    std::fs::remove_dir_all(directory).unwrap();
+}

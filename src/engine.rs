@@ -266,6 +266,13 @@ enum Transaction {
     SnapshotIdentity {
         revision: u64,
     },
+    Annotation {
+        revision: u64,
+    },
+    Annotate {
+        revision: u64,
+        annotation: crate::project::annotations::Annotation,
+    },
     Audit {
         revision: Option<u64>,
     },
@@ -1275,6 +1282,7 @@ impl Engine {
                             | Transaction::History
                             | Transaction::Descendants { .. }
                             | Transaction::SnapshotIdentity { .. }
+                            | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
                             | Transaction::Lineage { .. }
@@ -1293,6 +1301,11 @@ impl Engine {
                             Transaction::SnapshotIdentity { revision } => {
                                 return p.snapshot_identity(revision);
                             }
+                            Transaction::Annotation { revision } => return p.annotation(revision),
+                            Transaction::Annotate {
+                                revision,
+                                annotation,
+                            } => return p.annotate(revision, annotation),
                             Transaction::Descendants { revision } => {
                                 return Ok(json!({
                                     "revision":revision,"children":p.direct_descendants(revision)?

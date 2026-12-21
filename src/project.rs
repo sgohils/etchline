@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 mod ancestry;
+pub(crate) mod annotations;
 pub(crate) mod backup;
 mod conversion;
 mod history_bundle;
@@ -347,6 +348,7 @@ pub struct Project {
     revisions: Vec<Revision>,
     checkpoints: BTreeMap<String, u64>,
     descendants: OnceLock<Vec<Vec<u64>>>,
+    annotations: BTreeMap<u64, annotations::Annotation>,
 }
 
 fn valid_topology(
@@ -372,6 +374,7 @@ impl Default for Project {
             }],
             checkpoints: BTreeMap::new(),
             descendants: OnceLock::new(),
+            annotations: BTreeMap::new(),
         }
     }
 }
@@ -529,6 +532,7 @@ impl Project {
             }],
             checkpoints: BTreeMap::new(),
             descendants: OnceLock::new(),
+            annotations: BTreeMap::new(),
         })
     }
 
@@ -568,12 +572,22 @@ impl Project {
             .iter()
             .filter_map(|(name, old)| revision_map.get(old).map(|new| (name.clone(), *new)))
             .collect();
+        let annotations = self
+            .annotations
+            .iter()
+            .filter_map(|(revision, value)| {
+                revision_map
+                    .get(revision)
+                    .map(|mapped| (*mapped, value.clone()))
+            })
+            .collect();
         let mut copy = Self {
             format: TWO_LAYER_FORMAT,
             head: revision_map[&head],
             revisions,
             checkpoints,
             descendants: OnceLock::new(),
+            annotations,
         };
         copy.format = copy
             .format_requirements()
@@ -631,6 +645,7 @@ impl Project {
         selected.revisions.truncate(revision as usize + 1);
         selected.descendants = OnceLock::new();
         selected.checkpoints.retain(|_, saved| *saved <= revision);
+        selected.annotations.retain(|saved, _| *saved <= revision);
         selected.format = selected
             .format_requirements()
             .last_key_value()

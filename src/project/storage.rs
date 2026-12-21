@@ -12,6 +12,8 @@ struct StoredProject {
     revisions: Vec<StoredRevision>,
     checkpoints: BTreeMap<String, u64>,
     snapshots: Option<BTreeMap<String, DecodedSnapshot>>,
+    #[serde(default)]
+    annotations: BTreeMap<u64, super::annotations::Annotation>,
 }
 
 struct DecodedSnapshot(Board);
@@ -46,8 +48,8 @@ struct SnapshotRevision {
 impl Serialize for Project {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let deduplicated = self.format == DEDUPLICATED_SNAPSHOT_FORMAT;
-        let mut stored =
-            serializer.serialize_struct("Project", if deduplicated { 5 } else { 4 })?;
+        let fields = 4 + usize::from(deduplicated) + usize::from(!self.annotations.is_empty());
+        let mut stored = serializer.serialize_struct("Project", fields)?;
         stored.serialize_field("format", &self.format)?;
         stored.serialize_field("head", &self.head)?;
         if deduplicated {
@@ -77,6 +79,9 @@ impl Serialize for Project {
         } else {
             stored.serialize_field("revisions", &self.revisions)?;
             stored.serialize_field("checkpoints", &self.checkpoints)?;
+        }
+        if !self.annotations.is_empty() {
+            stored.serialize_field("annotations", &self.annotations)?;
         }
         stored.end()
     }
@@ -135,12 +140,21 @@ impl<'de> Deserialize<'de> for Project {
                 })
             })
             .collect::<std::result::Result<Vec<_>, D::Error>>()?;
+        for (revision, annotation) in &stored.annotations {
+            if *revision > stored.head {
+                return Err(de::Error::custom(
+                    "Annotation references an unknown revision",
+                ));
+            }
+            annotation.validate().map_err(de::Error::custom)?;
+        }
         Ok(Self {
             format: stored.format,
             head: stored.head,
             revisions,
             checkpoints: stored.checkpoints,
             descendants: OnceLock::new(),
+            annotations: stored.annotations,
         })
     }
 }
