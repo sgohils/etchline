@@ -11,6 +11,7 @@ pub(crate) mod tool_codes {
     }
 
     declare! {
+        ANNOTATION_CONFLICT = "annotation_conflict",
         IMPORT_BLOCKED = "import_blocked",
         INVALID_ARGUMENTS = "invalid_arguments",
         INVALID_BATCH = "invalid_batch",
@@ -28,6 +29,7 @@ pub(crate) mod tool_codes {
 
     pub(crate) fn recovery(code: &str) -> Option<&'static str> {
         Some(match code {
+            ANNOTATION_CONFLICT => "refresh_annotation",
             STALE_REVISION => "refresh_revision",
             INVALID_ARGUMENTS | INVALID_BATCH | INVALID_EDIT | INVALID_IMPORT | INVALID_ROUTE => {
                 "correct_input"

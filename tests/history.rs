@@ -652,3 +652,62 @@ fn revision_annotations_leave_board_identity_topology_and_fabrication_bytes_inta
     assert!(cleared["annotation"].is_null());
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn annotation_merge_accepts_disjoint_fields_and_reports_concurrent_conflicts() {
+    let directory = workspace();
+    let project = directory.join("notes.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,10]}]}),
+        )
+        .unwrap();
+    let base = json!({"title":"Draft","note":"Initial note","tags":["review"]});
+    engine
+        .call(
+            "tx",
+            json!({"action":"annotate","revision":1,"annotation":base}),
+        )
+        .unwrap();
+    let first = json!({"title":"Assembly review","note":"Initial note","tags":["review"]});
+    engine
+        .call(
+            "tx",
+            json!({"action":"merge_annotation","revision":1,"base":base,"annotation":first}),
+        )
+        .unwrap();
+    let second = json!({"title":"Draft","note":"Check the enclosure.","tags":["review"]});
+    let merged = engine
+        .call(
+            "tx",
+            json!({"action":"merge_annotation","revision":1,"base":base,"annotation":second}),
+        )
+        .unwrap();
+    assert_eq!(
+        merged["annotation"],
+        json!({"title":"Assembly review","note":"Check the enclosure.","tags":["review"]})
+    );
+    let stale = json!({"title":"Another title","note":"Check the enclosure.","tags":["review"]});
+    let error = engine
+        .call(
+            "tx",
+            json!({"action":"merge_annotation","revision":1,"base":base,"annotation":stale}),
+        )
+        .unwrap_err();
+    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(error["code"], "annotation_conflict");
+    assert_eq!(error["paths"], json!(["/annotation/title"]));
+    assert_eq!(
+        engine
+            .call("tx", json!({"action":"annotation","revision":1}))
+            .unwrap(),
+        merged
+    );
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        1
+    );
+    std::fs::remove_dir_all(directory).unwrap();
+}

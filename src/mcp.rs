@@ -594,6 +594,15 @@ fn build_full_tools() -> Value {
                     "additionalProperties":false}}),
         &[],
     );
+    let annotation = object(
+        json!({"title":text,"note":text,"tags":{"type":"array","items":text}}),
+        &[],
+    );
+    let tx_input = object(
+        json!({"action":{"enum":["status","format","conversion_preview","history","metadata","descendants","snapshot_identity","annotation","annotate","merge_annotation","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","retention_preview","compact_copy","compact","backup","history_bundle","bundle_history","compare_history","verify_backup","restore_backup","restore_publication","deduplicate","convert_minimum","checkpoint","restore","undo"]},
+                "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text,"cache":boolean,"other":text,"format":{"type":"integer","minimum":1},"publications":{"type":"array","items":text},"annotation":annotation,"base":{"anyOf":[annotation,{"type":"null"}]}}),
+        &["action"],
+    );
     json!({"tools":[
         {"name":"find", "description":"Search parts.",
             "inputSchema":find},
@@ -628,8 +637,7 @@ fn build_full_tools() -> Value {
             "inputSchema":object(json!({"action":{"enum":["start","stop"]},
                 "port":{"type":"integer","minimum":0,"maximum":65535},"revision":revision}), &["action"])},
         {"name":"tx", "description":"Inspect or audit project history, manage checkpoints, or undo.",
-            "inputSchema":object(json!({"action":{"enum":["status","format","conversion_preview","history","metadata","descendants","snapshot_identity","annotation","annotate","audit","pending","recover_pending","storage","snapshot","lineage","prune_preview","retention_preview","compact_copy","compact","backup","history_bundle","bundle_history","compare_history","verify_backup","restore_backup","restore_publication","deduplicate","convert_minimum","checkpoint","restore","undo"]},
-                "revision":revision,"name":name,"path":text,"candidate":text,"source":text,"destination":text,"cache":boolean,"other":text,"format":{"type":"integer","minimum":1},"publications":{"type":"array","items":text},"annotation":{"type":"object","properties":{"title":text,"note":text,"tags":{"type":"array","items":text}}}}), &["action"])},
+            "inputSchema":tx_input},
         {"name":"export", "description":"Export artifacts and return paths.",
             "inputSchema":export_input},
         {"name":"library", "description":"Manage parts and local packs. See inspect topic library.",

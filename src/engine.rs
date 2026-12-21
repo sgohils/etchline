@@ -269,6 +269,11 @@ enum Transaction {
     Annotation {
         revision: u64,
     },
+    MergeAnnotation {
+        revision: u64,
+        base: Option<crate::project::annotations::Annotation>,
+        annotation: crate::project::annotations::Annotation,
+    },
     Annotate {
         revision: u64,
         annotation: crate::project::annotations::Annotation,
@@ -1302,6 +1307,13 @@ impl Engine {
                                 return p.snapshot_identity(revision);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
+                            Transaction::MergeAnnotation {
+                                revision,
+                                base,
+                                annotation,
+                            } => {
+                                return p.merge_annotation(revision, base, annotation);
+                            }
                             Transaction::Annotate {
                                 revision,
                                 annotation,

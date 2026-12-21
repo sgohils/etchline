@@ -31,10 +31,79 @@ impl Annotation {
     }
 }
 
+fn merge_field<T: Clone + PartialEq>(
+    name: &'static str,
+    base: &T,
+    current: &T,
+    proposed: &T,
+    conflicts: &mut Vec<&'static str>,
+) -> T {
+    if proposed == base {
+        return current.clone();
+    }
+    if current == base || current == proposed {
+        return proposed.clone();
+    }
+    conflicts.push(name);
+    current.clone()
+}
+
 impl Project {
     pub(crate) fn annotation(&self, revision: u64) -> Result<Value> {
         self.entry(revision)?;
         Ok(json!({"revision":revision,"annotation":self.annotations.get(&revision)}))
+    }
+
+    pub(crate) fn merge_annotation(
+        &mut self,
+        revision: u64,
+        base: Option<Annotation>,
+        proposed: Annotation,
+    ) -> Result<Value> {
+        self.entry(revision)?;
+        let base = base.unwrap_or_default();
+        base.validate()?;
+        proposed.validate()?;
+        let fallback = Annotation::default();
+        let current = self.annotations.get(&revision).unwrap_or(&fallback);
+        let mut conflicts = Vec::new();
+        let merged = Annotation {
+            title: merge_field(
+                "title",
+                &base.title,
+                &current.title,
+                &proposed.title,
+                &mut conflicts,
+            ),
+            note: merge_field(
+                "note",
+                &base.note,
+                &current.note,
+                &proposed.note,
+                &mut conflicts,
+            ),
+            tags: merge_field(
+                "tags",
+                &base.tags,
+                &current.tags,
+                &proposed.tags,
+                &mut conflicts,
+            ),
+        };
+        if !conflicts.is_empty() {
+            let mut error = CallError::new(
+                tool_codes::ANNOTATION_CONFLICT,
+                "The revision annotation changed since the supplied base.",
+            )
+            .at("annotation");
+            error.paths = conflicts
+                .iter()
+                .map(|field| format!("/annotation/{field}"))
+                .collect();
+            error.details = Some(json!({"revision":revision,"fields":conflicts}));
+            return Err(error.into());
+        }
+        self.annotate(revision, merged)
     }
 
     pub(crate) fn annotate(&mut self, revision: u64, annotation: Annotation) -> Result<Value> {
