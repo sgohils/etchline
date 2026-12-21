@@ -32,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] [--expect-member NAME]... <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] [--publish-dir DIRECTORY] [--expect-member NAME]... [--replace-publication] <command> ([--] PROJECT | --workspace DESCRIPTOR.json) | etchline --commands | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -251,6 +251,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut named_artifacts = None;
     let mut publication = None;
     let mut publication_members = Vec::new();
+    let mut replace_publication = false;
     while let [flag, path, tail @ ..] = native {
         match flag.to_str() {
             Some("--catalog") => catalogs.push(PathBuf::from(path)),
@@ -263,6 +264,19 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                         .at("artifact_directory")
                         .into(),
                 );
+            }
+            Some("--replace-publication") if !replace_publication => {
+                replace_publication = true;
+                native = &native[1..];
+                continue;
+            }
+            Some("--replace-publication") => {
+                return Err(CallError::new(
+                    "conflicting_options",
+                    "Specify --replace-publication once.",
+                )
+                .at("publication")
+                .into());
             }
             Some("--expect-member") => {
                 let member = path.to_str().ok_or_else(|| {
@@ -386,6 +400,14 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             return Err(invalid_option(command).into());
         }
         return Err(unknown_command(command).into());
+    }
+    if replace_publication && publication.is_none() {
+        return Err(CallError::new(
+            "invalid_arguments",
+            "--replace-publication requires --publish-dir.",
+        )
+        .at("publication")
+        .into());
     }
     if !publication_members.is_empty() && publication.is_none() {
         return Err(CallError::new(
@@ -918,6 +940,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     )
     .with_catalogs(catalogs)?;
     let result = if let Some(destination) = publication {
+        if replace_publication {
+            input["replace_publication"] = json!(true);
+        }
         if !publication_members.is_empty() {
             input["publication_members"] = json!(publication_members);
         }

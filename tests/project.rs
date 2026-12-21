@@ -633,6 +633,69 @@ fn publication_reserves_every_expected_filename_before_exporting() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_can_replace_a_verified_publication_with_a_new_revision() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("board.etch");
+    let group = workspace.join("published");
+    let edits = workspace.join("edits.json");
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let write = |revision: &str, changes: Value| {
+        std::fs::write(&edits, changes.to_string()).unwrap();
+        let output = Command::new(bin)
+            .arg("apply")
+            .arg(&project)
+            .arg(revision)
+            .arg(&edits)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let publish = |revision: &str, replace: bool| {
+        let mut command = Command::new(bin);
+        command.arg("--publish-dir").arg(&group);
+        if replace {
+            command.arg("--replace-publication");
+        }
+        command
+            .arg("export")
+            .arg(&project)
+            .arg(revision)
+            .arg("--svg")
+            .output()
+            .unwrap()
+    };
+    write("0", json!([{"op":"outline","min":[0,0],"max":[20,15]}]));
+    assert!(publish("1", false).status.success());
+    let original = std::fs::read(group.join("board-r1.svg")).unwrap();
+    write(
+        "1",
+        json!([{"op":"set_board_thickness","thickness_mm":2.0}]),
+    );
+    assert!(!publish("999", true).status.success());
+    assert_eq!(std::fs::read(group.join("board-r1.svg")).unwrap(), original);
+    let replaced = publish("2", true);
+    assert!(
+        replaced.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replaced.stderr)
+    );
+    assert!(!group.join("board-r1.svg").exists());
+    assert!(group.join("board-r2.svg").is_file());
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(group.join("publication-manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["source_revision"], 2);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

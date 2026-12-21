@@ -20,6 +20,7 @@ pub(crate) mod tool_codes {
         MISSING_ARTIFACT = "missing_artifact",
         OUTPUT_FILE = "output_file",
         PUBLICATION_CONFLICT = "publication_conflict",
+        PUBLICATION_VERIFICATION = "publication_verification",
         STALE_CURSOR = "stale_cursor",
         STALE_FINGERPRINT = "stale_fingerprint",
         STALE_REVISION = "stale_revision",
@@ -37,6 +38,7 @@ pub(crate) mod tool_codes {
             IMPORT_BLOCKED => "review_report",
             OUTPUT_FILE => "choose_writable_output",
             PUBLICATION_CONFLICT => "choose_fresh_destination",
+            PUBLICATION_VERIFICATION => "regenerate_export",
             _ => return None,
         })
     }

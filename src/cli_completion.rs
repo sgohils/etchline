@@ -13,6 +13,7 @@ const GLOBAL_OPTIONS: &[&str] = &[
     "--json-errors",
     "--expect-member",
     "--publish-dir",
+    "--replace-publication",
     "--version",
     "-h",
 ];
@@ -66,7 +67,7 @@ pub(super) fn write_candidates(
     };
     while let [flag, remaining @ ..] = words {
         match flag.to_str() {
-            Some("--json-errors") => words = remaining,
+            Some("--json-errors" | "--replace-publication") => words = remaining,
             Some("--artifact-dir" | "--catalog" | "--publish-dir" | "--expect-member")
                 if !remaining.is_empty() =>
             {

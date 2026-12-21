@@ -1,6 +1,6 @@
 use crate::error::{CallError, tool_codes};
 use crate::model::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,13 +13,13 @@ static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 
 const MANIFEST_NAME: &str = "publication-manifest.json";
 
-#[derive(Serialize)]
+#[derive(Deserialize, Eq, PartialEq, Serialize)]
 struct Member {
     bytes: u64,
     sha256: String,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 struct Manifest {
     format: u32,
     source_revision: Option<u64>,
@@ -82,11 +82,7 @@ fn reserve_members(stage: &Path, requested: &[String]) -> Result<BTreeSet<String
     Ok(requested.iter().cloned().collect())
 }
 
-fn write_manifest(
-    stage: &Path,
-    source_revision: Option<u64>,
-    expected: &BTreeSet<String>,
-) -> Result<()> {
+fn collect_members(stage: &Path, verify: bool) -> Result<BTreeMap<String, Member>> {
     let mut members = BTreeMap::new();
     for entry in stage.read_dir()? {
         let entry = entry?;
@@ -94,11 +90,24 @@ fn write_manifest(
             .file_name()
             .into_string()
             .map_err(|_| "Publication member name must be UTF-8")?;
-        if name == MANIFEST_NAME || !entry.file_type()?.is_file() {
+        let regular = entry.file_type()?.is_file();
+        if verify && name == MANIFEST_NAME && regular {
+            continue;
+        }
+        if name == MANIFEST_NAME || !regular {
             return Err(format!("Unexpected publication member {name:?}").into());
         }
         members.insert(name, member(&entry.path())?);
     }
+    Ok(members)
+}
+
+fn write_manifest(
+    stage: &Path,
+    source_revision: Option<u64>,
+    expected: &BTreeSet<String>,
+) -> Result<()> {
+    let members = collect_members(stage, false)?;
     if !expected.is_empty() && !members.keys().eq(expected.iter()) {
         return Err(CallError::new(
             tool_codes::INVALID_ARGUMENTS,
@@ -118,6 +127,28 @@ fn write_manifest(
     crate::project::publish_atomic(&stage.join(MANIFEST_NAME), |output| {
         serde_json::to_writer_pretty(output, &manifest)?;
         Ok(())
+    })
+}
+
+fn verify_manifest(directory: &Path) -> Result<()> {
+    let result: Result<()> = (|| {
+        let path = directory.join(MANIFEST_NAME);
+        if !path.symlink_metadata()?.is_file() {
+            return Err("Publication manifest must be a regular file".into());
+        }
+        let manifest: Manifest = serde_json::from_reader(File::open(path)?)?;
+        if manifest.format != 1
+            || manifest.members.is_empty()
+            || manifest.members != collect_members(directory, true)?
+        {
+            return Err("Publication members do not match the manifest".into());
+        }
+        Ok(())
+    })();
+    result.map_err(|error| {
+        CallError::new(tool_codes::PUBLICATION_VERIFICATION, error)
+            .at("publish_directory")
+            .into()
     })
 }
 
@@ -165,6 +196,7 @@ impl Drop for Stage {
 pub(crate) fn publish(
     destination: &Path,
     requested: &[String],
+    replace: bool,
     write: impl FnOnce(&Path) -> Result<Value>,
 ) -> Result<Value> {
     let lock = lock_path(destination)?;
@@ -185,18 +217,27 @@ pub(crate) fn publish(
         }
         Err(TryLockError::Error(error)) => return Err(error.into()),
     }
-    match destination.symlink_metadata() {
+    let previous = match destination.symlink_metadata() {
+        Ok(metadata) if replace && metadata.is_dir() => {
+            verify_manifest(destination)?;
+            true
+        }
         Ok(_) => return Err(conflict(destination, "already exists").into()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
         Err(error) => return Err(error.into()),
-    }
+    };
     let mut stage = Stage::create(parent)?;
-    let working = stage.0.as_deref().expect("active staging directory");
-    let expected = reserve_members(working, requested)?;
-    let mut response = write(working)?;
-    write_manifest(working, response["revision"].as_u64(), &expected)?;
+    let working = stage
+        .0
+        .as_deref()
+        .expect("active staging directory")
+        .join("next");
+    fs::create_dir(&working)?;
+    let expected = reserve_members(&working, requested)?;
+    let mut response = write(&working)?;
+    write_manifest(&working, response["revision"].as_u64(), &expected)?;
     crate::native_path::rewrite(&mut response, |path| {
-        let relative = path.strip_prefix(working).ok()?;
+        let relative = path.strip_prefix(&working).ok()?;
         Some(crate::native_path::encode(&destination.join(relative)))
     });
     let result = response
@@ -210,14 +251,72 @@ pub(crate) fn publish(
         "publication_manifest".into(),
         crate::native_path::encode(&destination.join(MANIFEST_NAME)),
     );
-    fs::rename(working, destination)?;
-    stage.0 = None;
+    install(&mut stage, &working, destination, previous)?;
     Ok(response)
+}
+
+fn install(stage: &mut Stage, working: &Path, destination: &Path, previous: bool) -> Result<()> {
+    verify_manifest(working)?;
+    if !previous {
+        return Ok(fs::rename(working, destination)?);
+    }
+
+    let backup = stage
+        .0
+        .as_deref()
+        .expect("active staging directory")
+        .join("previous");
+    fs::rename(destination, &backup)?;
+    if let Err(error) = fs::rename(working, destination) {
+        if let Err(restore) = fs::rename(&backup, destination) {
+            stage.0 = None;
+            return Err(format!("Publication failed: {error}. Prior data remains at {} after rollback failed: {restore}",
+                backup.display()).into());
+        }
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corrupt_staged_payload_preserves_the_previous_publication() {
+        let parent = std::env::temp_dir().join(format!(
+            "etchline-corrupt-stage-{}-{}",
+            std::process::id(),
+            NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        let destination = parent.join("publication");
+        publish(&destination, &[], false, |stage| {
+            fs::write(stage.join("board.svg"), b"original payload")?;
+            Ok(serde_json::json!({"revision":1}))
+        })
+        .unwrap();
+        let manifest = fs::read(destination.join(MANIFEST_NAME)).unwrap();
+        let mut stage = Stage::create(&parent).unwrap();
+        let working = stage.0.as_deref().unwrap().join("next");
+        fs::create_dir(&working).unwrap();
+        fs::write(working.join("board.svg"), b"staged payload").unwrap();
+        write_manifest(&working, Some(2), &BTreeSet::new()).unwrap();
+        fs::write(working.join("board.svg"), b"corrupt payload").unwrap();
+        let error = install(&mut stage, &working, &destination, true).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<CallError>().unwrap().code(),
+            tool_codes::PUBLICATION_VERIFICATION
+        );
+        assert_eq!(
+            fs::read(destination.join("board.svg")).unwrap(),
+            b"original payload"
+        );
+        assert_eq!(fs::read(destination.join(MANIFEST_NAME)).unwrap(), manifest);
+        assert!(!stage.0.as_deref().unwrap().join("previous").exists());
+        drop(stage);
+        fs::remove_dir_all(parent).unwrap();
+    }
 
     #[test]
     fn failed_writer_never_exposes_the_staged_directory() {
@@ -228,7 +327,7 @@ mod tests {
         ));
         fs::create_dir(&parent).unwrap();
         let destination = parent.join("publication");
-        let result = publish(&destination, &[], |stage| {
+        let result = publish(&destination, &[], false, |stage| {
             fs::write(stage.join("partial.svg"), b"partial output")?;
             assert!(!destination.exists());
             Err("injected export failure".into())
@@ -243,7 +342,7 @@ mod tests {
 
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("previous.svg"), b"previous output").unwrap();
-        let result = publish(&destination, &[], |_| {
+        let result = publish(&destination, &[], false, |_| {
             panic!("a fresh destination is required")
         });
         assert!(result.unwrap_err().to_string().contains("already exists"));
