@@ -541,6 +541,10 @@ pub struct FootprintGeometry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin_one_marker: Option<Point>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub review_dimensions: BTreeMap<String, FootprintDimension>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mechanical_datum: Option<Point>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub courtyards: BTreeMap<Side, Vec<Vec<Point>>>,
 }
 
@@ -560,6 +564,8 @@ impl FootprintGeometry {
             && self.courtyard.is_none()
             && self.courtyard_review_note.is_none()
             && self.pin_one_marker.is_none()
+            && self.review_dimensions.is_empty()
+            && self.mechanical_datum.is_none()
             && self.courtyards.is_empty()
     }
 }
@@ -570,6 +576,21 @@ impl FootprintGeometry {
 pub enum ContactTestability {
     Probeable,
     Inaccessible,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct FootprintDimension {
+    pub from: Point,
+    pub to: Point,
+    pub label: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FootprintDimensionInput {
+    from: [f64; 2],
+    to: [f64; 2],
+    label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1328,6 +1349,10 @@ pub enum Edit {
         courtyard_review_note: Option<String>,
         #[serde(default)]
         pin_one_marker: Option<[f64; 2]>,
+        #[serde(default)]
+        review_dimensions: BTreeMap<String, FootprintDimensionInput>,
+        #[serde(default)]
+        mechanical_datum: Option<[f64; 2]>,
     },
     AssemblyMetadata {
         id: String,
@@ -2347,6 +2372,8 @@ pub(crate) fn edit_with_report(
             courtyard,
             courtyard_review_note,
             pin_one_marker,
+            review_dimensions,
+            mechanical_datum,
         } => {
             let pads: BTreeMap<String, PadSpec> = pads
                 .into_iter()
@@ -2394,6 +2421,27 @@ pub(crate) fn edit_with_report(
                 })
                 .collect::<Result<_>>()?;
             let pin_one_marker = pin_one_marker.map(point).transpose()?;
+            let review_dimensions = review_dimensions
+                .into_iter()
+                .map(|(name, dimension)| {
+                    id(&name)?;
+                    if dimension.label.trim().is_empty()
+                        || dimension.label.len() > 128
+                        || dimension.label.chars().any(char::is_control)
+                    {
+                        return Err(format!("invalid review dimension label for {name}").into());
+                    }
+                    Ok((
+                        name,
+                        FootprintDimension {
+                            from: point(dimension.from)?,
+                            to: point(dimension.to)?,
+                            label: dimension.label,
+                        },
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>>>()?;
+            let mechanical_datum = mechanical_datum.map(point).transpose()?;
             if let Some(marker) = pin_one_marker {
                 for (contact, pad) in &pads {
                     let half = pad.diameter / 2;
@@ -2502,6 +2550,8 @@ pub(crate) fn edit_with_report(
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     courtyard_review_note,
                     pin_one_marker,
+                    review_dimensions,
+                    mechanical_datum,
                     ..FootprintGeometry::default()
                 },
             };

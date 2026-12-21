@@ -1659,6 +1659,31 @@ fn footprint_upgrade_preview_lists_clearance_courtyard_and_assembly_impact() {
 }
 
 #[test]
+fn footprint_dimensional_drawing_renders_named_dimensions_and_mechanical_datum() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("footprint-drawing.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"drawing-fixture","revision":1,"description":"Drawing fixture","source":"test",
+            "mechanical_datum":[0,0],
+            "review_dimensions":{"lead_pitch":{"from":[-1,0],"to":[1,0],"label":"2.00 mm"}},
+            "pads":{"1":{"at":[-1,0],"diameter":0.8},"2":{"at":[1,0],"diameter":0.8}}}
+    ]})).unwrap();
+    let drawing = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_drawing",
+        "footprint_drawing":{"part":"drawing-fixture","revision":1}}),
+        )
+        .unwrap();
+    let svg = drawing["drawing_svg"].as_str().unwrap();
+    assert!(svg.contains("data-dimension=\"lead_pitch\""));
+    assert!(svg.contains("lead_pitch: 2.00 mm"));
+    assert!(svg.contains("data-mechanical-datum=\"origin\""));
+    assert_eq!(drawing["named_dimensions"], json!(["lead_pitch"]));
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

@@ -137,6 +137,7 @@ struct Selected {
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
     pin_remap_preview: Option<PinRemapPreview>,
+    footprint_drawing: Option<FootprintDrawingRequest>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -186,6 +187,13 @@ struct PinRemapPreview {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FootprintDrawingRequest {
+    part: String,
+    revision: u32,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum InspectView {
     Board,
@@ -214,6 +222,8 @@ enum InspectView {
     FootprintPaintCompare,
     #[serde(rename = "pin_remap")]
     PinRemap,
+    #[serde(rename = "footprint_drawing")]
+    FootprintDrawing,
     #[serde(rename = "auto_place")]
     AutoPlace,
     Compare,
@@ -840,6 +850,7 @@ impl Engine {
                     footprint_upgrade_preview,
                     footprint_paint_comparison,
                     pin_remap_preview,
+                    footprint_drawing,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -946,6 +957,8 @@ impl Engine {
                     || (footprint_paint_comparison.is_some()
                         && !matches!(view, Some(InspectView::FootprintPaintCompare)))
                     || (pin_remap_preview.is_some() && !matches!(view, Some(InspectView::PinRemap)))
+                    || (footprint_drawing.is_some()
+                        && !matches!(view, Some(InspectView::FootprintDrawing)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -998,6 +1011,9 @@ impl Engine {
                     if let Some(preview) = pin_remap_preview {
                         return preview_pin_remap(board, revision, &preview);
                     }
+                    if let Some(drawing) = footprint_drawing {
+                        return render_footprint_drawing(board, revision, &drawing);
+                    }
                     if matches!(view, Some(InspectView::FootprintUpgrade)) {
                         return Err(
                             "footprint_upgrade inspection requires footprint_upgrade_preview"
@@ -1009,6 +1025,11 @@ impl Engine {
                     }
                     if matches!(view, Some(InspectView::PinRemap)) {
                         return Err("pin_remap inspection requires pin_remap_preview".into());
+                    }
+                    if matches!(view, Some(InspectView::FootprintDrawing)) {
+                        return Err(
+                            "footprint_drawing inspection requires footprint_drawing".into()
+                        );
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
@@ -1302,7 +1323,8 @@ impl Engine {
                             InspectView::Board
                             | InspectView::FootprintUpgrade
                             | InspectView::FootprintPaintCompare
-                            | InspectView::PinRemap,
+                            | InspectView::PinRemap
+                            | InspectView::FootprintDrawing,
                         ) => None,
                     };
                     if let Some(view) = view {
@@ -2649,6 +2671,108 @@ fn trial_summary(before: &Value, after: &Value) -> Value {
         "physical_drc_count":trial["physical_drc_count"]})
     };
     json!({"before":side(before),"after":side(after)})
+}
+
+fn render_footprint_drawing(
+    board: &Board,
+    project_revision: u64,
+    request: &FootprintDrawingRequest,
+) -> Result<Value> {
+    let footprint = board
+        .local_footprint(&request.part, request.revision)
+        .ok_or_else(|| {
+            format!(
+                "unknown saved footprint {}@{}",
+                request.part, request.revision
+            )
+        })?;
+    let mut points = Vec::new();
+    for pad in footprint.pads.values() {
+        let radius = pad.diameter / 2;
+        for endpoint in [pad.a, pad.b] {
+            points.push([endpoint[0] - radius, endpoint[1] - radius]);
+            points.push([endpoint[0] + radius, endpoint[1] + radius]);
+        }
+    }
+    for hole in &footprint.geometry.holes {
+        let radius = hole.diameter / 2;
+        points.push([hole.at[0] - radius, hole.at[1] - radius]);
+        points.push([hole.at[0] + radius, hole.at[1] + radius]);
+    }
+    if let Some(body) = &footprint.geometry.body {
+        points.extend([body.profile.min, body.profile.max]);
+    }
+    for dimension in footprint.geometry.review_dimensions.values() {
+        points.extend([dimension.from, dimension.to]);
+    }
+    if let Some(datum) = footprint.geometry.mechanical_datum {
+        points.push(datum);
+    }
+    if points.is_empty() {
+        points.push([0, 0]);
+    }
+    let min = std::array::from_fn::<_, 2, _>(|axis| points.iter().map(|p| p[axis]).min().unwrap());
+    let max = std::array::from_fn::<_, 2, _>(|axis| points.iter().map(|p| p[axis]).max().unwrap());
+    let pad = 2_000_i32;
+    let width = (max[0] - min[0] + pad * 2).max(1);
+    let height = (max[1] - min[1] + pad * 2).max(1);
+    let x = |value: i32| f64::from(value) / 1000.0;
+    let y = |value: i32| -f64::from(value) / 1000.0;
+    let escape = |label: &str| {
+        label
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" role=\"img\" aria-label=\"Dimensional review drawing for {} revision {}\">\n<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"white\"/>\n",
+        x(min[0] - pad),
+        y(max[1] + pad),
+        x(width),
+        x(height),
+        escape(&request.part),
+        request.revision,
+        x(min[0] - pad),
+        y(max[1] + pad),
+        x(width),
+        x(height)
+    );
+    if let Some(body) = &footprint.geometry.body {
+        svg.push_str(&format!("<rect data-feature=\"body\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"#334155\" stroke-width=\"0.15\"/>\n",
+            x(body.profile.min[0]), y(body.profile.max[1]), x(body.profile.max[0]-body.profile.min[0]), x(body.profile.max[1]-body.profile.min[1])));
+    }
+    for (index, hole) in footprint.geometry.holes.iter().enumerate() {
+        let id = format!("hole-{}", index + 1);
+        svg.push_str(&format!("<circle data-hole=\"{}\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"#b45309\"/><text x=\"{}\" y=\"{}\">{}</text>\n",
+            escape(&id), x(hole.at[0]), y(hole.at[1]), x(hole.diameter/2), x(hole.at[0]), y(hole.at[1]), escape(&id)));
+    }
+    for (id, pad_spec) in &footprint.pads {
+        let center = [
+            (pad_spec.a[0] + pad_spec.b[0]) / 2,
+            (pad_spec.a[1] + pad_spec.b[1]) / 2,
+        ];
+        svg.push_str(&format!("<line data-contact=\"{}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#2563eb\" stroke-width=\"{}\" stroke-linecap=\"round\"/><text x=\"{}\" y=\"{}\">{}</text>\n",
+            escape(id), x(pad_spec.a[0]), y(pad_spec.a[1]), x(pad_spec.b[0]), y(pad_spec.b[1]), x(pad_spec.diameter), x(center[0]), y(center[1]), escape(id)));
+    }
+    for (name, dimension) in &footprint.geometry.review_dimensions {
+        let middle = [
+            (dimension.from[0] + dimension.to[0]) / 2,
+            (dimension.from[1] + dimension.to[1]) / 2,
+        ];
+        svg.push_str(&format!("<line data-dimension=\"{}\" x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#dc2626\" stroke-width=\"0.12\"/><text x=\"{}\" y=\"{}\">{}: {}</text>\n",
+            escape(name), x(dimension.from[0]), y(dimension.from[1]), x(dimension.to[0]), y(dimension.to[1]), x(middle[0]), y(middle[1]), escape(name), escape(&dimension.label)));
+    }
+    if let Some(datum) = footprint.geometry.mechanical_datum {
+        svg.push_str(&format!("<path data-mechanical-datum=\"origin\" d=\"M {} {} h 1 M {} {} v -1\" fill=\"none\" stroke=\"#16a34a\"/><text x=\"{}\" y=\"{}\">datum</text>\n",
+            x(datum[0]-500), y(datum[1]), x(datum[0]), y(datum[1]-500), x(datum[0]), y(datum[1])));
+    }
+    svg.push_str("</svg>");
+    Ok(
+        json!({"revision":project_revision,"part":request.part,"footprint_revision":request.revision,
+        "drawing_svg":svg,"named_dimensions":footprint.geometry.review_dimensions.keys().collect::<Vec<_>>(),
+        "mechanical_datum":footprint.geometry.mechanical_datum,"project_modified":false}),
+    )
 }
 
 fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) -> Result<Value> {
