@@ -1184,3 +1184,26 @@ fn component_inspection_returns_only_requested_fields() {
     assert_eq!(error["field"], "fields");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn inspection_size_matches_compact_serialization() {
+    let dir = temporary("inspection-size");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let mut result = engine
+        .call(
+            "inspect",
+            json!({"view":"components","estimate_bytes":true}),
+        )
+        .unwrap();
+    let size = result
+        .as_object_mut()
+        .unwrap()
+        .remove("serialized_bytes")
+        .unwrap();
+    assert_eq!(size, serde_json::to_vec(&result).unwrap().len());
+    std::fs::remove_dir_all(dir).unwrap();
+}

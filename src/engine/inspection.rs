@@ -15,6 +15,8 @@ pub(super) struct Request {
     revision: Option<u64>,
     fields: Option<Vec<String>>,
     #[serde(default)]
+    estimate_bytes: bool,
+    #[serde(default)]
     page: Page,
 }
 
@@ -72,6 +74,26 @@ impl Page {
     }
 }
 
+#[derive(Default)]
+struct ByteCount(usize);
+
+impl std::io::Write for ByteCount {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialized_bytes(value: &Value) -> Result<usize> {
+    let mut count = ByteCount::default();
+    serde_json::to_writer(&mut count, value)?;
+    Ok(count.0)
+}
+
 impl Window {
     fn response(&self, view: &str, rows: Vec<Value>) -> Value {
         let next =
@@ -81,6 +103,14 @@ impl Window {
 }
 
 impl Request {
+    fn response(&self, window: &Window, rows: Vec<Value>) -> Result<Value> {
+        let mut result = window.response(&self.view, self.project_rows(rows)?);
+        if self.estimate_bytes {
+            result["serialized_bytes"] = json!(serialized_bytes(&result)?);
+        }
+        Ok(result)
+    }
+
     fn project_rows(&self, mut rows: Vec<Value>) -> Result<Vec<Value>> {
         let Some(fields) = &self.fields else {
             return Ok(rows);
@@ -142,7 +172,7 @@ impl Engine {
                     .iter()
                     .map(serde_json::to_value)
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                return Ok(window.response(view, request.project_rows(rows)?));
+                return request.response(&window, rows);
             }
             let window = request
                 .page
@@ -151,7 +181,7 @@ impl Engine {
                 .map(|(reference,component)|json!({"reference":reference,"part":component.part,
                     "library_revision":component.library_revision,"at_um":component.at,
                     "side":component.side,"rotation_mdeg":component.rotation_mdeg.unwrap_or(i32::from(component.rotation)*1000)})).collect();
-            Ok(window.response(view, request.project_rows(rows)?))
+            request.response(&window, rows)
         })
     }
 }
