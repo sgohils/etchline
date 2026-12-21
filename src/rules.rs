@@ -959,6 +959,9 @@ impl Board {
             if let Some(width) = self.paired_width(net) {
                 rules.trace_width = rules.trace_width.max(width);
             }
+            if let Some((_, clearance)) = self.paired_member_rule(net) {
+                rules.clearance = rules.clearance.max(clearance);
+            }
             return rules;
         }
         self.net_rules_resolved(net, &self.resolved_net_names())
@@ -976,6 +979,9 @@ impl Board {
             .unwrap_or(DEFAULT_CLASS);
         if let Some(width) = self.paired_width_resolved(net, resolved) {
             rules.trace_width = rules.trace_width.max(width);
+        }
+        if let Some((_, clearance)) = self.paired_member_rule(net) {
+            rules.clearance = rules.clearance.max(clearance);
         }
         rules
     }

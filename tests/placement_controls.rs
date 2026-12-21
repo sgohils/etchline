@@ -794,16 +794,22 @@ fn differential_pair_rules_are_revisioned_and_validate_net_lifecycle() {
     let demo = Demo::new("pair-rules", None);
     let mut session = demo.fixture();
     let pair = json!({"op":"differential_pair","id":"BUS","nets":["POWER","SIGNAL"],
-        "spacing_mm":0.2,"width_mm":0.25,"max_length_mm":250.5,"max_skew_mm":0});
+        "spacing_mm":0.2,"width_mm":0.25,"member_widths_mm":[0.2,0.3],
+        "member_clearances_mm":[0.1,0.4],"max_length_mm":250.5,"max_skew_mm":0});
     assert_eq!(cli_apply(&demo, 1, &json!([pair.clone()]))["revision"], 2);
     let rules = cli_inspect_report(&demo, &json!({"view":"rules","revision":2}));
     assert_eq!(
         rules["differential_pairs"]["BUS"],
         json!({
             "nets":["POWER","SIGNAL"],"spacing_um":200,"width_um":250,
+            "member_widths_um":[200,300],"member_clearances_um":[100,400],
             "max_length_um":250500,"max_skew_um":0
         })
     );
+    assert_eq!(rules["nets"]["POWER"]["minimums_um"]["trace_width"], 200);
+    assert_eq!(rules["nets"]["SIGNAL"]["minimums_um"]["trace_width"], 320);
+    assert_eq!(rules["nets"]["POWER"]["minimums_um"]["clearance"], 150);
+    assert_eq!(rules["nets"]["SIGNAL"]["minimums_um"]["clearance"], 400);
     let (schema, _) = session.tool("inspect", json!({"topic":"edit:differential_pair"}));
     assert_eq!(
         schema["help"]["schema"]["properties"]["nets"]["maxItems"],

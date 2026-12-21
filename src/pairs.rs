@@ -13,6 +13,10 @@ pub struct DifferentialPair {
     pub spacing_um: i32,
     pub width_um: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_widths_um: Option<[i32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_clearances_um: Option<[i32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_length_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_skew_um: Option<i32>,
@@ -29,6 +33,8 @@ pub struct DifferentialPairEdit {
     nets: [String; 2],
     spacing_mm: f64,
     width_mm: f64,
+    member_widths_mm: Option<[f64; 2]>,
+    member_clearances_mm: Option<[f64; 2]>,
     max_length_mm: Option<f64>,
     max_skew_mm: Option<f64>,
     terminals: Option<PairTerminals>,
@@ -45,6 +51,26 @@ impl DifferentialPairEdit {
             nets: self.nets,
             spacing_um: size(self.spacing_mm)?,
             width_um: size(self.width_mm)?,
+            member_widths_um: self
+                .member_widths_mm
+                .map(|values| {
+                    values
+                        .map(size)
+                        .into_iter()
+                        .collect::<Result<Vec<_>>>()
+                        .map(|values| [values[0], values[1]])
+                })
+                .transpose()?,
+            member_clearances_um: self
+                .member_clearances_mm
+                .map(|values| {
+                    values
+                        .map(|value| if value == 0.0 { Ok(0) } else { size(value) })
+                        .into_iter()
+                        .collect::<Result<Vec<_>>>()
+                        .map(|values| [values[0], values[1]])
+                })
+                .transpose()?,
             max_length_um: self.max_length_mm.map(route_length).transpose()?,
             max_skew_um: self.max_skew_mm.map(route_length).transpose()?,
             terminals: self.terminals,
@@ -85,6 +111,14 @@ impl DifferentialPair {
     fn validate<'a>(&'a self, board: &Board, assigned: &mut BTreeSet<&'a str>) -> Result<()> {
         if !(1..=LIMIT).contains(&self.spacing_um)
             || !(1..=LIMIT).contains(&self.width_um)
+            || self
+                .member_widths_um
+                .is_some_and(|widths| widths.iter().any(|width| !(1..=LIMIT).contains(width)))
+            || self.member_clearances_um.is_some_and(|clearances| {
+                clearances
+                    .iter()
+                    .any(|clearance| !(0..=LIMIT).contains(clearance))
+            })
             || self.max_length_um.is_some_and(|length| length <= 0)
             || self.max_skew_um.is_some_and(|skew| skew < 0)
         {
@@ -116,13 +150,42 @@ pub(crate) fn remove(board: &mut Board, pair_id: &str) -> Result<()> {
 }
 
 impl Board {
+    pub(crate) fn paired_member_rule(&self, net: &str) -> Option<(i32, i32)> {
+        let resolved = self.resolved_net_names();
+        self.differential_pairs.values().find_map(|pair| {
+            pair.nets
+                .iter()
+                .position(|member| {
+                    if self.schematic.has_bindings() {
+                        resolved.get(member) == resolved.get(net)
+                    } else {
+                        member == net
+                    }
+                })
+                .map(|index| {
+                    (
+                        pair.member_widths_um
+                            .map_or(pair.width_um, |widths| widths[index]),
+                        pair.member_clearances_um
+                            .map_or(0, |clearances| clearances[index]),
+                    )
+                })
+        })
+    }
+
     pub(crate) fn paired_width(&self, net: &str) -> Option<i32> {
         if !self.schematic.has_bindings() {
             return self
                 .differential_pairs
                 .values()
                 .find(|pair| pair.nets.iter().any(|member| member == net))
-                .map(|pair| pair.width_um);
+                .map(|pair| {
+                    pair.nets
+                        .iter()
+                        .position(|member| member == net)
+                        .and_then(|index| pair.member_widths_um.map(|widths| widths[index]))
+                        .unwrap_or(pair.width_um)
+                });
         }
         self.paired_width_resolved(net, &self.resolved_net_names())
     }
@@ -139,7 +202,13 @@ impl Board {
                     .iter()
                     .any(|member| resolved.get(member) == resolved.get(net))
             })
-            .map(|pair| pair.width_um)
+            .map(|pair| {
+                pair.nets
+                    .iter()
+                    .position(|member| resolved.get(member) == resolved.get(net))
+                    .and_then(|index| pair.member_widths_um.map(|widths| widths[index]))
+                    .unwrap_or(pair.width_um)
+            })
     }
 
     pub(crate) fn paired_spacing(&self, first: &str, second: &str) -> Option<(&str, i32)> {
