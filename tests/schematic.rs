@@ -3622,6 +3622,56 @@ fn mating_connector_preview_detects_reversed_contacts_and_missing_required_conta
 }
 
 #[test]
+fn template_contacts_distinguish_spares_from_connected_reserved_contacts() {
+    let run = Run::new("contact-reservation", false);
+    let project = run.root.join("contact-reservation.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"connector","name":"Connector"},
+            {"op":"set_sheet_template_nets","id":"connector","nets":["BUS"]},
+            {"op":"set_sheet_template_symbols","id":"connector","symbols":[
+                {"local_ref":"J1","part":"R-0805","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"connector","local_ref":"J1","contacts":[
+                {"pin":"1","key":"OPTIONAL_SPARE","state":"spare"},
+                {"pin":"2","key":"RESERVED_TEST","state":"reserved"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/J","template":"connector"}
+        ]),
+    );
+    let before = fs::read(&project).unwrap();
+    let rejected = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_sheet_template_pins","id":"connector","connections":[
+                    {"pin":"J1.2","net":"BUS"}
+                ]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(rejected.to_string().contains("reserved connector contact"));
+    assert_eq!(fs::read(&project).unwrap(), before);
+    let response = engine
+        .call("inspect", json!({"revision":1,"view":"sheet_templates"}))
+        .unwrap();
+    let contacts = report(&response)["contacts"].as_array().unwrap().clone();
+    assert!(contacts.iter().any(|contact| {
+        contact["key"] == "OPTIONAL_SPARE"
+            && contact["state"] == "spare"
+            && contact["connected"] == false
+    }));
+    assert!(contacts.iter().any(|contact| {
+        contact["key"] == "RESERVED_TEST"
+            && contact["state"] == "reserved"
+            && contact["connected"] == false
+    }));
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

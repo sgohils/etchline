@@ -29,7 +29,24 @@ struct TemplateSymbol {
     part: String,
     library_revision: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    contact_keys: BTreeMap<String, String>,
+    contact_keys: BTreeMap<String, ContactKey>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ContactKeyState {
+    #[default]
+    Active,
+    Spare,
+    Reserved,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ContactKey {
+    key: String,
+    #[serde(default)]
+    state: ContactKeyState,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -482,6 +499,8 @@ pub struct SetSheetTemplateContactKeys {
 struct ContactKeyDeclaration {
     pin: String,
     key: String,
+    #[serde(default)]
+    state: ContactKeyState,
 }
 
 impl SetSheetTemplateContactKeys {
@@ -506,7 +525,15 @@ impl SetSheetTemplateContactKeys {
                 &contact.pin,
             )?;
             if !keys.insert(contact.key.clone())
-                || contacts.insert(pad.clone(), contact.key).is_some()
+                || contacts
+                    .insert(
+                        pad.clone(),
+                        ContactKey {
+                            key: contact.key,
+                            state: contact.state,
+                        },
+                    )
+                    .is_some()
             {
                 return Err(format!(
                     "duplicate contact key or physical pad on {}/{}",
@@ -515,15 +542,28 @@ impl SetSheetTemplateContactKeys {
                 .into());
             }
         }
-        board
+        let template = board
             .schematic
             .templates
             .get_mut(&self.id)
-            .expect("template validated above")
+            .expect("template validated above");
+        let symbol = template
             .symbols
             .get_mut(&self.local_ref)
-            .expect("symbol validated above")
-            .contact_keys = contacts;
+            .expect("symbol validated above");
+        let previous = std::mem::replace(&mut symbol.contact_keys, contacts);
+        if let Err(error) = board.schematic.validate_template_pins(board) {
+            board
+                .schematic
+                .templates
+                .get_mut(&self.id)
+                .expect("known template")
+                .symbols
+                .get_mut(&self.local_ref)
+                .expect("known symbol")
+                .contact_keys = previous;
+            return Err(error);
+        }
         Ok(())
     }
 }
@@ -906,6 +946,8 @@ pub struct ExpandedTemplatePin {
     pub net: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contact_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_state: Option<String>,
 }
 
 impl SetSheetTemplatePins {
@@ -964,7 +1006,19 @@ impl super::Schematic {
                         format!("template {id} pin {pin} uses unknown local net {net}").into(),
                     );
                 }
-                let target = template.pin_pad(board, pin)?;
+                let (local_ref, pad) = template.pin_pad(board, pin)?;
+                if template
+                    .symbols
+                    .get(&local_ref)
+                    .and_then(|symbol| symbol.contact_keys.get(&pad))
+                    .is_some_and(|contact| contact.state == ContactKeyState::Reserved)
+                {
+                    return Err(format!(
+                        "reserved connector contact {id}/{pin} cannot be connected"
+                    )
+                    .into());
+                }
+                let target = (local_ref, pad);
                 if !used.insert(target) {
                     return Err(
                         format!("template {id} pin {pin} duplicates an assigned pad").into(),
@@ -989,7 +1043,7 @@ impl super::Schematic {
                 let net = nets
                     .get(&format!("{path}/{net}"))
                     .ok_or("unresolved template net")?;
-                let contact_key = definition
+                let contact = definition
                     .symbols
                     .get(&local)
                     .and_then(|symbol| symbol.contact_keys.get(&pad))
@@ -1000,7 +1054,15 @@ impl super::Schematic {
                     pin: pin.clone(),
                     pad,
                     net: net.clone(),
-                    contact_key,
+                    contact_key: contact.as_ref().map(|contact| contact.key.clone()),
+                    contact_state: contact.map(|contact| {
+                        match contact.state {
+                            ContactKeyState::Active => "active",
+                            ContactKeyState::Spare => "spare",
+                            ContactKeyState::Reserved => "reserved",
+                        }
+                        .to_owned()
+                    }),
                 });
             }
         }
@@ -1613,6 +1675,23 @@ pub(crate) fn template_report(
                 })
         })
         .collect::<Vec<_>>();
+    let mut contacts = Vec::new();
+    for (path, template_id) in &instances {
+        let template = &board.schematic.templates[*template_id];
+        for (local_ref, symbol) in &template.symbols {
+            for (pad, contact) in &symbol.contact_keys {
+                let connected = template.pin_nets.keys().any(|pin| {
+                    template
+                        .pin_pad(board, pin)
+                        .is_ok_and(|(local, assigned_pad)| {
+                            local == *local_ref && assigned_pad == *pad
+                        })
+                });
+                contacts.push(json!({"instance":path,"local_ref":local_ref,"pad":pad,
+                    "key":contact.key,"state":contact.state,"connected":connected}));
+            }
+        }
+    }
     Ok(json!({
         "revision":revision,
         "navigation":navigation,
@@ -1621,6 +1700,7 @@ pub(crate) fn template_report(
         "instances":instances,
         "symbols":board.schematic.expanded_template_symbols()?,
         "interfaces":interfaces,
+        "contacts":contacts,
         "references":board.schematic.template_references,
         "net_groups":board.schematic.resolved_template_nets()?,
         "pins":board.schematic.expanded_template_pins(board)?,
