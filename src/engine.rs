@@ -837,7 +837,17 @@ impl Engine {
                         Some(InspectView::Panel) => {
                             let options =
                                 panel.ok_or("panel inspection requires rows and columns")?;
-                            return options.inspect(revision, board);
+                            let mut result = options.inspect(revision, board)?;
+                            if options.preview {
+                                let path = self.output_path(&format!("panel-r{revision}.svg"))?;
+                                let svg = options.preview_svg(board)?;
+                                crate::project::publish_atomic(&path, |out| {
+                                    std::io::Write::write_all(out, svg.as_bytes())?;
+                                    Ok(())
+                                })?;
+                                result["svg"] = json!(path);
+                            }
+                            return Ok(result);
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =

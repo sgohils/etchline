@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {
+    #[serde(default)]
+    pub(crate) preview: bool,
     rows: u16,
     columns: u16,
     #[serde(default)]
@@ -311,6 +313,74 @@ impl Input {
             }));
         }
         Ok(bites)
+    }
+
+    pub(crate) fn preview_svg(&self, board: &Board) -> Result<String> {
+        use std::fmt::Write as _;
+        let layout = self.layout(board)?;
+        let channels = self.routed_channels(&layout)?;
+        let holes = self.tooling(&layout)?;
+        let fiducials = self.fiducials(&layout, &holes)?;
+        let bites = self.mouse_bites(&layout, channels.as_ref())?;
+        let [width, height] = layout.size_um;
+        let mut svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="Routed fabrication panel">
+        <rect width="{width}" height="{height}" fill="#ddd8c4"/>
+        <g transform="translate(0 {height}) scale(1 -1)">"##
+        );
+        for instance in &layout.instances {
+            let [x, y] = instance.offset_um;
+            let [w, h] = layout.source_um;
+            writeln!(
+                svg,
+                r##"<rect data-instance="{}" x="{x}" y="{y}" width="{w}" height="{h}" fill="#123f3d" stroke="#89a992" stroke-width="100"/>"##,
+                instance.id
+            )?;
+        }
+        if let Some(channels) = channels {
+            for [[x, y], [u, v]] in channels.paths {
+                writeln!(
+                    svg,
+                    r##"<path data-feature="channel" d="M{x} {y}L{u} {v}" stroke="#faf8ee" stroke-width="{}"/>"##,
+                    channels.width_um
+                )?;
+            }
+            for tab in channels.tabs {
+                let instance = layout
+                    .instances
+                    .iter()
+                    .find(|instance| instance.id == tab.instance)
+                    .expect("validated tab instance");
+                let (origin, _) = tab.edge.origin(instance, layout.source_um);
+                let [x, y] = tab.edge.offset(origin, tab.start_um);
+                let [u, v] = tab.edge.offset(origin, tab.end_um);
+                writeln!(
+                    svg,
+                    r##"<path data-feature="tab" d="M{x} {y}L{u} {v}" stroke="#aa703d" stroke-width="250"/>"##
+                )?;
+            }
+        }
+        for (feature, circles) in [
+            ("tooling", holes),
+            ("fiducial", fiducials),
+            ("mouse_bite", bites),
+        ] {
+            for circle in circles {
+                let [x, y] = circle.at_um;
+                let radius = f64::from(circle.diameter_um) / 2.0;
+                let color = if feature == "fiducial" {
+                    "#ca842e"
+                } else {
+                    "#202524"
+                };
+                writeln!(
+                    svg,
+                    r#"<circle data-feature="{feature}" cx="{x}" cy="{y}" r="{radius}" fill="{color}"/>"#
+                )?;
+            }
+        }
+        svg.push_str("</g></svg>\n");
+        Ok(svg)
     }
 
     pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {

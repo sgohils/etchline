@@ -2830,3 +2830,32 @@ fn panel_bom_multiplies_the_fitted_unit_population() {
         .unwrap();
     assert!(panel.contains("R-0805,1,1,6,"));
 }
+
+#[test]
+fn panel_svg_annotates_unit_bounds_channels_tabs_and_rail_tooling() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":1,"columns":1,"preview":true,
+        "rail_mm":3,"route_width_mm":1,"tooling_holes":[{"at_mm":[1.5,1.5],"diameter_mm":1}],
+        "tabs":[{"instance":"R01C01","edge":"top","center_mm":5,"width_mm":2}]}}),
+        )
+        .unwrap();
+    let text = fs::read_to_string(result["svg"].as_str().unwrap()).unwrap();
+    for marker in [
+        "data-instance=\"R01C01\"",
+        "data-feature=\"channel\"",
+        "data-feature=\"tab\"",
+        "data-feature=\"tooling\"",
+    ] {
+        assert!(text.contains(marker), "{marker}");
+    }
+}
