@@ -55,6 +55,12 @@ struct ContactKey {
     polarity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     equivalence_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mating_position: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mounting_side: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keying: Option<String>,
 }
 
 fn required_contact() -> bool {
@@ -521,6 +527,12 @@ struct ContactKeyDeclaration {
     polarity: Option<String>,
     #[serde(default)]
     equivalence_group: Option<String>,
+    #[serde(default)]
+    mating_position: Option<i32>,
+    #[serde(default)]
+    mounting_side: Option<String>,
+    #[serde(default)]
+    keying: Option<String>,
 }
 
 impl SetSheetTemplateContactKeys {
@@ -547,6 +559,19 @@ impl SetSheetTemplateContactKeys {
             if let Some(group) = &contact.equivalence_group {
                 id(group)?;
             }
+            if let Some(keying) = &contact.keying {
+                id(keying)?;
+            }
+            if contact
+                .mounting_side
+                .as_deref()
+                .is_some_and(|side| side != "front" && side != "back")
+            {
+                return Err("connector mounting_side must be front or back".into());
+            }
+            if contact.mating_position.is_some() != contact.mounting_side.is_some() {
+                return Err("mating_position and mounting_side must be provided together".into());
+            }
             let pad = super::symbols::template_pin(
                 board,
                 &symbol.part,
@@ -566,6 +591,9 @@ impl SetSheetTemplateContactKeys {
                                 .unwrap_or(contact.state != ContactKeyState::Spare),
                             polarity: contact.polarity,
                             equivalence_group: contact.equivalence_group,
+                            mating_position: contact.mating_position,
+                            mounting_side: contact.mounting_side,
+                            keying: contact.keying,
                         },
                     )
                     .is_some()
@@ -989,6 +1017,12 @@ pub struct ExpandedTemplatePin {
     pub polarity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub equivalence_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mating_position: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mounting_side: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keying: Option<String>,
 }
 
 impl SetSheetTemplatePins {
@@ -1103,7 +1137,7 @@ impl super::Schematic {
                     pad,
                     net: net.clone(),
                     contact_key: contact.as_ref().map(|contact| contact.key.clone()),
-                    contact_state: contact.map(|contact| {
+                    contact_state: contact.as_ref().map(|contact| {
                         match contact.state {
                             ContactKeyState::Active => "active",
                             ContactKeyState::Spare => "spare",
@@ -1114,6 +1148,11 @@ impl super::Schematic {
                     conductor_group,
                     polarity,
                     equivalence_group,
+                    mating_position: contact.as_ref().and_then(|contact| contact.mating_position),
+                    mounting_side: contact
+                        .as_ref()
+                        .and_then(|contact| contact.mounting_side.clone()),
+                    keying: contact.and_then(|contact| contact.keying),
                 });
             }
         }
@@ -1881,6 +1920,53 @@ pub(crate) fn preview_mating_connector_map(
             }
         }
     }
+    let ordered_contacts = |contacts: &BTreeMap<String, ExpandedTemplatePin>| {
+        let mut ordered = contacts
+            .iter()
+            .filter_map(|(key, pin)| {
+                pin.mating_position.map(|position| {
+                    let facing = if pin.mounting_side.as_deref() == Some("back") {
+                        -1
+                    } else {
+                        1
+                    };
+                    (position * facing, key.clone())
+                })
+            })
+            .collect::<Vec<_>>();
+        ordered.sort();
+        ordered.into_iter().map(|(_, key)| key).collect::<Vec<_>>()
+    };
+    let source_order = ordered_contacts(&source);
+    let destination_order = ordered_contacts(&destination);
+    let orientation_mismatches = if source_order.is_empty()
+        || destination_order.is_empty()
+        || source_order == destination_order
+    {
+        Vec::new()
+    } else {
+        vec![
+            json!({"source_order":source_order,"destination_order":destination_order,
+            "source_mounting_side":source.values().find_map(|pin| pin.mounting_side.as_deref()),
+            "destination_mounting_side":destination.values().find_map(|pin| pin.mounting_side.as_deref())}),
+        ]
+    };
+    let keying_ids = |contacts: &BTreeMap<String, ExpandedTemplatePin>| {
+        contacts
+            .values()
+            .filter_map(|pin| pin.keying.clone())
+            .collect::<BTreeSet<_>>()
+    };
+    let source_keying = keying_ids(&source);
+    let destination_keying = keying_ids(&destination);
+    let keying_mismatches = if source_keying.is_empty()
+        || destination_keying.is_empty()
+        || source_keying == destination_keying
+    {
+        Vec::new()
+    } else {
+        vec![json!({"source_keying":source_keying,"destination_keying":destination_keying})]
+    };
     let equivalent = |from: &ExpandedTemplatePin, to: &ExpandedTemplatePin| {
         from.equivalence_group.is_some()
             && from.equivalence_group == to.equivalence_group
@@ -1929,9 +2015,11 @@ pub(crate) fn preview_mating_connector_map(
     Ok(
         json!({"source_instance":source_path,"destination_instance":destination_path,
         "matched_contacts":matched,"mismatched_numbering":mismatched_numbering,
-        "polarity_mismatches":polarity_mismatches,"equivalent_contacts":equivalent_contacts,
+        "polarity_mismatches":polarity_mismatches,"orientation_mismatches":orientation_mismatches,
+        "keying_mismatches":keying_mismatches,"equivalent_contacts":equivalent_contacts,
         "unmatched_required":unmatched_required,
         "accepted":mismatched_numbering.is_empty() && polarity_mismatches.is_empty()
+            && orientation_mismatches.is_empty() && keying_mismatches.is_empty()
             && unmatched_required.is_empty()}),
     )
 }

@@ -443,7 +443,8 @@ fn build_full_tools() -> Value {
         edit("set_sheet_template_contact_keys",json!({"id":name,"local_ref":name,
             "contacts":{"type":"array","items":object(json!({"pin":name,"key":name,
                 "state":{"enum":["active","spare","reserved"]},"group":name,"required":boolean,
-                "polarity":name,"equivalence_group":name}), &["pin","key"])}
+                "polarity":name,"equivalence_group":name,"mating_position":{"type":"integer"},
+                "mounting_side":{"enum":["front","back"]},"keying":name}), &["pin","key"])}
         }), &["id","local_ref","contacts"]),
         edit("define_harness",json!({"id":name,"source_instance":text,"destination_instance":text,
             "branch_instances":{"type":"array","uniqueItems":true,"items":text},
