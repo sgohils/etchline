@@ -330,9 +330,13 @@ function selectSheet(path, push = true) {
   render();
 }
 
-function copper() {
+function linkedLayer() {
+  return new URLSearchParams(location.search).get("layer");
+}
+
+function copper(push = true) {
   mode = "copper";
-  if (location.search) history.pushState(null, "", "/");
+  if (push && layer.value) history.pushState(null, "", "/?layer=" + encodeURIComponent(layer.value));
   render();
 }
 
@@ -541,7 +545,9 @@ async function loadLayers(revision) {
   if (revision !== selectedRevision) return;
   const previous = layer.value;
   layer.replaceChildren(...names.map(name => new Option(name, name)));
-  if (names.includes(previous)) layer.value = previous;
+  const requested = linkedLayer();
+  if (names.includes(requested)) layer.value = requested;
+  else if (names.includes(previous)) layer.value = previous;
   render();
 }
 
@@ -579,11 +585,16 @@ document.getElementById("show-diff").addEventListener("click", () => {
   mode = "diff";
   render();
 });
-layer.addEventListener("change", copper);
+layer.addEventListener("change", () => copper());
 addEventListener("popstate", () => {
   const address = selectedSheet();
   if (address) selectSheet(address, false);
-  else copper();
+  else {
+    const name = linkedLayer();
+    if (Array.from(layer.options).some(option => option.value === name)) layer.value = name;
+    else layer.selectedIndex = 0;
+    copper(false);
+  }
 });
 const initialSheet = selectedSheet();
 if (initialSheet) selectSheet(initialSheet, false);

@@ -710,6 +710,9 @@ fn viewer_keeps_the_started_revision_across_external_edits() {
     assert!(newer.contains("anotherPlane"));
     assert!(get("/copper.svg?layer=anotherPlane&revision=4").starts_with("HTTP/1.1 200 OK"));
     assert!(get("/copper.svg?layer=anotherPlane").starts_with("HTTP/1.1 404 Not Found"));
+    assert!(get("/?layer=%61notherPlane").starts_with("HTTP/1.1 200 OK"));
+    assert!(get("/copper.svg?layer=%61notherPlane&revision=4").starts_with("HTTP/1.1 200 OK"));
+    assert!(get("/?layer=bad%26layer").starts_with("HTTP/1.1 404 Not Found"));
     let page = get("/");
     assert!(page.contains("id=\"newer-revision\""));
     let history = get("/history.json");

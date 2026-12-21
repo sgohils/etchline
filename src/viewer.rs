@@ -196,6 +196,7 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
         || path
             .strip_prefix("/?sheet=")
             .is_some_and(valid_sheet_address)
+        || named_layer(path, "/?layer=").is_some()
     {
         let page = PAGE.replace("</header>", "<a href=\"/3d\">3D preview</a></header>");
         respond(
@@ -341,7 +342,7 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
     } else if let Some((layer, revision)) = copper_layer(path, pinned_revision) {
-        match copper_svg(engine, revision, layer) {
+        match copper_svg(engine, revision, &layer) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
@@ -512,19 +513,32 @@ fn layer_revision(path: &str, pinned: u64) -> Option<u64> {
     path.strip_prefix("/layers.json?revision=")?.parse().ok()
 }
 
-fn copper_layer(path: &str, pinned: u64) -> Option<(&str, u64)> {
-    let query = path.strip_prefix("/copper.svg?layer=")?;
-    let (layer, revision) = if let Some((layer, revision)) = query.split_once("&revision=") {
-        (layer, revision.parse().ok()?)
+fn named_layer(path: &str, prefix: &str) -> Option<String> {
+    let mut bytes = path.strip_prefix(prefix)?.bytes();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        let byte = if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)?;
+            let low = char::from(bytes.next()?).to_digit(16)?;
+            (high * 16 + low) as u8
+        } else {
+            byte
+        };
+        decoded.push(byte);
+    }
+    let layer = String::from_utf8(decoded).ok()?;
+    crate::model::id(&layer).ok()?;
+    Some(layer)
+}
+
+fn copper_layer(path: &str, pinned: u64) -> Option<(String, u64)> {
+    let prefix = "/copper.svg?layer=";
+    let (layer_path, revision) = if let Some((path, revision)) = path.split_once("&revision=") {
+        (path, revision.parse().ok()?)
     } else {
-        (query, pinned)
+        (path, pinned)
     };
-    (!layer.is_empty()
-        && layer.len() <= 64
-        && layer
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)))
-    .then_some((layer, revision))
+    Some((named_layer(layer_path, prefix)?, revision))
 }
 
 fn copper_layers(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
