@@ -2407,6 +2407,7 @@ fn template_edit_preview_reports_affected_parts_and_stale_projected_routes() {
         preview["template_changes"],
         json!({
             "affected_parts":[{"reference":"J2","instance":"root/U","local_ref":"J2","change":"modified"}],
+            "interface_changes":[],
             "stale_routes":["sheet-net-1"]
         })
     );
@@ -2421,6 +2422,33 @@ fn template_edit_preview_reports_affected_parts_and_stale_projected_routes() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn connector_interface_substitution_reports_changed_keying_and_mounting_facts() {
+    let run = Run::new("interface-library-substitution", false);
+    let project = run.root.join("interface-substitution.etch");
+    let engine = Engine::new(&project, None);
+    apply(&engine, 0, two_template_terminals());
+    apply(
+        &engine,
+        1,
+        json!([{"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+            {"pin":"POS","key":"VCC","mating_position":1,"mounting_side":"front","keying":"polarized-a"}
+        ]}]),
+    );
+    let preview = engine.call("apply", json!({"revision":2,"dry_run":true,"edits":[
+        {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+            {"pin":"POS","key":"VCC","mating_position":1,"mounting_side":"back","keying":"polarized-b"}
+        ]}
+    ]})).unwrap();
+    let changes = &preview["template_changes"]["interface_changes"][0];
+    assert_eq!(changes["reference"], "J1");
+    assert_eq!(changes["contact"], "VCC");
+    assert_eq!(changes["before"]["mounting_side"], "front");
+    assert_eq!(changes["after"]["mounting_side"], "back");
+    assert_eq!(changes["before"]["keying"], "polarized-a");
+    assert_eq!(changes["after"]["keying"], "polarized-b");
 }
 
 #[test]

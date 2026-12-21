@@ -1450,6 +1450,7 @@ pub(crate) fn preview_template_changes(
     let later = template_part_state(after)?;
     let refs = earlier.keys().chain(later.keys()).collect::<BTreeSet<_>>();
     let mut parts = Vec::new();
+    let mut interface_changes = Vec::new();
     let mut changed_groups = BTreeSet::new();
     for reference in refs {
         let old = earlier.get(reference);
@@ -1469,6 +1470,37 @@ pub(crate) fn preview_template_changes(
         }));
         for part in old.into_iter().chain(new) {
             changed_groups.extend(part.pins.iter().map(|pin| pin.net.as_str()));
+        }
+        if let (Some(old), Some(new)) = (old, new) {
+            let previous = old
+                .pins
+                .iter()
+                .filter_map(|pin| pin.contact_key.as_ref().map(|key| (key, pin)))
+                .collect::<BTreeMap<_, _>>();
+            let current = new
+                .pins
+                .iter()
+                .filter_map(|pin| pin.contact_key.as_ref().map(|key| (key, pin)))
+                .collect::<BTreeMap<_, _>>();
+            for key in previous
+                .keys()
+                .chain(current.keys())
+                .collect::<BTreeSet<_>>()
+            {
+                let from = previous.get(*key).copied();
+                let to = current.get(*key).copied();
+                let facts = |pin: Option<&ExpandedTemplatePin>| {
+                    pin.map(|pin| {
+                        json!({"keying":pin.keying,"mounting_side":pin.mounting_side,
+                        "mating_position":pin.mating_position,"polarity":pin.polarity,
+                        "equivalence_group":pin.equivalence_group})
+                    })
+                };
+                if facts(from) != facts(to) {
+                    interface_changes.push(json!({"reference":reference,"contact":key,
+                        "before":facts(from),"after":facts(to)}));
+                }
+            }
         }
     }
     let first_rules = before.schematic.expanded_template_net_classes(before)?;
@@ -1500,7 +1532,10 @@ pub(crate) fn preview_template_changes(
     if parts.is_empty() && stale.is_empty() {
         return Ok(None);
     }
-    Ok(Some(json!({"affected_parts":parts,"stale_routes":stale})))
+    Ok(Some(
+        json!({"affected_parts":parts,"interface_changes":interface_changes,
+        "stale_routes":stale}),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
