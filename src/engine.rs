@@ -134,6 +134,7 @@ struct Selected {
     schematic_diff: bool,
     preview_symbol_role: Option<SymbolRolePreview>,
     mating_connector_preview: Option<MatingConnectorPreview>,
+    footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -160,6 +161,13 @@ struct MatingConnectorPreview {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FootprintUpgradePreview {
+    part: String,
+    candidate_revision: u32,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum InspectView {
     Board,
@@ -182,6 +190,8 @@ enum InspectView {
     #[serde(rename = "placement_trials")]
     PlacementTrials,
     Placement,
+    #[serde(rename = "footprint_upgrade")]
+    FootprintUpgrade,
     #[serde(rename = "auto_place")]
     AutoPlace,
     Compare,
@@ -805,6 +815,7 @@ impl Engine {
                     schematic_diff,
                     preview_symbol_role,
                     mating_connector_preview,
+                    footprint_upgrade_preview,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -906,6 +917,8 @@ impl Engine {
                     || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
                     || (mating_connector_preview.is_some()
                         && !matches!(view, Some(InspectView::SheetTemplates)))
+                    || (footprint_upgrade_preview.is_some()
+                        && !matches!(view, Some(InspectView::FootprintUpgrade)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -948,6 +961,15 @@ impl Engine {
                             &preview.required_contacts,
                         )?;
                         return Ok(json!({"revision":revision,"mating_connector_preview":detail}));
+                    }
+                    if let Some(preview) = footprint_upgrade_preview {
+                        return preview_footprint_upgrade(board, revision, &preview);
+                    }
+                    if matches!(view, Some(InspectView::FootprintUpgrade)) {
+                        return Err(
+                            "footprint_upgrade inspection requires footprint_upgrade_preview"
+                                .into(),
+                        );
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
@@ -1236,7 +1258,7 @@ impl Engine {
                         Some(InspectView::Dfm) => {
                             return Ok(board.dfm_preset.report(revision, board));
                         }
-                        None | Some(InspectView::Board) => None,
+                        None | Some(InspectView::Board | InspectView::FootprintUpgrade) => None,
                     };
                     if let Some(view) = view {
                         let name = sheet.as_deref().map_or_else(
@@ -2582,6 +2604,76 @@ fn trial_summary(before: &Value, after: &Value) -> Value {
         "physical_drc_count":trial["physical_drc_count"]})
     };
     json!({"before":side(before),"after":side(after)})
+}
+
+fn preview_footprint_upgrade(
+    board: &Board,
+    revision: u64,
+    request: &FootprintUpgradePreview,
+) -> Result<Value> {
+    let candidate = board
+        .local_footprint(&request.part, request.candidate_revision)
+        .ok_or_else(|| {
+            format!(
+                "unknown saved footprint {}@{}",
+                request.part, request.candidate_revision
+            )
+        })?;
+    let mut instances = Vec::new();
+    for (reference, component) in &board.components {
+        if component.part != request.part {
+            continue;
+        }
+        if component.library_revision == request.candidate_revision {
+            return Err(
+                format!("component {reference} already uses candidate footprint revision").into(),
+            );
+        }
+        let transform = crate::model::ComponentTransform::from_component(component);
+        let mut changed_contacts = Vec::new();
+        let mut candidate_contacts = serde_json::Map::new();
+        for (contact, pad) in &candidate.pads {
+            let a = transform.checked_point(pad.a)?;
+            let b = transform.checked_point(pad.b)?;
+            let side = if pad.opposite == Some(true) {
+                component.side.other()
+            } else {
+                component.side
+            };
+            let next = json!({"a":a,"b":b,"diameter_um":pad.diameter,"side":side});
+            let current = component
+                .pads
+                .get(contact)
+                .map(|old| json!({"a":old.a,"b":old.b,"diameter_um":old.diameter,"side":old.side}));
+            if current.as_ref() != Some(&next) {
+                changed_contacts.push(contact.clone());
+            }
+            candidate_contacts.insert(contact.clone(), next);
+        }
+        for contact in component.pads.keys() {
+            if !candidate.pads.contains_key(contact) {
+                changed_contacts.push(contact.clone());
+            }
+        }
+        changed_contacts.sort();
+        changed_contacts.dedup();
+        instances.push(json!({
+            "reference":reference,
+            "current_revision":component.library_revision,
+            "candidate_revision":request.candidate_revision,
+            "side":component.side,
+            "rotation_mdeg":component.pose_rotation_mdeg(),
+            "changed_contacts":changed_contacts,
+            "candidate_contacts":candidate_contacts,
+        }));
+    }
+    if instances.is_empty() {
+        return Err(format!("no placed instances use footprint {}", request.part).into());
+    }
+    Ok(
+        json!({"revision":revision,"part":request.part,"candidate_revision":request.candidate_revision,
+        "instance_count":instances.len(),"instances":instances,"project_modified":false}),
+    )
 }
 
 fn placement_summary(

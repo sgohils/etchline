@@ -1490,6 +1490,46 @@ fn footprint_pin_one_marker_inside_a_solderable_contact_is_rejected() {
 }
 
 #[test]
+fn footprint_upgrade_preview_compares_top_bottom_and_rotated_instances() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("upgrade-preview.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,16]},
+        {"op":"footprint","id":"upgrade-preview","revision":1,
+            "description":"Original package","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"diameter":1},"2":{"at":[2,0],"diameter":1}}},
+        {"op":"footprint","id":"upgrade-preview","revision":2,
+            "description":"Candidate package","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"diameter":1},"2":{"at":[3,0],"diameter":1}}},
+        {"op":"place","id":"U1","part":"upgrade-preview","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"U2","part":"upgrade-preview","library_revision":1,"at":[10,8],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"footprint_upgrade",
+        "footprint_upgrade_preview":{"part":"upgrade-preview","candidate_revision":2}}),
+        )
+        .unwrap();
+    assert_eq!(preview["instance_count"], 2);
+    assert_eq!(preview["project_modified"], false);
+    let instances = preview["instances"].as_array().unwrap();
+    assert_eq!(instances[0]["rotation_mdeg"], 0);
+    assert_eq!(instances[1]["rotation_mdeg"], 90_000);
+    assert!(
+        instances
+            .iter()
+            .all(|instance| instance["changed_contacts"] == json!(["2"]))
+    );
+    assert!(instances.iter().any(|instance| instance["side"] == "top"));
+    assert!(
+        instances
+            .iter()
+            .any(|instance| instance["side"] == "bottom")
+    );
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
