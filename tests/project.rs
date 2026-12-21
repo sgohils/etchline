@@ -1230,6 +1230,60 @@ fn workspace_input_drift_lists_only_outputs_linked_to_the_changed_optional_sourc
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_expansion_verification_reports_a_corrupt_borrowed_catalog_without_writes() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let design = workspace.join("design");
+    let borrowed = workspace.join("borrowed");
+    std::fs::create_dir(&design).unwrap();
+    std::fs::create_dir(&borrowed).unwrap();
+    let project = serde_json::to_vec(&etchline::project::Project::default()).unwrap();
+    let descriptor = json!({
+        "version":1,"project":"board.etch",
+        "catalogs":[{"name":"borrowed","path":"../borrowed/parts.json"}]
+    })
+    .to_string();
+    let corrupt = b"{ malformed catalog content";
+    std::fs::write(design.join("board.etch"), &project).unwrap();
+    std::fs::write(design.join("workspace.json"), &descriptor).unwrap();
+    std::fs::write(borrowed.join("parts.json"), corrupt).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&design)
+        .args([
+            "inspect",
+            "--workspace",
+            "workspace.json",
+            "--workspace-verify",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["ready"], false);
+    assert_eq!(report["unresolved"], json!([]));
+    assert_eq!(report["checks"][0]["valid"], true);
+    assert_eq!(report["checks"][1]["kind"], "catalog");
+    assert_eq!(report["checks"][1]["role"], "borrowed");
+    assert_eq!(report["checks"][1]["valid"], false);
+    assert!(report["checks"][1]["message"].is_string());
+    assert_eq!(std::fs::read(design.join("board.etch")).unwrap(), project);
+    assert_eq!(
+        std::fs::read_to_string(design.join("workspace.json")).unwrap(),
+        descriptor
+    );
+    assert_eq!(std::fs::read(borrowed.join("parts.json")).unwrap(), corrupt);
+    assert_eq!(std::fs::read_dir(&design).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(&borrowed).unwrap().count(), 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

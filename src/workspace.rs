@@ -562,3 +562,58 @@ pub fn cleanup_preview(
     }
     Ok(json!({"revision":head,"stale_publications":stale}))
 }
+
+/// Verify that configured workspace files can actually be opened without saving them.
+pub fn verify(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_catalogs: &[PathBuf],
+) -> Result<serde_json::Value> {
+    let mut report = preflight(project, descriptor, explicit_catalogs)?;
+    let project = std::path::absolute(project)?;
+    let mut checks = Vec::new();
+    let mut record = |kind: &str, role: &str, path: &Path, result: Result<()>| {
+        let mut check = json!({"kind":kind,"role":role,
+            "path":crate::native_path::encode(path),"valid":result.is_ok()});
+        if let Err(error) = result {
+            check["message"] = json!(error.to_string());
+        }
+        checks.push(check);
+    };
+    if project.is_file() {
+        record(
+            "project",
+            "project",
+            &project,
+            crate::project::read_snapshot(&project).map(|_| ()),
+        );
+    }
+    if explicit_catalogs.is_empty() {
+        for catalog in descriptor.into_iter().flat_map(Descriptor::catalogs) {
+            if catalog.path.is_file() {
+                record(
+                    "catalog",
+                    &catalog.name,
+                    &catalog.path,
+                    crate::library::Catalog::open(&catalog.path).map(|_| ()),
+                );
+            }
+        }
+    } else {
+        for path in explicit_catalogs {
+            let path = std::path::absolute(path)?;
+            if path.is_file() {
+                record(
+                    "catalog",
+                    "catalog",
+                    &path,
+                    crate::library::Catalog::open(&path).map(|_| ()),
+                );
+            }
+        }
+    }
+    report["ready"] =
+        json!(report["ready"] == true && checks.iter().all(|check| check["valid"] == true));
+    report["checks"] = json!(checks);
+    Ok(report)
+}
