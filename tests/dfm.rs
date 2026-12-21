@@ -3098,3 +3098,25 @@ fn mirroring_a_group_flips_pin_geometry_and_outer_copper_ownership() {
     assert_eq!(pad.side, Side::Bottom);
     assert_eq!(pad.a, [12000 - original[0], original[1]]);
 }
+
+#[test]
+fn aligning_courtyards_measures_the_rotated_edges_not_component_centers() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    for operation in [
+        json!({"op":"footprint","id":"case","revision":1,"description":"Fixture","source":"test",
+            "courtyard":{"min":[-2,-1],"max":[2,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}}),
+        json!({"op":"place","id":"A","part":"case","library_revision":1,"at":[5,4],"rotation":0,"side":"top"}),
+        json!({"op":"place","id":"B","part":"case","library_revision":1,"at":[10,9],"rotation":90,"side":"top"}),
+        json!({"op":"align_courtyard_edge","members":["A","B"],"anchor":"A","edge":"left"}),
+    ] {
+        edit(
+            &mut board,
+            serde_json::from_value(operation).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap();
+    }
+    assert_eq!(board.components["A"].at, [5000, 4000]);
+    assert_eq!(board.components["B"].at, [4000, 9000]);
+}

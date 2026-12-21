@@ -320,6 +320,8 @@ fn full_tools() -> Value {
         edit("flip_placement_group",json!({"id":name,"pivot_x_mm":{"type":"number"}}), &["id","pivot_x_mm"]),
         edit("rotate_placement_group",json!({"id":name,"pivot":point,"rotation":component_rotation}), &["id","pivot","rotation"]),
         edit("translate_placement_group",json!({"id":name,"delta":point}), &["id","delta"]),
+        edit("align_courtyard_edge",json!({"members":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,"items":name},
+            "anchor":name,"edge":{"enum":["left","right","top","bottom"]}}), &["members","anchor","edge"]),
         edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,
             "maxItems":128,"items":name}}), &["id","members"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),

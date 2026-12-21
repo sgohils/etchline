@@ -1327,6 +1327,11 @@ pub enum Edit {
         id: String,
         delta: [f64; 2],
     },
+    AlignCourtyardEdge {
+        members: BTreeSet<String>,
+        anchor: String,
+        edge: crate::placement::groups::Edge,
+    },
     SetPlacementGroup {
         id: String,
         members: BTreeSet<String>,
@@ -2322,6 +2327,11 @@ pub(crate) fn edit_with_report(
         Edit::TranslatePlacementGroup { id, delta } => {
             crate::placement::groups::translate(board, &id, delta)?
         }
+        Edit::AlignCourtyardEdge {
+            members,
+            anchor,
+            edge,
+        } => crate::placement::groups::align(board, &members, &anchor, edge)?,
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?
         }

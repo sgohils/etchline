@@ -127,3 +127,58 @@ pub(crate) fn flip(board: &mut Board, id: &str, pivot_x_mm: f64) -> Result<()> {
         .collect();
     apply_moves(board, &moves)
 }
+
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Edge {
+    fn axis(self) -> usize {
+        usize::from(matches!(self, Self::Top | Self::Bottom))
+    }
+
+    fn coordinate(self, bounds: crate::model::Rect) -> i32 {
+        if matches!(self, Self::Left | Self::Top) {
+            bounds.min[self.axis()]
+        } else {
+            bounds.max[self.axis()]
+        }
+    }
+}
+
+pub(crate) fn align(
+    board: &mut Board,
+    members: &BTreeSet<String>,
+    anchor: &str,
+    edge: Edge,
+) -> Result<()> {
+    if !members.contains(anchor) || !(2..=128).contains(&members.len()) {
+        return Err("courtyard alignment requires a listed anchor and 2 to 128 members".into());
+    }
+    let courtyards = super::courtyards(board);
+    let bounds = |name: &str| {
+        courtyards
+            .bounds
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("missing placed courtyard for {name}"))
+    };
+    let at = edge.coordinate(bounds(anchor)?);
+    let movements = members
+        .iter()
+        .filter(|name| name.as_str() != anchor)
+        .map(|name| {
+            let delta = at - edge.coordinate(bounds(name)?);
+            let component = &board.components[name];
+            let mut point = component.at;
+            point[edge.axis()] += delta;
+            Ok(native_move(name, component, point))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    apply_moves(board, &movements)
+}
