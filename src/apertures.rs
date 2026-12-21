@@ -872,10 +872,13 @@ impl Stencil {
                     let area = regions.iter().map(shape_area2).sum::<i64>() as f64 / 2.0;
                     let fraction =
                         (land_area > 0.0).then(|| (area * 1_000_000.0 / land_area).round() as i64);
+                    let window_ids = (0..regions.len())
+                        .map(|index| format!("{}/window-{:03}", opening.id, index + 1))
+                        .collect::<Vec<_>>();
                     Some((
                         &opening.id,
                         json!({"side":side,"paste_area_um2":area,"land_area_um2":land_area,
-                    "coverage_ppm":fraction,"contours_um":regions}),
+                    "coverage_ppm":fraction,"contours_um":regions,"window_ids":window_ids}),
                     ))
                 })
             })

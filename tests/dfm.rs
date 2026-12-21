@@ -1335,6 +1335,7 @@ fn stencil_window_grid_clips_each_pane_to_a_concave_land() {
     engine.call("apply",json!({"revision":0,"edits":[
         {"op":"outline","min":[0,0],"max":[16,12]},
         {"op":"footprint","id":"plate","revision":1,"description":"Stencil fixture","source":"test","assembly":"smd",
+            "pad_numbers":{"1":"THERMAL-LAND"},
             "pads":{"1":{"at":[0,0],"shape":{"polygon":[[-2,-2],[2,-2],[2,2],[0,2],[0,0],[-2,0]]}}}},
         {"op":"place","id":"P","part":"plate","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
         {"op":"set_paste_window_grid","pad":"P.1","grid":{"rows":2,"columns":2,"web_mm":0.2}}
@@ -1342,6 +1343,10 @@ fn stencil_window_grid_clips_each_pane_to_a_concave_land() {
     let inspected = engine.call("inspect", json!({"view":"stencil"})).unwrap();
     let land = &inspected["stencil"]["lands"]["P.1"];
     assert_eq!(land["contours_um"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        land["window_ids"],
+        json!(["P.1/window-001", "P.1/window-002", "P.1/window-003"])
+    );
     assert_eq!(land["paste_area_um2"], 10_830_000.0);
     let fab = engine
         .call("export", json!({"format":"fab","stencil":true}))
