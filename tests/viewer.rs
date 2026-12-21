@@ -764,3 +764,31 @@ fn board_cursor_returns_overlapping_copper_in_stable_order() {
     assert_eq!(bottom["hits"].as_array().unwrap().len(), 1);
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+#[ignore = "requires Node.js to execute the shipped board coordinate transform"]
+fn ruler_distance_agrees_across_mirrored_board_faces() {
+    let page = include_str!("../src/viewer/page.html");
+    let start = page.find("function nativePoint").unwrap();
+    let end = page.find("function measurePoint").unwrap();
+    let script = format!(
+        r#"{}
+const assert = require("node:assert/strict");
+const center = [9000, 22000];
+for (const mirrored of [false,true]) {{
+  const sign = mirrored ? -1 : 1;
+  const first = nativePoint(center, [30 * sign,40], .02, mirrored);
+  const last = nativePoint(center, [90 * sign,120], .02, mirrored);
+  assert.deepEqual(first,[10500,24000]);
+  assert.equal(distanceMillimeters(first,last),5);
+}}
+"#,
+        &page[start..end]
+    );
+    let result = Command::new("node").args(["-e", &script]).output().unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}

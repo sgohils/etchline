@@ -62,6 +62,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
     <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
     <button type="button" id="fit-sheet">Fit</button>
+    <span id="measure-controls" hidden>
+      <button id="measure" type="button" aria-pressed="false">Measure distance</button>
+      <output id="distance" aria-live="polite"></output>
+    </span>
     <button id="cycle-hit" type="button" disabled>Next object</button>
     <output id="object-hit" aria-live="polite"></output>
     <span id="overlay-controls" hidden>
@@ -332,14 +336,48 @@ let boardHits = [];
 let hitIndex = 0;
 let hitRequest = 0;
 
+const measureControls = document.getElementById("measure-controls");
+const measureToggle = document.getElementById("measure");
+const distanceOutput = document.getElementById("distance");
+let rulerStart = null;
+
+function rulerEnabled() {
+  return measureToggle.getAttribute("aria-pressed") === "true";
+}
+
+function nativePoint(center, offset, scale, mirrored) {
+  return [
+    center[0] + offset[0] * (mirrored ? -1 : 1) / scale,
+    center[1] + offset[1] / scale,
+  ].map(Math.round);
+}
+
+function distanceMillimeters(first, last) {
+  return Math.hypot(last[0] - first[0], last[1] - first[1]) / 1000;
+}
+
+function measurePoint(point) {
+  if (rulerStart) {
+    distanceOutput.textContent = distanceMillimeters(rulerStart, point).toFixed(3) + " mm";
+    rulerStart = null;
+  } else {
+    rulerStart = point;
+    distanceOutput.textContent = "Select the second point";
+  }
+}
+
+measureToggle.addEventListener("click", () => {
+  measureToggle.setAttribute("aria-pressed", String(!rulerEnabled()));
+  rulerStart = null;
+  distanceOutput.textContent = rulerEnabled() ? "Select the first point" : "";
+});
+
 function pointerBoardPoint(event) {
   const rect = viewport.getBoundingClientRect();
   const scale = boardScale();
   if (!scale) return null;
-  const native = [
-    boardCenter[0] + boardDirection() * (event.clientX - rect.left - rect.width / 2) / scale,
-    boardCenter[1] + (event.clientY - rect.top - rect.height / 2) / scale,
-  ].map(Math.round);
+  const offset = [event.clientX - rect.left - rect.width / 2, event.clientY - rect.top - rect.height / 2];
+  const native = nativePoint(boardCenter, offset, scale, boardDirection() < 0);
   return native.every((value, axis) => value >= boardFrame.min_um[axis] && value <= boardFrame.max_um[axis])
     ? native : null;
 }
@@ -459,7 +497,9 @@ viewport.addEventListener("pointermove", event => {
 viewport.addEventListener("pointerup", event => {
   if (drag?.id !== event.pointerId || drag.moved || !boardActive()) return;
   const point = pointerBoardPoint(event);
-  if (point) inspectPoint(point).catch(() => {});
+  if (!point) return;
+  if (rulerEnabled()) measurePoint(point);
+  else inspectPoint(point).catch(() => {});
 });
 viewport.addEventListener("lostpointercapture", () => { drag = null; });
 addEventListener("resize", () => { if (boardActive()) paintBoard(); });
@@ -623,6 +663,7 @@ async function showTemplateDiff(first,last) {
 }
 
 function render() {
+  measureControls.hidden = !boardActive();
   hitRequest++;
   boardHits = [];
   hitOutput.textContent = "";
