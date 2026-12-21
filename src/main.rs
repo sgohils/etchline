@@ -53,7 +53,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts\n\
+    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts | --resolve-report REFERENCE.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -226,7 +226,7 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
     match args {
         ["library" | "replay", _, _, ..] => Some(2),
         ["find", _, "--batch", _]
-        | ["inspect", _, "--request", _, ..]
+        | ["inspect", _, "--request" | "--resolve-report", _, ..]
         | ["export", _, "--panel", _, ..] => Some(3),
         ["apply", _, _, "--auto-place-options", _, ..] => Some(4),
         ["apply", _, _, "--auto-place", ..] => None,
@@ -429,6 +429,13 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             .at("publication")
             .into());
         }
+    }
+    if let ["inspect", _, "--resolve-report", _] = args {
+        let reference = read_input_json(&native[3])?;
+        let resolved =
+            etchline::workspace::resolve_report(std::path::Path::new(&native[1]), &reference)?;
+        writeln!(output, "{resolved}")?;
+        return Ok(());
     }
     if let ["inspect", _, "--workspace-artifacts"] = args {
         let report = etchline::workspace::artifact_roles(

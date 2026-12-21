@@ -609,6 +609,20 @@ impl Engine {
                 }) => self.import_asset(revision, format, &path, options, preview),
             },
             "inspect" => {
+                let mut input = input;
+                if let Some(relative) = input
+                    .as_object_mut()
+                    .and_then(|fields| fields.remove("relative_reports"))
+                    && args::<bool>(relative)?
+                {
+                    let mut result = self.call("inspect", input)?;
+                    if let Some(reference) =
+                        crate::workspace::report_reference(&self.project, &result["report"])?
+                    {
+                        result["report_ref"] = reference;
+                    }
+                    return Ok(result);
+                }
                 if input["view"] == "capability_diff" {
                     return crate::mcp::capability_diff::inspect(input);
                 }

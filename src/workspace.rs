@@ -139,13 +139,7 @@ impl Descriptor {
         }
         for (role, location) in &document.artifact_roles {
             id(role).map_err(|error| descriptor_error(&source, error))?;
-            if !location
-                .components()
-                .any(|component| matches!(component, Component::Normal(_)))
-                || location
-                    .components()
-                    .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
-            {
+            if !is_relative_file(location) {
                 return Err(descriptor_error(
                     &source,
                     format!(
@@ -309,4 +303,68 @@ pub fn artifact_roles(
         json!({"artifacts":{"path":crate::native_path::encode(&directory),"source":source},
         "roles":roles}),
     )
+}
+
+fn is_relative_file(path: &Path) -> bool {
+    path.components()
+        .any(|component| matches!(component, Component::Normal(_)))
+        && path
+            .components()
+            .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
+}
+
+fn project_directory(project: &Path) -> Result<PathBuf> {
+    let project = std::path::absolute(project)?;
+    let parent = project
+        .parent()
+        .ok_or("Project path must have a parent directory")?;
+    Ok(parent.canonicalize()?)
+}
+
+pub(crate) fn report_reference(
+    project: &Path,
+    report: &serde_json::Value,
+) -> Result<Option<serde_json::Value>> {
+    let Some(report) = crate::native_path::decode(report) else {
+        return Ok(None);
+    };
+    let directory = project_directory(project)?;
+    let report = report.canonicalize()?;
+    Ok(report
+        .strip_prefix(directory)
+        .ok()
+        .filter(|path| is_relative_file(path))
+        .map(|path| json!({"base":"project_directory","path":crate::native_path::encode(path)})))
+}
+
+pub fn resolve_report(project: &Path, reference: &serde_json::Value) -> Result<serde_json::Value> {
+    if reference["base"] != "project_directory" {
+        return Err(CallError::new(
+            "invalid_arguments",
+            "Expected a project_directory report reference.",
+        )
+        .at("report_ref")
+        .into());
+    }
+    let path = crate::native_path::decode(&reference["path"])
+        .filter(|path| is_relative_file(path))
+        .ok_or_else(|| {
+            CallError::new("invalid_arguments", "Expected a relative report path.").at("report_ref")
+        })?;
+    let directory = project_directory(project)?;
+    let path = directory.join(path);
+    let exists = match path.canonicalize() {
+        Ok(resolved) if resolved.starts_with(&directory) => resolved.is_file(),
+        Ok(_) => {
+            return Err(CallError::new(
+                "invalid_arguments",
+                "Report reference resolves outside the project directory.",
+            )
+            .at("report_ref")
+            .into());
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    Ok(json!({"path":crate::native_path::encode(&path),"exists":exists}))
 }

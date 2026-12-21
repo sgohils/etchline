@@ -696,6 +696,92 @@ fn workspace_can_replace_a_verified_publication_with_a_new_revision() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn project_relative_report_reference_resolves_after_automation_moves_the_workspace() {
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let original = workspace.join("original");
+    let relocated = workspace.join("relocated");
+    std::fs::create_dir(&original).unwrap();
+    std::fs::write(
+        original.join("project.json"),
+        json!({
+            "version":1,"project":"board.etch","artifacts":"reports"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        original.join("request.json"),
+        json!({"relative_reports":true,"view":"board"}).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let report = Command::new(bin)
+        .current_dir(&original)
+        .args([
+            "inspect",
+            "--workspace",
+            "project.json",
+            "--request",
+            "request.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        report.status.success(),
+        "{}",
+        String::from_utf8_lossy(&report.stderr)
+    );
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    let reference = &report["report_ref"];
+    assert_eq!(reference["base"], "project_directory");
+    assert_eq!(
+        std::path::PathBuf::from(reference["path"].as_str().unwrap()),
+        Path::new("reports").join("drc-r0.json")
+    );
+    let data = std::fs::read(report["report"].as_str().unwrap()).unwrap();
+    std::fs::write(original.join("reference.json"), reference.to_string()).unwrap();
+    std::fs::rename(&original, &relocated).unwrap();
+
+    let output = Command::new(bin)
+        .current_dir(&relocated)
+        .args([
+            "inspect",
+            "--workspace",
+            "project.json",
+            "--resolve-report",
+            "reference.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let resolved: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(resolved["exists"], true);
+    assert_eq!(
+        resolved["path"],
+        json!(
+            relocated
+                .canonicalize()
+                .unwrap()
+                .join("reports/drc-r0.json")
+        )
+    );
+    assert_eq!(
+        std::fs::read(resolved["path"].as_str().unwrap()).unwrap(),
+        data
+    );
+    assert!(!original.exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

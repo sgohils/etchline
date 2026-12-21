@@ -568,6 +568,7 @@ fn build_full_tools() -> Value {
             "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},
             "before":{"type":"object","description":"Earlier local capability snapshot for capability_diff."},
             "after":{"type":"object","description":"Later local capability snapshot for capability_diff."},
+            "relative_reports":{"type":"boolean","description":"Include a relocatable report_ref when the report is under the project directory."},
             "operation_id":text,
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
