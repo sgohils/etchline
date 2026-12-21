@@ -1,0 +1,11 @@
+[
+  {
+    "op": "rule_region",
+    "id": "led-neckdown",
+    "polygon": [[8, 3], [12, 3], [12, 7], [8, 7]],
+    "layers": ["top"],
+    "net": "LED",
+    "minimum_trace_width_mm": 0.35,
+    "clearance_mm": 0.4
+  }
+]
