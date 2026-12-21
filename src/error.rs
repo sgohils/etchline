@@ -48,6 +48,8 @@ pub struct CallError {
     pub(crate) field: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) path: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) paths: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) edit_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,6 +77,7 @@ impl CallError {
             message,
             field: None,
             path: None,
+            paths: Vec::new(),
             edit_index: None,
             current_revision: None,
             expected_revision: None,

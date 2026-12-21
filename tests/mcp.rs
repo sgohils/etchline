@@ -1193,6 +1193,31 @@ fn invalid_edit_identifies_the_nested_contour_coordinate() {
 }
 
 #[test]
+fn tool_validation_reports_multiple_escaped_pointers_in_one_edit() {
+    let dir = temporary("mcp-escaped-pointers");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (result, _) = client.request(
+        "tools/call",
+        json!({"name":"apply","arguments":{"revision":0,"edits":[{
+            "op":"footprint","id":"DEMO","revision":1,"description":"demo","source":"fixture",
+            "pads":{"A/~":{"at":[false,0],"diameter":"wide"}}
+        }]}}),
+    );
+    assert_eq!(result["isError"], true, "{result}");
+    let diagnostic: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(diagnostic["code"], "invalid_edit");
+    assert_eq!(diagnostic["path"], "/edits/0/pads/A~1~0/at/0");
+    assert_eq!(
+        diagnostic["paths"],
+        json!(["/edits/0/pads/A~1~0/at/0", "/edits/0/pads/A~1~0/diameter"])
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn unknown_fields_keep_the_edit_code_and_offer_bounded_suggestions() {
     let dir = temporary("field-suggestions");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

@@ -4,7 +4,7 @@ use std::fmt;
 #[derive(Debug)]
 pub(crate) struct InputError {
     source: serde_json::Error,
-    pub(crate) path: Option<String>,
+    pub(crate) paths: Vec<String>,
 }
 
 impl InputError {
@@ -13,11 +13,11 @@ impl InputError {
     }
 
     pub(crate) fn for_edit(value: &Value, index: usize, source: serde_json::Error) -> Self {
-        let path = value["op"]
-            .as_str()
-            .and_then(super::edit_schema)
-            .and_then(|schema| mismatch(value, schema, &format!("/edits/{index}"), 0));
-        Self { source, path }
+        let mut paths = Vec::new();
+        if let Some(schema) = value["op"].as_str().and_then(super::edit_schema) {
+            mismatches(value, schema, &format!("/edits/{index}"), 0, &mut paths);
+        }
+        Self { source, paths }
     }
 }
 
@@ -33,34 +33,39 @@ fn child(path: &str, name: &str) -> String {
     format!("{path}/{}", name.replace('~', "~0").replace('/', "~1"))
 }
 
-fn mismatch(value: &Value, schema: &Value, path: &str, depth: usize) -> Option<String> {
-    if depth >= 32 {
-        return None;
+const MAX_POINTERS: usize = 8;
+
+fn mismatches(value: &Value, schema: &Value, path: &str, depth: usize, paths: &mut Vec<String>) {
+    if depth >= 32 || paths.len() == MAX_POINTERS {
+        return;
     }
     if schema
         .get("const")
         .is_some_and(|required| required != value)
     {
-        return Some(path.to_owned());
+        paths.push(path.to_owned());
+        return;
     }
     for keyword in ["oneOf", "anyOf"] {
         if let Some(branches) = schema[keyword].as_array() {
-            let mut closest = None;
-            let mut matched = false;
+            let mut closest: Vec<String> = Vec::new();
             for branch in branches {
-                let Some(problem) = mismatch(value, branch, path, depth + 1) else {
-                    matched = true;
+                let mut problems = Vec::new();
+                mismatches(value, branch, path, depth + 1, &mut problems);
+                if problems.is_empty() {
+                    closest.clear();
                     break;
-                };
+                }
                 if closest
-                    .as_ref()
-                    .is_none_or(|prior: &String| problem.len() > prior.len())
+                    .first()
+                    .is_none_or(|prior| problems[0].len() > prior.len())
                 {
-                    closest = Some(problem);
+                    closest = problems;
                 }
             }
-            if !matched {
-                return closest;
+            if !closest.is_empty() {
+                paths.extend(closest.into_iter().take(MAX_POINTERS - paths.len()));
+                return;
             }
         }
     }
@@ -76,46 +81,58 @@ fn mismatch(value: &Value, schema: &Value, path: &str, depth: usize) -> Option<S
             _ => true,
         };
         if !correct {
-            return Some(path.to_owned());
+            paths.push(path.to_owned());
+            return;
         }
     }
     if let Some(choices) = schema["enum"].as_array()
         && !choices.contains(value)
     {
-        return Some(path.to_owned());
+        paths.push(path.to_owned());
+        return;
     }
     if let Some(values) = value.as_object() {
-        if let Some(required) = schema["required"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .find(|field| !values.contains_key(*field))
-        {
-            return Some(child(path, required));
-        }
+        paths.extend(
+            schema["required"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|field| !values.contains_key(*field))
+                .take(MAX_POINTERS - paths.len())
+                .map(|field| child(path, field)),
+        );
         for (key, value) in values {
+            if paths.len() == MAX_POINTERS {
+                break;
+            }
             let next = schema["properties"]
                 .get(key)
                 .unwrap_or(&schema["additionalProperties"]);
+            let at = child(path, key);
             if next == &Value::Bool(false) {
-                return Some(child(path, key));
-            }
-            if let Some(problem) = mismatch(value, next, &child(path, key), depth + 1) {
-                return Some(problem);
+                paths.push(at);
+            } else {
+                mismatches(value, next, &at, depth + 1, paths);
             }
         }
     } else if let Some(array) = value.as_array()
         && let Some(schema) = schema.get("items")
     {
         for (i, value) in array.iter().enumerate() {
-            if let Some(problem) = mismatch(value, schema, &child(path, &i.to_string()), depth + 1)
-            {
-                return Some(problem);
+            if paths.len() == MAX_POINTERS {
+                break;
             }
+            mismatches(
+                value,
+                schema,
+                &child(path, &i.to_string()),
+                depth + 1,
+                paths,
+            );
         }
     }
-    None
+    paths.dedup();
 }
 
 pub(crate) fn details(source: &serde_json::Error) -> Option<Value> {

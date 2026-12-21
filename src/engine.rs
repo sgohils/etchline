@@ -1953,7 +1953,8 @@ impl Engine {
                     .at_revision(revision);
                 error.edit_index = Some(index);
                 if let Some(input) = cause.downcast_ref::<crate::mcp::diagnostics::InputError>() {
-                    error.path = input.path.clone();
+                    error.path = input.paths.first().cloned();
+                    error.paths.clone_from(&input.paths);
                     error.details = input.details();
                 }
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
