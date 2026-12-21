@@ -1301,3 +1301,56 @@ fn offline_replay_emits_portable_artifact_references() {
     assert!(dir.join("artifacts/drc-r1.json").is_file());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_and_mcp_reject_the_same_batch_and_recover_on_retry() {
+    let dir = temporary("parity-retry");
+    let project = dir.join("board.etch");
+    let batch = dir.join("batch.json");
+    let mut client = mcp::Session::spawn(BIN, &project, &dir.join("artifacts"), None);
+    let valid = json!([{"op":"outline","min":[0,0],"max":[10,10]}]);
+    client.tool("apply", json!({"revision":0,"edits":valid}));
+    let snapshot = std::fs::read(&project).unwrap();
+    let invalid = json!([{"op":"board_profile","outer":[[0,0],[5,"broken"],[5,5],[0,5]]}]);
+    for (revision, edits) in [(0, &valid), (1, &invalid)] {
+        std::fs::write(&batch, serde_json::to_vec(edits).unwrap()).unwrap();
+        let cli = Command::new(BIN)
+            .arg("apply")
+            .arg(&project)
+            .arg(revision.to_string())
+            .arg(&batch)
+            .output()
+            .unwrap();
+        assert!(!cli.status.success());
+        let cli: Value = serde_json::from_slice(&cli.stderr).unwrap();
+        let (tool, _) = client.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":revision,"edits":edits}}),
+        );
+        assert_eq!(tool["isError"], true);
+        let mcp: Value =
+            serde_json::from_str(tool["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(mcp, cli);
+        assert_eq!(std::fs::read(&project).unwrap(), snapshot);
+    }
+    let (retry, _) = client.tool(
+        "apply",
+        json!({"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.0}]}),
+    );
+    assert_eq!(retry["revision"], 2);
+    std::fs::write(&batch, serde_json::to_vec(&valid).unwrap()).unwrap();
+    let result = Command::new(BIN)
+        .arg("apply")
+        .arg(&project)
+        .arg("2")
+        .arg(&batch)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
