@@ -1,4 +1,4 @@
-use crate::error::CallError;
+use crate::error::{CallError, tool_codes};
 use crate::model::{BOARD_THICKNESS_UM_RANGE, Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -367,9 +367,12 @@ impl Project {
 
     pub fn check_head(&self, expected: u64) -> Result<()> {
         if expected != self.head {
-            let mut error = CallError::new("stale_revision", "Retry with the current revision.")
-                .at("revision")
-                .at_revision(self.head);
+            let mut error = CallError::new(
+                tool_codes::STALE_REVISION,
+                "Retry with the current revision.",
+            )
+            .at("revision")
+            .at_revision(self.head);
             error.expected_revision = Some(expected);
             return Err(error.into());
         }

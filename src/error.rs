@@ -2,6 +2,28 @@ use serde::{Serialize, Serializer};
 use std::fmt::{self, Display};
 use std::path::PathBuf;
 
+pub(crate) mod tool_codes {
+    macro_rules! declare {
+        ($($name:ident = $value:literal),+ $(,)?) => {
+            $(pub(crate) const $name: &str = $value;)+
+            pub(crate) const ALL: &[&str] = &[$($name),+];
+        };
+    }
+
+    declare! {
+        IMPORT_BLOCKED = "import_blocked",
+        INVALID_ARGUMENTS = "invalid_arguments",
+        INVALID_BATCH = "invalid_batch",
+        INVALID_EDIT = "invalid_edit",
+        INVALID_IMPORT = "invalid_import",
+        INVALID_ROUTE = "invalid_route",
+        OUTPUT_FILE = "output_file",
+        STALE_CURSOR = "stale_cursor",
+        STALE_FINGERPRINT = "stale_fingerprint",
+        STALE_REVISION = "stale_revision",
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct CallError {
     code: &'static str,

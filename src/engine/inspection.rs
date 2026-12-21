@@ -1,5 +1,5 @@
 use super::Engine;
-use crate::error::CallError;
+use crate::error::{CallError, tool_codes};
 use crate::model::Result;
 use crate::project::with_project;
 use serde::Deserialize;
@@ -39,11 +39,12 @@ impl Page {
     fn window(&self, view: &str, revision: u64, total: usize) -> Result<Window> {
         let limit = self.limit.unwrap_or(DEFAULT_PAGE);
         if !(1..=MAX_PAGE).contains(&limit) {
-            return Err(
-                CallError::new("invalid_arguments", "Page limit must be in 1..=200")
-                    .at("page")
-                    .into(),
-            );
+            return Err(CallError::new(
+                tool_codes::INVALID_ARGUMENTS,
+                "Page limit must be in 1..=200",
+            )
+            .at("page")
+            .into());
         }
         let start = if let Some(cursor) = &self.cursor {
             let mut fields = cursor.split(':');
@@ -57,7 +58,7 @@ impl Page {
             };
             valid.ok_or_else(|| {
                 CallError::new(
-                    "stale_cursor",
+                    tool_codes::STALE_CURSOR,
                     "Cursor does not match this inspection revision",
                 )
                 .at("page")
@@ -111,7 +112,7 @@ impl Request {
             if let Some(limit) = self.inline_bytes {
                 if !(256..=1_048_576).contains(&limit) {
                     return Err(CallError::new(
-                        "invalid_arguments",
+                        tool_codes::INVALID_ARGUMENTS,
                         "Inline budget must be in 256..=1048576 bytes",
                     )
                     .at("inline_bytes")
@@ -170,7 +171,7 @@ impl Request {
                 .any(|field| !supported.contains(&field.as_str()))
         {
             return Err(CallError::new(
-                "invalid_arguments",
+                tool_codes::INVALID_ARGUMENTS,
                 "Unknown or empty inspection field selection",
             )
             .at("fields")

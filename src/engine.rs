@@ -1,4 +1,4 @@
-use crate::error::CallError;
+use crate::error::{CallError, tool_codes};
 use crate::export;
 use crate::fab::{Bundle, Snapshot};
 use crate::model::{Board, Result, Side, edit_with_report};
@@ -407,7 +407,7 @@ impl Engine {
         let project = resolve_destination(&std::path::absolute(&self.project)?)?;
         let output_error = |error: io::Error| {
             CallError::new(
-                "output_file",
+                tool_codes::OUTPUT_FILE,
                 format!(
                     "Could not use output directory {}. {error}",
                     self.artifacts.display()
@@ -494,21 +494,25 @@ impl Engine {
                     auto_place,
                     fingerprint,
                 } = args(input).map_err(|cause| {
-                    let mut error = CallError::new("invalid_arguments", &cause).at("arguments");
+                    let mut error =
+                        CallError::new(tool_codes::INVALID_ARGUMENTS, &cause).at("arguments");
                     error.details = cause
                         .downcast_ref::<serde_json::Error>()
                         .and_then(crate::mcp::diagnostics::details);
                     error
                 })?;
                 let revision = revision.as_u64().ok_or_else(|| {
-                    CallError::new("invalid_arguments", "Expected a nonnegative integer.")
-                        .at("revision")
+                    CallError::new(
+                        tool_codes::INVALID_ARGUMENTS,
+                        "Expected a nonnegative integer.",
+                    )
+                    .at("revision")
                 })?;
                 if let Some(changes) = edits.as_array()
                     && changes.len() > MAX_BATCH_EDITS
                 {
                     return Err(CallError::new(
-                        "invalid_batch",
+                        tool_codes::INVALID_BATCH,
                         format!("Edit batch exceeds {MAX_BATCH_EDITS} operations"),
                     )
                     .at("edits")
@@ -516,7 +520,7 @@ impl Engine {
                 }
                 if auto_place.is_some() && (edits != json!([]) || !route.is_null()) {
                     return Err(CallError::new(
-                        "invalid_arguments",
+                        tool_codes::INVALID_ARGUMENTS,
                         "auto_place cannot be combined with manual edits or routing.",
                     )
                     .at("auto_place")
@@ -528,7 +532,7 @@ impl Engine {
                 }
                 if let Some(command) = route.as_str() {
                     router::Options::parse(command).map_err(|error| {
-                        CallError::new("invalid_route", error)
+                        CallError::new(tool_codes::INVALID_ROUTE, error)
                             .at("route")
                             .at_revision(revision)
                     })?;
@@ -1798,7 +1802,7 @@ impl Engine {
         if !preview {
             return with_project(&self.project, true, |project| {
                 let invalid = |error| {
-                    CallError::new("invalid_import", error)
+                    CallError::new(tool_codes::INVALID_IMPORT, error)
                         .at(field)
                         .at_revision(revision)
                 };
@@ -1808,7 +1812,7 @@ impl Engine {
                     let rejected_loss=plan.rejected_losses();
                     if !plan.preview.ready() || !rejected_loss.is_empty() {
                         let mut error = CallError::new(
-                            "import_blocked",
+                            tool_codes::IMPORT_BLOCKED,
                             "Review the report and correct the asset.",
                         )
                         .at(field)
@@ -1890,23 +1894,24 @@ impl Engine {
         dry_run: bool,
     ) -> Result<ApplyOutcome> {
         let edits: Vec<Value> = args(edits).map_err(|error| {
-            CallError::new("invalid_batch", error)
+            CallError::new(tool_codes::INVALID_BATCH, error)
                 .at("edits")
                 .at_revision(revision)
         })?;
         let route_error = |error: &dyn std::fmt::Display| {
-            CallError::new("invalid_route", error)
+            CallError::new(tool_codes::INVALID_ROUTE, error)
                 .at("route")
                 .at_revision(revision)
         };
         let command: Option<String> = args(command).map_err(|error| route_error(&error))?;
         if edits.is_empty() && command.is_none() {
-            return Err(
-                CallError::new("invalid_batch", "Provide edits or a route command.")
-                    .at("edits")
-                    .at_revision(revision)
-                    .into(),
-            );
+            return Err(CallError::new(
+                tool_codes::INVALID_BATCH,
+                "Provide edits or a route command.",
+            )
+            .at("edits")
+            .at_revision(revision)
+            .into());
         }
         let mut references = None;
         let mut clears = Vec::new();
@@ -1936,7 +1941,7 @@ impl Engine {
                     .and_then(|change| edit_with_report(board, change, parts::get))
             }
             .map_err(|cause| {
-                let mut error = CallError::new("invalid_edit", &cause)
+                let mut error = CallError::new(tool_codes::INVALID_EDIT, &cause)
                     .at("edits")
                     .at_revision(revision);
                 error.edit_index = Some(index);
@@ -2032,7 +2037,7 @@ impl Engine {
 
     fn stale_fingerprint(revision: u64) -> Box<dyn std::error::Error> {
         CallError::new(
-            "stale_fingerprint",
+            tool_codes::STALE_FINGERPRINT,
             "Dry-run fingerprint no longer matches the board, inputs or catalogs",
         )
         .at("fingerprint")

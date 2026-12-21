@@ -834,12 +834,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             }
             json!({"tool_response_version":TOOL_RESPONSE_VERSION,"operations":operations})
         }
+        "errors" => json!({
+            "tool_response_version":TOOL_RESPONSE_VERSION,
+            "codes":crate::error::tool_codes::ALL,
+        }),
         "tx" => json!({"schema":schema("tx")}),
         "quickstart" => json!({
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["capabilities","operations","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["capabilities","operations","errors","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",

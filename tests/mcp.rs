@@ -1090,6 +1090,42 @@ fn operation_reference_matches_discovery_and_engine_aliases() {
 }
 
 #[test]
+fn tool_validation_errors_reference_stable_catalog_codes() {
+    let dir = temporary("mcp-error-catalog");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (catalog, _) = client.tool("inspect", json!({"topic":"errors"}));
+    let codes = catalog["help"]["codes"].as_array().unwrap();
+    let unique: std::collections::BTreeSet<_> =
+        codes.iter().map(|code| code.as_str().unwrap()).collect();
+    assert_eq!(codes.len(), unique.len());
+    for (name, arguments, code) in [
+        ("apply", json!({"revision":2}), "stale_revision"),
+        ("apply", json!({"revision":"bad"}), "invalid_arguments"),
+        (
+            "inspect",
+            json!({"view":"components","page":{"limit":0}}),
+            "invalid_arguments",
+        ),
+        ("apply", json!({"revision":0,"route":"?"}), "invalid_route"),
+        (
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,"bad"],"max":[1,1]}]}),
+            "invalid_edit",
+        ),
+    ] {
+        let (result, _) = client.request("tools/call", json!({"name":name,"arguments":arguments}));
+        assert_eq!(result["isError"], true, "{result}");
+        let diagnostic: Value =
+            serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(diagnostic["code"], code);
+        assert!(unique.contains(code));
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
