@@ -2461,6 +2461,7 @@ impl Engine {
                 }
                 error
             })?;
+        crate::rules::validate_via_capture_regions(board)?;
         board.schematic.validate(board)?;
         Ok(ApplyOutcome {
             unresolved,

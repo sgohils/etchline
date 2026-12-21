@@ -384,6 +384,35 @@ fn regional_via_check_uses_only_layers_in_its_selected_span() {
 }
 
 #[test]
+fn regional_via_capture_restriction_checks_land_not_only_drill() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("via-capture-region.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"rule_region","id":"forbidden","polygon":[[8,2],[12,2],[12,12],[8,12]]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[3,3],"rotation":0,"side":"top"},
+            {"op":"connect","net":"N","pads":["R1.1"]},
+            {"op":"via","id":"V1","net":"N","at":[7,7],"diameter":2.0,"drill":0.3}
+        ]}))
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let result = engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"rule_region","id":"forbidden","polygon":[[8,2],[12,2],[12,12],[8,12]],"forbid_via_capture":true}
+    ]}));
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("capture land intersects restricted region")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

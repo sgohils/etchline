@@ -20,6 +20,8 @@ pub struct RuleRegion {
     pub minimum_via_diameter_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_via_drill_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forbid_via_capture: bool,
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +71,8 @@ pub struct RegionEdit {
     minimum_via_diameter_mm: Option<f64>,
     minimum_via_drill_mm: Option<f64>,
     #[serde(default)]
+    forbid_via_capture: bool,
+    #[serde(default)]
     precedence: i32,
     clearance_mm: Option<f64>,
 }
@@ -88,6 +92,7 @@ impl RegionEdit {
             net: self.net,
             minimum_via_diameter_um: self.minimum_via_diameter_mm.map(size).transpose()?,
             minimum_via_drill_um: self.minimum_via_drill_mm.map(size).transpose()?,
+            forbid_via_capture: self.forbid_via_capture,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
         };
@@ -134,6 +139,61 @@ pub struct RegionalViaConstraint {
     pub diameter_ok: bool,
     pub drill_ok: bool,
     pub tied_regions: Vec<String>,
+    pub capture_ok: bool,
+    pub capture_region: Option<String>,
+}
+
+pub(crate) fn region_intersects_via_capture(region: &RuleRegion, via: &crate::model::Via) -> bool {
+    let center = [f64::from(via.at[0]), f64::from(via.at[1])];
+    let radius = f64::from(via.diameter) / 2.0;
+    if crate::profile::contains(&region.polygon, via.at) {
+        return true;
+    }
+    (0..region.polygon.len()).any(|index| {
+        let a = region.polygon[index];
+        let b = region.polygon[(index + 1) % region.polygon.len()];
+        let start = [f64::from(a[0]), f64::from(a[1])];
+        let delta = [f64::from(b[0] - a[0]), f64::from(b[1] - a[1])];
+        let length_squared = delta[0] * delta[0] + delta[1] * delta[1];
+        let t = if length_squared == 0.0 {
+            0.0
+        } else {
+            (((center[0] - start[0]) * delta[0] + (center[1] - start[1]) * delta[1])
+                / length_squared)
+                .clamp(0.0, 1.0)
+        };
+        let closest = [start[0] + t * delta[0], start[1] + t * delta[1]];
+        (center[0] - closest[0]).hypot(center[1] - closest[1]) <= radius
+    })
+}
+
+pub(crate) fn validate_via_capture_regions(board: &Board) -> Result<()> {
+    let stack = std::iter::once("top")
+        .chain(board.inner_copper_layers.iter().map(String::as_str))
+        .chain(std::iter::once("bottom"))
+        .collect::<Vec<_>>();
+    for (via_id, via) in &board.vias {
+        let (first, last) = via
+            .span
+            .as_ref()
+            .map(|span| span.indices(&board.inner_copper_layers))
+            .transpose()?
+            .unwrap_or((0, stack.len() - 1));
+        if let Some((region_id, _)) = board.rule_regions.iter().find(|(_, region)| {
+            region.forbid_via_capture
+                && (region.layers.is_empty()
+                    || stack[first..=last]
+                        .iter()
+                        .any(|layer| region.layers.contains(*layer)))
+                && region_intersects_via_capture(region, via)
+        }) {
+            return Err(format!(
+                "via {via_id} capture land intersects restricted region {region_id}"
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaConstraint> {
@@ -185,6 +245,26 @@ pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaCon
                 region.minimum_via_drill_um,
             )
         });
+    let mut capture_regions: Vec<_> = board
+        .rule_regions
+        .iter()
+        .filter(|(_, region)| {
+            region.forbid_via_capture
+                && (region.layers.is_empty()
+                    || span_layers
+                        .iter()
+                        .any(|layer| region.layers.contains(layer)))
+                && region_intersects_via_capture(region, via)
+        })
+        .collect();
+    let capture_precedence = capture_regions
+        .iter()
+        .map(|(_, region)| region.precedence)
+        .max();
+    if let Some(precedence) = capture_precedence {
+        capture_regions.retain(|(_, region)| region.precedence == precedence);
+    }
+    let capture_region = (capture_regions.len() == 1).then(|| capture_regions[0].0.clone());
     Ok(RegionalViaConstraint {
         via_id: id.into(),
         span_layers,
@@ -194,6 +274,8 @@ pub fn regional_via_constraint(board: &Board, id: &str) -> Result<RegionalViaCon
         diameter_ok: minimum_diameter_um.is_none_or(|minimum| via.diameter >= minimum),
         drill_ok: minimum_drill_um.is_none_or(|minimum| via.drill >= minimum),
         tied_regions,
+        capture_ok: capture_regions.is_empty(),
+        capture_region,
     })
 }
 
@@ -597,6 +679,7 @@ mod regional_tests {
                 net: None,
                 minimum_via_diameter_um: None,
                 minimum_via_drill_um: None,
+                forbid_via_capture: false,
                 precedence: 10,
                 clearance_um: Some(400),
             },
@@ -610,6 +693,7 @@ mod regional_tests {
                 net: None,
                 minimum_via_diameter_um: None,
                 minimum_via_drill_um: None,
+                forbid_via_capture: false,
                 precedence: 20,
                 clearance_um: Some(750),
             },

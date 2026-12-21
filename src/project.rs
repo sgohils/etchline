@@ -1149,6 +1149,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
             return Err(format!("rule region {name} names an unknown net class").into());
         }
     }
+    crate::rules::validate_via_capture_regions(board)?;
     for clearance in board.mechanical.mating_clearances.values() {
         if !board.components.contains_key(&clearance.component) {
             return Err(
