@@ -1393,6 +1393,46 @@ fn stencil_windows_reject_a_pad_without_supporting_outer_copper() {
 }
 
 #[test]
+fn footprint_testability_hints_are_per_contact_and_do_not_change_placement() {
+    let make = |with_hints: bool| {
+        let dir = Workspace::new();
+        let engine = Engine::new(dir.path("testability.etch"), None);
+        let hints = if with_hints {
+            json!({"testability":{"1":"probeable","2":"inaccessible"}})
+        } else {
+            json!({})
+        };
+        let mut edit = json!({"op":"footprint","id":"probe-fixture","revision":1,
+            "description":"Probe fixture","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[-1,0],"diameter":1},"2":{"at":[1,0],"diameter":1}}});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(hints.as_object().unwrap().clone());
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[
+                    {"op":"outline","min":[0,0],"max":[16,12]},edit,
+                    {"op":"place","id":"P","part":"probe-fixture","library_revision":1,
+                        "at":[6,6],"rotation":0,"side":"top"}
+                ]}),
+            )
+            .unwrap();
+        engine.call("inspect", json!({"view":"placement"})).unwrap()
+    };
+    let without_hints = make(false);
+    let with_hints = make(true);
+    for key in [
+        "issue_count",
+        "missing_courtyards",
+        "outline_present",
+        "revision",
+    ] {
+        assert_eq!(without_hints[key], with_hints[key]);
+    }
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

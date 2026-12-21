@@ -524,6 +524,8 @@ pub struct FootprintGeometry {
     pub logical_pin_contacts: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub internal_short_groups: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub contact_testability: BTreeMap<String, ContactTestability>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<MechanicalHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -546,6 +548,7 @@ impl FootprintGeometry {
             && self.pad_numbers.is_empty()
             && self.logical_pin_contacts.is_empty()
             && self.internal_short_groups.is_empty()
+            && self.contact_testability.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
             && self.silk_text.is_empty()
@@ -553,6 +556,14 @@ impl FootprintGeometry {
             && self.courtyard.is_none()
             && self.courtyards.is_empty()
     }
+}
+
+/// Manufacturing test access guidance for one physical footprint contact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactTestability {
+    Probeable,
+    Inaccessible,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1302,6 +1313,8 @@ pub enum Edit {
         logical_pins: BTreeMap<String, Vec<String>>,
         #[serde(default)]
         internal_shorts: Vec<Vec<String>>,
+        #[serde(default)]
+        testability: BTreeMap<String, ContactTestability>,
         assembly: Option<Assembly>,
         metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
@@ -2318,6 +2331,7 @@ pub(crate) fn edit_with_report(
             pad_numbers,
             logical_pins,
             internal_shorts,
+            testability,
             assembly,
             metadata,
             courtyard,
@@ -2378,6 +2392,15 @@ pub(crate) fn edit_with_report(
                     return Err(
                         format!("invalid printed terminal label on physical pad {pin}").into(),
                     );
+                }
+            }
+            for contact in testability.keys() {
+                id(contact)?;
+                if !pads.contains_key(contact) {
+                    return Err(format!(
+                        "testability hint references unknown physical pad {contact}"
+                    )
+                    .into());
                 }
             }
             let mut assigned_contacts = BTreeSet::new();
@@ -2444,6 +2467,7 @@ pub(crate) fn edit_with_report(
                     pad_numbers,
                     logical_pin_contacts: logical_pins,
                     internal_short_groups: internal_shorts,
+                    contact_testability: testability,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     ..FootprintGeometry::default()
                 },
