@@ -10,6 +10,10 @@ pub const DEFAULT: &str = "default";
 #[serde(deny_unknown_fields)]
 pub struct RuleRegion {
     pub polygon: Vec<crate::model::Point>,
+    #[serde(default)]
+    pub precedence: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance_um: Option<i32>,
 }
 
 impl RuleRegion {
@@ -33,6 +37,9 @@ impl RuleRegion {
 pub struct RegionEdit {
     id: String,
     polygon: Vec<[f64; 2]>,
+    #[serde(default)]
+    precedence: i32,
+    clearance_mm: Option<f64>,
 }
 
 impl RegionEdit {
@@ -43,10 +50,52 @@ impl RegionEdit {
             .into_iter()
             .map(crate::model::point)
             .collect::<Result<Vec<_>>>()?;
-        let region = RuleRegion { polygon };
+        let region = RuleRegion {
+            polygon,
+            precedence: self.precedence,
+            clearance_um: self.clearance_mm.map(size).transpose()?,
+        };
         region.validate()?;
         board.rule_regions.insert(self.id, region);
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegionalClearance {
+    pub selected_region: Option<String>,
+    pub clearance_um: Option<i32>,
+    pub tied_regions: Vec<String>,
+}
+
+pub fn regional_clearance(board: &Board, point: crate::model::Point) -> RegionalClearance {
+    let mut matches: Vec<_> = board
+        .rule_regions
+        .iter()
+        .filter(|(_, region)| {
+            region.clearance_um.is_some() && crate::profile::contains(&region.polygon, point)
+        })
+        .collect();
+    let Some(precedence) = matches.iter().map(|(_, region)| region.precedence).max() else {
+        return RegionalClearance {
+            selected_region: None,
+            clearance_um: None,
+            tied_regions: Vec::new(),
+        };
+    };
+    matches.retain(|(_, region)| region.precedence == precedence);
+    if matches.len() != 1 {
+        return RegionalClearance {
+            selected_region: None,
+            clearance_um: None,
+            tied_regions: matches.into_iter().map(|(name, _)| name.clone()).collect(),
+        };
+    }
+    let (name, region) = matches[0];
+    RegionalClearance {
+        selected_region: Some(name.clone()),
+        clearance_um: region.clearance_um,
+        tied_regions: Vec::new(),
     }
 }
 
@@ -208,7 +257,12 @@ impl Board {
     }
 }
 
-pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value> {
+pub(crate) fn report(
+    board: &Board,
+    revision: u64,
+    path: &Path,
+    rule_point: Option<crate::model::Point>,
+) -> Result<Value> {
     let nets: BTreeMap<_, _> = board
         .nets
         .keys()
@@ -244,6 +298,10 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions});
+    if let Some(point) = rule_point {
+        value["regional_clearance"] =
+            json!({"at_um":point,"resolution":regional_clearance(board, point)});
+    }
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
         value["differential_pair_lengths"] = crate::pairs::length_breakdown(board);
@@ -257,4 +315,52 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         summary["differential_pairs"] = json!(board.differential_pairs.len());
     }
     Ok(summary)
+}
+
+#[cfg(test)]
+mod regional_tests {
+    use super::{RegionalClearance, RuleRegion, regional_clearance};
+    use crate::model::Board;
+
+    fn square(min: i32, max: i32) -> Vec<[i32; 2]> {
+        vec![[min, min], [max, min], [max, max], [min, max]]
+    }
+
+    #[test]
+    fn highest_precedence_wins_and_equal_precedence_is_reported_as_a_tie() {
+        let mut board = Board::default();
+        board.rule_regions.insert(
+            "base".into(),
+            RuleRegion {
+                polygon: square(0, 10_000),
+                precedence: 10,
+                clearance_um: Some(400),
+            },
+        );
+        board.rule_regions.insert(
+            "priority".into(),
+            RuleRegion {
+                polygon: square(5_000, 15_000),
+                precedence: 20,
+                clearance_um: Some(750),
+            },
+        );
+        assert_eq!(
+            regional_clearance(&board, [7_000, 7_000]),
+            RegionalClearance {
+                selected_region: Some("priority".into()),
+                clearance_um: Some(750),
+                tied_regions: vec![]
+            }
+        );
+        board.rule_regions.get_mut("priority").unwrap().precedence = 10;
+        assert_eq!(
+            regional_clearance(&board, [7_000, 7_000]),
+            RegionalClearance {
+                selected_region: None,
+                clearance_um: None,
+                tied_regions: vec!["base".into(), "priority".into()]
+            }
+        );
+    }
 }

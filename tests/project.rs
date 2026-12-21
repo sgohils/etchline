@@ -83,13 +83,16 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
             "apply",
             json!({"revision":0,"edits":[
                 {"op":"outline","min":[0,0],"max":[20,15]},
-                {"op":"rule_region","id":"quiet-zone","polygon":[[2,2],[12,2],[12,10],[2,10]]}
+                {"op":"rule_region","id":"quiet-zone","polygon":[[2,2],[12,2],[12,10],[2,10]],"precedence":10,"clearance_mm":0.4},
+                {"op":"rule_region","id":"priority-zone","polygon":[[8,5],[16,5],[16,12],[8,12]],"precedence":20,"clearance_mm":0.75}
             ]}),
         )
         .unwrap();
 
     let reopened = Engine::new(&path, None);
-    let inspection = reopened.call("inspect", json!({"view":"rules"})).unwrap();
+    let inspection = reopened
+        .call("inspect", json!({"view":"rules","rule_point":[9,6]}))
+        .unwrap();
     let report: Value =
         serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
             .unwrap();
@@ -97,12 +100,42 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
         report["rule_regions"]["quiet-zone"]["polygon"],
         json!([[2000, 2000], [12000, 2000], [12000, 10000], [2000, 10000]])
     );
+    assert_eq!(
+        report["regional_clearance"]["resolution"]["selected_region"],
+        "priority-zone"
+    );
+    assert_eq!(
+        report["regional_clearance"]["resolution"]["clearance_um"],
+        750
+    );
+
+    reopened
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"rule_region","id":"priority-zone","polygon":[[8,5],[16,5],[16,12],[8,12]],"precedence":10,"clearance_mm":0.75}
+            ]}),
+        )
+        .unwrap();
+    let tied = reopened
+        .call("inspect", json!({"view":"rules","rule_point":[9,6]}))
+        .unwrap();
+    let tied: Value =
+        serde_json::from_slice(&std::fs::read(tied["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        tied["regional_clearance"]["resolution"]["selected_region"],
+        Value::Null
+    );
+    assert_eq!(
+        tied["regional_clearance"]["resolution"]["tied_regions"],
+        json!(["priority-zone", "quiet-zone"])
+    );
 
     let before = std::fs::read(&path).unwrap();
     let error = reopened
         .call(
             "apply",
-            json!({"revision":1,"edits":[
+            json!({"revision":2,"edits":[
                 {"op":"rule_region","id":"crossing","polygon":[[2,2],[12,10],[2,10],[12,2]]}
             ]}),
         )

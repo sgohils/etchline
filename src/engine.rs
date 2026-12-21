@@ -121,6 +121,7 @@ struct Selected {
     topic: Option<String>,
     net: Option<String>,
     minimum_region_area_um2: Option<u64>,
+    rule_point: Option<[f64; 2]>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -835,6 +836,7 @@ impl Engine {
                     topic,
                     net,
                     minimum_region_area_um2,
+                    rule_point,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -1069,7 +1071,8 @@ impl Engine {
                         }
                         Some(InspectView::Rules) => {
                             let path = self.output_path(&format!("rules-r{revision}.json"))?;
-                            return crate::rules::report(board, revision, &path);
+                            let rule_point = rule_point.map(crate::model::point).transpose()?;
+                            return crate::rules::report(board, revision, &path, rule_point);
                         }
                         Some(InspectView::Pour) => {
                             let path = self.output_path(&format!("pour-r{revision}.json"))?;
