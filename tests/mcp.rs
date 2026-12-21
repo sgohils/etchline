@@ -1276,6 +1276,43 @@ fn legacy_client_reads_additive_fields_in_a_captured_response() {
 }
 
 #[test]
+fn concurrent_requests_keep_distinct_operation_and_rpc_ids() {
+    let root = temporary("mcp-operation-ids");
+    let start = std::sync::Barrier::new(2);
+    let responses = std::thread::scope(|scope| {
+        ["first", "second"]
+            .map(|id| {
+                let root = &root;
+                let start = &start;
+                scope.spawn(move || {
+                    let engine =
+                        etchline::engine::Engine::new(root.join(format!("{id}.etch")), None);
+                    let request = json!({
+                        "jsonrpc":"2.0","id":id,"method":"tools/call",
+                        "params":{"name":"apply","arguments":{"revision":0,"dry_run":true,
+                            "edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}}
+                    });
+                    start.wait();
+                    let mut output = Vec::new();
+                    etchline::mcp::serve(&engine, request.to_string().as_bytes(), &mut output)
+                        .unwrap();
+                    let response: Value = serde_json::from_slice(&output).unwrap();
+                    assert_eq!(response["id"], id);
+                    assert_ne!(response["result"]["isError"], true, "{response}");
+                    response["result"]["_meta"]["com.github.sgohils.etchline/operationId"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                })
+            })
+            .map(|thread| thread.join().unwrap())
+    });
+    assert!(!responses[0].is_empty() && !responses[1].is_empty());
+    assert_ne!(responses[0], responses[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

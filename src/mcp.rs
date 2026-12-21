@@ -14,6 +14,7 @@ const PROTOCOL: &str = "2025-11-25";
 pub(crate) const TOOL_RESPONSE_VERSION: u64 = 1;
 const TOOL_RESPONSE_VERSION_KEY: &str = "com.github.sgohils.etchline/responseVersion";
 const TOOL_RECOVERY_KEY: &str = "com.github.sgohils.etchline/recoveryAction";
+const OPERATION_ID_KEY: &str = "com.github.sgohils.etchline/operationId";
 
 fn object(properties: Value, required: &[&str]) -> Value {
     json!({"type":"object","properties":properties,"required":required,"additionalProperties":false})
@@ -1103,7 +1104,22 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
 }
 
-fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value> {
+fn new_operation_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    static PREFIX: OnceLock<String> = OnceLock::new();
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let prefix = PREFIX.get_or_init(|| {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        format!("{:x}-{:x}", std::process::id(), time.as_nanos())
+    });
+    format!("{prefix}-{:x}", NEXT.fetch_add(1, Ordering::Relaxed))
+}
+
+fn dispatch(engine: &Engine, discovery: &Value, request: Value, live: bool) -> Option<Value> {
     let id = &request["id"];
     let method = request["method"].as_str();
     if request["jsonrpc"] != "2.0"
@@ -1146,6 +1162,8 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value>
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
+            let operation =
+                (live && matches!(name, "apply" | "import" | "export")).then(new_operation_id);
             let (text, failed, recovery) = match engine.call(name, args) {
                 Ok(result) => (result.to_string(), false, None),
                 Err(error) => (
@@ -1162,6 +1180,9 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value) -> Option<Value>
             });
             if failed {
                 result["isError"] = json!(true);
+            }
+            if let Some(operation) = operation {
+                result["_meta"][OPERATION_ID_KEY] = json!(operation);
             }
             if let Some(action) = recovery {
                 result["_meta"][TOOL_RECOVERY_KEY] = json!(action);
@@ -1213,7 +1234,7 @@ pub fn serve_with_schema(
             Some(error(&Value::Null, -32001, "Request exceeds 1048576 bytes"))
         } else {
             match serde_json::from_slice(&line) {
-                Ok(request) => dispatch(engine, &discovery, request),
+                Ok(request) => dispatch(engine, &discovery, request, true),
                 Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
             }
         };
@@ -1272,7 +1293,7 @@ pub fn replay(
         if request["method"] != "tools/call" {
             continue;
         }
-        let Some(mut response) = dispatch(engine, &discovery, request) else {
+        let Some(mut response) = dispatch(engine, &discovery, request, false) else {
             continue;
         };
         if let Some(text) = response["result"]["content"][0]["text"].as_str()
