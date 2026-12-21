@@ -806,6 +806,74 @@ pub(crate) struct PlaneEvidence<'a> {
 
 pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
 
+pub(crate) fn reference_pair_conditions(
+    board: &Board,
+    review: &ReferenceReview<'_>,
+) -> Vec<serde_json::Value> {
+    board
+        .differential_pairs
+        .iter()
+        .filter_map(|(pair_id, pair)| {
+            let members: Vec<_> = pair
+                .nets
+                .iter()
+                .map(|net| {
+                    let evidence: Vec<_> = board
+                        .tracks
+                        .iter()
+                        .filter(|(_, track)| &track.net == net)
+                        .flat_map(|(track_id, _)| {
+                            review
+                                .get(track_id.as_str())
+                                .into_iter()
+                                .flatten()
+                                .map(|plane| {
+                                    serde_json::json!({
+                                        "track_id": plane.track_id,
+                                        "pour": plane.pour,
+                                        "net": plane.net,
+                                        "layer": plane.layer,
+                                        "covered": plane.covered,
+                                        "status": plane.status,
+                                        "unsupported_intervals": plane.unsupported_intervals,
+                                    })
+                                })
+                        })
+                        .collect();
+                    serde_json::json!({"net":net,"evidence":evidence})
+                })
+                .collect();
+            let conditions: Vec<_> = members
+                .iter()
+                .map(|member| {
+                    member["evidence"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|plane| {
+                            (
+                                plane["pour"].clone(),
+                                plane["net"].clone(),
+                                plane["layer"].clone(),
+                                plane["covered"].clone(),
+                                plane["status"].clone(),
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            let has_evidence = conditions.iter().any(|condition| !condition.is_empty());
+            has_evidence.then(|| {
+                serde_json::json!({
+                    "pair_id": pair_id,
+                    "status": if conditions[0] == conditions[1] { "matched_reference_conditions" } else { "mismatched_reference_conditions" },
+                    "members": members,
+                })
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn microstrip_interval(
     board: &Board,
     track: &crate::model::Track,

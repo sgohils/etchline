@@ -1191,8 +1191,11 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
         {"op":"place","id":"P2","part":"POWER-2","library_revision":1,"at":[16,4],"rotation":0,"side":"top"},
         {"op":"connect","net":"RETURN","pads":["P1.POS","P2.POS"]},
         {"op":"connect","net":"SIGNAL","pads":["P1.GND"]},
+        {"op":"connect","net":"CONTROL","pads":["P2.GND"]},
+        {"op":"differential_pair","id":"PAIR","nets":["SIGNAL","CONTROL"],"spacing_mm":1.0,"width_mm":0.25},
         {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"},
         {"op":"track","id":"SPLIT-TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+        {"op":"track","id":"PAIR-TRACE","net":"CONTROL","side":"top","from":[8,1.2],"to":[15,1.2],"width":0.25},
         {"op":"arc_track","id":"ARC-SPLIT","net":"SIGNAL","side":"top","from":[8,7],"mid":[10,9],"to":[12,7],"width":0.25},
         {"op":"track","id":"UNSUPPORTED-TRACE","net":"SIGNAL","side":"top","from":[9.6,7],"to":[10.4,7],"width":0.25},
         {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN"}]}
@@ -1225,6 +1228,15 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
     assert_eq!(fully_unsupported["unsupported_length_um"], 800.0);
     assert_eq!(fully_unsupported["supported_length_um"], 0.0);
     assert_eq!(fully_unsupported["coverage_ppm"], 0);
+    let pair = &report["reference_pair_conditions"][0];
+    assert_eq!(pair["pair_id"], "PAIR");
+    assert_eq!(pair["status"], "mismatched_reference_conditions");
+    assert_eq!(pair["members"].as_array().unwrap().len(), 2);
+    assert_eq!(pair["members"][0]["evidence"][0]["pour"], "split-return");
+    assert_ne!(
+        pair["members"][0]["evidence"][0]["covered"],
+        pair["members"][1]["evidence"][0]["covered"]
+    );
     engine.call("apply",serde_json::json!({"revision":1,"edits":[
         {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN","split_annotation":"Intentional split for power island isolation"}]}
     ]})).unwrap();
