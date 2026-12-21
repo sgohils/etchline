@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 const BIN: &str = env!("CARGO_BIN_EXE_etchline");
-const USB_BASELINE: &str = "bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245";
+const USB_BASELINE: &str = "a58d764644dfbc085517bcf22cdf5d68b45d37c0b593a967f963a818157a8125";
 type Point = [i32; 2];
 type Segment = (Point, Point, i32);
 

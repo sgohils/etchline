@@ -304,6 +304,7 @@ impl Bundle {
                 "disabled_apertures": stencil.map_or_else(Vec::new, |stencil| stencil.omitted),
             });
         }
+        manifest["board_sha256"] = json!(assurance::member_digest(&serde_json::to_vec(board)?));
         if options.member_digests {
             manifest["member_sha256"] = json!(
                 files

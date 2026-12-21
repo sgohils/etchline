@@ -244,7 +244,7 @@ impl BundleContents {
             }
         }
         Ok(
-            json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],
+            json!({"source_revision":self.manifest["source_revision"],"status":self.manifest["status"],"board_sha256":self.manifest["board_sha256"],
             "checks":self.manifest["checks"],"inventory":self.inventory()?,"digests":self.digests()?,"gerber_functions":self.gerber_functions()?,"profile_closure":self.profile_closure()?,"layers":layers,"drills":drills,"members":self.entries.keys().collect::<Vec<_>>() }),
         )
     }
@@ -301,6 +301,9 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
     let board = snapshot.board;
     let expected = super::Bundle::build_with_options(snapshot, options)?;
     let mut report = archive.report()?;
+    let digest = member_digest(&serde_json::to_vec(board)?);
+    report["board_provenance"] = json!({"expected":digest,"actual":archive.manifest["board_sha256"],
+        "matches":archive.manifest["board_sha256"].as_str().map(|actual|actual==digest)});
     report["project_revision"] = json!(revision);
     report["plated_drill_counts"] = compare_plated_drills(&archive, expected.files())?;
     report["slot_endpoints"] = compare_slots(&archive, expected.files())?;

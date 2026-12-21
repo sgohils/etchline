@@ -242,10 +242,10 @@ fn reference_workflow(fab: bool, retain_env: &str) {
         let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
         let bytes = std::fs::read(zip).unwrap();
         assert_eq!(bytes, std::fs::read(cli["zip"].as_str().unwrap()).unwrap());
-        // Captured at checkpoint/offline-parts-library, commit 3860a336.
+        // Captured with fabrication manifest board provenance enabled.
         assert_eq!(
             format!("{:x}", Sha256::digest(&bytes)),
-            "bec3ccf70a6897c9933e716c16a3159c569889fd5c546f5c8fafb779dad21245"
+            "a58d764644dfbc085517bcf22cdf5d68b45d37c0b593a967f963a818157a8125"
         );
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let manifest: Value =

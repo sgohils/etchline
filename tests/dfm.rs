@@ -2162,3 +2162,31 @@ fn fabrication_stencil_check_identifies_paste_on_an_excluded_reference() {
         json!(["R2"])
     );
 }
+
+#[test]
+fn fabrication_provenance_distinguishes_different_boards_with_equal_revision_numbers() {
+    let dir = Workspace::new();
+    let first = Engine::new(dir.path("first.etch"), None);
+    let second = Engine::new(dir.path("second.etch"), None);
+    for (engine, diameter) in [(&first, 0.8), (&second, 0.9)] {
+        engine
+            .call(
+                "apply",
+                json!({"revision":0,"edits":[
+                    {"op":"outline","min":[0,0],"max":[16,12]},
+                    {"op":"hole","id":"tooling","at":[5,5],"diameter":diameter}
+                ]}),
+            )
+            .unwrap();
+    }
+    let result = first.call("export", json!({"format":"fab"})).unwrap();
+    let request = json!({"view":"fabrication_bundle","bundle":result["zip"],"revision":1});
+    assert_eq!(
+        first.call("inspect", request.clone()).unwrap()["board_provenance"]["matches"],
+        true
+    );
+    assert_eq!(
+        second.call("inspect", request).unwrap()["board_provenance"]["matches"],
+        false
+    );
+}
