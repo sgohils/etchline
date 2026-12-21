@@ -16,6 +16,8 @@ pub(crate) struct Input {
     rail_mm: f64,
     #[serde(default)]
     tooling_holes: Vec<CircleInput>,
+    #[serde(default)]
+    fiducials: Vec<CircleInput>,
 }
 
 impl Input {
@@ -123,12 +125,36 @@ impl Input {
             .collect()
     }
 
+    fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
+        let mut output = Vec::new();
+        for input in &self.fiducials {
+            let circle = input.native()?;
+            let expanded = PanelCircle {
+                diameter_um: circle.diameter_um + 400,
+                ..circle
+            };
+            validate_circle(layout, expanded)?;
+            for other in output.iter().chain(tooling) {
+                let dx = f64::from(circle.at_um[0] - other.at_um[0]);
+                let dy = f64::from(circle.at_um[1] - other.at_um[1]);
+                let minimum =
+                    f64::from(expanded.diameter_um + other.diameter_um) / 2.0 + crate::model::EDGE;
+                if dx.hypot(dy) < minimum {
+                    return Err("panel fiducial overlaps a tooling hole or fiducial".into());
+                }
+            }
+            output.push(circle);
+        }
+        Ok(output)
+    }
+
     pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {
         let layout = self.layout(board)?;
         let tooling = self.tooling(&layout)?;
+        let fiducials = self.fiducials(&layout, &tooling)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"size_um":layout.size_um,"instances":layout.instances}),
+            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -182,6 +208,7 @@ impl Input {
         let revision = snapshot.revision;
         let layout = self.layout(snapshot.board)?;
         let tooling = self.tooling(&layout)?;
+        let fiducials = self.fiducials(&layout, &tooling)?;
         let board = snapshot.board;
         let source = super::Bundle::build_with_options(
             snapshot,
@@ -208,6 +235,12 @@ impl Input {
             "outline.gbr".to_owned(),
             super::gerber::profile(outline, super::Frame { origin: [0, 0] }),
         );
+        if !fiducials.is_empty() {
+            for (file, clearance) in [("copper-top.gbr", 0), ("mask-top.gbr", 400)] {
+                let plot = files.get_mut(file).ok_or("panel aperture layer missing")?;
+                append_fiducials(plot, &fiducials, clearance)?;
+            }
+        }
         let labels = if self.silk_labels {
             self.add_silk_labels(&layout, &mut files)?
         } else {
@@ -237,7 +270,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling});
+            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
@@ -348,6 +381,57 @@ fn validate_circle(layout: &Layout, circle: PanelCircle) -> Result<()> {
             .into());
         }
     }
+    Ok(())
+}
+
+fn append_fiducials(
+    plot: &mut String,
+    fiducials: &[PanelCircle],
+    extra_diameter: i32,
+) -> Result<()> {
+    use std::{collections::BTreeMap, fmt::Write as _};
+    let unused = plot
+        .lines()
+        .filter_map(|line| {
+            let definition = line.strip_prefix("%ADD")?;
+            let end = definition.find(|character: char| !character.is_ascii_digit())?;
+            definition[..end].parse::<usize>().ok()
+        })
+        .max()
+        .unwrap_or(9)
+        + 1;
+    let mut apertures: BTreeMap<_, _> = fiducials
+        .iter()
+        .map(|fiducial| (fiducial.diameter_um + extra_diameter, 0))
+        .collect();
+    let mut definitions = String::new();
+    for (index, (diameter, tool)) in apertures.iter_mut().enumerate() {
+        *tool = unused + index;
+        writeln!(
+            definitions,
+            "%ADD{}C,{}*%",
+            *tool,
+            super::mm(i64::from(*diameter))
+        )?;
+    }
+    let header = plot
+        .find("%LPD*%")
+        .ok_or("panel fiducial layer has no plot header")?;
+    plot.insert_str(header, &definitions);
+    let end = plot
+        .rfind("M02*")
+        .ok_or("panel fiducial layer has no plot end")?;
+    plot.truncate(end);
+    plot.push_str("G01*\n");
+    for fiducial in fiducials {
+        let [x, y] = fiducial.at_um.map(|n| i64::from(n) * 1000);
+        writeln!(
+            plot,
+            "D{}*\nX{x}Y{y}D03*",
+            apertures[&(fiducial.diameter_um + extra_diameter)]
+        )?;
+    }
+    plot.push_str("M02*\n");
     Ok(())
 }
 

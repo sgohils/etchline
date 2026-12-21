@@ -2669,3 +2669,33 @@ fn panel_tooling_holes_respect_unit_and_panel_edges() {
     assert!(drill.contains("C1.500"));
     assert!(drill.contains("X1.500Y1.500"));
 }
+
+#[test]
+fn panel_fiducial_requires_copper_isolation_and_an_enlarged_mask_opening() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let panel = |x| {
+        json!({"format":"panel","panel":{"rows":1,"columns":1,"rail_mm":3,
+        "fiducials":[{"at_mm":[x,1.5],"diameter_mm":1.0}]}})
+    };
+    assert!(engine.call("export", panel(0.5)).is_err());
+    let result = engine.call("export", panel(1.5)).unwrap();
+    let bytes = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    for (member, diameter) in [("copper-top.gbr", "1.000"), ("mask-top.gbr", "1.400")] {
+        let mut plot = String::new();
+        archive
+            .by_name(member)
+            .unwrap()
+            .read_to_string(&mut plot)
+            .unwrap();
+        assert!(plot.contains(&format!("C,{diameter}*%")));
+        assert!(plot.contains("X1500000Y1500000D03*"));
+    }
+}
