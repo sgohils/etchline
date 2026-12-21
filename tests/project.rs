@@ -760,6 +760,36 @@ fn dielectric_intervals_bind_materials_and_keep_ids_when_layers_reorder() {
 }
 
 #[test]
+fn dielectric_loss_tangent_round_trips_as_parts_per_million_and_is_bounded() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("dielectric-loss.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,
+                "relative_permittivity":4.2,"loss_tangent":0.02}],
+            "thickness_mm":1.6}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    let interval = &report["physical_stackup"]["dielectrics"][0];
+    assert_eq!(interval["thickness_um"], 1530);
+    assert_eq!(interval["relative_permittivity_milli"], 4200);
+    assert_eq!(interval["loss_tangent_ppm"], 20000);
+    let before = std::fs::read(&path).unwrap();
+    let rejected = engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_dielectrics","intervals":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"loss_tangent":0.2}]}
+    ]}));
+    assert!(rejected.unwrap_err().to_string().contains("loss tangent"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

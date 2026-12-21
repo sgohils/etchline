@@ -308,6 +308,7 @@ fn build_full_tools() -> Value {
         "material":{"type":"string","minLength":1,"maxLength":128},
         "material_id":name,
         "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}
+        ,"loss_tangent":{"type":"number","minimum":0,"maximum":0.1}
     }), &["upper","lower","thickness_mm"])});
     #[rustfmt::skip]
     let edit_shapes = vec![

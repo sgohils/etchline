@@ -188,6 +188,8 @@ pub(crate) struct Dielectric {
     pub(crate) material_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) relative_permittivity_milli: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) loss_tangent_ppm: Option<i32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -200,6 +202,7 @@ pub struct DielectricInput {
     material: Option<String>,
     material_id: Option<String>,
     relative_permittivity: Option<f64>,
+    loss_tangent: Option<f64>,
 }
 
 fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> {
@@ -217,6 +220,7 @@ fn native_intervals(intervals: Vec<DielectricInput>) -> Result<Vec<Dielectric>> 
                     .relative_permittivity
                     .map(permittivity_milli)
                     .transpose()?,
+                loss_tangent_ppm: input.loss_tangent.map(loss_tangent_ppm).transpose()?,
             })
         })
         .collect()
@@ -229,6 +233,14 @@ fn permittivity_milli(value: f64) -> Result<i32> {
             "dielectric relative permittivity must be representable above 1 and no more than 128"
                 .into(),
         );
+    }
+    Ok(scaled as i32)
+}
+
+fn loss_tangent_ppm(value: f64) -> Result<i32> {
+    let scaled = (value * 1_000_000.0).round();
+    if !scaled.is_finite() || !(0.0..=100_000.0).contains(&scaled) {
+        return Err("dielectric loss tangent must be between 0 and 0.1".into());
     }
     Ok(scaled as i32)
 }
@@ -277,6 +289,12 @@ fn validate_intervals(
             .is_some_and(|value| !(1001..=128_000).contains(&value))
         {
             return Err("invalid dielectric relative permittivity".into());
+        }
+        if interval
+            .loss_tangent_ppm
+            .is_some_and(|value| !(0..=100_000).contains(&value))
+        {
+            return Err("invalid dielectric loss tangent".into());
         }
         if !(1..=crate::model::LIMIT).contains(&interval.thickness_um) {
             return Err(format!(
