@@ -135,6 +135,7 @@ struct Selected {
     preview_symbol_role: Option<SymbolRolePreview>,
     mating_connector_preview: Option<MatingConnectorPreview>,
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
+    footprint_paint_comparison: Option<FootprintPaintComparison>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -168,6 +169,14 @@ struct FootprintUpgradePreview {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FootprintPaintComparison {
+    part: String,
+    base_revision: u32,
+    candidate_revision: u32,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum InspectView {
     Board,
@@ -192,6 +201,8 @@ enum InspectView {
     Placement,
     #[serde(rename = "footprint_upgrade")]
     FootprintUpgrade,
+    #[serde(rename = "footprint_paint_compare")]
+    FootprintPaintCompare,
     #[serde(rename = "auto_place")]
     AutoPlace,
     Compare,
@@ -816,6 +827,7 @@ impl Engine {
                     preview_symbol_role,
                     mating_connector_preview,
                     footprint_upgrade_preview,
+                    footprint_paint_comparison,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -919,6 +931,8 @@ impl Engine {
                         && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (footprint_upgrade_preview.is_some()
                         && !matches!(view, Some(InspectView::FootprintUpgrade)))
+                    || (footprint_paint_comparison.is_some()
+                        && !matches!(view, Some(InspectView::FootprintPaintCompare)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -965,11 +979,17 @@ impl Engine {
                     if let Some(preview) = footprint_upgrade_preview {
                         return preview_footprint_upgrade(board, revision, &preview);
                     }
+                    if let Some(comparison) = footprint_paint_comparison {
+                        return compare_footprint_paint(board, revision, &comparison);
+                    }
                     if matches!(view, Some(InspectView::FootprintUpgrade)) {
                         return Err(
                             "footprint_upgrade inspection requires footprint_upgrade_preview"
                                 .into(),
                         );
+                    }
+                    if matches!(view, Some(InspectView::FootprintPaintCompare)) {
+                        return Err("footprint_paint_compare inspection requires footprint_paint_comparison".into());
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
@@ -1258,7 +1278,12 @@ impl Engine {
                         Some(InspectView::Dfm) => {
                             return Ok(board.dfm_preset.report(revision, board));
                         }
-                        None | Some(InspectView::Board | InspectView::FootprintUpgrade) => None,
+                        None
+                        | Some(
+                            InspectView::Board
+                            | InspectView::FootprintUpgrade
+                            | InspectView::FootprintPaintCompare,
+                        ) => None,
                     };
                     if let Some(view) = view {
                         let name = sheet.as_deref().map_or_else(
@@ -2604,6 +2629,102 @@ fn trial_summary(before: &Value, after: &Value) -> Value {
         "physical_drc_count":trial["physical_drc_count"]})
     };
     json!({"before":side(before),"after":side(after)})
+}
+
+fn compare_footprint_paint(
+    board: &Board,
+    revision: u64,
+    request: &FootprintPaintComparison,
+) -> Result<Value> {
+    let base = board
+        .local_footprint(&request.part, request.base_revision)
+        .ok_or_else(|| {
+            format!(
+                "unknown saved footprint {}@{}",
+                request.part, request.base_revision
+            )
+        })?;
+    let candidate = board
+        .local_footprint(&request.part, request.candidate_revision)
+        .ok_or_else(|| {
+            format!(
+                "unknown saved footprint {}@{}",
+                request.part, request.candidate_revision
+            )
+        })?;
+    let ids: std::collections::BTreeSet<_> = base
+        .pads
+        .keys()
+        .chain(candidate.pads.keys())
+        .cloned()
+        .collect();
+    let mut pad_changes = Vec::new();
+    for id in ids {
+        let before = base.pads.get(&id);
+        let after = candidate.pads.get(&id);
+        let copper = |pad: Option<&crate::model::PadSpec>| {
+            pad.map(|pad| {
+                json!({
+                    "a":pad.a,"b":pad.b,"diameter_um":pad.diameter,"shape":pad.shape,
+                    "drill_um":pad.drill,"drill_offset_um":pad.drill_offset,"slot":pad.slot,
+                    "layer_overrides":pad.layer_overrides
+                })
+            })
+        };
+        let mask = |pad: Option<&crate::model::PadSpec>| {
+            pad.map(|pad| {
+                json!({
+                    "expansion_um":pad.apertures.mask_expansion,
+                    "top_expansion_um":pad.apertures.mask_expansion_top,
+                    "bottom_expansion_um":pad.apertures.mask_expansion_bottom,
+                    "enabled":pad.apertures.mask_enabled,
+                    "top_enabled":pad.apertures.mask_enabled_top,
+                    "bottom_enabled":pad.apertures.mask_enabled_bottom
+                })
+            })
+        };
+        let paste = |pad: Option<&crate::model::PadSpec>| {
+            pad.map(|pad| {
+                json!({
+                    "expansion_um":pad.apertures.paste_expansion,
+                    "top_expansion_um":pad.apertures.paste_expansion_top,
+                    "bottom_expansion_um":pad.apertures.paste_expansion_bottom,
+                    "margin_ratio_ppm":pad.apertures.paste_margin_ratio_ppm,
+                    "enabled":pad.apertures.paste_enabled
+                })
+            })
+        };
+        let old_copper = copper(before);
+        let new_copper = copper(after);
+        let old_mask = mask(before);
+        let new_mask = mask(after);
+        let old_paste = paste(before);
+        let new_paste = paste(after);
+        let mut changed = Vec::new();
+        if old_copper != new_copper {
+            changed.push("copper");
+        }
+        if old_mask != new_mask {
+            changed.push("mask");
+        }
+        if old_paste != new_paste {
+            changed.push("paste");
+        }
+        if !changed.is_empty() {
+            pad_changes.push(json!({"pad_id":id,"changed":changed,
+                "base":{"copper":old_copper,"mask":old_mask,"paste":old_paste},
+                "candidate":{"copper":new_copper,"mask":new_mask,"paste":new_paste}}));
+        }
+    }
+    let legend_changed = base.geometry.silk != candidate.geometry.silk
+        || base.geometry.silk_text != candidate.geometry.silk_text;
+    Ok(
+        json!({"revision":revision,"part":request.part,"base_revision":request.base_revision,
+        "candidate_revision":request.candidate_revision,"pad_changes":pad_changes,
+        "legend_changed":legend_changed,
+        "legend":{"base_lines":base.geometry.silk,"candidate_lines":candidate.geometry.silk,
+            "base_text":base.geometry.silk_text,"candidate_text":candidate.geometry.silk_text}}),
+    )
 }
 
 fn preview_footprint_upgrade(

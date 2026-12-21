@@ -1530,6 +1530,27 @@ fn footprint_upgrade_preview_compares_top_bottom_and_rotated_instances() {
 }
 
 #[test]
+fn footprint_paint_comparison_uses_stable_contact_ids_for_layer_changes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("paint-comparison.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"paint-comparison","revision":1,
+            "description":"Base paint","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"diameter":1,"apertures":{"mask_expansion":0.05,"paste_expansion":0.0}}}},
+        {"op":"footprint","id":"paint-comparison","revision":2,
+            "description":"Updated paint","source":"test","assembly":"smd",
+            "pads":{"1":{"at":[0,0],"diameter":1.2,"apertures":{"mask_expansion":0.1,"paste_expansion":0.05}}}}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"footprint_paint_compare",
+        "footprint_paint_comparison":{"part":"paint-comparison","base_revision":1,"candidate_revision":2}})).unwrap();
+    let change = &report["pad_changes"][0];
+    assert_eq!(change["pad_id"], "1");
+    assert_eq!(change["changed"], json!(["copper", "mask", "paste"]));
+    assert_eq!(report["legend_changed"], false);
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

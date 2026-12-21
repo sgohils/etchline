@@ -577,7 +577,7 @@ fn build_full_tools() -> Value {
         &[],
     );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","footprint_upgrade","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations","capability_diff"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","footprint_upgrade","footprint_paint_compare","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations","capability_diff"]},
             "sheet":name,"harness":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,
@@ -585,6 +585,7 @@ fn build_full_tools() -> Value {
             "mating_connector_preview":object(json!({"source_instance":name,"destination_instance":name,
                 "required_contacts":{"type":"array","items":name}}), &["source_instance","destination_instance"]),
             "footprint_upgrade_preview":object(json!({"part":name,"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","candidate_revision"]),
+            "footprint_paint_comparison":object(json!({"part":name,"base_revision":{"type":"integer","minimum":1,"maximum":u32::MAX},"candidate_revision":{"type":"integer","minimum":1,"maximum":u32::MAX}}), &["part","base_revision","candidate_revision"]),
             "trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "track_point":object(json!({"track":name,"at":point}), &["track","at"]),
             "pair_tuning":object(json!({"pair":name,"max_added_mm":{"type":"number","minimum":0},
