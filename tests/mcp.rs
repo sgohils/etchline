@@ -819,3 +819,55 @@ fn dry_run_matches_cli_and_leaves_project_and_artifacts_untouched() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn cli_help_and_mcp_discovery_cover_every_shared_engine_operation() {
+    let dir = temporary("operation-inventory");
+    let mut client = mcp::Session::spawn_with_args(
+        BIN,
+        &dir.join("board.etch"),
+        &dir.join("artifacts"),
+        None,
+        &["--full-schema"],
+    );
+    let (list, _) = client.request("tools/list", json!({}));
+    let mut discovered: Vec<_> = list["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    discovered.sort_unstable();
+    let source = include_str!("../src/engine.rs");
+    let dispatch = source
+        .split_once("pub fn call(&self, name: &str, input: Value)")
+        .unwrap()
+        .1;
+    let end = dispatch.find("\n    }\n").unwrap();
+    let mut operations: Vec<_> = dispatch[..end]
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("            \"")?;
+            let (name, suffix) = rest.split_once('"')?;
+            suffix.starts_with(" =>").then_some(name)
+        })
+        .collect();
+    operations.sort_unstable();
+    assert_eq!(operations, discovered);
+    let output = Command::new(BIN).arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let usage = String::from_utf8(output.stdout).unwrap();
+    for operation in operations {
+        let command = if operation == "viewer" {
+            "view"
+        } else {
+            operation
+        };
+        assert!(
+            usage.contains(&format!("{command} PROJECT")),
+            "{operation} is missing from CLI help"
+        );
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
