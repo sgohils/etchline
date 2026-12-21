@@ -2,10 +2,11 @@ use etchline::engine::{Engine, read_json};
 use etchline::error::CallError;
 use etchline::{mcp, model::Result};
 use serde_json::json;
+use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
-const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
+const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> [--] PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
@@ -156,6 +157,14 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
                 | "view"
         )
     );
+    let literal_project = uses_project && native.get(1).is_some_and(|arg| arg == "--");
+    let native = if literal_project {
+        let mut normalized = native.to_vec();
+        normalized.remove(1);
+        Cow::Owned(normalized)
+    } else {
+        Cow::Borrowed(native)
+    };
     let text: Vec<_> = native
         .iter()
         .map(|argument| argument.to_str().unwrap_or_default())
@@ -173,14 +182,17 @@ fn dispatch(arguments: &[OsString]) -> Result<()> {
             || Some(index) == import_index
             || Some(index) == request_index)
         {
-            text_argument(offset + index, argument)?;
+            text_argument(
+                offset + index + usize::from(literal_project && index > 0),
+                argument,
+            )?;
         }
     }
-    if native == ["--version"] {
+    if native.as_ref() == ["--version"] {
         println!("etchline {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
-    if native.is_empty() || native == ["--help"] || native == ["-h"] {
+    if native.is_empty() || matches!(native.as_ref(), [flag] if flag == "--help" || flag == "-h") {
         println!("{USAGE}");
         return Ok(());
     }

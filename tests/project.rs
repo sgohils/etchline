@@ -1,7 +1,6 @@
 use etchline::model::{Edit, edit};
 use etchline::project::with_project;
 
-#[cfg(unix)]
 fn cli_path_workspace() -> std::path::PathBuf {
     let workspace = std::env::temp_dir().join(format!(
         "etchline-native-argv-{}-{}",
@@ -169,6 +168,40 @@ fn cli_reads_native_batch_and_transcript_paths_without_changing_inputs() {
     let replay = String::from_utf8(replay.stdout).unwrap();
     assert_eq!(replay.lines().count(), 2);
     assert!(replay.contains("$ARTIFACTS/drc-r1.json"));
+}
+
+#[test]
+fn cli_terminator_accepts_a_literal_project_path_and_keeps_option_validation() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    let applied = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["apply", "--", "--board.etch", "0", batch])
+        .output()
+        .unwrap();
+    let valid = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["tx", "--", "--board.etch", "status"])
+        .output()
+        .unwrap();
+    let invalid = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .current_dir(&workspace)
+        .args(["export", "--", "--board.etch", "--unknown-option"])
+        .output()
+        .unwrap();
+    let saved = workspace.join("--board.etch").is_file();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert!(applied.status.success(), "{:?}", applied.stderr);
+    assert!(valid.status.success(), "{:?}", valid.stderr);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&valid.stdout).unwrap()["revision"],
+        1
+    );
+    assert!(saved);
+    assert_eq!(invalid.status.code(), Some(1));
 }
 
 #[test]
