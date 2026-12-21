@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,10]}]}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"inspect","arguments":{"view":"board"}}}

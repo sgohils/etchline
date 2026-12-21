@@ -36,6 +36,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step [--board-only] | --blend [--board-only])\n\
     render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
+    replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
     tx PROJECT status | format | history | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | recover-pending NAME [ARTIFACT_DIR]";
 
@@ -69,6 +70,19 @@ fn run() -> Result<()> {
     if matches!(args.as_slice(), [] | ["--help" | "-h"]) {
         println!("{USAGE}");
         return Ok(());
+    }
+    if let ["replay", project, transcript, rest @ ..] = args.as_slice() {
+        if rest.len() > 1 {
+            return Err(USAGE.into());
+        }
+        let artifacts = rest.first().map(PathBuf::from).unwrap_or_else(|| {
+            let mut name = std::ffi::OsString::from(project);
+            name.push(".artifacts");
+            PathBuf::from(name)
+        });
+        let engine = Engine::new(*project, Some(artifacts.clone())).with_catalogs(catalogs)?;
+        let input = std::io::BufReader::new(std::fs::File::open(transcript)?);
+        return mcp::replay(&engine, &artifacts, input, std::io::stdout().lock());
     }
     if let ["mcp", path, tail @ ..] = args.as_slice() {
         let (full_schema, artifacts) = match tail.strip_suffix(&["--full-schema"]) {

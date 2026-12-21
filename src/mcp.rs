@@ -1177,6 +1177,75 @@ pub fn serve_with_schema(
     Ok(())
 }
 
+fn portable_paths(value: &mut Value, project: &std::path::Path, artifacts: &std::path::Path) {
+    match value {
+        Value::String(value) => {
+            let path = std::path::Path::new(value);
+            if path == project {
+                *value = "$PROJECT".into();
+            } else if let Ok(suffix) = path.strip_prefix(artifacts) {
+                let suffix = suffix
+                    .components()
+                    .map(|part| part.as_os_str().to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                *value = format!("$ARTIFACTS/{suffix}");
+            }
+        }
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|value| portable_paths(value, project, artifacts)),
+        Value::Object(values) => values
+            .values_mut()
+            .for_each(|value| portable_paths(value, project, artifacts)),
+        _ => {}
+    }
+}
+
+/// Replay tool-call records from an MCP transcript against a local project.
+pub fn replay(
+    engine: &Engine,
+    artifacts: &std::path::Path,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> Result<()> {
+    let discovery = tools(false, engine.has_catalogs());
+    let artifacts = std::path::absolute(artifacts)?;
+    let mut line = Vec::new();
+    while let Some(oversized) = bounded_line(&mut input, &mut line)? {
+        if oversized {
+            return Err("Transcript record exceeds the MCP request limit".into());
+        }
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let request: Value = serde_json::from_slice(&line)?;
+        if request["method"] != "tools/call" {
+            continue;
+        }
+        let Some(mut response) = dispatch(engine, &discovery, request) else {
+            continue;
+        };
+        if let Some(text) = response["result"]["content"][0]["text"].as_str()
+            && let Ok(mut payload) = serde_json::from_str::<Value>(text)
+        {
+            let path = engine
+                .project_path()
+                .canonicalize()
+                .or_else(|_| std::path::absolute(engine.project_path()))?;
+            let artifacts = artifacts
+                .canonicalize()
+                .unwrap_or_else(|_| artifacts.clone());
+            portable_paths(&mut payload, &path, &artifacts);
+            response["result"]["content"][0]["text"] = json!(payload.to_string());
+        }
+        serde_json::to_writer(&mut output, &response)?;
+        output.write_all(b"\n")?;
+    }
+    output.flush()?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod registry_tests {
     use super::*;

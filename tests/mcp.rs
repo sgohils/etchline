@@ -1275,3 +1275,29 @@ fn apply_fingerprints_bind_the_exact_previewed_edits_and_catalogs() {
     assert_eq!(result["revision"], 1);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn offline_replay_emits_portable_artifact_references() {
+    let dir = temporary("mcp-replay");
+    let result = Command::new(BIN)
+        .arg("replay")
+        .arg(dir.join("board.etch"))
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fixtures/mcp-replay.jsonl"
+        ))
+        .arg(dir.join("artifacts"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let output = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(output.lines().count(), 2);
+    assert!(output.contains("$ARTIFACTS/drc-r1.json"), "{output}");
+    assert!(!output.contains(dir.to_str().unwrap()), "{output}");
+    assert!(dir.join("artifacts/drc-r1.json").is_file());
+    std::fs::remove_dir_all(dir).unwrap();
+}
