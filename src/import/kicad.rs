@@ -101,6 +101,24 @@ fn custom_polygon(node: &Expr) -> Result<(Vec<[f64; 2]>, bool)> {
     Ok((vertices, anchor == "circle"))
 }
 
+fn courtyard_curve(node: &Expr, tag: &str) -> Result<Vec<crate::model::Point>> {
+    let at = |key| point(xy(field(node, key)?)?);
+    if tag == "fp_arc" {
+        return crate::profile::tessellate_arc(at("start")?, at("mid")?, at("end")?);
+    }
+    let [cx, cy] = at("center")?;
+    let [x, y] = at("end")?;
+    let [dx, dy] = [x - cx, y - cy];
+    let opposite = [cx - dx, cy - dy];
+    let mut points = crate::profile::tessellate_arc([x, y], [cx - dy, cy + dx], opposite)?;
+    points.extend(
+        crate::profile::tessellate_arc(opposite, [cx + dy, cy - dx], [x, y])?
+            .into_iter()
+            .skip(1),
+    );
+    Ok(points)
+}
+
 fn courtyard_vertices(node: &Expr, tag: &str) -> Result<Vec<[f64; 2]>> {
     match tag {
         "fp_poly" => field(node, "pts")?[1..]
@@ -927,6 +945,25 @@ fn parse_footprint(
                     Side::Bottom
                 };
                 let segments = courtyard_segments.entry(side).or_insert_with(Vec::new);
+                if matches!(tag, "fp_arc" | "fp_circle") {
+                    let path = courtyard_curve(node, tag);
+                    match path {
+                        Ok(path) => {
+                            let vertices = path
+                                .iter()
+                                .map(|point| point.map(|axis| f64::from(axis) / 1000.0))
+                                .collect::<Vec<_>>();
+                            super::outline::edges(&vertices, false, segments);
+                            preview.objects.push(json!({"kind":"courtyard_approximation","side":side,
+                                "maximum_error_um":crate::profile::ARC_TOLERANCE_UM+1.0,"segments":vertices.len()-1}));
+                        }
+                        Err(error) => courtyard_errors
+                            .entry(side)
+                            .or_default()
+                            .push(format!("{tag} on {face}: {error}")),
+                    }
+                    continue;
+                }
                 match courtyard_vertices(node, tag) {
                     Ok(vertices) if tag == "fp_line" || vertices.len() >= 3 => {
                         super::outline::edges(&vertices, tag != "fp_line", segments)

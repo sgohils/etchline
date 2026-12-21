@@ -1300,7 +1300,7 @@ mod mcp;
 mod report;
 
 #[test]
-fn unsupported_curved_courtyard_is_reported_in_import_preview() {
+fn circular_courtyard_is_imported_with_a_bounded_preview() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);
     let path = dir.asset(
@@ -1316,13 +1316,20 @@ fn unsupported_curved_courtyard_is_reported_in_import_preview() {
             .call("import", asset(0, "kicad", &path, true))
             .unwrap(),
     );
-    assert!(
-        preview["preview"]["unsupported_geometry"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry.as_str().unwrap().contains("fp_circle on B.CrtYd"))
-    );
+    assert_eq!(preview["ready"], true, "{preview}");
+    let approximation = preview["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["kind"] == "courtyard_approximation")
+        .unwrap();
+    assert_eq!(approximation["side"], "bottom");
+    assert_eq!(approximation["maximum_error_um"], 11.0);
+    assert!(approximation["segments"].as_u64().unwrap() > 8);
+    let cut = engine
+        .call("import", asset(0, "kicad", &path, false))
+        .unwrap();
+    assert_eq!(cut["revision"], 1);
 }
 
 #[test]

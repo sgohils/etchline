@@ -1375,6 +1375,15 @@ fn component(
         Some(apertures),
         Some(&board.inner_copper_layers),
     )?;
+    for mut approximation in parsed
+        .preview
+        .objects
+        .into_iter()
+        .filter(|entry| entry["kind"] == "courtyard_approximation")
+    {
+        approximation["reference"] = json!(reference);
+        preview.objects.push(approximation);
+    }
     for mut mapping in parsed.preview.endpoint_aliases {
         mapping["reference"] = json!(reference);
         if let Some(pin) = mapping["native_pin"].as_str() {
