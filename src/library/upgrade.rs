@@ -2,6 +2,7 @@ use super::Key;
 use crate::model::{Board, Component, Footprint, Rect, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -85,6 +86,8 @@ pub struct UpgradePreview {
     pub pad_movements: Vec<PadMovement>,
     pub aperture_changes: Vec<String>,
     pub placement_impact: serde_json::Value,
+    pub input_digest: String,
+    pub catalog_drift: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -156,6 +159,14 @@ impl UpgradePreview {
             .into());
         }
         let comparison = super::RevisionComparison::between(source, target);
+        let input_bytes = serde_json::to_vec(&(source, target))?;
+        let input_digest = format!("{:x}", Sha256::digest(input_bytes));
+        let catalog_drift = board
+            .components
+            .get(reference)
+            .and_then(|component| component.substitution_decision.as_ref())
+            .and_then(|decision| decision.input_digest.as_ref())
+            .is_some_and(|saved| saved != &input_digest);
         let pin_map_required =
             comparison.compatibility == super::Compatibility::PinMigrationRequired;
         let pad_map = pin_map
@@ -279,6 +290,8 @@ impl UpgradePreview {
             placement_impact: json!({"before_issues":before_issues,"after_issues":after_issues,
                 "introduced_issues":introduced,"assembly_conflicts":assembly_conflicts,
                 "assembly_conflict":!introduced.is_empty() || !assembly_conflicts.is_empty()}),
+            input_digest,
+            catalog_drift,
         })
     }
 }

@@ -756,6 +756,8 @@ pub struct SubstitutionDecision {
     pub selected: crate::library::Key,
     pub reason: String,
     pub sources: Vec<crate::library::Source>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1384,6 +1386,8 @@ pub enum Edit {
         selected: crate::library::Key,
         reason: String,
         sources: Vec<crate::library::Source>,
+        #[serde(default)]
+        input_digest: Option<String>,
     },
     Place {
         id: String,
@@ -2632,6 +2636,7 @@ pub(crate) fn edit_with_report(
             selected,
             reason,
             sources,
+            input_digest,
         } => {
             original.validate()?;
             selected.validate()?;
@@ -2665,11 +2670,20 @@ pub(crate) fn edit_with_report(
             {
                 return Err("substitution decision requires valid source identities".into());
             }
+            if input_digest.as_ref().is_some_and(|digest| {
+                digest.len() != 64
+                    || !digest
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            }) {
+                return Err("substitution input digest must be a lowercase SHA-256 value".into());
+            }
             component.substitution_decision = Some(SubstitutionDecision {
                 original,
                 selected,
                 reason,
                 sources,
+                input_digest,
             });
         }
         Edit::FlipPlacementGroup { id, pivot_x_mm } => {

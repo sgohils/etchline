@@ -372,6 +372,70 @@ fn upgrade_preview_reports_aperture_changes_and_new_courtyard_conflicts() {
 }
 
 #[test]
+fn saved_substitution_decision_reports_catalog_drift_from_preview_inputs() {
+    let root = Workspace::new(None);
+    let catalog = root.path("substitution-drift.json");
+    let edits = fixture();
+    uart_revision(&root, &catalog, 1, edits.clone(), None);
+    uart_revision(&root, &catalog, 2, edits, None);
+    let project = root.path("substitution-drift.etch");
+    let design = engine(&project, &[&catalog]);
+    design
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[38,27]},
+            {"op":"use_part","part":PART,"library_revision":1,"catalog":0},
+            {"op":"place","id":"J2","part":PART,"library_revision":1,"at":[10,10],"side":"top","rotation":0}
+        ]}))
+        .unwrap();
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let preview = design
+        .call(
+            "library",
+            json!({"action":"preview_upgrade","reference":"J2","target":target,"catalog":0}),
+        )
+        .unwrap()["upgrade"]
+        .clone();
+    let digest = preview["input_digest"].as_str().unwrap().to_owned();
+    assert_eq!(digest.len(), 64);
+    assert_eq!(preview["catalog_drift"], false);
+    design
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{
+                "op":"record_substitution_decision","id":"J2",
+                "original":{"namespace":"supplier-a","part":"UART-ALT-3","revision":1},
+                "selected":publish()["key"],"reason":"reviewed source substitution",
+                "sources":[{"document":"drawings/uart.pdf","revision":"A"}],
+                "input_digest":digest
+            }]}),
+        )
+        .unwrap();
+
+    let mut changed = json_at(&catalog);
+    let part = changed["catalog"]["parts"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|part| part["key"]["revision"] == 2)
+        .unwrap();
+    part["metadata"]["manufacturer"] = json!("Changed supplier identity");
+    fs::write(&catalog, serde_json::to_vec(&changed).unwrap()).unwrap();
+
+    let mut target = publish()["key"].clone();
+    target["revision"] = json!(2);
+    let current = design
+        .call(
+            "library",
+            json!({"action":"preview_upgrade","reference":"J2","target":target,"catalog":0}),
+        )
+        .unwrap()["upgrade"]
+        .clone();
+    assert_ne!(current["input_digest"], digest);
+    assert_eq!(current["catalog_drift"], true);
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
