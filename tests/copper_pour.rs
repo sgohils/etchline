@@ -95,6 +95,34 @@ fn refilled_board_keeps_deterministic_ids_for_connected_and_removed_islands() {
     .unwrap();
 }
 
+#[test]
+fn island_contacts_list_touching_terminals_and_omit_nearby_unconnected_pads() {
+    let run = Run::new("island-contacts");
+    let project_path = run.dir.join("board.etch");
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.push(thermal_edit(Side::Bottom, [24.0, 16.0]));
+    Engine::new(&project_path, None)
+        .call(
+            "apply",
+            json!({"revision":0,"edits":edits,"route":"route POWER through 8,11"}),
+        )
+        .unwrap();
+    with_project(&project_path, false, |project| {
+        let fill = etchline::pour::fill(project.board(1)?).unwrap();
+        let connected: BTreeSet<_> = fill
+            .regions
+            .iter()
+            .flat_map(|region| region.contact_ids.iter().map(String::as_str))
+            .collect();
+        assert!(connected.contains("G1.1"), "{connected:?}");
+        assert!(connected.contains("G2.1"), "{connected:?}");
+        assert!(!connected.contains("P1.1"), "{connected:?}");
+        Ok(())
+    })
+    .unwrap();
+}
+
 impl Drop for Run {
     fn drop(&mut self) {
         if !self.keep && !std::thread::panicking() {

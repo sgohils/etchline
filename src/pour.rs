@@ -342,6 +342,7 @@ impl Pour {
 pub struct Region {
     pub id: String,
     pub contours_um: Shape,
+    pub contact_ids: Vec<String>,
     #[serde(skip)]
     pub(crate) gerber_regions: Vec<Contour>,
     #[serde(skip)]
@@ -1379,6 +1380,10 @@ fn compute(
         let gerber_regions = polygon::gerber_regions(&shape)?;
         report.regions.push(Region {
             id: String::new(),
+            contact_ids: contacts
+                .iter()
+                .map(|index| items[*index].id.clone())
+                .collect(),
             contours_um: shape,
             gerber_regions,
             contacts,
@@ -1946,6 +1951,7 @@ mod layer_identity_tests {
         let mut snapshot = FillSnapshot::default();
         let region = Region {
             id: "pour/test/region/1".to_owned(),
+            contact_ids: Vec::new(),
             contours_um: vec![vec![[0, 0], [1000, 0], [1000, 1000], [0, 1000]]],
             gerber_regions: Vec::new(),
             contacts: Vec::new(),
