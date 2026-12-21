@@ -132,6 +132,27 @@ fn built_in_part_inventory_has_valid_symbol_mappings_and_footprints() {
     }
 }
 
+#[test]
+fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
+    let part: etchline::library::Part = serde_json::from_value(json!({
+        "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},
+        "footprint_units":"um",
+        "footprint":{"id":"MISSING-CONTACT","revision":1,"description":"Fixture",
+            "source":"Fixture","pads":{"CONTACT":{"a":[0,0],"b":[0,0],"diameter":1000,"drill":null}}},
+        "symbol":{"name":"Missing contact","pins":[
+            {"number":"1","label":"SIG","pad":null,"at":[0,0],"kind":"input","required":true}
+        ]},
+        "metadata":{"package":"MISSING-CONTACT","verification":"unverified","sources":[]},
+        "model":null
+    })).unwrap();
+    let error = part.validate().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("required logical pin 1 has no physical contact")
+    );
+}
+
 fn pack_files(path: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut reader = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
     (0..reader.len())
@@ -611,7 +632,8 @@ fn publication_validates_geometry_mapping_provenance_and_model_units() {
     assert_eq!(report["issues"], json!([]));
     assert_eq!(
         report["pins"]["J2.NC"],
-        json!({"pad":null,"no_connect":true,"nets":[]})
+        json!({"unit":"A","pin_number":"NC","pad":null,"kind":"no_connect",
+            "expected_function":"no_connect","no_connect":true,"nets":[]})
     );
 }
 

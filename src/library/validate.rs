@@ -10,6 +10,18 @@ impl Part {
         }
         geometry(&self.footprint)?;
         crate::pad_geometry::validate_footprint_stack(&self.footprint, None)?;
+        if let Some(pin) = self
+            .symbol
+            .pins
+            .iter()
+            .find(|pin| pin.required && pin.pad.is_none())
+        {
+            return Err(format!(
+                "required logical pin {} has no physical contact",
+                pin.number
+            )
+            .into());
+        }
         self.symbol.validate_mapping(&self.footprint)?;
         self.metadata.validate()?;
         if let Some(model) = &self.model {
