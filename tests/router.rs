@@ -123,6 +123,20 @@ fn net_class_trace_profile_selects_only_its_layer_and_assigned_nets() {
     );
 }
 
+#[test]
+fn old_trace_profile_layer_lists_load_into_the_permissible_layer_mask() {
+    let profile: etchline::rules::TraceProfile = serde_json::from_value(serde_json::json!({
+        "revision":3,"layer":"top","trace_width_um":450,"permissible_layers":["top","bottom"]
+    }))
+    .unwrap();
+    assert_eq!(profile.permissible_layers.count_ones(), 2);
+    let serialized = serde_json::to_value(profile).unwrap();
+    assert_eq!(
+        serialized["permissible_layers"],
+        serde_json::json!(["top", "bottom"])
+    );
+}
+
 const CONCAVE_ROUTE: &str = r#"[
       {"op":"outline","min":[0,0],"max":[20,12]},
       {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",

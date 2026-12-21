@@ -975,6 +975,15 @@ pub(crate) fn report(
                 net,
                 json!({"class":board.class_name(net),"minimums_um":board.net_rules(net),
                     "effective_route_trace_width_um":route_trace_width(board, net),
+                    "requested_trace_profile":board.net_rules(net).trace_profile.map(|profile| json!({
+                        "revision":profile.revision,
+                        "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
+                        "trace_width_um":profile.trace_width_um,
+                        "permissible_layers":board.copper_layer_names().enumerate().filter_map(|(index,name)| {
+                            let layer = crate::geometry::CopperLayer::at(index, board.inner_copper_layers.len()+2);
+                            trace_profile_allows(profile,layer,board.inner_copper_layers.len()).then_some(name)
+                        }).collect::<Vec<_>>(),
+                    })),
                     "source":if board.class_name(net) == DEFAULT {"board_default"} else {"net_class"},
                     "routing_via_land_drill_um":board.routing_via(net)}),
             )

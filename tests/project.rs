@@ -282,6 +282,65 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
 }
 
 #[test]
+fn trace_profile_layer_target_keeps_its_identity_when_layer_is_renamed() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let project = workspace.join("trace-profile-layer.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"set_copper_layers","inner":["L2"]},
+            {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+            {"op":"net_class","name":"fast","revision":1,"trace_width":0.2,"clearance":0.25,"via_land":0.6,"via_drill":0.3,
+                "trace_profile":{"revision":7,"layer":"L2","trace_width_mm":0.45,"permissible_layers":["L2"]}},
+            {"op":"assign_net_class","net":"SIGNAL","class":"fast"}
+        ]})).unwrap();
+    let before = engine
+        .call("inspect", json!({"revision":1,"view":"rules"}))
+        .unwrap();
+    let before: Value =
+        serde_json::from_slice(&std::fs::read(before["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        before["nets"]["SIGNAL"]["requested_trace_profile"]["revision"],
+        7
+    );
+    assert_eq!(
+        before["nets"]["SIGNAL"]["requested_trace_profile"]["layer"],
+        "L2"
+    );
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"set_copper_layers","inner":["signal"]}]}),
+        )
+        .unwrap();
+    let after = engine
+        .call("inspect", json!({"revision":2,"view":"rules"}))
+        .unwrap();
+    let after: Value =
+        serde_json::from_slice(&std::fs::read(after["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        after["nets"]["SIGNAL"]["requested_trace_profile"]["revision"],
+        7
+    );
+    assert_eq!(
+        after["nets"]["SIGNAL"]["requested_trace_profile"]["layer"],
+        "signal"
+    );
+    assert_eq!(
+        after["nets"]["SIGNAL"]["requested_trace_profile"]["trace_width_um"],
+        450
+    );
+    assert_eq!(
+        after["nets"]["SIGNAL"]["requested_trace_profile"]["permissible_layers"],
+        json!(["signal"])
+    );
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();
