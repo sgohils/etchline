@@ -836,7 +836,16 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                     json!({})
                 };
             }
-            json!({"tool_response_version":TOOL_RESPONSE_VERSION,"operations":operations})
+            json!({
+                "tool_response_version":TOOL_RESPONSE_VERSION,
+                "operations":operations,
+                "compatibility":{
+                    "unknown_optional_properties":"ignore",
+                    "existing_required_properties":"retain",
+                    "existing_property_types":"retain",
+                    "breaking_changes":"increment_tool_response_version"
+                }
+            })
         }
         "errors" => json!({
             "tool_response_version":TOOL_RESPONSE_VERSION,

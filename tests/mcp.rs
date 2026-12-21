@@ -1220,6 +1220,62 @@ fn operation_reference_declares_shapes_used_by_preview_commit_and_inspect() {
 }
 
 #[test]
+fn legacy_client_reads_additive_fields_in_a_captured_response() {
+    #[derive(serde::Deserialize)]
+    struct LegacyEnvelope {
+        id: u64,
+        result: LegacyResult,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct LegacyResult {
+        content: Vec<LegacyText>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct LegacyText {
+        text: String,
+    }
+
+    #[derive(Debug, PartialEq, Eq, serde::Deserialize)]
+    struct LegacyStatus {
+        revision: u64,
+        checkpoints: std::collections::BTreeMap<String, u64>,
+    }
+
+    fn read_status(response: Value) -> (u64, LegacyStatus) {
+        let envelope: LegacyEnvelope = serde_json::from_value(response).unwrap();
+        let status = serde_json::from_str(&envelope.result.content[0].text).unwrap();
+        (envelope.id, status)
+    }
+
+    let fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/mcp-response-envelopes.json")).unwrap();
+    let captured = fixture["legacy"][0].clone();
+    let mut extended = captured.clone();
+    extended["extension"] = json!({"optional":true});
+    extended["result"]["_meta"] = json!({"com.github.sgohils.etchline/responseVersion":1});
+    extended["result"]["content"][0]["annotation"] = json!("optional");
+    let text = &mut extended["result"]["content"][0]["text"];
+    let mut payload: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+    payload["future_hint"] = json!({"available":false});
+    *text = json!(payload.to_string());
+    assert_eq!(read_status(captured), read_status(extended));
+
+    let dir = temporary("mcp-extension-rules");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (reference, _) = client.tool("inspect", json!({"topic":"operations"}));
+    let rules = &reference["help"]["compatibility"];
+    assert_eq!(rules["unknown_optional_properties"], "ignore");
+    assert_eq!(rules["existing_required_properties"], "retain");
+    assert_eq!(rules["existing_property_types"], "retain");
+    assert_eq!(rules["breaking_changes"], "increment_tool_response_version");
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
