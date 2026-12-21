@@ -358,6 +358,70 @@ fn workspace_preflight_collects_missing_required_and_optional_inputs_without_wri
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_resolves_named_artifact_roles_after_relocation() {
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let original = workspace.join("original");
+    let relocated = workspace.join("relocated");
+    std::fs::create_dir_all(original.join("design")).unwrap();
+    std::fs::write(
+        original.join("project.json"),
+        json!({
+            "version":1,"project":"design/board.etch","artifacts":"deliverables",
+            "artifact_roles":{"overview":"board-r1.svg","checks":"drc-r1.json"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        original.join("edits.json"),
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let run = |root: &Path, command: &str, rest: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(root)
+            .arg(command)
+            .args(["--workspace", "project.json"])
+            .args(rest)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&original, "apply", &["0", "edits.json"]);
+    run(&original, "export", &["1", "--svg"]);
+    run(&original, "inspect", &["1"]);
+    let before = run(&original, "inspect", &["--workspace-artifacts"]);
+    let content = |roles: &Value, role: &str| {
+        std::fs::read(roles["roles"][role]["path"].as_str().unwrap()).unwrap()
+    };
+    let overview = content(&before, "overview");
+    let checks = content(&before, "checks");
+    std::fs::rename(&original, &relocated).unwrap();
+    let after = run(&relocated, "inspect", &["--workspace-artifacts"]);
+    for (role, file) in [("overview", "board-r1.svg"), ("checks", "drc-r1.json")] {
+        assert_eq!(after["roles"][role]["relative"], file);
+        assert_eq!(after["roles"][role]["present"], true);
+        assert_eq!(
+            after["roles"][role]["path"],
+            json!(relocated.join("design/deliverables").join(file))
+        );
+    }
+    assert_eq!(content(&after, "overview"), overview);
+    assert_eq!(content(&after, "checks"), checks);
+    assert!(!original.exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

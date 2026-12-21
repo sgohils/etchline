@@ -5,7 +5,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 const DESCRIPTOR_VERSION: u32 = 1;
 
@@ -19,6 +19,8 @@ struct Document {
     catalogs: Vec<CatalogRegistration>,
     #[serde(default)]
     inputs: Vec<InputRegistration>,
+    #[serde(default)]
+    artifact_roles: BTreeMap<String, PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +50,7 @@ pub struct Descriptor {
     artifacts: Option<PathBuf>,
     catalogs: Vec<CatalogRegistration>,
     inputs: Vec<InputRegistration>,
+    artifact_roles: BTreeMap<String, PathBuf>,
 }
 
 impl Descriptor {
@@ -132,12 +135,31 @@ impl Descriptor {
             }
             input.path = directory.join(&input.path);
         }
+        for (role, location) in &document.artifact_roles {
+            id(role).map_err(|error| descriptor_error(&source, error))?;
+            if !location
+                .components()
+                .any(|component| matches!(component, Component::Normal(_)))
+                || location
+                    .components()
+                    .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+            {
+                return Err(descriptor_error(
+                    &source,
+                    format!(
+                        "Artifact role {role} needs a relative path under the artifact directory."
+                    ),
+                )
+                .into());
+            }
+        }
         Ok(Self {
             source,
             project,
             artifacts,
             catalogs: document.catalogs,
             inputs: document.inputs,
+            artifact_roles: document.artifact_roles,
         })
     }
 
@@ -173,6 +195,20 @@ pub fn default_artifacts(project: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
+fn effective_artifacts(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit: Option<&Path>,
+) -> std::io::Result<(PathBuf, &'static str)> {
+    Ok(if let Some(path) = explicit {
+        (std::path::absolute(path)?, "flag")
+    } else if let Some(path) = descriptor.and_then(Descriptor::artifacts) {
+        (path.to_owned(), "descriptor")
+    } else {
+        (default_artifacts(project), "built_in")
+    })
+}
+
 pub fn configuration(
     project: &Path,
     descriptor: Option<&Descriptor>,
@@ -180,13 +216,8 @@ pub fn configuration(
     explicit_catalogs: &[PathBuf],
 ) -> Result<serde_json::Value> {
     let project = std::path::absolute(project)?;
-    let (artifacts, artifact_source) = if let Some(path) = explicit_artifacts {
-        (std::path::absolute(path)?, "flag")
-    } else if let Some(path) = descriptor.and_then(Descriptor::artifacts) {
-        (path.to_owned(), "descriptor")
-    } else {
-        (default_artifacts(&project), "built_in")
-    };
+    let (artifacts, artifact_source) =
+        effective_artifacts(&project, descriptor, explicit_artifacts)?;
     let (catalogs, catalog_source) = if !explicit_catalogs.is_empty() {
         let entries = explicit_catalogs
             .iter()
@@ -251,4 +282,29 @@ pub fn preflight(
         inspect("catalog", &std::path::absolute(path)?, true);
     }
     Ok(json!({"ready":ready,"unresolved":unresolved}))
+}
+
+pub fn artifact_roles(
+    project: &Path,
+    descriptor: Option<&Descriptor>,
+    explicit_artifacts: Option<&Path>,
+) -> Result<serde_json::Value> {
+    let project = std::path::absolute(project)?;
+    let (directory, source) = effective_artifacts(&project, descriptor, explicit_artifacts)?;
+    let roles: BTreeMap<_, _> = descriptor
+        .into_iter()
+        .flat_map(|descriptor| &descriptor.artifact_roles)
+        .map(|(role, relative)| {
+            let path = directory.join(relative);
+            (
+                role,
+                json!({"path":crate::native_path::encode(&path),
+                "relative":crate::native_path::encode(relative),"present":path.is_file()}),
+            )
+        })
+        .collect();
+    Ok(
+        json!({"artifacts":{"path":crate::native_path::encode(&directory),"source":source},
+        "roles":roles}),
+    )
 }
