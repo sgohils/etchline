@@ -3414,6 +3414,66 @@ fn schematic_diff_keeps_finding_identity_across_symbol_label_and_reference_renam
 }
 
 #[test]
+fn erc_cli_and_mcp_reports_match_paths_rules_and_waiver_state() {
+    let run = Run::new("erc-clients", false);
+    let project = run.root.join("erc-clients.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-CLIENTS","revision":1,"description":"client comparison","source":"test",
+             "pads":{"IN":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-CLIENTS","library_revision":1},
+            {"op":"add_component","id":"U2","part":"ERC-CLIENTS","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Input one","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[100,0],"kind":"input","required":true}
+            ]},
+            {"op":"define_symbol","id":"U2","name":"Input two","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[100,0],"kind":"input","required":true}
+            ]}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"waive_erc_finding","code":"floating_input","endpoint":"U1.1","reason":"External fixture driver."}]),
+    );
+    let cli = Command::new(BIN)
+        .args(["inspect", project.to_str().unwrap(), "2", "--erc"])
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_report = report(&serde_json::from_slice::<Value>(&cli.stdout).unwrap());
+    let mut session = mcp::Session::spawn(BIN, &project, &run.root.join("mcp-artifacts"), None);
+    let mcp_report = report(
+        &session
+            .tool("inspect", json!({"revision":2,"view":"erc"}))
+            .0,
+    );
+    for field in [
+        "issues",
+        "waived_findings",
+        "stale_waivers",
+        "pins",
+        "unit_coverage",
+    ] {
+        assert_eq!(
+            cli_report[field], mcp_report[field],
+            "ERC client mismatch for {field}"
+        );
+    }
+    assert_eq!(cli_report["issues"][0]["code"], "floating_input");
+    assert_eq!(cli_report["issues"][0]["endpoint"], "U2.1");
+    assert_eq!(cli_report["waived_findings"][0]["endpoint"], "U1.1");
+    session.close();
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");
