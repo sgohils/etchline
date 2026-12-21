@@ -93,3 +93,24 @@ Get-Item .dev/fab-baseline/target/release/etchline.exe, target/release/etchline.
 ### Blind and buried via drill programs
 
 Fabrication separates partial-depth plated vias by their inclusive copper-layer span. For example, `plated-L1-L2.drl` carries `Plated,1,2,Blind` in its file-function comment. The `partial_drills` manifest entries identify the file, layer ordinals, and via kind. Through-plated and non-plated programs retain their existing names and payload structure. The exports describe hole geometry and spans. A fabricator must evaluate the applicable drill and lamination processes. [Ucamco file-function specification](https://www.ucamco.com/files/downloads/file_en/456/gerber-layer-format-specification-revision-2024-05_en.pdf#page=131)
+
+## Pre-order inspection
+
+Generate the bundle from the exact revision you plan to order. Enable member digests when exchanging archives between machines.
+
+```sh
+etchline export board.etch 7 artifacts --fab --member-digests --issue-ledger
+etchline fab-inspect artifacts/board-r7-fab.zip
+```
+
+- Check that the source revision and board digest identify the intended board. Review the layer names and drill tools. Confirm that each Gerber file function matches its intended face and that the profile closes.
+- Compare the archive inventory to the manifest. A digest mismatch identifies the changed member. Regenerate the archive from the project revision if the plotted files changed.
+- For a draft bundle, open `draft-issues.json` when present and find the failing code and object IDs. Inspect those objects on the same revision before applying the correction. The fabrication archive carries draft status even if its Gerber and drill files parse.
+- Compare the plotted coordinates, routed slots, drill programs, and stencil population with the source project using `etchline inspect board.etch --request review.json`. Set the request to `{"view":"fabrication_bundle","revision":7,"bundle":"artifacts/board-r7-fab.zip"}`. The project comparison reports displaced plotted coordinates by filename and identifies the restricted drill spans with different hit counts.
+- Review the assembly variant, solder paste layers and placement origin when exporting an assembly order. Through-hole components appear in the BOM and the insertion list. Machine placement CSV covers SMD components.
+
+Use `etchline fab-compare previous.zip next.zip` to compare manufacturing roles across releases. Copper geometry and tool-count differences help distinguish changed manufacturing instructions from archive packaging. Run the release export after correcting blocking findings.
+
+```sh
+etchline export board.etch 7 artifacts --fab --member-digests --release
+```
