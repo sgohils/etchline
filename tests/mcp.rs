@@ -945,3 +945,24 @@ fn operation_help_examples_execute_in_one_portable_project() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn capabilities_report_native_ranges_and_catalog_configuration() {
+    let dir = temporary("capabilities");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (response, _) = client.tool("inspect", json!({"topic":"capabilities"}));
+    let help = &response["help"];
+    assert_eq!(help["catalogs"]["configured"], false);
+    assert_eq!(help["project_format"]["minimum"], 1);
+    assert!(help["project_format"]["maximum"].as_u64().unwrap() >= 39);
+    assert!(help["external_tools"]["blender"]["on_path"].is_boolean());
+    assert!(
+        help["formats"]["export"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("glb"))
+    );
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

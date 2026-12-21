@@ -85,6 +85,15 @@ fn has_face_apertures(board: &Board, uses: fn(crate::apertures::Settings) -> boo
         })
 }
 
+pub(crate) fn supported_format_range() -> [u32; 2] {
+    let maximum = format_features(&Board::default())
+        .into_iter()
+        .map(|(format, _, _)| format)
+        .max()
+        .unwrap_or(TWO_LAYER_FORMAT);
+    [TWO_LAYER_FORMAT, maximum]
+}
+
 fn format_features(board: &Board) -> [(u32, &'static str, bool); 38] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [

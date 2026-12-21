@@ -577,6 +577,9 @@ impl Engine {
                     {
                         return Err("topic must be used on its own".into());
                     }
+                    if topic == "capabilities" {
+                        return Ok(crate::mcp::capabilities(self));
+                    }
                     return crate::mcp::help(&topic);
                 }
                 if (net.is_some()

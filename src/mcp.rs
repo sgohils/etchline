@@ -732,6 +732,45 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
     discovery
 }
 
+pub(crate) fn capabilities(engine: &Engine) -> Value {
+    let [minimum, maximum] = crate::project::supported_format_range();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let on_path = |name: &str| {
+        let executable = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+        std::env::split_paths(&path).any(|dir| {
+            let Ok(metadata) = dir.join(&executable).metadata() else {
+                return false;
+            };
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            }
+            #[cfg(not(unix))]
+            {
+                metadata.is_file()
+            }
+        })
+    };
+    let discovery = tools(true, engine.has_catalogs());
+    let schema = |name: &str| {
+        &discovery["tools"]
+            .as_array()
+            .expect("tool registry")
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .expect("tool name")["inputSchema"]
+    };
+    json!({"topic":"capabilities","help":{
+        "project_format":{"minimum":minimum,"maximum":maximum},
+        "protocol":PROTOCOL,
+        "catalogs":{"configured":engine.has_catalogs()},
+        "external_tools":{"blender":{"on_path":on_path("blender")},"kicad_cli":{"on_path":on_path("kicad-cli")}},
+        "formats":{"export":schema("export")["properties"]["format"]["enum"],
+                   "import": schema("import")["oneOf"]},
+    }})
+}
+
 fn example(name: &str) -> Option<Value> {
     Some(match name {
         "apply" => json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
@@ -777,7 +816,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["capabilities","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
