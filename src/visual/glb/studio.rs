@@ -30,6 +30,23 @@ pub(crate) struct Settings {
     pub height: Option<u32>,
 }
 
+impl Settings {
+    pub(crate) fn dimensions(&self, default_thickness: f64) -> Result<(f64, f64)> {
+        let thickness = self.board_thickness_mm.unwrap_or(default_thickness);
+        let copper = self.copper_thickness_um.unwrap_or(35.0);
+        if !(0.1..=10.0).contains(&thickness) || !(5.0..=350.0).contains(&copper) {
+            return Err("render board thickness must be 0.1–10 mm and copper 5–350 µm".into());
+        }
+        if !matches!(
+            (self.width, self.height),
+            (None, None) | (Some(64..=7680), Some(64..=7680))
+        ) {
+            return Err("render resolution requires width and height between 64 and 7680".into());
+        }
+        Ok((thickness, copper))
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum View {
@@ -280,19 +297,7 @@ pub(crate) fn save(
         return Err("3D export does not yet support blind or buried vias".into());
     }
     let start = Instant::now();
-    let thickness = settings
-        .board_thickness_mm
-        .unwrap_or_else(|| f64::from(board.thickness_um()) / 1000.0);
-    let copper = settings.copper_thickness_um.unwrap_or(35.0);
-    if !(0.1..=10.0).contains(&thickness) || !(5.0..=350.0).contains(&copper) {
-        return Err("render board thickness must be 0.1–10 mm and copper 5–350 µm".into());
-    }
-    if !matches!(
-        (settings.width, settings.height),
-        (None, None) | (Some(64..=7680), Some(64..=7680))
-    ) {
-        return Err("render resolution requires width and height between 64 and 7680".into());
-    }
+    let (thickness, copper) = settings.dimensions(f64::from(board.thickness_um()) / 1000.0)?;
     let stack = Stack {
         half: thickness * 0.0005,
         copper: copper * 0.000_001,

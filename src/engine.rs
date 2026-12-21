@@ -513,6 +513,16 @@ impl Engine {
                     .into());
                 }
                 let auto_place = auto_place.map(AutoPlaceInput::options);
+                if let Some(options) = &auto_place {
+                    options.resolve()?;
+                }
+                if let Some(command) = route.as_str() {
+                    router::Options::parse(command).map_err(|error| {
+                        CallError::new("invalid_route", error)
+                            .at("route")
+                            .at_revision(revision)
+                    })?;
+                }
                 if dry_run {
                     self.dry_run(revision, edits, route, auto_place, placement_request)
                 } else {
@@ -1151,8 +1161,11 @@ impl Engine {
                         return Err("uncoupled_pair requires an SVG copper preview".into());
                     }
                 }
-                if render.is_some() && !matches!(format, Some(ExportFormat::Glb)) {
-                    return Err("render settings require GLB output".into());
+                if let Some(settings) = &render {
+                    if !matches!(format, Some(ExportFormat::Glb)) {
+                        return Err("render settings require GLB output".into());
+                    }
+                    settings.dimensions(1.6)?;
                 }
                 if sheet.is_some()
                     && !matches!(

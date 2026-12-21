@@ -355,6 +355,42 @@ fn cli_rejects_conflicting_artifact_locations_before_exporting() {
 }
 
 #[test]
+fn cli_rejects_malformed_numeric_options_before_creating_a_project_lock() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    for args in [
+        vec!["view", "board.etch", "65536"],
+        vec!["render", "board.etch", "--board-thickness-mm", "NaN"],
+        vec!["render", "board.etch", "--copper-thickness-um", "inf"],
+        vec!["render", "board.etch", "--resolution", "64x0"],
+        vec!["route", "board.etch", "0", "--search-nodes", "0"],
+        vec![
+            "route",
+            "board.etch",
+            "0",
+            "--trace-bytes",
+            "18446744073709551616",
+        ],
+        vec!["apply", "board.etch", "0", "--auto-place", "-1"],
+        vec!["apply", "board.etch", "0", "--auto-place", "33"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+        assert!(
+            std::fs::read_dir(&workspace).unwrap().next().is_none(),
+            "{args:?}"
+        );
+    }
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

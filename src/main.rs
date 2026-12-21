@@ -82,6 +82,26 @@ fn revision(value: &str) -> Result<u64> {
     })
 }
 
+fn number<T: std::str::FromStr>(text: &str, field: &'static str) -> Result<T> {
+    text.parse().map_err(|_| {
+        CallError::new("invalid_arguments", "Expected a valid number.")
+            .at(field)
+            .into()
+    })
+}
+
+fn finite_number(text: &str, field: &'static str) -> Result<f64> {
+    let value: f64 = number(text, field)?;
+    if !value.is_finite() {
+        return Err(
+            CallError::new("invalid_arguments", "Expected a finite number.")
+                .at(field)
+                .into(),
+        );
+    }
+    Ok(value)
+}
+
 fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
     argument.to_str().ok_or_else(|| {
         CallError::new(
@@ -285,7 +305,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         let port = tail
             .first()
-            .map_or(Ok(8765), |value| value.parse::<u16>())?;
+            .map_or(Ok(8765), |value| number::<u16>(value, "port"))?;
         let engine = Engine::new(
             &native[1],
             artifact_directory.or_else(|| tail.get(1).map(PathBuf::from)),
@@ -322,11 +342,17 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 "--surface-finish" => ("surface_finish", json!(options.next().ok_or(USAGE)?)),
                 "--board-thickness-mm" => (
                     "board_thickness_mm",
-                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                    json!(finite_number(
+                        options.next().ok_or(USAGE)?,
+                        "board_thickness_mm"
+                    )?),
                 ),
                 "--copper-thickness-um" => (
                     "copper_thickness_um",
-                    json!(options.next().ok_or(USAGE)?.parse::<f64>()?),
+                    json!(finite_number(
+                        options.next().ok_or(USAGE)?,
+                        "copper_thickness_um"
+                    )?),
                 ),
                 "--resolution" => {
                     let (width, height) = options
@@ -334,12 +360,12 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                         .and_then(|value| value.split_once('x'))
                         .ok_or(USAGE)?;
                     if settings
-                        .insert("height".into(), json!(height.parse::<u32>()?))
+                        .insert("height".into(), json!(number::<u32>(height, "resolution")?))
                         .is_some()
                     {
                         return Err("duplicate render resolution".into());
                     }
-                    ("width", json!(width.parse::<u32>()?))
+                    ("width", json!(number::<u32>(width, "resolution")?))
                 }
                 "--transparent" => ("transparent", json!(true)),
                 _ => return Err(invalid_option(option).into()),
@@ -508,13 +534,8 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             let (limit, dry_run) = match tail {
                 [] => (8, false),
                 ["--dry-run"] => (8, true),
-                [limit] => (
-                    limit.parse().map_err(|_| "invalid auto-place limit")?,
-                    false,
-                ),
-                [limit, "--dry-run"] => {
-                    (limit.parse().map_err(|_| "invalid auto-place limit")?, true)
-                }
+                [limit] => (number::<usize>(limit, "max_placements")?, false),
+                [limit, "--dry-run"] => (number::<usize>(limit, "max_placements")?, true),
                 _ => unreachable!(),
             };
             (

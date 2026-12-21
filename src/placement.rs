@@ -49,7 +49,7 @@ impl InitialPlacementOptions {
         }
     }
 
-    fn resolve(&self) -> Result<(Vec<Side>, Vec<f64>)> {
+    pub(crate) fn resolve(&self) -> Result<(Vec<Side>, Vec<f64>)> {
         if !(1..=32).contains(&self.max_placements) {
             return Err("max_placements must be between 1 and 32".into());
         }
