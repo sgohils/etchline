@@ -13,10 +13,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #breadcrumbs, #child-sheets { display:flex; flex-wrap:wrap; gap:.7rem; margin:.5rem 0; padding:0; list-style:none }
 #breadcrumbs li + li::before { content:"/"; margin-right:.7rem; color:#526c80 }
 #viewport { overflow:hidden }
-#viewport[data-schematic] { touch-action:none; cursor:grab }
-#viewport[data-schematic]:active { cursor:grabbing }
-#viewport[data-schematic] img { pointer-events:none }
-#view { width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
+#viewport:is([data-schematic],[data-board]) { touch-action:none; cursor:grab }
+#viewport:is([data-schematic],[data-board]):active { cursor:grabbing }
+#viewport:is([data-schematic],[data-board]) img { pointer-events:none }
+#view { display:block; box-sizing:border-box; width:100%; height:calc(100vh - 145px); object-fit:contain; background:white; border:1px solid #c8d1d8 }
 </style>
 <header>
   <strong>Etchline</strong>
@@ -248,7 +248,48 @@ function restoreViewport(revision, path) {
   }
 }
 
+let boardFrame = null;
+let boardCenter = null;
+let boardZoom = 1;
+
+function boardMidpoint() {
+  return boardFrame.min_um.map((value, axis) => (value + boardFrame.max_um[axis]) / 2);
+}
+
+function boardScale() {
+  const width = boardFrame.max_um[0] - boardFrame.min_um[0];
+  const height = boardFrame.max_um[1] - boardFrame.min_um[1];
+  return boardZoom * Math.min(view.clientWidth / width, view.clientHeight / height);
+}
+
+function boardDirection() {
+  return layer.value === "bottom" ? -1 : 1;
+}
+
+function moveBoard(deltaX, deltaY) {
+  const scale = boardScale();
+  const delta = [boardDirection() * deltaX, deltaY];
+  boardCenter = boardCenter.map((value, axis) =>
+    clamp(value - delta[axis] / scale, boardFrame.min_um[axis], boardFrame.max_um[axis]));
+}
+
+function paintBoard() {
+  const midpoint = boardMidpoint();
+  const scale = boardScale();
+  const x = boardDirection() * (midpoint[0] - boardCenter[0]) * scale;
+  const y = (midpoint[1] - boardCenter[1]) * scale;
+  view.style.transform = "translate(" + x + "px," + y + "px) scale(" + boardZoom + ")";
+}
+
+function boardActive() {
+  return mode === "copper" && boardFrame?.revision === selectedRevision && boardCenter !== null;
+}
+
 function paintViewport(save) {
+  if (boardActive()) {
+    paintBoard();
+    return;
+  }
   view.style.transform = viewportAddress ?
     "translate(" + transform.x + "px," + transform.y + "px) scale(" + transform.scale + ")" : "";
   if (save && viewportAddress) {
@@ -261,6 +302,14 @@ function paintViewport(save) {
 }
 
 function zoom(factor, at = {x:0,y:0}) {
+  if (boardActive()) {
+    const previous = boardZoom;
+    boardZoom = clamp(previous * factor, .25, 8);
+    const offset = 1 - boardZoom / previous;
+    moveBoard(at.x * offset, at.y * offset);
+    paintBoard();
+    return;
+  }
   if (!viewportAddress) return;
   const scale = clamp(transform.scale * factor, .25, 8);
   const ratio = scale / transform.scale;
@@ -273,12 +322,23 @@ function zoom(factor, at = {x:0,y:0}) {
 }
 
 function pan(deltaX, deltaY) {
+  if (boardActive()) {
+    moveBoard(deltaX, deltaY);
+    paintBoard();
+    return;
+  }
   transform.x = clamp(transform.x + deltaX,-5000,5000);
   transform.y = clamp(transform.y + deltaY,-5000,5000);
   paintViewport(true);
 }
 
 function fit() {
+  if (boardActive()) {
+    boardCenter = boardMidpoint();
+    boardZoom = 1;
+    paintBoard();
+    return;
+  }
   transform = defaultViewport();
   paintViewport(true);
 }
@@ -287,7 +347,7 @@ document.getElementById("zoom-in").addEventListener("click", () => zoom(1.25));
 document.getElementById("zoom-out").addEventListener("click", () => zoom(.8));
 document.getElementById("fit-sheet").addEventListener("click", fit);
 viewport.addEventListener("wheel", event => {
-  if (!viewportAddress) return;
+  if (!viewportAddress && !boardActive()) return;
   event.preventDefault();
   const rect = viewport.getBoundingClientRect();
   zoom(event.deltaY < 0 ? 1.1 : .91, {
@@ -296,7 +356,7 @@ viewport.addEventListener("wheel", event => {
   });
 }, {passive:false});
 viewport.addEventListener("pointerdown", event => {
-  if (!viewportAddress || event.button !== 0) return;
+  if ((!viewportAddress && !boardActive()) || event.button !== 0) return;
   drag = {id:event.pointerId, x:event.clientX, y:event.clientY};
   viewport.setPointerCapture(event.pointerId);
 });
@@ -306,6 +366,7 @@ viewport.addEventListener("pointermove", event => {
   Object.assign(drag,{x:event.clientX,y:event.clientY});
 });
 viewport.addEventListener("lostpointercapture", () => { drag = null; });
+addEventListener("resize", () => { if (boardActive()) paintBoard(); });
 viewport.addEventListener("keydown", event => {
   if (!viewportAddress) return;
   const moves = {ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]};
@@ -466,6 +527,7 @@ async function showTemplateDiff(first,last) {
 }
 
 function render() {
+  viewport.toggleAttribute("data-board", boardActive());
   hierarchy.hidden = true;
   templateReview.hidden = true;
   ercNavigation.hidden = true;
@@ -485,7 +547,7 @@ function render() {
   }
   const schematic = mode === "schematic";
   viewport.toggleAttribute("data-schematic",schematic);
-  viewportTools.hidden = !schematic;
+  viewportTools.hidden = !schematic && !boardActive();
   if (!schematic) {
     viewportAddress = null;
     drag = null;
@@ -539,10 +601,16 @@ function indicateNewerRevision() {
 }
 
 async function loadLayers(revision) {
-  const response = await fetch("/layers.json?revision=" + revision);
+  const [response, frameResponse] = await Promise.all([
+    fetch("/layers.json?revision=" + revision),
+    fetch("/board-frame.json?revision=" + revision),
+  ]);
   if (!response.ok) return;
   const names = await response.json();
+  const frame = frameResponse.ok ? await frameResponse.json() : null;
   if (revision !== selectedRevision) return;
+  boardFrame = frame;
+  if (frame && !boardCenter) boardCenter = boardMidpoint();
   const previous = layer.value;
   layer.replaceChildren(...names.map(name => new Option(name, name)));
   const requested = linkedLayer();

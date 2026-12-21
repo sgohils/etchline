@@ -227,6 +227,14 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some(revision) = path
+        .strip_prefix("/board-frame.json?revision=")
+        .and_then(|revision| revision.parse().ok())
+    {
+        match board_frame(engine, revision) {
+            Ok(frame) => respond(&mut stream, 200, "application/json; charset=utf-8", &frame),
+            Err(_) => respond(&mut stream, 404, "text/plain", b"board frame unavailable"),
+        }
     } else if let Some(revision) = layer_revision(path, pinned_revision) {
         match copper_layers(engine, revision) {
             Ok(layers) => respond(&mut stream, 200, "application/json; charset=utf-8", &layers),
@@ -504,6 +512,18 @@ fn schematic_svg(
         .as_str()
         .ok_or("schematic export has no path")?;
     Ok(std::fs::read(path)?)
+}
+
+fn board_frame(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let outline = project
+            .board(revision)?
+            .outline
+            .ok_or("board requires an outline")?;
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"min_um":outline.min,"max_um":outline.max}),
+        )?)
+    })
 }
 
 fn layer_revision(path: &str, pinned: u64) -> Option<u64> {

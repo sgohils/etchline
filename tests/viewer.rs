@@ -713,6 +713,9 @@ fn viewer_keeps_the_started_revision_across_external_edits() {
     assert!(get("/?layer=%61notherPlane").starts_with("HTTP/1.1 200 OK"));
     assert!(get("/copper.svg?layer=%61notherPlane&revision=4").starts_with("HTTP/1.1 200 OK"));
     assert!(get("/?layer=bad%26layer").starts_with("HTTP/1.1 404 Not Found"));
+    let frame = get("/board-frame.json?revision=2");
+    assert!(frame.contains("\"min_um\":[0,0]"), "{frame}");
+    assert!(frame.contains("\"max_um\":[38000,27000]"), "{frame}");
     let page = get("/");
     assert!(page.contains("id=\"newer-revision\""));
     let history = get("/history.json");
