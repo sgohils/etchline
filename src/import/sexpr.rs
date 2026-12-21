@@ -64,6 +64,14 @@ impl Expr {
     }
 }
 
+pub(super) fn render_error(input: &str, offset: usize, message: &str) -> String {
+    let offset = offset.min(input.len());
+    let prefix = &input[..input.floor_char_boundary(offset)];
+    let line = prefix.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    format!("{message} at line {line}, column {column}")
+}
+
 pub(super) fn parse(input: &str) -> Result<Expr> {
     let trimmed = input.trim_start_matches('\u{feff}');
     let prefix_bytes = input.len() - trimmed.len();
@@ -74,7 +82,12 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
         let value = match ch {
             '(' => {
                 if stack.len() == 64 {
-                    return Err("KiCad expression nesting limit exceeded".into());
+                    return Err(render_error(
+                        input,
+                        start,
+                        "KiCad expression nesting limit exceeded",
+                    )
+                    .into());
                 }
                 stack.push((start, Vec::new()));
                 continue;
@@ -88,14 +101,30 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
                 });
                 continue;
             }
-            ')' => return Err("unexpected closing KiCad parenthesis".into()),
+            ')' => {
+                return Err(
+                    render_error(input, start, "unexpected closing KiCad parenthesis").into(),
+                );
+            }
             '"' => {
                 let mut value = String::new();
                 loop {
-                    match chars.next().ok_or("unterminated KiCad string")?.1 {
+                    match chars
+                        .next()
+                        .ok_or_else(|| {
+                            render_error(input, input.len(), "unterminated KiCad string")
+                        })?
+                        .1
+                    {
                         '"' => break,
                         '\\' => {
-                            let escaped = match chars.next().ok_or("unterminated KiCad escape")?.1 {
+                            let escaped = match chars
+                                .next()
+                                .ok_or_else(|| {
+                                    render_error(input, input.len(), "unterminated KiCad escape")
+                                })?
+                                .1
+                            {
                                 'n' => '\n',
                                 'r' => '\r',
                                 't' => '\t',
@@ -130,7 +159,9 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
         });
     }
     if stack.len() != 1 || stack[0].1.len() != 1 {
-        return Err("expected one complete KiCad expression".into());
+        return Err(
+            render_error(input, input.len(), "expected one complete KiCad expression").into(),
+        );
     }
     Ok(stack[0].1.pop().expect("one expression"))
 }
@@ -146,6 +177,16 @@ mod tests {
         let atom = &root.list().unwrap()[1];
         let range = atom.start.unwrap()..atom.end.unwrap();
         assert_eq!(&source[range], "\"μ-part\"");
+    }
+
+    #[test]
+    fn renders_crlf_and_multiline_error_location() {
+        let source = "(root\r\n (child\n  ))";
+        let offset = source.rfind("))").unwrap() + 1;
+        assert_eq!(
+            render_error(source, offset, "unexpected token"),
+            "unexpected token at line 3, column 4"
+        );
     }
 
     #[test]
