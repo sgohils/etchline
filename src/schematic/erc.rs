@@ -73,7 +73,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
                 pins.insert(
                     endpoint,
-                    json!({"pad":pin.pad,"kind":pin.kind,"no_connect":marked || unmapped_no_connect,"nets":[]}),
+                    json!({"pad":pin.pad,"kind":pin.kind,"expected_function":pin.kind,
+                        "no_connect":marked || unmapped_no_connect,"nets":[]}),
                 );
                 continue;
             };
@@ -184,7 +185,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
             }
             pins.insert(
                 endpoint,
-                json!({"pad":pad,"kind":pin.kind,"no_connect":marked,"nets":nets}),
+                json!({"pad":pad,"kind":pin.kind,"expected_function":pin.kind,
+                    "no_connect":marked,"nets":nets}),
             );
         }
     }
@@ -521,7 +523,7 @@ pub(super) fn report(
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
-        },"net_groups":board.resolved_nets(),"power_roles":power_roles,"bias_roles":bias_roles
+        },"pins":pins,"net_groups":board.resolved_nets(),"power_roles":power_roles,"bias_roles":bias_roles
     });
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
@@ -542,7 +544,6 @@ pub(super) fn report(
         result["label_positions"] = json!(sheet.labels);
         result["no_connects"] = json!(sheet.no_connects);
         result["layout_diagnostics"] = super::svg::diagnostics(sheet);
-        result["pins"] = json!(pins);
         result["nets"] = json!(board.nets);
         result["net_groups"] = json!(board.resolved_nets());
     }

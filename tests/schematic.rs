@@ -3524,3 +3524,30 @@ fn schematic_bias_intent_resolves_inputs_but_ordinary_resistance_does_not() {
         json!(["R3.1"])
     );
 }
+
+#[test]
+fn erc_pin_report_distinguishes_unused_outputs_from_manufacturer_no_connects() {
+    let run = Run::new("expected-pin-function", false);
+    let engine = Engine::new(run.root.join("pin-functions.etch"), None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"U1","part":"C-0805","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Documented pin functions","pins":[
+                {"number":"OUT","pad":"1","label":"Unused output","at":[-100,0],"kind":"output"},
+                {"number":"NC","label":"No connect","at":[-100,20],"kind":"no_connect"}
+            ]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let result = report(
+        &engine
+            .call("inspect", json!({"revision":1,"view":"erc"}))
+            .unwrap(),
+    );
+    assert_eq!(result["pins"]["U1.OUT"]["expected_function"], "output");
+    assert_eq!(result["pins"]["U1.OUT"]["no_connect"], false);
+    assert_eq!(result["pins"]["U1.NC"]["expected_function"], "no_connect");
+    assert_eq!(result["pins"]["U1.NC"]["no_connect"], true);
+}
