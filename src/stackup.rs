@@ -945,6 +945,100 @@ pub(crate) fn reference_review<'a>(
     )
 }
 
+pub(crate) fn reference_transitions(board: &Board) -> Vec<serde_json::Value> {
+    let Some(stack) = board
+        .physical_stackup
+        .as_ref()
+        .filter(|stack| !stack.reference_planes.is_empty())
+    else {
+        return Vec::new();
+    };
+    let selected: BTreeMap<_, _> = stack
+        .reference_planes
+        .iter()
+        .map(|reference| (reference.signal_layer.as_str(), reference))
+        .collect();
+    let names = board.resolved_net_names();
+    let layer_index = |name: &str| match name {
+        "top" => Some(0),
+        "bottom" => Some(board.inner_copper_layers.len() + 1),
+        _ => board
+            .inner_copper_layers
+            .iter()
+            .position(|layer| layer == name)
+            .map(|i| i + 1),
+    };
+    let mut result = Vec::new();
+    for (signal_id, signal_via) in &board.vias {
+        let (from, to) = signal_via.span.as_ref().map_or_else(
+            || ("top", "bottom"),
+            |span| (span.from.as_str(), span.to.as_str()),
+        );
+        let (Some(from_reference), Some(to_reference)) = (selected.get(from), selected.get(to))
+        else {
+            continue;
+        };
+        let from_pour = board.pours.get(&from_reference.pour);
+        let to_pour = board.pours.get(&to_reference.pour);
+        let from_plane_layer = from_pour.and_then(|pour| pour_conductor(pour));
+        let to_plane_layer = to_pour.and_then(|pour| pour_conductor(pour));
+        let from_index = from_plane_layer.and_then(layer_index);
+        let to_index = to_plane_layer.and_then(layer_index);
+        let from_net = names
+            .get(&from_reference.net)
+            .map_or(from_reference.net.as_str(), String::as_str);
+        let to_net = names
+            .get(&to_reference.net)
+            .map_or(to_reference.net.as_str(), String::as_str);
+        let mut contacts = Vec::new();
+        let status = if from_net != to_net {
+            "different_reference_nets"
+        } else if from_index.is_some() && from_index == to_index {
+            "same_reference_layer"
+        } else if let (Some(first_plane), Some(last_plane)) = (from_index, to_index) {
+            let low = first_plane.min(last_plane);
+            let high = first_plane.max(last_plane);
+            for (candidate_id, candidate) in &board.vias {
+                if candidate_id == signal_id
+                    || names
+                        .get(&candidate.net)
+                        .map_or(candidate.net.as_str(), String::as_str)
+                        != from_net
+                {
+                    continue;
+                }
+                let (via_from, via_to) = candidate
+                    .span
+                    .as_ref()
+                    .and_then(|span| span.indices(&board.inner_copper_layers).ok())
+                    .unwrap_or((0, board.inner_copper_layers.len() + 1));
+                if via_from > low || via_to < high {
+                    continue;
+                }
+                let distance = f64::from(candidate.at[0] - signal_via.at[0])
+                    .hypot(f64::from(candidate.at[1] - signal_via.at[1]));
+                if distance <= 3_000.0 {
+                    contacts.push(serde_json::json!({"via_id":candidate_id,"net":candidate.net,
+                        "distance_um":distance,"from":candidate.span.as_ref().map_or("top",|span|span.from.as_str()),
+                        "to":candidate.span.as_ref().map_or("bottom",|span|span.to.as_str())}));
+                }
+            }
+            if contacts.is_empty() {
+                "missing_stitching_contact"
+            } else {
+                "matched_stitching_contact"
+            }
+        } else {
+            "invalid_reference_layer"
+        };
+        result.push(serde_json::json!({"signal_via_id":signal_id,"signal_net":signal_via.net,
+            "signal_span":{"from":from,"to":to},"status":status,"stitching_contacts":contacts,
+            "from_reference":{"pour":from_reference.pour,"net":from_reference.net,"layer":from_plane_layer},
+            "to_reference":{"pour":to_reference.pour,"net":to_reference.net,"layer":to_plane_layer}}));
+    }
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1227,6 +1227,46 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
 }
 
 #[test]
+fn reference_transition_finds_a_nearby_return_via_spanning_both_plane_layers() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path.join("board.etch"), None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"upper":"top","lower":"bottom","thickness_mm":1.53,"relative_permittivity":4.2}]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"RETURN","pads":["P.POS"]},
+        {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+        {"op":"copper_pour","id":"return-top","net":"RETURN","layer":"top","min":[1,1],"max":[18,10],"connection":"solid"},
+        {"op":"copper_pour","id":"return-bottom","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"},
+        {"op":"via","id":"SIGNAL-TRANSITION","net":"SIGNAL","at":[10,6],"diameter":0.6,"drill":0.3},
+        {"op":"via","id":"RETURN-STITCH","net":"RETURN","at":[10.5,6],"diameter":0.6,"drill":0.3},
+        {"op":"set_reference_planes","references":[
+            {"signal_layer":"top","pour":"return-bottom","net":"RETURN"},
+            {"signal_layer":"bottom","pour":"return-top","net":"RETURN"}
+        ]}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", serde_json::json!({"view":"dfm"}))
+        .unwrap();
+    let transition = report["reference_transitions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|transition| transition["signal_via_id"] == "SIGNAL-TRANSITION")
+        .unwrap();
+    assert_eq!(transition["status"], "matched_stitching_contact");
+    assert_eq!(
+        transition["stitching_contacts"][0]["via_id"],
+        "RETURN-STITCH"
+    );
+    assert_eq!(transition["stitching_contacts"][0]["distance_um"], 500.0);
+    assert_eq!(transition["from_reference"]["net"], "RETURN");
+    assert_eq!(transition["to_reference"]["net"], "RETURN");
+}
+
+#[test]
 fn stripline_diagnoses_asymmetry_between_two_explicit_return_planes() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path.join("board.etch"), None);
