@@ -777,6 +777,11 @@ fn zone(
         .get(node)?
         .ok_or("KiCad copper zone must reference a declared net")?
         .to_owned();
+    if node.field("layer").is_some() && node.field("layers").is_some() {
+        return Err(
+            "KiCad copper zones must use either one layer or an explicit layer list".into(),
+        );
+    }
     let layer_names: Vec<_> = if let Some(layer) = node.field("layer") {
         vec![atom(layer, 1)?]
     } else {
@@ -806,6 +811,15 @@ fn zone(
         if !layers.contains(&layer) {
             layers.push(layer);
         }
+    }
+    if layers.len() > 1
+        && node
+            .list()?
+            .iter()
+            .filter(|entry| entry.tag() == Some("filled_polygon"))
+            .any(|polygon| polygon.field("layer").is_none())
+    {
+        return Err("multilayer KiCad zones with shared fill contours are unsupported".into());
     }
     let contours: Vec<_> = node
         .list()?
@@ -906,6 +920,7 @@ fn zone(
         .field("priority")
         .map(|value| -> Result<i32> { Ok(atom(value, 1)?.parse::<i32>()?) })
         .transpose()?;
+    let mut copy_ids = Vec::new();
     for layer in &layers {
         let suffix = match layer {
             crate::geometry::CopperLayer::Top => "top".to_owned(),
@@ -913,6 +928,7 @@ fn zone(
             crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[*index].clone(),
         };
         let id = format!("kicad-zone-{index}-{suffix}");
+        copy_ids.push(id.clone());
         board.pours.insert(
             id.clone(),
             Pour {
@@ -943,7 +959,7 @@ fn zone(
     preview
         .objects
         .push(json!({"kind":"copper_zone","source_index":index,
-        "net":net,"layers":layers.iter().map(|layer| match layer {
+        "net":net,"copies":copy_ids,"layers":layers.iter().map(|layer| match layer {
             crate::geometry::CopperLayer::Top => "Top".to_owned(),
             crate::geometry::CopperLayer::Bottom => "Bottom".to_owned(),
             crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[*index].clone(),
