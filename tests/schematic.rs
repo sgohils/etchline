@@ -2484,6 +2484,38 @@ fn printed_terminal_label_keeps_physical_pad_and_net_identity() {
 }
 
 #[test]
+fn one_logical_footprint_pin_can_use_two_distinct_physical_contacts() {
+    let run = Run::new("logical-pin-physical-contacts", false);
+    let project = run.root.join("contacts.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"outline","min":[0,0],"max":[12,10]},
+            {"op":"footprint","id":"SHIELDED-TERMINAL","revision":1,"description":"Dual-contact shield terminal",
+                "source":"local fixture","pads":{"CONTACT_A":{"at":[0,0],"diameter":1},
+                    "CONTACT_B":{"at":[2.54,0],"diameter":1}},
+                "logical_pins":{"SHIELD":["CONTACT_A","CONTACT_B"]}},
+            {"op":"place","id":"J1","part":"SHIELDED-TERMINAL","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SHIELD","pads":["J1.CONTACT_A","J1.CONTACT_B"]}
+        ]),
+    );
+    let saved = fs::read_to_string(&project).unwrap();
+    assert!(
+        saved.contains("\"logical_pin_contacts\""),
+        "the logical group is saved with the footprint"
+    );
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let text = fs::read_to_string(exported["kicad_pcb"].as_str().unwrap()).unwrap();
+    assert!(text.contains("(pad \"CONTACT_A\""));
+    assert!(text.contains("(pad \"CONTACT_B\""));
+    assert_eq!(text.matches("(net 1 \"SHIELD\")").count(), 3);
+}
+
+#[test]
 fn detached_template_sheet_keeps_board_references_and_routed_connectivity() {
     let run = Run::new("detach-template", false);
     let project = run.root.join("detached.etch");

@@ -143,6 +143,7 @@ fn build_full_tools() -> Value {
         json!({"id":name,"revision":library_rev,"description":text,
         "source":text,"pads":{"type":"object","additionalProperties":pad},
         "pad_numbers":{"type":"object","additionalProperties":{"type":"string","minLength":1}},
+        "logical_pins":{"type":"object","additionalProperties":{"type":"array","minItems":2,"uniqueItems":true,"items":name}},
         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
         "metadata":assembly_metadata.clone(),"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],

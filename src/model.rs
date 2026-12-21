@@ -520,6 +520,8 @@ pub struct FootprintGeometry {
     pub mechanical_pads: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub pad_numbers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub logical_pin_contacts: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub holes: Vec<MechanicalHole>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -540,6 +542,7 @@ impl FootprintGeometry {
             && self.hole_numbers.is_empty()
             && self.mechanical_pads.is_empty()
             && self.pad_numbers.is_empty()
+            && self.logical_pin_contacts.is_empty()
             && self.holes.is_empty()
             && self.silk.is_empty()
             && self.silk_text.is_empty()
@@ -1292,6 +1295,8 @@ pub enum Edit {
         pads: BTreeMap<String, PadInput>,
         #[serde(default)]
         pad_numbers: BTreeMap<String, String>,
+        #[serde(default)]
+        logical_pins: BTreeMap<String, Vec<String>>,
         assembly: Option<Assembly>,
         metadata: Option<AssemblyMetadataInput>,
         courtyard: Option<RectInput>,
@@ -2306,6 +2311,7 @@ pub(crate) fn edit_with_report(
             source,
             pads,
             pad_numbers,
+            logical_pins,
             assembly,
             metadata,
             courtyard,
@@ -2368,6 +2374,31 @@ pub(crate) fn edit_with_report(
                     );
                 }
             }
+            let mut assigned_contacts = BTreeSet::new();
+            for (logical_pin, contacts) in &logical_pins {
+                id(logical_pin)?;
+                if contacts.len() < 2 {
+                    return Err(format!(
+                        "logical pin {logical_pin} must map to at least two physical contacts"
+                    )
+                    .into());
+                }
+                let mut unique_contacts = BTreeSet::new();
+                for contact in contacts {
+                    id(contact)?;
+                    if !pads.contains_key(contact) {
+                        return Err(format!(
+                            "logical pin {logical_pin} references unknown physical pad {contact}"
+                        )
+                        .into());
+                    }
+                    if !unique_contacts.insert(contact) || !assigned_contacts.insert(contact) {
+                        return Err(
+                            format!("physical pad {contact} is mapped more than once").into()
+                        );
+                    }
+                }
+            }
             let footprint = Footprint {
                 id: name.clone(),
                 revision,
@@ -2381,6 +2412,7 @@ pub(crate) fn edit_with_report(
                     .unwrap_or_default(),
                 geometry: FootprintGeometry {
                     pad_numbers,
+                    logical_pin_contacts: logical_pins,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     ..FootprintGeometry::default()
                 },
