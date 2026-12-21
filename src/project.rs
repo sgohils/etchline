@@ -96,6 +96,13 @@ pub(crate) fn supported_format_range() -> [u32; 2] {
     [TWO_LAYER_FORMAT, maximum]
 }
 
+pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, board)?;
+    Ok(format!("{:x}", digest.finalize()))
+}
+
 fn format_features(board: &Board) -> [(u32, &'static str, bool); 38] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
@@ -465,6 +472,14 @@ impl Project {
             }
             index
         })
+    }
+
+    pub(crate) fn snapshot_identity(&self, revision: u64) -> Result<serde_json::Value> {
+        let entry = self.entry(revision)?;
+        Ok(
+            serde_json::json!({"revision":revision,"parent":entry.parent,
+            "snapshot_id":snapshot_digest(&entry.board)?}),
+        )
     }
 
     /// Direct children ordered by revision number.

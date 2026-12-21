@@ -260,6 +260,9 @@ enum Transaction {
     Descendants {
         revision: u64,
     },
+    SnapshotIdentity {
+        revision: u64,
+    },
     Audit,
     Storage,
     Snapshot {
@@ -509,8 +512,7 @@ impl Engine {
                 && let Ok(snapshot) = read_snapshot(&engine.project)
                 && let Ok(board) = snapshot.board(revision)
             {
-                output["publication_board_sha256"] =
-                    json!(crate::workspace::publication::board_digest(board)?);
+                output["publication_board_sha256"] = json!(crate::project::snapshot_digest(board)?);
             }
             Ok(output)
         })
@@ -1177,6 +1179,7 @@ impl Engine {
                             | Transaction::Format
                             | Transaction::History
                             | Transaction::Descendants { .. }
+                            | Transaction::SnapshotIdentity { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
                             | Transaction::Lineage { .. }
@@ -1189,6 +1192,9 @@ impl Engine {
                             Transaction::Status => {}
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::History => return Ok(p.history_report()),
+                            Transaction::SnapshotIdentity { revision } => {
+                                return p.snapshot_identity(revision);
+                            }
                             Transaction::Descendants { revision } => {
                                 return Ok(json!({
                                     "revision":revision,"children":p.direct_descendants(revision)?

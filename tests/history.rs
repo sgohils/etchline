@@ -230,3 +230,26 @@ fn cached_metadata_rebuilds_for_an_old_index_version_corruption_and_new_revision
     assert_eq!(updated["revision"], 15);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn snapshot_identity_matches_equal_boards_across_distinct_parent_histories() {
+    let directory = workspace();
+    let project = directory.join("snapshots.etch");
+    let engine = dense_series(&project);
+    let identity = |revision| {
+        engine
+            .call(
+                "tx",
+                json!({"action":"snapshot_identity","revision":revision}),
+            )
+            .unwrap()
+    };
+    let early = identity(2);
+    let undone = identity(8);
+    assert_ne!(early["revision"], undone["revision"]);
+    assert_ne!(early["parent"], undone["parent"]);
+    assert_eq!(early["snapshot_id"], undone["snapshot_id"]);
+    assert_ne!(early["snapshot_id"], identity(7)["snapshot_id"]);
+    assert_eq!(early["snapshot_id"].as_str().unwrap().len(), 64);
+    std::fs::remove_dir_all(directory).unwrap();
+}

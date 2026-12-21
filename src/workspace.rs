@@ -550,7 +550,7 @@ pub fn cleanup_preview(
         let actual = match digests.entry(revision) {
             std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
             std::collections::btree_map::Entry::Vacant(entry) => {
-                entry.insert(publication::board_digest(board)?)
+                entry.insert(crate::project::snapshot_digest(board)?)
             }
         };
         if digest == actual {

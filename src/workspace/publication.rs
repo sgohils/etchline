@@ -34,12 +34,6 @@ impl Manifest {
     }
 }
 
-pub(crate) fn board_digest(board: &crate::model::Board) -> Result<String> {
-    let mut digest = Sha256::new();
-    serde_json::to_writer(&mut digest, board)?;
-    Ok(format!("{:x}", digest.finalize()))
-}
-
 pub(super) fn member(path: &Path) -> Result<Member> {
     let mut digest = Sha256::new();
     let bytes = io::copy(&mut File::open(path)?, &mut digest)?;
