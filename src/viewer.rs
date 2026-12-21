@@ -124,6 +124,14 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(count) => {
                 if request.len() + count > MAX_REQUEST_BYTES {
                     let _ = respond(&mut stream, 413, "text/plain", b"request too large");
+                    let _ = stream.shutdown(std::net::Shutdown::Write);
+                    // Drain queued bytes so a TCP reset does not truncate the rejection.
+                    if stream.set_nonblocking(true).is_ok() {
+                        let _ = std::io::copy(
+                            &mut stream.take(MAX_REQUEST_BYTES as u64),
+                            &mut std::io::sink(),
+                        );
+                    }
                     return;
                 }
                 request.extend_from_slice(&chunk[..count]);
