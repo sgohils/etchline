@@ -1135,6 +1135,10 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     }
     board.imported_models.validate(board)?;
     board.mechanical.validate()?;
+    for (name, region) in &board.rule_regions {
+        crate::model::id(name)?;
+        region.validate()?;
+    }
     for clearance in board.mechanical.mating_clearances.values() {
         if !board.components.contains_key(&clearance.component) {
             return Err(

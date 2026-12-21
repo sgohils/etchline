@@ -73,6 +73,46 @@ fn workspace_descriptor_and_native_path_open_the_same_project_revision() {
 }
 
 #[test]
+fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-rules.etch");
+    let engine = Engine::new(&path, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]},
+                {"op":"rule_region","id":"quiet-zone","polygon":[[2,2],[12,2],[12,10],[2,10]]}
+            ]}),
+        )
+        .unwrap();
+
+    let reopened = Engine::new(&path, None);
+    let inspection = reopened.call("inspect", json!({"view":"rules"})).unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["rule_regions"]["quiet-zone"]["polygon"],
+        json!([[2000, 2000], [12000, 2000], [12000, 10000], [2000, 10000]])
+    );
+
+    let before = std::fs::read(&path).unwrap();
+    let error = reopened
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"rule_region","id":"crossing","polygon":[[2,2],[12,10],[2,10],[12,2]]}
+            ]}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("self-intersect"));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

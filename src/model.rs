@@ -1046,6 +1046,8 @@ pub struct Board {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_classes: BTreeMap<String, crate::rules::NetClass>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) rule_regions: BTreeMap<String, crate::rules::RuleRegion>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub net_assignments: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub differential_pairs: BTreeMap<String, crate::pairs::DifferentialPair>,
@@ -1518,6 +1520,7 @@ pub enum Edit {
         id: String,
     },
     NetClass(crate::rules::ClassEdit),
+    RuleRegion(crate::rules::RegionEdit),
     AssignNetClass {
         net: String,
         class: String,
@@ -2040,6 +2043,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::GenerateSchematic => crate::schematic::generate(board),
         Edit::NetClass(class) => class.put(board)?,
+        Edit::RuleRegion(region) => region.put(board)?,
         Edit::AssignNetClass { net, class } => board.assign_class(net, class)?,
         Edit::DifferentialPair(pair) => pair.put(board)?,
         Edit::ApplyPairTuning(tuning) => tuning.put(board)?,

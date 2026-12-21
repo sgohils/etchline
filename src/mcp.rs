@@ -418,6 +418,8 @@ fn build_full_tools() -> Value {
         edit("net_class",json!({"name":name,"revision":library_rev,"trace_width":dimension,
             "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
+        edit("rule_region",json!({"id":name,"polygon":{"type":"array","minItems":3,"items":point}}),
+            &["id","polygon"]),
         edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
         edit("differential_pair",json!({"id":name,
             "nets":json!({"type":"array","minItems":2,"maxItems":2,"items":name,

@@ -6,6 +6,50 @@ use std::path::Path;
 
 pub const DEFAULT: &str = "default";
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RuleRegion {
+    pub polygon: Vec<crate::model::Point>,
+}
+
+impl RuleRegion {
+    pub(crate) fn validate(&self) -> Result<()> {
+        let mut closed = self.polygon.clone();
+        if closed.first() != closed.last()
+            && let Some(first) = closed.first().copied()
+        {
+            closed.push(first);
+        }
+        let validated = crate::profile::validate(closed)?;
+        if validated != self.polygon {
+            return Err("rule region polygon must use canonical non-repeated vertices".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionEdit {
+    id: String,
+    polygon: Vec<[f64; 2]>,
+}
+
+impl RegionEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let polygon = self
+            .polygon
+            .into_iter()
+            .map(crate::model::point)
+            .collect::<Result<Vec<_>>>()?;
+        let region = RuleRegion { polygon };
+        region.validate()?;
+        board.rule_regions.insert(self.id, region);
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct NetClass {
     pub revision: u32,
@@ -198,7 +242,8 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path) -> Result<Value>
         })
         .collect();
     let mut value = json!({"revision":revision,"nets":nets,
-        "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues});
+        "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
+        "rule_regions":board.rule_regions});
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
         value["differential_pair_lengths"] = crate::pairs::length_breakdown(board);
