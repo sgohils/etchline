@@ -1259,6 +1259,8 @@ impl Engine {
                                     "conductors":physical.conductors(board),
                                     "reference_planes":physical.reference_planes,
                                 });
+                                stackup["physical_stackup"]["missing_material_facts"] =
+                                    json!(crate::stackup::missing_material_facts(physical));
                                 if let Some(name) = alternative_profile.as_deref() {
                                     if name != "prototype" {
                                         return Err(

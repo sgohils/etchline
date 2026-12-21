@@ -310,6 +310,7 @@ impl Bundle {
                 "fabrication_profile_version":stackup.fabrication_profile_version,
                 "materials":stackup.materials,
                 "dielectric_intervals":stackup.dielectrics,
+                "missing_material_facts":crate::stackup::missing_material_facts(stackup),
             });
         }
         if layer_count > 2 {
@@ -522,6 +523,10 @@ mod tests {
         assert_eq!(
             manifest["stackup"]["dielectric_intervals"][0]["material_id"],
             "FR4"
+        );
+        assert_eq!(
+            manifest["stackup"]["missing_material_facts"]["FR4"],
+            json!(["relative_permittivity", "loss_tangent"])
         );
     }
 }

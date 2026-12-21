@@ -108,6 +108,28 @@ pub(crate) struct MaterialMeasurement {
     pub(crate) loss_tangent_ppm: Option<i32>,
 }
 
+pub(crate) fn missing_material_facts(stackup: &Stackup) -> BTreeMap<String, Vec<&'static str>> {
+    stackup
+        .materials
+        .iter()
+        .filter_map(|(id, material)| {
+            let has_permittivity = !material.measurements.is_empty();
+            let has_loss = material
+                .measurements
+                .iter()
+                .any(|measurement| measurement.loss_tangent_ppm.is_some());
+            let mut missing = Vec::new();
+            if !has_permittivity {
+                missing.push("relative_permittivity");
+            }
+            if !has_loss {
+                missing.push("loss_tangent");
+            }
+            (!missing.is_empty()).then(|| (id.clone(), missing))
+        })
+        .collect()
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MaterialMeasurementInput {

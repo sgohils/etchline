@@ -989,6 +989,10 @@ fn fabrication_profile_defaults_yield_to_explicit_project_values() {
     assert_eq!(report["physical_stackup"]["fabrication_profile_version"], 1);
     assert_eq!(report["physical_stackup"]["thickness_tolerance_um"], 5);
     assert_eq!(
+        report["physical_stackup"]["missing_material_facts"]["CUSTOM"],
+        json!(["relative_permittivity", "loss_tangent"])
+    );
+    assert_eq!(
         report["physical_stackup"]["materials"]["CUSTOM"]["name"],
         "Explicit laminate"
     );
