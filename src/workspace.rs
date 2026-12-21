@@ -11,11 +11,13 @@ const DESCRIPTOR_VERSION: u32 = 1;
 struct Document {
     version: u32,
     project: PathBuf,
+    artifacts: Option<PathBuf>,
 }
 
 /// A local descriptor with a project path resolved from its own directory.
 pub struct Descriptor {
     project: PathBuf,
+    artifacts: Option<PathBuf>,
 }
 
 impl Descriptor {
@@ -36,12 +38,26 @@ impl Descriptor {
         let directory = path
             .parent()
             .ok_or("Workspace descriptor must have a parent directory")?;
-        Ok(Self {
-            project: directory.join(document.project),
-        })
+        let project = directory.join(document.project);
+        if document
+            .artifacts
+            .as_ref()
+            .is_some_and(|path| path.as_os_str().is_empty())
+        {
+            return Err("Workspace artifact path cannot be empty".into());
+        }
+        let artifacts = document
+            .artifacts
+            .map(|path| project.parent().unwrap_or(directory).join(path));
+        Ok(Self { project, artifacts })
     }
 
     pub fn project(&self) -> &Path {
         &self.project
+    }
+
+    /// The descriptor's optional artifact directory, relative to the project.
+    pub fn artifacts(&self) -> Option<&Path> {
+        self.artifacts.as_deref()
     }
 }

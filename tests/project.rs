@@ -71,6 +71,95 @@ fn workspace_descriptor_and_native_path_open_the_same_project_revision() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_artifacts_are_project_relative_across_working_directories() {
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let config = workspace.join("config");
+    let design = workspace.join("design");
+    let sibling = workspace.join("sibling");
+    for path in [&config, &design, &sibling] {
+        std::fs::create_dir(path).unwrap();
+    }
+    let descriptor = config.join("project.json");
+    std::fs::write(
+        &descriptor,
+        json!({"version":1,"project":"../design/board.etch","artifacts":"output/images"})
+            .to_string(),
+    )
+    .unwrap();
+    let edits = workspace.join("edits.json");
+    std::fs::write(
+        &edits,
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = Command::new(bin)
+        .current_dir(&config)
+        .args(["apply", "--workspace", "project.json", "0"])
+        .arg(&edits)
+        .output()
+        .unwrap();
+    assert!(
+        applied.status.success(),
+        "{}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+
+    let export = |cwd: &Path, prefix: &[&str], descriptor: &str, destination: Option<&str>| {
+        let mut command = Command::new(bin);
+        command
+            .current_dir(cwd)
+            .args(prefix)
+            .args(["export", "--workspace", descriptor, "1"]);
+        command.args(destination).arg("--svg");
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        PathBuf::from(report["svg"].as_str().unwrap())
+            .canonicalize()
+            .unwrap()
+    };
+    let first = export(&config, &[], "project.json", None);
+    let second = export(&sibling, &[], "../config/project.json", None);
+    assert_eq!(first, second);
+    assert_eq!(
+        first,
+        design
+            .join("output/images/board-r1.svg")
+            .canonicalize()
+            .unwrap()
+    );
+    let named = export(
+        &sibling,
+        &["--artifact-dir", "named"],
+        "../config/project.json",
+        None,
+    );
+    let positional = export(&sibling, &[], "../config/project.json", Some("positional"));
+    assert_eq!(
+        named,
+        sibling.join("named/board-r1.svg").canonicalize().unwrap()
+    );
+    assert_eq!(
+        positional,
+        sibling
+            .join("positional/board-r1.svg")
+            .canonicalize()
+            .unwrap()
+    );
+    assert!(!sibling.join("output").exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

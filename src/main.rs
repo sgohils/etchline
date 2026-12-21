@@ -302,6 +302,10 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     } else {
         Cow::Borrowed(native)
     };
+    let descriptor_artifacts = workspace
+        .as_ref()
+        .and_then(|descriptor| descriptor.artifacts())
+        .map(PathBuf::from);
     let text: Vec<_> = native
         .iter()
         .map(|argument| argument.to_str().unwrap_or_default())
@@ -378,6 +382,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         let artifacts = artifact_directory
             .or_else(|| rest.first().map(PathBuf::from))
+            .or(descriptor_artifacts)
             .unwrap_or_else(|| {
                 let mut name = native[1].clone();
                 name.push(".artifacts");
@@ -399,7 +404,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         let engine = Engine::new(
             &native[1],
-            artifact_directory.or_else(|| artifacts.first().map(PathBuf::from)),
+            artifact_directory
+                .or_else(|| artifacts.first().map(PathBuf::from))
+                .or(descriptor_artifacts),
         )
         .with_catalogs(catalogs)?;
         return mcp::serve_queued(
@@ -418,7 +425,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             .map_or(Ok(8765), |value| number::<u16>(value, "port"))?;
         let engine = Engine::new(
             &native[1],
-            artifact_directory.or_else(|| tail.get(1).map(PathBuf::from)),
+            artifact_directory
+                .or_else(|| tail.get(1).map(PathBuf::from))
+                .or(descriptor_artifacts),
         )
         .with_catalogs(catalogs)?;
         let started = engine.call("viewer", json!({"action":"start","port":port}))?;
@@ -491,7 +500,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             "{}",
             Engine::new(
                 &native[1],
-                artifact_directory.or_else(|| selection.get(1).map(PathBuf::from))
+                artifact_directory
+                    .or_else(|| selection.get(1).map(PathBuf::from))
+                    .or(descriptor_artifacts)
             )
             .with_catalogs(catalogs)?
             .call("export", input)?
@@ -691,7 +702,8 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 [option, ..] => return Err(invalid_option(option).into()),
             };
             let format = serde_json::from_value(json!(format.replace('-', "_")))?;
-            let engine = Engine::new(&native[1], artifact_directory).with_catalogs(catalogs)?;
+            let engine = Engine::new(&native[1], artifact_directory.or(descriptor_artifacts))
+                .with_catalogs(catalogs)?;
             writeln!(
                 output,
                 "{}",
@@ -835,9 +847,12 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     writeln!(
         output,
         "{}",
-        Engine::new(&native[1], artifact_directory.or(artifacts))
-            .with_catalogs(catalogs)?
-            .call(tool, input)?
+        Engine::new(
+            &native[1],
+            artifact_directory.or(artifacts).or(descriptor_artifacts)
+        )
+        .with_catalogs(catalogs)?
+        .call(tool, input)?
     )?;
     Ok(())
 }
