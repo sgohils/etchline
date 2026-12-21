@@ -61,6 +61,8 @@ pub struct Schematic {
 struct ErcWaiver {
     reason: String,
     fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -1068,6 +1070,7 @@ pub(crate) fn waive_erc_finding(
     code: String,
     endpoint: String,
     reason: String,
+    scope: Option<String>,
 ) -> Result<()> {
     if code.is_empty() || endpoint.is_empty() || reason.trim().is_empty() {
         return Err("ERC waiver requires a code, endpoint, and non-empty reason".into());
@@ -1078,12 +1081,13 @@ pub(crate) fn waive_erc_finding(
         .find(|issue| issue["code"] == code && issue["endpoint"] == endpoint)
         .ok_or_else(|| format!("no current ERC finding {code} at {endpoint}"))?;
     let fingerprint = serde_json::to_string(&issue)?;
-    let key = format!("{code}\0{endpoint}");
+    let key = format!("{code}\0{endpoint}\0{}", scope.as_deref().unwrap_or(""));
     board.schematic.erc_waivers.insert(
         key,
         ErcWaiver {
             reason: reason.trim().to_owned(),
             fingerprint,
+            scope,
         },
     );
     Ok(())

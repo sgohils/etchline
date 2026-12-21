@@ -1543,6 +1543,8 @@ pub enum Edit {
         code: String,
         endpoint: String,
         reason: String,
+        #[serde(default)]
+        scope: Option<String>,
     },
     ConnectPins {
         net: String,
@@ -2038,7 +2040,8 @@ pub(crate) fn edit_with_report(
             code,
             endpoint,
             reason,
-        } => crate::schematic::waive_erc_finding(board, code, endpoint, reason)?,
+            scope,
+        } => crate::schematic::waive_erc_finding(board, code, endpoint, reason, scope)?,
         Edit::ConnectPins { net, pins } => {
             let pads = crate::schematic::pad_endpoints(board, pins)?;
             return edit_with_report(board, Edit::Connect { net, pads }, catalog);

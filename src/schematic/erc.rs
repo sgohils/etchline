@@ -548,12 +548,28 @@ pub(super) fn report(
     let mut stale_waivers = Vec::new();
     let mut seen_waivers = BTreeSet::new();
     for mut finding in issues {
-        let key = format!(
+        let base_key = format!(
             "{}\0{}",
             finding["code"].as_str().unwrap_or_default(),
             finding["endpoint"].as_str().unwrap_or_default()
         );
-        if let Some(waiver) = board.schematic.erc_waivers.get(&key) {
+        let scoped_key = format!("{base_key}\0{}", sheet.id);
+        let global_key = format!("{base_key}\0");
+        let matched_key = board
+            .schematic
+            .erc_waivers
+            .contains_key(&scoped_key)
+            .then_some(scoped_key)
+            .or_else(|| {
+                board
+                    .schematic
+                    .erc_waivers
+                    .contains_key(&global_key)
+                    .then_some(global_key)
+            });
+        if let Some(key) = matched_key
+            && let Some(waiver) = board.schematic.erc_waivers.get(&key)
+        {
             seen_waivers.insert(key.clone());
             let fingerprint = serde_json::to_string(&finding)?;
             if fingerprint == waiver.fingerprint {
@@ -571,8 +587,17 @@ pub(super) fn report(
         }
     }
     for (key, waiver) in &board.schematic.erc_waivers {
+        if waiver
+            .scope
+            .as_ref()
+            .is_some_and(|scope| scope != &sheet.id)
+        {
+            continue;
+        }
         if !seen_waivers.contains(key) {
-            let (code, endpoint) = key.split_once('\0').unwrap_or((key, ""));
+            let mut parts = key.split('\0');
+            let code = parts.next().unwrap_or_default();
+            let endpoint = parts.next().unwrap_or_default();
             stale_waivers.push(
                 json!({"code":code,"endpoint":endpoint,"reason":waiver.reason,
                 "detail":"waived finding no longer exists at this endpoint"}),

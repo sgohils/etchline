@@ -486,7 +486,7 @@ fn build_full_tools() -> Value {
         edit("move_symbol",json!({"id":name,"at":sheet_point,"rotation":rotation}), &["id"]),
         edit("move_label",json!({"pin":text,"at":{"anyOf":[sheet_point,{"type":"null"}]}}), &["pin"]),
         edit("no_connect",json!({"pin":text,"marked":boolean}), &["pin","marked"]),
-        edit("waive_erc_finding",json!({"code":text,"endpoint":text,"reason":text}), &["code","endpoint","reason"]),
+        edit("waive_erc_finding",json!({"code":text,"endpoint":text,"reason":text,"scope":name}), &["code","endpoint","reason"]),
         edit("inner_track",json!({"id":name,"net":name,"layer":name,"from":point,"to":point,"width":dimension}),
             &["id","net","layer","from","to","width"]),
         edit("inner_arc_track",json!({"id":name,"net":name,"layer":name,"from":point,"mid":point,"to":point,"width":dimension}),

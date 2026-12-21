@@ -3284,6 +3284,50 @@ fn erc_waiver_suppresses_one_finding_and_keeps_its_reason_visible() {
 }
 
 #[test]
+fn erc_waiver_scope_applies_to_one_reusable_sheet_only() {
+    let run = Run::new("erc-waiver-scope", false);
+    let project = run.root.join("erc-waiver-scope.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-WAIVER-SCOPE","revision":1,"description":"scoped waiver","source":"test",
+             "pads":{"IN":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-WAIVER-SCOPE","library_revision":1},
+            {"op":"add_component","id":"U2","part":"ERC-WAIVER-SCOPE","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"First input","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[-100,0],"kind":"input","required":true}
+            ]},
+            {"op":"define_symbol","id":"U2","name":"Second input","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[-100,0],"kind":"input","required":true}
+            ]},
+            {"op":"add_schematic_sheet","id":"A","name":"Reusable A"},
+            {"op":"add_schematic_sheet","id":"B","name":"Reusable B"},
+            {"op":"assign_symbol_sheet","id":"U1","sheet":"A"},
+            {"op":"assign_symbol_sheet","id":"U2","sheet":"B"}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"waive_erc_finding","code":"floating_input","endpoint":"U1.1","reason":"Harness drives this instance.","scope":"A"}]),
+    );
+    let selected = engine
+        .call("inspect", json!({"revision":2,"view":"erc","sheet":"A"}))
+        .unwrap();
+    let selected = report(&selected);
+    assert!(selected["issues"].as_array().unwrap().is_empty());
+    assert_eq!(selected["waived_findings"][0]["endpoint"], "U1.1");
+    let sibling = engine
+        .call("inspect", json!({"revision":2,"view":"erc","sheet":"B"}))
+        .unwrap();
+    let sibling = report(&sibling);
+    assert_eq!(sibling["issues"][0]["endpoint"], "U2.1");
+    assert!(sibling["waived_findings"].as_array().unwrap().is_empty());
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");
