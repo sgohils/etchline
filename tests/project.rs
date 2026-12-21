@@ -302,6 +302,59 @@ fn cli_can_emit_json_for_an_unstructured_startup_error() {
 }
 
 #[test]
+fn cli_rejects_conflicting_artifact_locations_before_exporting() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_etchline"));
+        command.current_dir(&workspace);
+        command
+    };
+    let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    let applied = command()
+        .args(["apply", "board.etch", "0", batch])
+        .output()
+        .unwrap();
+    assert!(applied.status.success(), "{:?}", applied.stderr);
+    let conflict = command()
+        .args([
+            "--artifact-dir",
+            "named",
+            "export",
+            "board.etch",
+            "1",
+            "positional",
+            "--svg",
+        ])
+        .output()
+        .unwrap();
+    let created = workspace.join("named").exists() || workspace.join("positional").exists();
+    let error: serde_json::Value = serde_json::from_slice(&conflict.stderr).unwrap();
+    assert_eq!(conflict.status.code(), Some(1));
+    assert!(!created);
+    assert_eq!(error["code"], "conflicting_options");
+    assert_eq!(error["field"], "artifact_directory");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("--artifact-dir") && message.contains("positional"));
+
+    let named = command()
+        .args([
+            "--artifact-dir",
+            "named",
+            "export",
+            "board.etch",
+            "1",
+            "--svg",
+        ])
+        .output()
+        .unwrap();
+    assert!(named.status.success(), "{:?}", named.stderr);
+    assert!(workspace.join("named/board-r1.svg").is_file());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",

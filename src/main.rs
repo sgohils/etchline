@@ -7,7 +7,7 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... <command> [--] PROJECT\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
@@ -152,10 +152,22 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
 fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut native = arguments;
     let mut catalogs = Vec::new();
-    while let [flag, path, tail @ ..] = native
-        && flag == "--catalog"
-    {
-        catalogs.push(PathBuf::from(path));
+    let mut named_artifacts = None;
+    while let [flag, path, tail @ ..] = native {
+        match flag.to_str() {
+            Some("--catalog") => catalogs.push(PathBuf::from(path)),
+            Some("--artifact-dir") if named_artifacts.is_none() => {
+                named_artifacts = Some(PathBuf::from(path));
+            }
+            Some("--artifact-dir") => {
+                return Err(
+                    CallError::new("conflicting_options", "Specify --artifact-dir once.")
+                        .at("artifact_directory")
+                        .into(),
+                );
+            }
+            _ => break,
+        }
         native = tail;
     }
     let offset = arguments.len() - native.len();
@@ -193,9 +205,19 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let artifact_index = artifact_argument(args);
     let import_index = import_source_argument(args);
     let request_index = request_file_argument(args);
-    let native_artifacts = artifact_index
-        .filter(|&index| native[index].to_str().is_none())
-        .map(|index| PathBuf::from(&native[index]));
+    if named_artifacts.is_some() && artifact_index.is_some() {
+        return Err(CallError::new(
+            "conflicting_options",
+            "Choose either --artifact-dir or the positional artifact directory.",
+        )
+        .at("artifact_directory")
+        .into());
+    }
+    let artifact_directory = named_artifacts.or_else(|| {
+        artifact_index
+            .filter(|&index| native[index].to_str().is_none())
+            .map(|index| PathBuf::from(&native[index]))
+    });
     for (index, argument) in native.iter().enumerate() {
         if !(index == 1 && uses_project
             || Some(index) == artifact_index
@@ -231,7 +253,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         if rest.len() > 1 {
             return Err(USAGE.into());
         }
-        let artifacts = native_artifacts
+        let artifacts = artifact_directory
             .or_else(|| rest.first().map(PathBuf::from))
             .unwrap_or_else(|| {
                 let mut name = native[1].clone();
@@ -252,7 +274,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         let engine = Engine::new(
             &native[1],
-            native_artifacts.or_else(|| artifacts.first().map(PathBuf::from)),
+            artifact_directory.or_else(|| artifacts.first().map(PathBuf::from)),
         )
         .with_catalogs(catalogs)?;
         return mcp::serve_with_schema(&engine, std::io::stdin().lock(), &mut output, full_schema);
@@ -266,7 +288,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             .map_or(Ok(8765), |value| value.parse::<u16>())?;
         let engine = Engine::new(
             &native[1],
-            native_artifacts.or_else(|| tail.get(1).map(PathBuf::from)),
+            artifact_directory.or_else(|| tail.get(1).map(PathBuf::from)),
         )
         .with_catalogs(catalogs)?;
         let started = engine.call("viewer", json!({"action":"start","port":port}))?;
@@ -333,7 +355,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             "{}",
             Engine::new(
                 &native[1],
-                native_artifacts.or_else(|| selection.get(1).map(PathBuf::from))
+                artifact_directory.or_else(|| selection.get(1).map(PathBuf::from))
             )
             .with_catalogs(catalogs)?
             .call("export", input)?
@@ -533,7 +555,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 [option, ..] => return Err(invalid_option(option).into()),
             };
             let format = serde_json::from_value(json!(format.replace('-', "_")))?;
-            let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
+            let engine = Engine::new(&native[1], artifact_directory).with_catalogs(catalogs)?;
             writeln!(
                 output,
                 "{}",
@@ -677,7 +699,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     writeln!(
         output,
         "{}",
-        Engine::new(&native[1], native_artifacts.or(artifacts))
+        Engine::new(&native[1], artifact_directory.or(artifacts))
             .with_catalogs(catalogs)?
             .call(tool, input)?
     )?;
