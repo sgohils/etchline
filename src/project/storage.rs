@@ -3,7 +3,7 @@ use crate::model::{Board, Result};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser::SerializeStruct};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Deserialize)]
 struct StoredProject {
@@ -11,7 +11,23 @@ struct StoredProject {
     head: u64,
     revisions: Vec<StoredRevision>,
     checkpoints: BTreeMap<String, u64>,
-    snapshots: Option<BTreeMap<String, Board>>,
+    snapshots: Option<BTreeMap<String, DecodedSnapshot>>,
+}
+
+struct DecodedSnapshot(Board);
+
+#[cfg(test)]
+thread_local! {
+    static SNAPSHOT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl<'de> Deserialize<'de> for DecodedSnapshot {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        let board = Board::deserialize(deserializer)?;
+        #[cfg(test)]
+        SNAPSHOT_DECODES.with(|counter| counter.set(counter.get() + 1));
+        Ok(Self(board))
+    }
 }
 
 #[derive(Deserialize)]
@@ -36,13 +52,20 @@ impl Serialize for Project {
         stored.serialize_field("head", &self.head)?;
         if deduplicated {
             let mut snapshots = BTreeMap::new();
+            let mut identities = BTreeMap::<*const Board, String>::new();
             let mut links = Vec::with_capacity(self.revisions.len());
             for revision in &self.revisions {
-                let snapshot_id =
-                    snapshot_digest(&revision.board).map_err(serde::ser::Error::custom)?;
-                snapshots
-                    .entry(snapshot_id.clone())
-                    .or_insert(&revision.board);
+                let snapshot_id = match identities.entry(Arc::as_ptr(&revision.board)) {
+                    std::collections::btree_map::Entry::Occupied(entry) => entry.get().clone(),
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        let id =
+                            snapshot_digest(&revision.board).map_err(serde::ser::Error::custom)?;
+                        snapshots
+                            .entry(id.clone())
+                            .or_insert(revision.board.as_ref());
+                        entry.insert(id).clone()
+                    }
+                };
                 links.push(SnapshotRevision {
                     parent: revision.parent,
                     snapshot_id,
@@ -74,15 +97,22 @@ impl<'de> Deserialize<'de> for Project {
                 ));
             }
         };
-        if let Some(snapshots) = &snapshots {
-            for (id, board) in snapshots {
-                if snapshot_digest(board).map_err(de::Error::custom)? != *id {
-                    return Err(de::Error::custom(format!(
-                        "Board snapshot {id} does not match its content"
-                    )));
-                }
-            }
-        }
+        let snapshots = snapshots
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|(id, DecodedSnapshot(mut board))| {
+                        if snapshot_digest(&board).map_err(de::Error::custom)? != id {
+                            return Err(de::Error::custom(format!(
+                                "Board snapshot {id} does not match its content"
+                            )));
+                        }
+                        super::normalize_legacy_pour(&mut board).map_err(de::Error::custom)?;
+                        Ok((id, Arc::new(board)))
+                    })
+                    .collect::<std::result::Result<BTreeMap<_, _>, D::Error>>()
+            })
+            .transpose()?;
         let revisions = stored
             .revisions
             .into_iter()
@@ -92,7 +122,7 @@ impl<'de> Deserialize<'de> for Project {
                         .get(&id)
                         .cloned()
                         .ok_or_else(|| de::Error::custom(format!("Missing board snapshot {id}")))?,
-                    (None, Some(board), None) => board,
+                    (None, Some(board), None) => Arc::new(board),
                     _ => {
                         return Err(de::Error::custom(
                             "Revision does not match project snapshot storage",
@@ -133,6 +163,59 @@ impl Project {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn deduplicated_undo_and_checkpoint_decodes_depend_on_unique_boards() {
+        let directory =
+            std::env::temp_dir().join(format!("etchline-dedup-undo-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("history.etch");
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.thickness_um = Some(1600);
+                Ok(())
+            })
+            .unwrap();
+        project.checkpoint(1, "early".into()).unwrap();
+        for revision in 1..=32 {
+            project.apply(revision, |_| Ok(())).unwrap();
+        }
+        project
+            .apply(33, |board| {
+                board.thickness_um = Some(1800);
+                Ok(())
+            })
+            .unwrap();
+        project.save_deduplicated_copy(&path).unwrap();
+        SNAPSHOT_DECODES.with(|count| count.set(0));
+        let reopened = Project::read(&path).unwrap();
+        assert!(Arc::ptr_eq(
+            &reopened.entry(1).unwrap().board,
+            &reopened.entry(33).unwrap().board
+        ));
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 3);
+
+        SNAPSHOT_DECODES.with(|count| count.set(0));
+        super::super::with_project(&path, true, |project| project.undo(34)).unwrap();
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 6);
+
+        SNAPSHOT_DECODES.with(|count| count.set(0));
+        super::super::with_project(&path, true, |project| project.restore(35, "early")).unwrap();
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 6);
+
+        SNAPSHOT_DECODES.with(|count| count.set(0));
+        super::super::with_project(&path, true, |project| {
+            project.undo(36)?;
+            project.apply(37, |board| {
+                board.thickness_um = Some(1900);
+                Ok(())
+            })
+        })
+        .unwrap();
+        assert_eq!(SNAPSHOT_DECODES.with(|count| count.get()), 7);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn snapshot_reference_validation_preserves_the_previous_project() {

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 mod ancestry;
 pub(crate) mod backup;
@@ -335,7 +335,7 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 38] {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct Revision {
     parent: Option<u64>,
-    board: Board,
+    board: Arc<Board>,
 }
 
 #[derive(Debug, Clone)]
@@ -366,7 +366,7 @@ impl Default for Project {
             head: 0,
             revisions: vec![Revision {
                 parent: None,
-                board: Board::default(),
+                board: Arc::new(Board::default()),
             }],
             checkpoints: BTreeMap::new(),
             descendants: OnceLock::new(),
@@ -418,6 +418,10 @@ impl Project {
     }
 
     fn append(&mut self, board: Board, parent: Option<u64>) {
+        self.append_snapshot(Arc::new(board), parent);
+    }
+
+    fn append_snapshot(&mut self, board: Arc<Board>, parent: Option<u64>) {
         for (format, _, enabled) in format_features(&board) {
             if enabled {
                 self.format = self.format.max(format);
@@ -445,7 +449,7 @@ impl Project {
     pub fn restore(&mut self, expected: u64, name: &str) -> Result<()> {
         self.check_head(expected)?;
         let revision = *self.checkpoints.get(name).ok_or("unknown checkpoint")?;
-        self.append(self.board(revision)?.clone(), Some(self.head));
+        self.append_snapshot(self.entry(revision)?.board.clone(), Some(self.head));
         Ok(())
     }
 
@@ -453,7 +457,7 @@ impl Project {
         self.check_head(expected)?;
         let target = self.entry(self.head)?.parent.ok_or("nothing to undo")?;
         let entry = self.entry(target)?;
-        self.append(entry.board.clone(), entry.parent);
+        self.append_snapshot(entry.board.clone(), entry.parent);
         Ok(())
     }
 
@@ -508,7 +512,7 @@ impl Project {
     ///
     /// The board is cloned so exporting a snapshot never changes project history.
     pub(crate) fn single_revision_snapshot(&self, revision: u64) -> Result<Self> {
-        let board = self.board(revision)?.clone();
+        let board = self.entry(revision)?.board.clone();
         let format = format_features(&board)
             .into_iter()
             .filter_map(|(format, _, enabled)| enabled.then_some(format))
@@ -674,8 +678,10 @@ impl Project {
 
     fn from_reader(reader: impl std::io::Read) -> Result<Self> {
         let mut project: Self = serde_json::from_reader(reader)?;
-        for entry in &mut project.revisions {
-            normalize_legacy_pour(&mut entry.board)?;
+        if project.format != DEDUPLICATED_SNAPSHOT_FORMAT {
+            for entry in &mut project.revisions {
+                normalize_legacy_pour(Arc::make_mut(&mut entry.board))?;
+            }
         }
         if !matches!(
             project.format,
@@ -1065,7 +1071,11 @@ impl Project {
         {
             return Err("placement constraints requires Etchline project format 39".into());
         }
+        let mut validated = BTreeSet::new();
         for entry in &project.revisions {
+            if !validated.insert(Arc::as_ptr(&entry.board)) {
+                continue;
+            }
             if project.format < NATIVE_ARC_TRACK_FORMAT
                 && entry.board.tracks.values().any(|track| track.arc.is_some())
             {
