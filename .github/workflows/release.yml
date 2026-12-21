@@ -65,6 +65,16 @@ jobs:
             gh release download --repo "$GITHUB_REPOSITORY" "$PREVIOUS_RELEASE"               --pattern "etchline-*-$RELEASE_TARGET.zip" --pattern "etchline-*-$RELEASE_TARGET.zip.sha256" --dir prior
           fi
           python3 scripts/release-size.py "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" "$RELEASE_EXECUTABLE" prior dist/executable-size.json
+      - name: Measure peak memory of the dense-board export
+        if: runner.os == 'Linux'
+        run: |
+          work=$(mktemp -d)
+          binary="target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE"
+          "$binary" apply "$work/dense.etch" 0 fixtures/dense-render.json
+          /usr/bin/time -f '{"peak_rss_kib":%M,"wall_seconds":%e}' -o dist/dense-export-memory.json             "$binary" export "$work/dense.etch" 1 "$work/artifacts" --glb
+      - name: Record other targets as unmeasured
+        if: runner.os != 'Linux'
+        run: echo '{"skip_reason":"GNU time peak RSS measurement is configured for Linux"}' > dist/dense-export-memory.json
       - name: Package executable and SHA-256 checksums
         run: cargo run --locked --example release -- pack "$RELEASE_TARGET" "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" dist
       - name: Verify unpacked executable and MCP export
