@@ -156,6 +156,19 @@ fn finite_number(text: &str, field: &'static str) -> Result<f64> {
     Ok(value)
 }
 
+fn input_file_error(path: &OsStr, error: impl std::fmt::Display) -> CallError {
+    let path = std::path::Path::new(path);
+    CallError::new(
+        "input_file",
+        format!("Could not read input file {}. {error}", path.display()),
+    )
+    .at("input_path")
+}
+
+fn read_input_json(path: &OsStr) -> Result<serde_json::Value> {
+    read_json(path).map_err(|error| input_file_error(path, error).into())
+}
+
 fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
     argument.to_str().ok_or_else(|| {
         CallError::new(
@@ -346,7 +359,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 PathBuf::from(name)
             });
         let engine = Engine::new(&native[1], Some(artifacts.clone())).with_catalogs(catalogs)?;
-        let input = std::io::BufReader::new(std::fs::File::open(&native[2])?);
+        let input = std::io::BufReader::new(
+            std::fs::File::open(&native[2]).map_err(|error| input_file_error(&native[2], error))?,
+        );
         return mcp::replay(&engine, &artifacts, input, &mut output);
     }
     if let ["mcp", _, tail @ ..] = args {
@@ -585,13 +600,13 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let (tool, artifacts, input) = match args {
         ["find", _] => ("find", None, json!({})),
         ["find", _, query] => ("find", None, json!({"query":query})),
-        ["find", _, "--batch", _] => ("find", None, read_json(&native[3])?),
-        ["library", _, _] => ("library", None, read_json(&native[2])?),
+        ["find", _, "--batch", _] => ("find", None, read_input_json(&native[3])?),
+        ["library", _, _] => ("library", None, read_input_json(&native[2])?),
         ["apply", _, rev, "--auto-place-options", _]
         | ["apply", _, rev, "--auto-place-options", _, "--dry-run"] => (
             "apply",
             None,
-            json!({"revision":revision(rev)?,"auto_place":read_json(&native[4])?,"dry_run":args.len() == 6}),
+            json!({"revision":revision(rev)?,"auto_place":read_input_json(&native[4])?,"dry_run":args.len() == 6}),
         ),
         ["apply", _, rev, "--auto-place", tail @ ..]
             if matches!(tail, [] | ["--dry-run"] | [_] | [_, "--dry-run"]) =>
@@ -612,13 +627,18 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         ["apply", _, rev, _] | ["apply", _, rev, _, "--dry-run"] => (
             "apply",
             None,
-            json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(&native[3])
-                .map_err(|error| CallError::new("invalid_batch", error).at("edits"))?}),
+            json!({"revision":revision(rev)?,"dry_run":args.len() == 5,"edits":read_json(&native[3]).map_err(|error| {
+                if error.is::<io::Error>() {
+                    input_file_error(&native[3], error)
+                } else {
+                    CallError::new("invalid_batch", error).at("edits")
+                }
+            })?}),
         ),
         ["import", _, rev, _] | ["import", _, rev, _, "--preview"] => (
             "import",
             None,
-            json!({"revision":revision(rev)?,"footprint":read_json(&native[3])?,"preview":args.len() == 5}),
+            json!({"revision":revision(rev)?,"footprint":read_input_json(&native[3])?,"preview":args.len() == 5}),
         ),
         [
             "import",
@@ -636,7 +656,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             let options = match tail {
                 [] => None,
                 ["--options", _] if matches!(*format, "kicad" | "kicad-pcb") => {
-                    Some(read_json(&native[6])?)
+                    Some(read_input_json(&native[6])?)
                 }
                 [option, ..] => return Err(invalid_option(option).into()),
             };
@@ -699,7 +719,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             json!({"view":"fabrication_bundle","bundle":left,"other_bundle":right}),
         ),
         ["export", _, "--panel", _, tail @ ..] if tail.len() <= 1 => {
-            let mut input = read_json(&native[3])?;
+            let mut input = read_input_json(&native[3])?;
             input["format"] = json!("panel");
             ("export", tail.first().map(PathBuf::from), input)
         }
@@ -712,7 +732,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         ["inspect", _, "--request", _, tail @ ..] if tail.len() <= 1 => (
             "inspect",
             tail.first().map(PathBuf::from),
-            read_json(&native[3])?,
+            read_input_json(&native[3])?,
         ),
         [tool @ ("inspect" | "export"), _, selection @ ..] if selection.len() <= 2 => {
             let rev = selection.first().map(|r| revision(r)).transpose()?;

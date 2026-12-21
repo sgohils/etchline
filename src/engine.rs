@@ -405,8 +405,18 @@ impl Engine {
 
     fn output_path(&self, name: &str) -> Result<PathBuf> {
         let project = resolve_destination(&std::path::absolute(&self.project)?)?;
-        let directory = std::path::absolute(&self.artifacts)?;
-        let resolved_directory = resolve_destination(&directory)?;
+        let output_error = |error: io::Error| {
+            CallError::new(
+                "output_file",
+                format!(
+                    "Could not use output directory {}. {error}",
+                    self.artifacts.display()
+                ),
+            )
+            .at("output_path")
+        };
+        let directory = std::path::absolute(&self.artifacts).map_err(output_error)?;
+        let resolved_directory = resolve_destination(&directory).map_err(output_error)?;
         let output = resolved_directory.join(name);
         if is_at_or_under(&output, &project)
             || output
@@ -418,7 +428,7 @@ impl Engine {
         if !self.catalogs.is_empty() {
             self.check_catalog_output(&resolve_destination(&output)?)?;
         }
-        std::fs::create_dir_all(&resolved_directory)?;
+        std::fs::create_dir_all(&resolved_directory).map_err(output_error)?;
         Ok(if directory.is_dir() {
             directory.join(name)
         } else {

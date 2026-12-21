@@ -487,6 +487,44 @@ fn cli_command_inventory_matches_documented_dispatch() {
 }
 
 #[test]
+fn cli_identifies_input_and_output_path_errors_by_role() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_etchline"));
+        command.current_dir(&workspace);
+        command
+    };
+    let missing = command()
+        .args(["apply", "board.etch", "0", "missing.json"])
+        .output()
+        .unwrap();
+    assert!(!workspace.join("board.etch").exists());
+    let occupied = workspace.join("occupied");
+    std::fs::write(&occupied, b"owned by the caller").unwrap();
+    let failed_export = command()
+        .args(["export", "board.etch", "0", "occupied", "--svg"])
+        .output()
+        .unwrap();
+    let entry = std::fs::read(&occupied).unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    for (reply, code, field, path) in [
+        (missing, "input_file", "input_path", "missing.json"),
+        (failed_export, "output_file", "output_path", "occupied"),
+    ] {
+        assert_eq!(reply.status.code(), Some(1));
+        assert!(reply.stdout.is_empty());
+        let error: serde_json::Value = serde_json::from_slice(&reply.stderr).unwrap();
+        assert_eq!(error["code"], code);
+        assert_eq!(error["field"], field);
+        assert!(error["message"].as_str().unwrap().contains(path));
+    }
+    assert_eq!(entry, b"owned by the caller");
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",
