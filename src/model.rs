@@ -1314,6 +1314,10 @@ pub enum Edit {
         rotation: f64,
         side: Side,
     },
+    FlipPlacementGroup {
+        id: String,
+        pivot_x_mm: f64,
+    },
     RotatePlacementGroup {
         id: String,
         pivot: [f64; 2],
@@ -2306,6 +2310,9 @@ pub(crate) fn edit_with_report(
             }
             component.metadata = metadata;
             component.metadata_cleared = clear;
+        }
+        Edit::FlipPlacementGroup { id, pivot_x_mm } => {
+            crate::placement::groups::flip(board, &id, pivot_x_mm)?
         }
         Edit::RotatePlacementGroup {
             id,

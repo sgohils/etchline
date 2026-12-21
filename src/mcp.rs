@@ -317,6 +317,7 @@ fn full_tools() -> Value {
             &["id","part","library_revision","at","rotation","side"]),
         edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":component_rotation,"side":side}), &["id","at","rotation","side"]),
+        edit("flip_placement_group",json!({"id":name,"pivot_x_mm":{"type":"number"}}), &["id","pivot_x_mm"]),
         edit("rotate_placement_group",json!({"id":name,"pivot":point,"rotation":component_rotation}), &["id","pivot","rotation"]),
         edit("translate_placement_group",json!({"id":name,"delta":point}), &["id","delta"]),
         edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,

@@ -107,3 +107,23 @@ pub(crate) fn rotate(board: &mut Board, id: &str, pivot: [f64; 2], rotation: f64
         .collect::<Result<Vec<_>>>()?;
     apply_moves(board, &motions)
 }
+
+pub(crate) fn flip(board: &mut Board, id: &str, pivot_x_mm: f64) -> Result<()> {
+    let x = crate::model::um(pivot_x_mm)?;
+    let moves: Vec<_> = members(board, id)?
+        .iter()
+        .map(|reference| {
+            let component = &board.components[reference];
+            let mut movement = native_move(
+                reference,
+                component,
+                [2 * x - component.at[0], component.at[1]],
+            );
+            movement.rotation =
+                f64::from((-component.pose_rotation_mdeg()).rem_euclid(360_000)) / 1000.0;
+            movement.side = component.side.other();
+            movement
+        })
+        .collect();
+    apply_moves(board, &moves)
+}

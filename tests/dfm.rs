@@ -3066,3 +3066,35 @@ fn four_group_quarter_turns_restore_positions_and_oriented_pads() {
         );
     }
 }
+
+#[test]
+fn mirroring_a_group_flips_pin_geometry_and_outer_copper_ownership() {
+    use etchline::model::{Board, Side, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, value| {
+        edit(
+            board,
+            serde_json::from_value(value).unwrap(),
+            etchline::parts::get,
+        )
+        .unwrap()
+    };
+    for (id, x) in [("A", 4), ("B", 9)] {
+        apply(
+            &mut board,
+            json!({"op":"place","id":id,"part":"R-0805","library_revision":1,"at":[x,5],"rotation":30,"side":"top"}),
+        );
+    }
+    let original = board.pad("A.1").unwrap().a;
+    apply(
+        &mut board,
+        json!({"op":"set_placement_group","id":"channel","members":["A","B"]}),
+    );
+    apply(
+        &mut board,
+        json!({"op":"flip_placement_group","id":"channel","pivot_x_mm":6}),
+    );
+    let pad = board.pad("A.1").unwrap();
+    assert_eq!(pad.side, Side::Bottom);
+    assert_eq!(pad.a, [12000 - original[0], original[1]]);
+}
