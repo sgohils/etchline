@@ -1169,6 +1169,57 @@ fn tool_diagnostics_expose_distinct_catalog_recovery_actions() {
 }
 
 #[test]
+fn operation_reference_declares_shapes_used_by_preview_commit_and_inspect() {
+    let dir = temporary("mcp-response-shapes");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (reference, _) = client.tool("inspect", json!({"topic":"operations"}));
+    let operations = reference["help"]["operations"].as_array().unwrap();
+    assert!(
+        operations
+            .iter()
+            .all(|op| !op["responseSchemas"].as_object().unwrap().is_empty())
+    );
+
+    let edits = json!([{"op":"outline","min":[0,0],"max":[20,15]}]);
+    for (name, variant, arguments) in [
+        (
+            "apply",
+            "dry_run",
+            json!({"revision":0,"dry_run":true,"edits":edits}),
+        ),
+        ("apply", "commit", json!({"revision":0,"edits":edits})),
+        ("inspect", "board", json!({"view":"board","revision":1})),
+    ] {
+        let (response, _) = client.tool(name, arguments);
+        let operation = operations.iter().find(|op| op["name"] == name).unwrap();
+        let shape = &operation["responseSchemas"][variant];
+        assert_eq!(shape["type"], "object");
+        for key in shape["required"].as_array().unwrap() {
+            let key = key.as_str().unwrap();
+            let value = response
+                .get(key)
+                .unwrap_or_else(|| panic!("{name}/{variant}: {key}"));
+            let property = &shape["properties"][key];
+            if let Some(expected) = property.get("const") {
+                assert_eq!(value, expected);
+            }
+            assert!(match property["type"].as_str() {
+                Some("boolean") => value.is_boolean(),
+                Some("integer") => value.is_u64(),
+                Some("object") => value.is_object(),
+                Some("string") => value.is_string(),
+                None if property.get("oneOf").is_some() => value.is_string() || value.is_object(),
+                None if property.get("const").is_some() => true,
+                _ => false,
+            });
+        }
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

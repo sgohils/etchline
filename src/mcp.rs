@@ -1,4 +1,5 @@
 pub(crate) mod diagnostics;
+mod responses;
 
 use crate::engine::Engine;
 use crate::model::Result;
@@ -827,6 +828,8 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "operations" => {
             let mut operations = discovery["tools"].clone();
             for operation in operations.as_array_mut().expect("tools array") {
+                let name = operation["name"].as_str().expect("operation name");
+                operation["responseSchemas"] = responses::shapes(name);
                 operation["aliases"] = if operation["name"] == "export" {
                     json!({"format":{"kicad":"kicad_pcb"}})
                 } else {
