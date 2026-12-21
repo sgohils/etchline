@@ -120,6 +120,21 @@ fn mismatch(value: &Value, schema: &Value, path: &str, depth: usize) -> Option<S
 
 pub(crate) fn details(source: &serde_json::Error) -> Option<Value> {
     let message = source.to_string();
+    if let Some(invalid) = message.strip_prefix("unknown variant `") {
+        let (_, expected) = invalid.split_once("`")?;
+        let values = expected
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|value| value.len() <= 128);
+        let total = values.clone().count();
+        if total > 0 {
+            return Some(
+                serde_json::json!({"supported_values":values.take(32).collect::<Vec<_>>(),
+                "supported_count":total}),
+            );
+        }
+    }
     let unknown = message.strip_prefix("unknown field `")?;
     let (field, expected) = unknown.split_once("`")?;
     if field.len() > 64 {

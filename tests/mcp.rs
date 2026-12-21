@@ -1010,3 +1010,28 @@ fn unknown_fields_keep_the_edit_code_and_offer_bounded_suggestions() {
     assert!(suggestions.len() <= 3);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn invalid_edit_enum_lists_supported_values_on_demand() {
+    let dir = temporary("enum-values");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"dfm_preset","preset":"unknown-fixture-preset"}
+            ]}),
+        )
+        .unwrap_err();
+    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(error["code"], "invalid_edit");
+    assert_eq!(error["path"], "/edits/0/preset");
+    assert_eq!(error["details"]["supported_count"], 4);
+    assert!(
+        error["details"]["supported_values"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("etchline"))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
