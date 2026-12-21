@@ -139,6 +139,9 @@ impl RegionEdit {
 
 pub(crate) fn route_trace_width(board: &Board, net: &str) -> i32 {
     let rules = board.net_rules(net);
+    let width = rules.trace_profile.map_or(rules.trace_width, |profile| {
+        rules.trace_width.max(profile.trace_width_um)
+    });
     let class = board.class_name(net);
     board
         .rule_regions
@@ -152,7 +155,41 @@ pub(crate) fn route_trace_width(board: &Board, net: &str) -> i32 {
                 && region.net.as_deref().is_none_or(|required| required == net)
         })
         .filter_map(|region| region.minimum_trace_width_um)
-        .fold(rules.trace_width, i32::max)
+        .fold(width, i32::max)
+}
+
+pub(crate) fn route_trace_width_on_layer(
+    board: &Board,
+    net: &str,
+    layer: crate::geometry::CopperLayer,
+) -> i32 {
+    let rules = board.net_rules(net);
+    let mut width = rules.trace_width;
+    if let Some(profile) = rules.trace_profile
+        && profile.layer == layer
+    {
+        width = width.max(profile.trace_width_um);
+    }
+    let layer_name = match layer {
+        crate::geometry::CopperLayer::Top => "top",
+        crate::geometry::CopperLayer::Bottom => "bottom",
+        crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str(),
+    };
+    let class = board.class_name(net);
+    board
+        .rule_regions
+        .values()
+        .filter(|region| {
+            region.minimum_trace_width_um.is_some()
+                && (region.layers.is_empty() || region.layers.contains(layer_name))
+                && region
+                    .net_class
+                    .as_deref()
+                    .is_none_or(|required| required == class)
+                && region.net.as_deref().is_none_or(|required| required == net)
+        })
+        .filter_map(|region| region.minimum_trace_width_um)
+        .fold(width, i32::max)
 }
 
 pub(crate) fn validate_regional_clearances(
@@ -565,6 +602,24 @@ pub struct NetClass {
     pub via_drill: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_impedance_mohm: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_profile: Option<TraceProfile>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceProfile {
+    pub revision: u32,
+    pub layer: crate::geometry::CopperLayer,
+    pub trace_width_um: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TraceProfileEdit {
+    revision: u32,
+    layer: String,
+    trace_width_mm: f64,
 }
 
 pub const DEFAULT_CLASS: NetClass = NetClass {
@@ -574,6 +629,7 @@ pub const DEFAULT_CLASS: NetClass = NetClass {
     via_land: MIN_DRILL + 2 * ANNULUS,
     via_drill: MIN_DRILL,
     requested_impedance_mohm: None,
+    trace_profile: None,
 };
 
 fn portable_rule_table(board: &Board) -> Value {
@@ -590,6 +646,11 @@ fn portable_rule_table(board: &Board) -> Value {
                 "id":id,"polygon_um":region.polygon,"layers":region.layers,
                 "net_class":region.net_class,"net":region.net,"precedence":region.precedence,
                 "class":name,"requested_impedance_mohm":rules.requested_impedance_mohm,
+                "trace_profile":rules.trace_profile.map(|profile| json!({
+                    "revision":profile.revision,
+                    "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
+                    "trace_width_um":profile.trace_width_um,
+                })),
                 "effective_trace_width_um":rules.trace_width.max(region.minimum_trace_width_um.unwrap_or(0)),
                 "effective_clearance_um":rules.clearance.max(region.clearance_um.unwrap_or(0)),
                 "width_source":if region.minimum_trace_width_um.is_some() {"region"} else {"class"},
@@ -610,6 +671,7 @@ pub struct ClassEdit {
     via_land: f64,
     via_drill: f64,
     requested_impedance_ohm: Option<f64>,
+    trace_profile: Option<TraceProfileEdit>,
 }
 
 impl ClassEdit {
@@ -624,6 +686,33 @@ impl ClassEdit {
         {
             return Err("use a new positive revision for a named class other than default".into());
         }
+        let trace_profile = self
+            .trace_profile
+            .map(|profile| -> Result<TraceProfile> {
+                let layer = match profile.layer.as_str() {
+                    "top" => Ok(crate::geometry::CopperLayer::Top),
+                    "bottom" => Ok(crate::geometry::CopperLayer::Bottom),
+                    name => board
+                        .inner_copper_layers
+                        .iter()
+                        .position(|layer| layer == name)
+                        .map(crate::geometry::CopperLayer::Inner)
+                        .ok_or_else(|| format!("trace profile names unknown copper layer {name}")),
+                }?;
+                let trace_width_um = size(profile.trace_width_mm)?;
+                if profile.revision == 0 || trace_width_um < TRACK {
+                    return Err(
+                        "trace profile requires a positive revision and supported trace width"
+                            .into(),
+                    );
+                }
+                Ok(TraceProfile {
+                    revision: profile.revision,
+                    layer,
+                    trace_width_um,
+                })
+            })
+            .transpose()?;
         let class = NetClass {
             revision: self.revision,
             trace_width: size(self.trace_width)?,
@@ -633,6 +722,7 @@ impl ClassEdit {
             requested_impedance_mohm: self
                 .requested_impedance_ohm
                 .map(|ohms| (ohms * 1000.0).round() as u32),
+            trace_profile,
         };
         if self.requested_impedance_ohm.is_some_and(|ohms| {
             !ohms.is_finite()

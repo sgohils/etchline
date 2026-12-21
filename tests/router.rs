@@ -60,6 +60,51 @@ fn route_search_uses_regional_minimum_trace_width() {
     );
 }
 
+#[test]
+fn net_class_trace_profile_selects_only_its_layer_and_assigned_nets() {
+    let mut fixture: serde_json::Value = serde_json::from_str(CONCAVE_ROUTE).unwrap();
+    fixture.as_array_mut().unwrap().extend([
+        serde_json::json!({"op":"net_class","name":"profiled","revision":1,
+            "trace_width":0.2,"clearance":0.25,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":3,"layer":"top","trace_width_mm":0.45}}),
+        serde_json::json!({"op":"assign_net_class","net":"SIGNAL","class":"profiled"}),
+        serde_json::json!({"op":"place","id":"P4","part":"ROUND","library_revision":1,"at":[16,9],"rotation":0,"side":"top"}),
+        serde_json::json!({"op":"connect","net":"OTHER","pads":["P3.1","P4.1"]}),
+    ]);
+    let mut board = board(&fixture.to_string());
+    assert!(
+        router::route(&mut board, "route SIGNAL")
+            .unwrap()
+            .is_empty()
+    );
+    let signal: Vec<_> = board
+        .tracks
+        .values()
+        .filter(|track| track.net == "SIGNAL")
+        .collect();
+    let other: Vec<_> = board
+        .tracks
+        .values()
+        .filter(|track| track.net == "OTHER")
+        .collect();
+    assert!(!signal.is_empty());
+    assert!(
+        signal.iter().all(|track| {
+            if track.layer.face() == Some(Side::Top) {
+                track.width == 450
+            } else {
+                track.width == 200
+            }
+        }),
+        "{signal:?}"
+    );
+    assert!(!other.is_empty());
+    assert!(other.iter().all(|track| track.width == 200), "{other:?}");
+    let resolved = board.net_rules("SIGNAL").trace_profile.unwrap();
+    assert_eq!(resolved.revision, 3);
+    assert_eq!(resolved.trace_width_um, 450);
+}
+
 const CONCAVE_ROUTE: &str = r#"[
       {"op":"outline","min":[0,0],"max":[20,12]},
       {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",

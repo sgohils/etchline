@@ -1073,11 +1073,11 @@ fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTrans
 }
 
 fn append_path_geometry(board: &mut Board, net: &str, path: &[Node], transitions: &ViaTransitions) {
-    let width = crate::rules::route_trace_width(board, net);
     let [diameter, drill] = board.routing_via(net);
     let (mut track_id, mut via_id) = (board.tracks.len() + 1, board.vias.len() + 1);
     for pair in path.windows(2) {
         let [(a, side), (b, next_side)] = [pair[0], pair[1]];
+        let width = crate::rules::route_trace_width_on_layer(board, net, side);
         if let Some(scope) = transitions.scope(side, next_side) {
             let name = |layer| match layer {
                 CopperLayer::Top => "top",

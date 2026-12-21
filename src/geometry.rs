@@ -2,10 +2,11 @@ pub use crate::model::KeepoutClass;
 use crate::model::{
     ANNULUS, Board, CLEARANCE, EDGE, Keepout, MIN_DRILL, MechanicalHole, Pad, Point, Rect, Side,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
 pub enum CopperLayer {
     Top,
     Inner(usize),
