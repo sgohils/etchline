@@ -48,7 +48,7 @@ fn edit_registry(shapes: Vec<Value>) -> Value {
         let name = edit_name(shape);
         assert!(names.insert(name), "duplicate edit operation {name}");
     }
-    json!({"type":"array","items":{"oneOf":shapes}})
+    json!({"type":"array","maxItems":crate::engine::MAX_BATCH_EDITS,"items":{"oneOf":shapes}})
 }
 
 fn build_full_tools() -> Value {
@@ -669,7 +669,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
             match tool["name"].as_str() {
                 Some("apply") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"edits":{"type":"array","items":{"type":"object"}},
+                        json!({"revision":{"type":"integer"},"edits":{"type":"array","maxItems":crate::engine::MAX_BATCH_EDITS,"items":{"type":"object"}},
                             "route":{"type":"string"},"dry_run":{"type":"boolean"},"auto_place":{"type":"object"}}),
                         &["revision"],
                     );

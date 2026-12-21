@@ -293,6 +293,8 @@ fn edit_args<T: DeserializeOwned>(value: &Value, index: usize) -> Result<T> {
     })
 }
 
+pub(crate) const MAX_BATCH_EDITS: usize = 4096;
+
 const INLINE_REPORT_BYTES: usize = 640;
 
 // Canonicalize the existing prefix so a missing project can still be compared
@@ -471,6 +473,16 @@ impl Engine {
                     CallError::new("invalid_arguments", "Expected a nonnegative integer.")
                         .at("revision")
                 })?;
+                if let Some(changes) = edits.as_array()
+                    && changes.len() > MAX_BATCH_EDITS
+                {
+                    return Err(CallError::new(
+                        "invalid_batch",
+                        format!("Edit batch exceeds {MAX_BATCH_EDITS} operations"),
+                    )
+                    .at("edits")
+                    .into());
+                }
                 if auto_place.is_some() && (edits != json!([]) || !route.is_null()) {
                     return Err(CallError::new(
                         "invalid_arguments",

@@ -1054,3 +1054,31 @@ fn mcp_skips_an_oversized_record_and_handles_the_next_request() {
     assert_eq!(responses[1], json!({"jsonrpc":"2.0","id":42,"result":{}}));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn oversized_batches_are_rejected_before_trial_or_commit() {
+    let dir = temporary("edit-limit");
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,10]}]}),
+        )
+        .unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let edits = vec![json!({"op":"set_board_thickness","thickness_mm":1.5}); 4097];
+    for dry_run in [false, true] {
+        let response = engine
+            .call(
+                "apply",
+                json!({"revision":1,"dry_run":dry_run,"edits":edits}),
+            )
+            .unwrap_err();
+        let error: Value = serde_json::from_str(&response.to_string()).unwrap();
+        assert_eq!(error["code"], "invalid_batch");
+        assert_eq!(error["field"], "edits");
+        assert_eq!(std::fs::read(&project).unwrap(), before);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
