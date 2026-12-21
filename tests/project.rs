@@ -591,6 +591,61 @@ fn cli_smoke_uses_native_separators_and_whitespace_paths() {
     assert!(files);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires the util-linux script command to allocate a pseudoterminal"]
+fn cli_status_and_diagnostics_match_under_a_pseudoterminal() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let binary = env!("CARGO_BIN_EXE_etchline");
+    for (args, shell, expected_exit, prints_to_stdout) in [
+        (
+            vec!["--help"],
+            r#"exec "$ETCHLINE_TEST_BIN" --help"#,
+            0,
+            true,
+        ),
+        (
+            vec!["--json-errors", "tx", "board.etch"],
+            r#"exec "$ETCHLINE_TEST_BIN" --json-errors tx board.etch"#,
+            1,
+            false,
+        ),
+    ] {
+        let redirected = Command::new(binary)
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        let terminal = Command::new("script")
+            .current_dir(&workspace)
+            .env("ETCHLINE_TEST_BIN", binary)
+            .args(["--quiet", "--return", "--command", shell, "/dev/null"])
+            .output()
+            .unwrap();
+        assert_eq!(redirected.status.code(), Some(expected_exit));
+        assert_eq!(terminal.status.code(), Some(expected_exit));
+        assert!(terminal.stderr.is_empty(), "{:?}", terminal.stderr);
+        let terminal_text = String::from_utf8(terminal.stdout)
+            .unwrap()
+            .replace("\r\n", "\n");
+        if prints_to_stdout {
+            assert!(redirected.stderr.is_empty());
+            assert_eq!(terminal_text.as_bytes(), redirected.stdout);
+        } else {
+            assert!(redirected.stdout.is_empty());
+            assert_eq!(terminal_text.as_bytes(), redirected.stderr);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&terminal_text).unwrap()["code"],
+                "cli_error"
+            );
+        }
+    }
+    assert!(std::fs::read_dir(&workspace).unwrap().next().is_none());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
