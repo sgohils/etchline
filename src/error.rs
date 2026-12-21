@@ -9,6 +9,8 @@ pub struct CallError {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) field: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) edit_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) current_revision: Option<u64>,
@@ -31,6 +33,7 @@ impl CallError {
             code,
             message,
             field: None,
+            path: None,
             edit_index: None,
             current_revision: None,
             expected_revision: None,

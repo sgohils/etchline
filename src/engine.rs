@@ -285,6 +285,14 @@ fn args<T: DeserializeOwned>(value: Value) -> Result<T> {
     Ok(serde_json::from_value(value)?)
 }
 
+fn edit_args<T: DeserializeOwned>(value: &Value, index: usize) -> Result<T> {
+    T::deserialize(value).map_err(|source| {
+        Box::new(crate::mcp::diagnostics::InputError::for_edit(
+            value, index, source,
+        )) as Box<dyn std::error::Error>
+    })
+}
+
 const INLINE_REPORT_BYTES: usize = 640;
 
 // Canonicalize the existing prefix so a missing project can still be compared
@@ -1790,7 +1798,7 @@ impl Engine {
         let mut clears = Vec::new();
         for (index, change) in edits.into_iter().enumerate() {
             let report = if change["op"] == "use_part" {
-                args(change)
+                edit_args(&change, index)
                     .and_then(|request| self.use_part(board, request))
                     .map(|()| Default::default())
             } else if change["op"] == "apply_placement_trial" {
@@ -1802,21 +1810,25 @@ impl Engine {
                     .and_then(|selection| selection.apply(board, revision))
                     .map(|()| Default::default())
             } else if change["op"] == "upgrade_parts" {
-                args(change)
+                edit_args(&change, index)
                     .and_then(|request| self.upgrade_parts(board, request))
                     .map(|()| Default::default())
             } else if change["op"] == "upgrade_part" {
-                args(change)
+                edit_args(&change, index)
                     .and_then(|request| self.upgrade_part(board, request))
                     .map(|()| Default::default())
             } else {
-                args(change).and_then(|change| edit_with_report(board, change, parts::get))
+                edit_args(&change, index)
+                    .and_then(|change| edit_with_report(board, change, parts::get))
             }
             .map_err(|cause| {
                 let mut error = CallError::new("invalid_edit", &cause)
                     .at("edits")
                     .at_revision(revision);
                 error.edit_index = Some(index);
+                if let Some(input) = cause.downcast_ref::<crate::mcp::diagnostics::InputError>() {
+                    error.path = input.path.clone();
+                }
                 if let Some(locked) = cause.downcast_ref::<LockedMove>() {
                     error.details = Some(json!({"locked_pad_conflicts":locked.0}));
                 } else if let Some(cycle) = cause.downcast_ref::<crate::schematic::TemplateCycle>()

@@ -1,3 +1,5 @@
+pub(crate) mod diagnostics;
+
 use crate::engine::Engine;
 use crate::model::Result;
 use serde_json::{Value, json};
@@ -32,7 +34,7 @@ fn edit_name(schema: &Value) -> &str {
         .expect("documented edit name")
 }
 
-fn edit_schema(op: &str) -> Option<&'static Value> {
+pub(super) fn edit_schema(op: &str) -> Option<&'static Value> {
     full_tools()["tools"].as_array()?.iter().find(|tool|tool["name"]=="apply")?
         ["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
         .as_array()?.iter().find(|schema|edit_name(schema)==op)

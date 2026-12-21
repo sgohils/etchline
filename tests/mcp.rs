@@ -966,3 +966,27 @@ fn capabilities_report_native_ranges_and_catalog_configuration() {
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn invalid_edit_identifies_the_nested_contour_coordinate() {
+    let dir = temporary("edit-path");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[10,10]},
+                {"op":"board_profile","outer":[[0,0],[7,"bad"],[7,7],[0,7]]}
+            ]}),
+        )
+        .unwrap_err();
+    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(error["code"], "invalid_edit");
+    assert_eq!(error["edit_index"], 1);
+    assert_eq!(error["path"], "/edits/1/outer/1/1");
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        0
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
