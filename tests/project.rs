@@ -1145,6 +1145,74 @@ fn fabrication_profile_rejects_a_mismatched_copper_layer_schema() {
 }
 
 #[test]
+fn multilayer_stackup_provenance_and_tolerances_survive_backup_restore() {
+    use serde_json::json;
+    use std::process::Command;
+    let workspace = cli_path_workspace();
+    let source = workspace.join("multilayer-stackup.etch");
+    let backup_dir = workspace.join("backup");
+    let backup = backup_dir.join("backup-r1.zip");
+    let restored = workspace.join("multilayer-stackup-restored.etch");
+    Engine::new(&source, None).call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[40,30]},
+        {"op":"set_physical_stackup","inner":["L2","L3"],
+            "copper":[{"layer":"top","thickness_mm":0.035,"foil_thickness_mm":0.018},{"layer":"L2","thickness_mm":0.018},{"layer":"L3","thickness_mm":0.018},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"CORE":{"name":"Documented core","source":"Process card","source_revision":"R7"}},
+            "dielectrics":[{"id":"upper-prepreg","upper":"top","lower":"L2","thickness_mm":0.5,"material_id":"CORE","guaranteed_min_thickness_mm":0.48,"guaranteed_max_thickness_mm":0.52},{"id":"core-main","upper":"L2","lower":"L3","thickness_mm":0.5,"material_id":"CORE","guaranteed_min_thickness_mm":0.49,"guaranteed_max_thickness_mm":0.51},{"id":"lower-prepreg","upper":"L3","lower":"bottom","thickness_mm":0.494,"material_id":"CORE","guaranteed_min_thickness_mm":0.48,"guaranteed_max_thickness_mm":0.52}],
+            "thickness_mm":1.6,"thickness_tolerance_mm":0.002}
+        ,{"op":"set_dielectric_material","id":"CORE","name":"Documented core","source":"Process card","source_revision":"R7","measurements":[{"frequency_hz":1000000000,"relative_permittivity":4.2,"loss_tangent":0.018}]}
+    ]})).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "tx",
+            source.to_str().unwrap(),
+            "backup",
+            backup_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "tx",
+            restored.to_str().unwrap(),
+            "restore-backup",
+            backup.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    with_project(&source, false, |original| {
+        with_project(&restored, false, |copy| {
+            assert_eq!(copy.board(copy.head())?, original.board(original.head())?);
+            Ok(())
+        })
+    })
+    .unwrap();
+    let report = Engine::new(&restored, None)
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(report["physical_stackup"]["thickness_tolerance_um"], 2);
+    assert_eq!(
+        report["physical_stackup"]["materials"]["CORE"]["source_revision"],
+        "R7"
+    );
+    assert_eq!(
+        report["physical_stackup"]["dielectrics"][1]["guaranteed_min_thickness_um"],
+        490
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
