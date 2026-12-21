@@ -275,21 +275,20 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             CallError::new("invalid_arguments", "Supply the workspace descriptor path.")
                 .at("workspace")
         })?;
-        Some(
-            etchline::workspace::Descriptor::read(path).map_err(|error| {
-                CallError::new(
-                    "input_file",
-                    format!(
-                        "Could not read workspace {}. {error}",
-                        PathBuf::from(path).display()
-                    ),
-                )
-                .at("workspace")
-            })?,
-        )
+        Some(etchline::workspace::Descriptor::read(path)?)
     } else {
         None
     };
+    if let Some(descriptor) = &workspace
+        && catalogs.is_empty()
+    {
+        catalogs.extend(
+            descriptor
+                .catalogs()
+                .iter()
+                .map(|catalog| catalog.path.clone()),
+        );
+    }
     let native = if let Some(descriptor) = &workspace {
         let mut normalized = native.to_vec();
         normalized[1] = descriptor.project().as_os_str().to_owned();

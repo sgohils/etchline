@@ -160,6 +160,54 @@ fn workspace_artifacts_are_project_relative_across_working_directories() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_reports_both_duplicate_catalog_registrations_before_opening_the_project() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let descriptor = workspace.join("project.json");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .args(["inspect", "--workspace"])
+            .arg(&descriptor)
+            .args(["--help-topic", "capabilities"])
+            .output()
+            .unwrap()
+    };
+    let mut config = json!({"version":1,"project":"board.etch","catalogs":[
+        {"name":"parts","path":"parts.json"},{"name":"parts","path":"other.json"}
+    ]});
+    std::fs::write(&descriptor, config.to_string()).unwrap();
+    let rejected = run();
+    assert!(!rejected.status.success());
+    assert!(rejected.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+    assert_eq!(error["code"], "conflicting_options");
+    assert_eq!(error["field"], "workspace");
+    assert_eq!(
+        error["paths"],
+        json!(["/catalogs/0/name", "/catalogs/1/name"])
+    );
+    assert_eq!(error["details"]["descriptor"], json!(descriptor));
+    assert_eq!(error["details"]["name"], "parts");
+    assert_eq!(error["details"]["entries"], json!([0, 1]));
+    config["catalogs"][1]["name"] = json!("spares");
+    std::fs::write(&descriptor, config.to_string()).unwrap();
+    let accepted = run();
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&accepted.stdout).unwrap()["help"]["catalogs"]["configured"],
+        true
+    );
+    assert_eq!(std::fs::read_dir(&workspace).unwrap().count(), 1);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {
