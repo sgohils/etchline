@@ -481,6 +481,51 @@ fn rules_report_lists_new_clearance_violations_against_a_prior_revision() {
 }
 
 #[test]
+fn rule_region_layer_scope_follows_reordering_and_blocks_removal() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-layer-scope.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_copper_layers","inner":["L1","L2"]},
+        {"op":"rule_region","id":"plane-zone","polygon":[[2,2],[10,2],[10,8],[2,8]],"layers":["L1"],"clearance_mm":0.5}
+    ]})).unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_copper_layers","inner":["L2","L1"]}
+            ]}),
+        )
+        .unwrap();
+    let before = std::fs::read(&path).unwrap();
+    let failed = engine.call(
+        "apply",
+        json!({"revision":2,"edits":[
+            {"op":"set_copper_layers","inner":["L2"]}
+        ]}),
+    );
+    assert!(
+        failed
+            .unwrap_err()
+            .to_string()
+            .contains("referenced by a rule region")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let rules = engine
+        .call("inspect", json!({"view":"rules","revision":2}))
+        .unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(rules["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        report["rule_regions"]["plane-zone"]["layers"],
+        json!(["L1"])
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

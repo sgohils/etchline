@@ -2174,6 +2174,14 @@ pub(crate) fn edit_with_report(
                 return Err("layer changes with a physical stackup require set_physical_stackup with replacement data".into());
             }
             Board::validate_copper_layers(&inner)?;
+            if board.rule_regions.values().any(|region| {
+                region
+                    .layers
+                    .iter()
+                    .any(|layer| layer != "top" && layer != "bottom" && !inner.contains(layer))
+            }) {
+                return Err("cannot remove a copper layer referenced by a rule region".into());
+            }
             crate::pad_geometry::validate_inner_layer_replacement(
                 &inner,
                 board
