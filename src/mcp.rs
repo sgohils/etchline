@@ -14,7 +14,7 @@ pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
 const PROTOCOL: &str = "2025-11-25";
 pub(crate) const TOOL_RESPONSE_VERSION: u64 = 1;
-const TOOL_RESPONSE_VERSION_KEY: &str = "com.github.sgohils.etchline/responseVersion";
+const TOOL_RESPONSE_VERSION_KEY: &str = "com.github.sgohils.etchline/version";
 const TOOL_RECOVERY_KEY: &str = "com.github.sgohils.etchline/recoveryAction";
 const OPERATION_ID_KEY: &str = "com.github.sgohils.etchline/operationId";
 
@@ -568,13 +568,18 @@ fn build_full_tools() -> Value {
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
-    json!({"tools":[
-        {"name":"find", "description":"Search parts.",
-            "inputSchema":object(json!({"query":text,
+    let mut find = object(
+        json!({"query":text,
                 "queries":{"type":"array","items":text,"minItems":1,"maxItems":crate::parts::MAX_QUERIES},
                 "limit":{"type":"integer","minimum":1,"maximum":crate::parts::MAX_RESULTS,"default":crate::parts::DEFAULT_RESULTS},
                 "pins":boolean,"source":boolean,"assets":boolean,"exact":boolean,
-                "package":text,"electrical":electrical,"verification":verification}), &[])},
+                "package":text,"electrical":electrical,"verification":verification}),
+        &[],
+    );
+    find["not"] = json!({"required":["query","queries"]});
+    json!({"tools":[
+        {"name":"find", "description":"Search parts.",
+            "inputSchema":find},
         {"name":"apply", "description":"Apply edits, routes, or initial placement; supports dry-run.",
             "inputSchema":object(json!({"revision":revision,"edits":edits,"dry_run":boolean,"fingerprint":{"type":"string","pattern":"^[0-9a-f]{64}$"},
                 "auto_place":{"anyOf":[{"type":"integer","minimum":1,"maximum":32},

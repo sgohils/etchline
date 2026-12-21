@@ -65,7 +65,7 @@ fn mcp_tool_envelope_version_preserves_legacy_success_and_failure_payloads() {
     for (legacy, line) in captured.iter().zip(output.lines()) {
         let mut current: Value = serde_json::from_str(line).unwrap();
         assert_eq!(
-            current["result"]["_meta"]["com.github.sgohils.etchline/responseVersion"],
+            current["result"]["_meta"]["com.github.sgohils.etchline/version"],
             1
         );
         for envelope in [legacy, &current] {
@@ -1022,7 +1022,7 @@ fn older_project_format_is_independent_of_the_tool_response_version() {
         json!({"name":"tx","arguments":{"action":"format"}}),
     );
     assert_ne!(result["isError"], true, "{result}");
-    let response_version = &result["_meta"]["com.github.sgohils.etchline/responseVersion"];
+    let response_version = &result["_meta"]["com.github.sgohils.etchline/version"];
     assert_eq!(response_version, 1);
     let report: Value =
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
@@ -1254,7 +1254,7 @@ fn legacy_client_reads_additive_fields_in_a_captured_response() {
     let captured = fixture["legacy"][0].clone();
     let mut extended = captured.clone();
     extended["extension"] = json!({"optional":true});
-    extended["result"]["_meta"] = json!({"com.github.sgohils.etchline/responseVersion":1});
+    extended["result"]["_meta"] = json!({"com.github.sgohils.etchline/version":1});
     extended["result"]["content"][0]["annotation"] = json!("optional");
     let text = &mut extended["result"]["content"][0]["text"];
     let mut payload: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
@@ -1445,6 +1445,34 @@ fn operation_history_lookup_evicts_the_oldest_completed_operation() {
     assert_eq!(last["operations"].as_array().unwrap().len(), 1);
     assert_eq!(last["operations"][0]["operation_id"], *ids.last().unwrap());
     assert_eq!(last["operations"][0]["outcome"], "success");
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn search_rejects_legacy_and_current_query_fields_in_the_same_request() {
+    let dir = temporary("mcp-query-aliases");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (legacy, _) = client.tool("find", json!({"query":"R-0805"}));
+    assert!(legacy["parts"].is_array());
+    let (batch, _) = client.tool("find", json!({"queries":["FT232RL"]}));
+    assert_eq!(batch["results"][0]["query"], "FT232RL");
+
+    let (result, _) = client.request(
+        "tools/call",
+        json!({"name":"find","arguments":{"query":"R-0805","queries":["FT232RL"]}}),
+    );
+    assert_eq!(result["isError"], true, "{result}");
+    let error: Value =
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(error["code"], "invalid_arguments");
+    assert_eq!(error["paths"], json!(["/query", "/queries"]));
+    let (help, _) = client.tool("inspect", json!({"topic":"tool:find"}));
+    assert_eq!(
+        help["help"]["schema"]["not"]["required"],
+        json!(["query", "queries"])
+    );
     client.close();
     std::fs::remove_dir_all(dir).unwrap();
 }

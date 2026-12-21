@@ -466,6 +466,16 @@ impl Engine {
             "viewer" => crate::viewer::call(self, args(input)?),
             "library" => self.library(args(input)?),
             "find" => {
+                if input.get("query").is_some() && input.get("queries").is_some() {
+                    let mut error = CallError::new(
+                        tool_codes::INVALID_ARGUMENTS,
+                        "Supply only one of query and queries.",
+                    )
+                    .at("queries");
+                    error.path = Some("/queries".into());
+                    error.paths = vec!["/query".into(), "/queries".into()];
+                    return Err(error.into());
+                }
                 let catalogs = self.open_catalogs()?;
                 if input.get("queries").is_some() {
                     let batch: parts::Batch = args(input)?;
