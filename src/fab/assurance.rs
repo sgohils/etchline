@@ -165,6 +165,18 @@ impl BundleContents {
                 if actual != Some(function.as_str()) {
                     issues.push(json!({"file":name,"expected":function,"actual":actual,"code":"gerber_file_function"}));
                 }
+                let expected_polarity = if name.starts_with("mask-") {
+                    "Negative"
+                } else {
+                    "Positive"
+                };
+                let polarity = text.lines().find_map(|line| {
+                    line.strip_prefix("%TF.FilePolarity,")
+                        .and_then(|tail| tail.strip_suffix("*%"))
+                });
+                if polarity.is_some() && polarity != Some(expected_polarity) {
+                    issues.push(json!({"file":name,"expected":expected_polarity,"actual":polarity,"code":"gerber_file_polarity"}));
+                }
             }
         }
         Ok(json!({"matches":issues.is_empty(),"issues":issues}))

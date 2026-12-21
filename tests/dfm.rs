@@ -2372,3 +2372,42 @@ fn explicit_fabrication_release_requires_a_clean_board_without_changing_draft_ex
     ]);
     assert_eq!(clean["check_status"], "pass");
 }
+
+#[test]
+fn fabrication_parser_flags_a_missing_flash_and_incorrect_mask_polarity() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[5,6],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let source = engine.call("export", json!({"format":"fab"})).unwrap();
+    let changed = dir.path("bad-mask.zip");
+    mutate_fabrication_zip(
+        source["zip"].as_str().unwrap(),
+        &changed,
+        "mask-top.gbr",
+        |text| {
+            text.lines()
+                .filter(|line| !line.ends_with("D03*"))
+                .map(|line| line.replace("FilePolarity,Negative", "FilePolarity,Positive"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        },
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"fabrication_bundle","bundle":changed,"revision":1}),
+        )
+        .unwrap();
+    assert_eq!(
+        report["gerber_functions"]["issues"][0]["code"],
+        "gerber_file_polarity"
+    );
+    assert_eq!(
+        report["coordinate_frames"]["issues"][0]["file"],
+        "mask-top.gbr"
+    );
+    assert_eq!(report["coordinate_frames"]["issues"][0]["actual_points"], 0);
+}
