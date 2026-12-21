@@ -99,6 +99,7 @@ impl RegionEdit {
 pub struct RegionalClearance {
     pub selected_region: Option<String>,
     pub clearance_um: Option<i32>,
+    pub source: String,
     pub tied_regions: Vec<String>,
 }
 
@@ -131,6 +132,13 @@ pub fn regional_clearance(
         return RegionalClearance {
             selected_region: None,
             clearance_um: None,
+            source: if class
+                .is_some_and(|class| class != DEFAULT && board.net_classes.contains_key(class))
+            {
+                "net_class".into()
+            } else {
+                "board_default".into()
+            },
             tied_regions: Vec::new(),
         };
     };
@@ -139,6 +147,7 @@ pub fn regional_clearance(
         return RegionalClearance {
             selected_region: None,
             clearance_um: None,
+            source: "tied_precedence".into(),
             tied_regions: matches.into_iter().map(|(name, _)| name.clone()).collect(),
         };
     }
@@ -146,6 +155,15 @@ pub fn regional_clearance(
     RegionalClearance {
         selected_region: Some(name.clone()),
         clearance_um: region.clearance_um,
+        source: if region.net.is_some() {
+            "net_override".into()
+        } else if region.net_class.is_some() {
+            "net_class_region".into()
+        } else if !region.layers.is_empty() {
+            "layer_region".into()
+        } else {
+            "region".into()
+        },
         tied_regions: Vec::new(),
     }
 }
@@ -324,6 +342,7 @@ pub(crate) fn report(
             (
                 net,
                 json!({"class":board.class_name(net),"minimums_um":board.net_rules(net),
+                    "source":if board.class_name(net) == DEFAULT {"board_default"} else {"net_class"},
                     "routing_via_land_drill_um":board.routing_via(net)}),
             )
         })
@@ -410,6 +429,7 @@ mod regional_tests {
             RegionalClearance {
                 selected_region: Some("priority".into()),
                 clearance_um: Some(750),
+                source: "region".into(),
                 tied_regions: vec![]
             }
         );
@@ -419,6 +439,7 @@ mod regional_tests {
             RegionalClearance {
                 selected_region: None,
                 clearance_um: None,
+                source: "tied_precedence".into(),
                 tied_regions: vec!["base".into(), "priority".into()]
             }
         );

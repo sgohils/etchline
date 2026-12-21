@@ -113,6 +113,10 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
         report["regional_clearance"]["resolution"]["clearance_um"],
         750
     );
+    assert_eq!(
+        report["regional_clearance"]["resolution"]["source"],
+        "region"
+    );
     let inner = reopened
         .call(
             "inspect",
@@ -124,6 +128,10 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
     assert_eq!(
         inner["regional_clearance"]["resolution"]["selected_region"],
         "inner-only"
+    );
+    assert_eq!(
+        inner["regional_clearance"]["resolution"]["source"],
+        "layer_region"
     );
     let outer = reopened
         .call(
@@ -148,6 +156,10 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
     assert_eq!(
         fast["regional_clearance"]["resolution"]["selected_region"],
         "class-only"
+    );
+    assert_eq!(
+        fast["regional_clearance"]["resolution"]["source"],
+        "net_class_region"
     );
     let default = reopened
         .call(
@@ -175,6 +187,10 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
         net_exception["regional_clearance"]["resolution"]["selected_region"],
         "net-only"
     );
+    assert_eq!(
+        net_exception["regional_clearance"]["resolution"]["source"],
+        "net_override"
+    );
     let inherited = reopened
         .call(
             "inspect",
@@ -187,6 +203,37 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
     assert_eq!(
         inherited["regional_clearance"]["resolution"]["selected_region"],
         "priority-zone"
+    );
+    assert_eq!(
+        inherited["regional_clearance"]["resolution"]["source"],
+        "region"
+    );
+
+    let defaults = reopened
+        .call(
+            "inspect",
+            json!({"view":"rules","rule_point":[18,13],"rule_class":"default"}),
+        )
+        .unwrap();
+    let defaults: Value =
+        serde_json::from_slice(&std::fs::read(defaults["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        defaults["regional_clearance"]["resolution"]["source"],
+        "board_default"
+    );
+    let explicit = reopened
+        .call(
+            "inspect",
+            json!({"view":"rules","rule_point":[18,13],"rule_class":"fast"}),
+        )
+        .unwrap();
+    let explicit: Value =
+        serde_json::from_slice(&std::fs::read(explicit["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        explicit["regional_clearance"]["resolution"]["source"],
+        "net_class"
     );
 
     reopened
