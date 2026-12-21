@@ -1729,15 +1729,26 @@ pub(crate) fn template_report(
             };
             let source = locate(&harness.source_instance)
                 .ok_or_else(|| format!("harness {id} contact {contact} has no source endpoint"))?;
-            let destination = locate(&harness.destination_instance).ok_or_else(|| {
-                format!("harness {id} contact {contact} has no destination endpoint")
-            })?;
             let endpoint = |pin: &ExpandedTemplatePin| {
                 json!({"instance":pin.path,"reference":pin.reference,"pin":pin.pin,
                     "pad":pin.pad,"net":pin.net,"endpoint":format!("{}.{}",pin.reference,pin.pad)})
             };
+            let branches = harness
+                .destination_instances
+                .iter()
+                .map(|path| {
+                    let destination = locate(path);
+                    json!({"instance":path,"connected":destination.is_some(),
+                        "destination":destination.map(endpoint)})
+                })
+                .collect::<Vec<_>>();
+            let destination = branches
+                .first()
+                .and_then(|branch| branch.get("destination"))
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
             conductors.push(json!({"contact":contact,"source":endpoint(source),
-                "destination":endpoint(destination)}));
+                "destination":destination,"branches":branches}));
         }
         wiring_schedules.push(json!({"id":id,"conductors":conductors}));
     }
@@ -1848,7 +1859,7 @@ pub(crate) fn preview_mating_connector_map(
 #[serde(deny_unknown_fields)]
 pub(super) struct HarnessDefinition {
     pub(super) source_instance: String,
-    pub(super) destination_instance: String,
+    pub(super) destination_instances: BTreeSet<String>,
     pub(super) contacts: BTreeSet<String>,
 }
 
@@ -1858,6 +1869,8 @@ pub struct DefineHarness {
     id: String,
     source_instance: String,
     destination_instance: String,
+    #[serde(default)]
+    branch_instances: Vec<String>,
     contacts: Vec<String>,
 }
 
@@ -1888,11 +1901,16 @@ impl DefineHarness {
             )
             .into());
         }
+        let mut destinations = BTreeSet::from([self.destination_instance]);
+        for branch in self.branch_instances {
+            preview_mating_connector_map(board, &self.source_instance, &branch, &[])?;
+            destinations.insert(branch);
+        }
         board.schematic.harnesses.insert(
             self.id,
             HarnessDefinition {
                 source_instance: self.source_instance,
-                destination_instance: self.destination_instance,
+                destination_instances: destinations,
                 contacts,
             },
         );

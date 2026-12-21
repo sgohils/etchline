@@ -445,6 +445,7 @@ fn build_full_tools() -> Value {
                 "state":{"enum":["active","spare","reserved"]},"group":name,"required":boolean}), &["pin","key"])}
         }), &["id","local_ref","contacts"]),
         edit("define_harness",json!({"id":name,"source_instance":text,"destination_instance":text,
+            "branch_instances":{"type":"array","uniqueItems":true,"items":text},
             "contacts":{"type":"array","minItems":1,"uniqueItems":true,"items":name}}),
             &["id","source_instance","destination_instance","contacts"]),
         edit("set_sheet_template_nets",json!({
