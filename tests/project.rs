@@ -1213,6 +1213,77 @@ fn multilayer_stackup_provenance_and_tolerances_survive_backup_restore() {
 }
 
 #[test]
+fn plane_findings_survive_backup_restore_and_named_layer_reordering() {
+    use serde_json::json;
+    use std::process::Command;
+    let workspace = cli_path_workspace();
+    let source = workspace.join("planes.etch");
+    let backup_dir = workspace.join("backup");
+    let backup = backup_dir.join("backup-r1.zip");
+    let restored = workspace.join("planes-restored.etch");
+    let engine = Engine::new(&source, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"set_physical_stackup","inner":["L2","L3"],
+                "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"L2","thickness_mm":0.035},{"layer":"L3","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+                "dielectrics":[{"upper":"top","lower":"L2","thickness_mm":0.5},{"upper":"L2","lower":"L3","thickness_mm":0.5},{"upper":"L3","lower":"bottom","thickness_mm":0.46}]},
+            {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+            {"op":"connect","net":"RETURN","pads":["P.POS"]},
+            {"op":"connect","net":"SIGNAL","pads":["P.GND"]},
+            {"op":"copper_pour","id":"return-l2","net":"RETURN","layer":"L2","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"},
+            {"op":"track","id":"TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+            {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-l2","net":"RETURN"}]}
+        ]})).unwrap();
+    let before = engine
+        .call("inspect", json!({"revision":1,"view":"dfm"}))
+        .unwrap();
+    let backup_result = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "tx",
+            source.to_str().unwrap(),
+            "backup",
+            backup_dir.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        backup_result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&backup_result.stderr)
+    );
+    let restore_result = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .args([
+            "tx",
+            restored.to_str().unwrap(),
+            "restore-backup",
+            backup.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        restore_result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restore_result.stderr)
+    );
+    let restored_engine = Engine::new(&restored, None);
+    restored_engine
+        .call("apply", json!({"revision":1,"edits":[
+            {"op":"set_physical_stackup","inner":["L3","L2"],
+                "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"L3","thickness_mm":0.035},{"layer":"L2","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+                "dielectrics":[{"upper":"top","lower":"L3","thickness_mm":0.5},{"upper":"L3","lower":"L2","thickness_mm":0.5},{"upper":"L2","lower":"bottom","thickness_mm":0.46}]},
+            {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-l2","net":"RETURN"}]}
+        ]})).unwrap();
+    let after = restored_engine
+        .call("inspect", json!({"revision":2,"view":"dfm"}))
+        .unwrap();
+    assert_eq!(
+        before["reference_planes"]["TRACE"],
+        after["reference_planes"]["TRACE"]
+    );
+}
+
+#[test]
 fn stackup_without_material_records_still_reopens_exports_and_runs_drc() {
     use serde_json::json;
     let workspace = cli_path_workspace();
