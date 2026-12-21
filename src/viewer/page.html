@@ -99,7 +99,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
       <label>Overlay opacity <input id="overlay-opacity" type="range" min="0" max="100" value="45"></label>
     </span>
   </div>
-  <div id="viewport" tabindex="0" aria-label="Drawing viewport">
+  <p id="board-keyboard-help" hidden>Use arrow keys to pan, + and − to zoom, [ and ] to change layer, Enter to inspect the center, and F for findings.</p>
+  <div id="viewport" tabindex="0" aria-label="Drawing viewport" aria-describedby="board-keyboard-help">
     <img id="view" alt="Etchline local project view">
     <img id="overlay-view" alt="" aria-hidden="true" hidden>
     <div id="comparison-pane" hidden><img id="comparison-view" alt="Later revision"></div>
@@ -632,7 +633,11 @@ viewport.addEventListener("pointerup", event => {
 viewport.addEventListener("lostpointercapture", () => { drag = null; });
 addEventListener("resize", () => { if (boardActive()) paintBoard(); });
 viewport.addEventListener("keydown", event => {
-  if (!viewportAddress) return;
+  if (boardActive() && boardShortcut(event.key)) {
+    event.preventDefault();
+    return;
+  }
+  if (!viewportAddress && !boardActive()) return;
   const moves = {ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]};
   if (moves[event.key]) pan(...moves[event.key]);
   else if (event.key === "+" || event.key === "=") zoom(1.25);
@@ -996,7 +1001,32 @@ document.getElementById("open-bookmark").addEventListener("change", async event 
   }
 });
 
+const boardKeyboardHelp = document.getElementById("board-keyboard-help");
+
+function boardShortcut(key) {
+  if (key === "[" || key === "]") {
+    const step = key === "[" ? -1 : 1;
+    layer.selectedIndex = (layer.selectedIndex + step + layer.length) % layer.length;
+    copper();
+  } else if (key === "Enter") {
+    const point = boardCenter.map(Math.round);
+    if (rulerEnabled()) rulerClick(point);
+    else inspectPoint(point).catch(() => {});
+  } else if (key === "f" || key === "F") {
+    reviewFindings.open = true;
+    findingSeverity.focus();
+  } else if (key === "n" || key === "N") {
+    ratsnestNext.click();
+  } else if (key === "c" || key === "C") {
+    cycleHit.click();
+  } else {
+    return false;
+  }
+  return true;
+}
+
 function render() {
+  boardKeyboardHelp.hidden = !boardActive();
   bookmarkControls.hidden = !boardActive();
   comparisonPane.hidden = mode !== "comparison";
   comparisonDivider.hidden = comparisonPane.hidden;
