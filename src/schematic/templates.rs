@@ -51,6 +51,10 @@ struct ContactKey {
     group: Option<String>,
     #[serde(default = "required_contact")]
     required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    polarity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    equivalence_group: Option<String>,
 }
 
 fn required_contact() -> bool {
@@ -513,6 +517,10 @@ struct ContactKeyDeclaration {
     group: Option<String>,
     #[serde(default)]
     required: Option<bool>,
+    #[serde(default)]
+    polarity: Option<String>,
+    #[serde(default)]
+    equivalence_group: Option<String>,
 }
 
 impl SetSheetTemplateContactKeys {
@@ -533,6 +541,12 @@ impl SetSheetTemplateContactKeys {
             if let Some(group) = &contact.group {
                 id(group)?;
             }
+            if let Some(polarity) = &contact.polarity {
+                id(polarity)?;
+            }
+            if let Some(group) = &contact.equivalence_group {
+                id(group)?;
+            }
             let pad = super::symbols::template_pin(
                 board,
                 &symbol.part,
@@ -550,6 +564,8 @@ impl SetSheetTemplateContactKeys {
                             required: contact
                                 .required
                                 .unwrap_or(contact.state != ContactKeyState::Spare),
+                            polarity: contact.polarity,
+                            equivalence_group: contact.equivalence_group,
                         },
                     )
                     .is_some()
@@ -969,6 +985,10 @@ pub struct ExpandedTemplatePin {
     pub contact_state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conductor_group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polarity: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equivalence_group: Option<String>,
 }
 
 impl SetSheetTemplatePins {
@@ -1070,6 +1090,12 @@ impl super::Schematic {
                     .and_then(|symbol| symbol.contact_keys.get(&pad))
                     .cloned();
                 let conductor_group = contact.as_ref().and_then(|contact| contact.group.clone());
+                let polarity = contact
+                    .as_ref()
+                    .and_then(|contact| contact.polarity.clone());
+                let equivalence_group = contact
+                    .as_ref()
+                    .and_then(|contact| contact.equivalence_group.clone());
                 found.push(ExpandedTemplatePin {
                     path: path.clone(),
                     reference: reference.to_owned(),
@@ -1086,6 +1112,8 @@ impl super::Schematic {
                         .to_owned()
                     }),
                     conductor_group,
+                    polarity,
+                    equivalence_group,
                 });
             }
         }
@@ -1712,7 +1740,8 @@ pub(crate) fn template_report(
                 });
                 contacts.push(json!({"instance":path,"local_ref":local_ref,"pad":pad,
                     "key":contact.key,"state":contact.state,"group":contact.group,
-                    "required":contact.required,"connected":connected}));
+                    "required":contact.required,"polarity":contact.polarity,
+                    "equivalence_group":contact.equivalence_group,"connected":connected}));
             }
         }
     }
@@ -1830,32 +1859,80 @@ pub(crate) fn preview_mating_connector_map(
         .collect::<BTreeSet<_>>();
     let mut matched = Vec::new();
     let mut mismatched_numbering = Vec::new();
+    let mut polarity_mismatches = Vec::new();
     for key in &keys {
         if let (Some(from), Some(to)) = (source.get(key), destination.get(key)) {
             let from_pin = from.pin.rsplit('.').next().unwrap_or(&from.pin);
             let to_pin = to.pin.rsplit('.').next().unwrap_or(&to.pin);
             let entry = json!({"contact":key,"source_pin":from.pin,"destination_pin":to.pin,
                 "source_pad":from.pad,"destination_pad":to.pad,
-                "source_group":from.conductor_group,"destination_group":to.conductor_group});
+                "source_group":from.conductor_group,"destination_group":to.conductor_group,
+                "source_polarity":from.polarity,"destination_polarity":to.polarity});
             matched.push(entry.clone());
             if from_pin != to_pin {
                 mismatched_numbering.push(entry);
+            }
+            if matches!(
+                (from.polarity.as_deref(), to.polarity.as_deref()),
+                (Some("positive"), Some("negative")) | (Some("negative"), Some("positive"))
+            ) {
+                polarity_mismatches.push(json!({"contact":key,"source":from.polarity,
+                    "destination":to.polarity,"source_pin":from.pin,"destination_pin":to.pin}));
+            }
+        }
+    }
+    let equivalent = |from: &ExpandedTemplatePin, to: &ExpandedTemplatePin| {
+        from.equivalence_group.is_some()
+            && from.equivalence_group == to.equivalence_group
+            && from.polarity.is_some()
+            && from.polarity == to.polarity
+    };
+    let mut equivalent_contacts = Vec::new();
+    let mut paired_equivalents = BTreeSet::new();
+    for (from_key, from) in &source {
+        if destination.contains_key(from_key) {
+            continue;
+        }
+        for (to_key, to) in &destination {
+            if source.contains_key(to_key) || !equivalent(from, to) {
+                continue;
+            }
+            if paired_equivalents.insert((from_key.clone(), to_key.clone())) {
+                equivalent_contacts.push(json!({"source_contact":from_key,"destination_contact":to_key,
+                    "source_pin":from.pin,"destination_pin":to.pin,"equivalence_group":from.equivalence_group,
+                    "polarity":from.polarity}));
             }
         }
     }
     let unmatched_required = required_contacts
         .iter()
-        .filter(|key| !source.contains_key(*key) || !destination.contains_key(*key))
+        .filter(|key| {
+            let from = source.get(*key);
+            let to = destination.get(*key);
+            let source_present = from.is_some()
+                || to.is_some_and(|to| source.values().any(|from| equivalent(from, to)));
+            let destination_present = to.is_some()
+                || from.is_some_and(|from| destination.values().any(|to| equivalent(from, to)));
+            !source_present || !destination_present
+        })
         .map(|key| {
-            json!({"contact":key,"missing_from_source":!source.contains_key(key),
-            "missing_from_destination":!destination.contains_key(key)})
+            let from = source.get(key);
+            let to = destination.get(key);
+            let source_present = from.is_some()
+                || to.is_some_and(|to| source.values().any(|from| equivalent(from, to)));
+            let destination_present = to.is_some()
+                || from.is_some_and(|from| destination.values().any(|to| equivalent(from, to)));
+            json!({"contact":key,"missing_from_source":!source_present,
+            "missing_from_destination":!destination_present})
         })
         .collect::<Vec<_>>();
     Ok(
         json!({"source_instance":source_path,"destination_instance":destination_path,
         "matched_contacts":matched,"mismatched_numbering":mismatched_numbering,
+        "polarity_mismatches":polarity_mismatches,"equivalent_contacts":equivalent_contacts,
         "unmatched_required":unmatched_required,
-        "accepted":mismatched_numbering.is_empty() && unmatched_required.is_empty()}),
+        "accepted":mismatched_numbering.is_empty() && polarity_mismatches.is_empty()
+            && unmatched_required.is_empty()}),
     )
 }
 
