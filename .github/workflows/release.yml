@@ -84,6 +84,9 @@ jobs:
       - name: Check relative documentation links and anchors
         if: runner.os == 'Linux'
         run: python3 scripts/check-document-links.py
+      - name: Audit generated fixture provenance
+        if: runner.os == 'Linux'
+        run: python3 scripts/audit-fixture-provenance.py
       - name: Execute marked documentation examples
         if: runner.os == 'Linux'
         run: python3 scripts/check-command-examples.py "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE"

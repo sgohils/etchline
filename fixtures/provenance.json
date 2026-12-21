@@ -1,0 +1,7 @@
+{
+  "broader-render.json": {"kind": "generated", "generator": "../docs/rendering-verification.md", "replay": "etchline apply profile.etch 0 fixtures/broader-render.json"},
+  "congested-routing.json": {"kind": "generated", "generator": "../docs/dense-board-routing-verification.md", "replay": "etchline apply portable.etch 0 fixtures/congested-routing.json"},
+  "dense-render.json": {"kind": "generated", "generator": "../docs/rendering-verification.md", "replay": "etchline apply dense.etch 0 fixtures/dense-render.json"},
+  "hub-render.json": {"kind": "generated", "generator": "../docs/rendering-verification.md", "replay": "etchline apply hub.etch 0 fixtures/hub-render.json"},
+  "studio-package-audit.json": {"kind": "generated", "generator": "../docs/rendering-verification.md", "replay": "cargo test --locked --test studio dimensional_package_keys_resolve_with_compatible_pad_patterns -- --exact"}
+}
