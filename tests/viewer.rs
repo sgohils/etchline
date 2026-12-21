@@ -358,7 +358,7 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     );
     assert!(page.contains("viewportKey(revision, path)"));
     assert!(page.contains("sessionStorage.getItem(key)"));
-    assert!(page.contains("restoreViewport(head,path)"));
+    assert!(page.contains("restoreViewport(selectedRevision,path)"));
     assert!(page.contains("aria-label=\"Zoom in\""));
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
@@ -706,6 +706,12 @@ fn viewer_keeps_the_started_revision_across_external_edits() {
     assert_eq!(get("/copper.svg?layer=top"), original);
     let layers = get("/layers.json");
     assert!(layers.ends_with("[\"top\",\"bottom\"]"));
+    let newer = get("/layers.json?revision=4");
+    assert!(newer.contains("anotherPlane"));
+    assert!(get("/copper.svg?layer=anotherPlane&revision=4").starts_with("HTTP/1.1 200 OK"));
+    assert!(get("/copper.svg?layer=anotherPlane").starts_with("HTTP/1.1 404 Not Found"));
+    let page = get("/");
+    assert!(page.contains("id=\"newer-revision\""));
     let history = get("/history.json");
     assert!(history.contains("\"head\":4"));
     assert!(history.contains("\"pinned_revision\":2"));

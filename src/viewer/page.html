@@ -21,6 +21,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 <header>
   <strong>Etchline</strong>
   <span>Local viewer</span>
+  <label>Revision <select id="revision"></select></label>
+  <span id="newer-revision" role="status"></span>
   <label>Copper <select id="layer"></select></label>
   <label>Sheet <input id="sheet" value="root" maxlength="1050"></label>
   <button id="show-sheet">Schematic</button>
@@ -65,6 +67,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 </main>
 <script>
 const view = document.getElementById("view");
+const revisionSelect = document.getElementById("revision");
+const newerRevision = document.getElementById("newer-revision");
 const layer = document.getElementById("layer");
 const from = document.getElementById("from");
 const to = document.getElementById("to");
@@ -77,7 +81,8 @@ const children = document.getElementById("child-sheets");
 const missingInstance = document.getElementById("missing-instance");
 const sheetAddress = /^(?:[A-Za-z0-9_-]{1,64}|root(?:\/[A-Za-z0-9_-]{1,64}){1,16})$/;
 let mode = "copper";
-let head = null;
+let selectedRevision = null;
+let latestRevision = null;
 let polling = false;
 let cachedHierarchy = null;
 
@@ -98,10 +103,10 @@ const netMembers = document.getElementById("net-members");
 async function selectReference(reference) {
   selectedReference = reference;
   selectSheet(reference.path);
-  const revision = head;
+  const revision = selectedRevision;
   try {
     const response = await fetch("/symbol-pins.json?revision=" + revision + "&reference=" + reference.qualified_reference);
-    if (!response.ok || revision !== head || selectedReference !== reference) return;
+    if (!response.ok || revision !== selectedRevision || selectedReference !== reference) return;
     const data = await response.json();
     probePin.replaceChildren();
     for (const pin of data.pins) {
@@ -125,9 +130,9 @@ document.getElementById("highlight-net").addEventListener("click", async () => {
     probeStatus.textContent = "This pin has no resolved net.";
     return;
   }
-  const revision = head;
+  const revision = selectedRevision;
   const response = await fetch("/net-members.json?revision=" + revision + "&net=" + net);
-  if (!response.ok || revision !== head) return;
+  if (!response.ok || revision !== selectedRevision) return;
   const value = await response.json();
   activeNet = {net:value.net, revision};
   netMembers.replaceChildren();
@@ -160,7 +165,7 @@ document.getElementById("show-pad").addEventListener("click", () => {
     probeStatus.textContent = "This pin has no placed board pad.";
     return;
   }
-  probePad = {endpoint:probePin.value, revision:head};
+  probePad = {endpoint:probePin.value, revision:selectedRevision};
   mode = "probe";
   render();
 });
@@ -174,7 +179,7 @@ addEventListener("keydown", event => {
 function showReferenceMatches() {
   const query = referenceQuery.value.trim().toLowerCase();
   referenceResults.replaceChildren();
-  if (!query || cachedReferences?.revision !== head) return;
+  if (!query || cachedReferences?.revision !== selectedRevision) return;
   const matches = cachedReferences.references
     .filter(row => [row.qualified_reference,row.reference,row.part]
       .some(value => typeof value === "string" && value.toLowerCase().includes(query)))
@@ -197,7 +202,7 @@ async function loadReferences(revision) {
     if (!response.ok) return;
     cachedReferences = await response.json();
   }
-  if (mode !== "schematic" || head !== revision) return;
+  if (mode !== "schematic" || selectedRevision !== revision) return;
   referenceFinder.hidden = !cachedReferences.references.length;
   showReferenceMatches();
 }
@@ -365,7 +370,7 @@ function hierarchyKeyTarget(targets, path, key) {
 }
 
 hierarchy.addEventListener("keydown", event => {
-  if (cachedHierarchy?.revision !== head) return;
+  if (cachedHierarchy?.revision !== selectedRevision) return;
   const path = event.target.closest("a")?.dataset.sheetAddress || sheet.value;
   const target = hierarchyKeyTarget(cachedHierarchy.targets, path, event.key);
   if (!target) return;
@@ -381,7 +386,7 @@ async function showHierarchy(path, revision) {
       if (!response.ok) return;
       cachedHierarchy = await response.json();
     }
-    if (path !== sheet.value || revision !== head || mode !== "schematic") return;
+    if (path !== sheet.value || revision !== selectedRevision || mode !== "schematic") return;
     const targets = cachedHierarchy.targets;
     let address = path;
     const missing = path.startsWith("root/") && !targets[path];
@@ -414,7 +419,7 @@ let activeIssue = null;
 
 async function showErc(revision) {
   const response = await fetch("/erc-navigation.json?revision=" + revision);
-  if (!response.ok || mode !== "schematic" || revision !== head) return;
+  if (!response.ok || mode !== "schematic" || revision !== selectedRevision) return;
   const model = await response.json();
   ercNavigation.hidden = !model.issues.length;
   ercFindings.replaceChildren();
@@ -462,12 +467,12 @@ function render() {
   ercNavigation.hidden = true;
   referenceFinder.hidden = true;
   if (mode === "probe") {
-    if (probePad?.revision === head) {
+    if (probePad?.revision === selectedRevision) {
       viewportAddress = null;
       viewportTools.hidden = true;
       paintViewport(false);
       referenceFinder.hidden = false;
-      view.src = "/pad.svg?revision=" + head + "&pad=" + probePad.endpoint;
+      view.src = "/pad.svg?revision=" + selectedRevision + "&pad=" + probePad.endpoint;
       probeStatus.textContent = "Board pad " + probePad.endpoint;
       return;
     }
@@ -483,20 +488,22 @@ function render() {
     paintViewport(false);
   }
   if (mode === "copper") {
-    if (layer.value) view.src = "/copper.svg?layer=" + encodeURIComponent(layer.value);
+    if (layer.value && selectedRevision !== null) {
+      view.src = "/copper.svg?layer=" + encodeURIComponent(layer.value) + "&revision=" + selectedRevision;
+    }
     return;
   }
   if (mode === "schematic") {
     const path = sheet.value;
-    if (head === null || !sheetAddress.test(path)) return;
-    const net = activeNet?.revision === head ? "&net=" + activeNet.net : "";
-    const pin = activeIssue?.revision === head && activeIssue.path === path ? "&pin=" + activeIssue.endpoint : "";
-    view.src = "/schematic.svg?sheet=" + path + "&revision=" + head + net + pin;
-    restoreViewport(head,path);
+    if (selectedRevision === null || !sheetAddress.test(path)) return;
+    const net = activeNet?.revision === selectedRevision ? "&net=" + activeNet.net : "";
+    const pin = activeIssue?.revision === selectedRevision && activeIssue.path === path ? "&pin=" + activeIssue.endpoint : "";
+    view.src = "/schematic.svg?sheet=" + path + "&revision=" + selectedRevision + net + pin;
+    restoreViewport(selectedRevision,path);
     paintViewport(false);
-    showHierarchy(path, head);
-    loadReferences(head).catch(() => {});
-    showErc(head).catch(() => {});
+    showHierarchy(path, selectedRevision);
+    loadReferences(selectedRevision).catch(() => {});
+    showErc(selectedRevision).catch(() => {});
     return;
   }
   const kind = document.getElementById("kind").value;
@@ -507,22 +514,35 @@ function render() {
   if (kind === "schematic") showTemplateDiff(from.value,to.value).catch(() => {});
 }
 
-function setHistory(history, changed) {
-  const oldFrom = from.value;
-  const oldTo = to.value;
-  for (const select of [from, to]) {
-    select.replaceChildren();
-    for (const revision of history.revisions) {
-      const option = document.createElement("option");
-      option.value = revision;
-      option.textContent = "r" + revision;
-      select.append(option);
-    }
+function setHistory(data) {
+  const revisions = [...new Set([...data.revisions, selectedRevision].filter(value => value !== null))];
+  revisions.sort((a,b) => a-b);
+  for (const [select, fallback] of [
+    [revisionSelect, data.pinned_revision],
+    [from, Math.max(revisions[0], data.pinned_revision - 1)],
+    [to, data.pinned_revision],
+  ]) {
+    const previous = select.value;
+    const options = revisions.map(revision => new Option("r" + revision, revision));
+    select.replaceChildren(...options);
+    select.value = revisions.includes(Number(previous)) && previous !== "" ? previous : fallback;
+    if (!select.value) select.value = revisions[0];
   }
-  from.value = changed ? Math.max(history.revisions[0], history.head - 1) : oldFrom;
-  to.value = changed ? history.head : oldTo;
-  if (!from.value) from.value = history.revisions[0];
-  if (!to.value) to.value = history.head;
+}
+
+function indicateNewerRevision() {
+  newerRevision.textContent = latestRevision > selectedRevision ? "Revision r" + latestRevision + " available" : "";
+}
+
+async function loadLayers(revision) {
+  const response = await fetch("/layers.json?revision=" + revision);
+  if (!response.ok) return;
+  const names = await response.json();
+  if (revision !== selectedRevision) return;
+  const previous = layer.value;
+  layer.replaceChildren(...names.map(name => new Option(name, name)));
+  if (names.includes(previous)) layer.value = previous;
+  render();
 }
 
 async function refreshHistory() {
@@ -532,14 +552,24 @@ async function refreshHistory() {
     const response = await fetch("/history.json", {cache:"no-store"});
     if (!response.ok) return;
     const data = await response.json();
-    const changed = head === null;
-    setHistory(data, changed);
-    head = data.pinned_revision;
-    if (changed) render();
+    const firstLoad = selectedRevision === null;
+    if (firstLoad || latestRevision !== data.head) setHistory(data);
+    latestRevision = data.head;
+    if (firstLoad) {
+      selectedRevision = data.pinned_revision;
+      await loadLayers(selectedRevision);
+    }
+    indicateNewerRevision();
   } finally {
     polling = false;
   }
 }
+
+revisionSelect.addEventListener("change", () => {
+  selectedRevision = Number(revisionSelect.value);
+  indicateNewerRevision();
+  loadLayers(selectedRevision).catch(() => {});
+});
 
 document.getElementById("show-sheet").addEventListener("click", () => selectSheet(sheet.value));
 sheet.addEventListener("keydown", event => {
@@ -555,17 +585,9 @@ addEventListener("popstate", () => {
   if (address) selectSheet(address, false);
   else copper();
 });
-fetch("/layers.json").then(response => response.json()).then(names => {
-  for (const name of names) {
-    const option = document.createElement("option");
-    option.value = name;
-    option.textContent = name;
-    layer.append(option);
-  }
-  const address = selectedSheet();
-  if (address) selectSheet(address, false);
-  return refreshHistory();
-});
+const initialSheet = selectedSheet();
+if (initialSheet) selectSheet(initialSheet, false);
+refreshHistory();
 setInterval(refreshHistory, 2000);
 </script>
 </html>

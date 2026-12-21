@@ -226,8 +226,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
-    } else if path == "/layers.json" {
-        match copper_layers(engine, pinned_revision) {
+    } else if let Some(revision) = layer_revision(path, pinned_revision) {
+        match copper_layers(engine, revision) {
             Ok(layers) => respond(&mut stream, 200, "application/json; charset=utf-8", &layers),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
@@ -340,8 +340,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
-    } else if let Some(layer) = copper_layer(path) {
-        match copper_svg(engine, pinned_revision, layer) {
+    } else if let Some((layer, revision)) = copper_layer(path, pinned_revision) {
+        match copper_svg(engine, revision, layer) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
@@ -505,14 +505,26 @@ fn schematic_svg(
     Ok(std::fs::read(path)?)
 }
 
-fn copper_layer(path: &str) -> Option<&str> {
-    let layer = path.strip_prefix("/copper.svg?layer=")?;
+fn layer_revision(path: &str, pinned: u64) -> Option<u64> {
+    if path == "/layers.json" {
+        return Some(pinned);
+    }
+    path.strip_prefix("/layers.json?revision=")?.parse().ok()
+}
+
+fn copper_layer(path: &str, pinned: u64) -> Option<(&str, u64)> {
+    let query = path.strip_prefix("/copper.svg?layer=")?;
+    let (layer, revision) = if let Some((layer, revision)) = query.split_once("&revision=") {
+        (layer, revision.parse().ok()?)
+    } else {
+        (query, pinned)
+    };
     (!layer.is_empty()
         && layer.len() <= 64
         && layer
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)))
-    .then_some(layer)
+    .then_some((layer, revision))
 }
 
 fn copper_layers(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
@@ -541,7 +553,10 @@ fn history(engine: &Engine, pinned_revision: u64) -> Result<Vec<u8>> {
         .as_u64()
         .ok_or("project has no readable head revision")?;
     let first = head.saturating_sub(MAX_REVISIONS - 1);
-    let revisions: Vec<_> = (first..=head).collect();
+    let mut revisions: Vec<_> = (first..=head).collect();
+    if pinned_revision < first {
+        revisions.insert(0, pinned_revision);
+    }
     Ok(serde_json::to_vec(
         &json!({"head":head,"pinned_revision":pinned_revision,"revisions":revisions}),
     )?)
