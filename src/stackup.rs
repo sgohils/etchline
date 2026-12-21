@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 pub(crate) struct Stackup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fabrication_profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) fabrication_profile_version: Option<u32>,
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) total_tolerance_um: i32,
@@ -60,6 +62,7 @@ fn native_copper(
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         fabrication_profile: None,
+        fabrication_profile_version: None,
         copper_um: BTreeMap::new(),
         total_tolerance_um: 0,
         foil_um: BTreeMap::new(),
@@ -540,14 +543,20 @@ impl Replacement {
             .materials = self.materials;
         let profile_defaults = match self.fabrication_profile.as_deref() {
             None => None,
-            Some("prototype") => Some(("prototype".to_owned(), 5)),
+            Some("prototype") => Some(("prototype".to_owned(), 1, 5)),
             Some(name) => return Err(format!("unknown fabrication profile {name}").into()),
         };
         candidate
             .physical_stackup
             .as_mut()
             .expect("set_copper creates physical stackup")
-            .fabrication_profile = profile_defaults.as_ref().map(|(name, _)| name.clone());
+            .fabrication_profile = profile_defaults.as_ref().map(|(name, _, _)| name.clone());
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .fabrication_profile_version =
+            profile_defaults.as_ref().map(|(_, version, _)| *version);
         candidate
             .physical_stackup
             .as_mut()
@@ -556,7 +565,7 @@ impl Replacement {
             .thickness_tolerance_mm
             .map(|value| if value == 0.0 { Ok(0) } else { size(value) })
             .transpose()?
-            .or_else(|| profile_defaults.map(|(_, tolerance)| tolerance))
+            .or_else(|| profile_defaults.map(|(_, _, tolerance)| tolerance))
             .unwrap_or(0);
         set_dielectrics(&mut candidate, self.dielectrics)?;
         *board = candidate;

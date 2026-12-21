@@ -986,10 +986,18 @@ fn fabrication_profile_defaults_yield_to_explicit_project_values() {
         report["physical_stackup"]["fabrication_profile"],
         "prototype"
     );
+    assert_eq!(report["physical_stackup"]["fabrication_profile_version"], 1);
     assert_eq!(report["physical_stackup"]["thickness_tolerance_um"], 5);
     assert_eq!(
         report["physical_stackup"]["materials"]["CUSTOM"]["name"],
         "Explicit laminate"
+    );
+    let reopened = Engine::new(&path, None)
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(
+        reopened["physical_stackup"]["fabrication_profile_version"],
+        1
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
