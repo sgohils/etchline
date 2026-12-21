@@ -1,6 +1,11 @@
-use serde::{Deserialize, Serialize};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{self, DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor},
+};
+use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::Read;
+use std::fmt;
+use std::io::{Read, Seek};
 
 #[derive(Debug, Deserialize)]
 struct ProjectTopology {
@@ -41,7 +46,8 @@ pub struct AncestryAudit {
 /// Audit saved history without requiring a successful project open.
 pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Error> {
     let project: ProjectTopology = serde_json::from_reader(reader)?;
-    let mut audit = audit_links(project.head, &project.revisions, project.checkpoints);
+    let parents: Vec<_> = project.revisions.iter().map(|entry| entry.parent).collect();
+    let mut audit = audit_links(project.head, &parents, project.checkpoints);
     for (revision, entry) in project.revisions.into_iter().enumerate() {
         let payload = if let Some(id) = &entry.snapshot_id {
             let Some(saved) = project.snapshots.get(id) else {
@@ -55,21 +61,7 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
         } else {
             entry.board
         };
-        let invalid = match serde_json::from_value::<super::Board>(payload) {
-            Err(error) => Some(error.to_string()),
-            Ok(board)
-                if entry.snapshot_id.as_ref().is_some_and(|id| {
-                    super::snapshot_digest(&board).is_ok_and(|hash| hash != *id)
-                }) =>
-            {
-                Some("Snapshot identifier does not match its board payload".into())
-            }
-            Ok(mut board) => super::normalize_legacy_pour(&mut board)
-                .and_then(|()| super::validate_saved_board(&board))
-                .err()
-                .map(|error| error.to_string()),
-        };
-        if let Some(message) = invalid {
+        if let Err(message) = validate_board(payload, entry.snapshot_id.as_deref()) {
             audit.issues.push(AncestryIssue::InvalidBoard {
                 revision: revision as u64,
                 message,
@@ -79,15 +71,181 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
     Ok(audit)
 }
 
+fn validate_board(payload: Value, snapshot_id: Option<&str>) -> Result<(), String> {
+    let mut board =
+        serde_json::from_value::<super::Board>(payload).map_err(|error| error.to_string())?;
+    if let Some(id) = snapshot_id {
+        let hash = super::snapshot_digest(&board).map_err(|error| error.to_string())?;
+        if hash != id {
+            return Err("Snapshot identifier does not match its board payload".into());
+        }
+    }
+    super::normalize_legacy_pour(&mut board)
+        .and_then(|()| super::validate_saved_board(&board))
+        .map_err(|error| error.to_string())
+}
+
+#[derive(Deserialize)]
+struct AuditHeader {
+    head: u64,
+    revisions: Vec<AuditLink>,
+    #[serde(default)]
+    checkpoints: BTreeMap<String, u64>,
+}
+
+#[derive(Deserialize)]
+struct AuditLink {
+    parent: Option<u64>,
+    snapshot_id: Option<String>,
+}
+
+/// Audit every ancestry link and decode only the requested board payload.
+pub(crate) fn audit_selected(
+    mut reader: impl Read + Seek,
+    revision: u64,
+) -> crate::model::Result<AncestryAudit> {
+    let project: AuditHeader = serde_json::from_reader(&mut reader)?;
+    let index = usize::try_from(revision)?;
+    let entry = project
+        .revisions
+        .get(index)
+        .ok_or_else(|| format!("unknown revision {revision}"))?;
+    let parents: Vec<_> = project
+        .revisions
+        .iter()
+        .map(|revision| revision.parent)
+        .collect();
+    let mut audit = audit_links(project.head, &parents, project.checkpoints);
+    reader.rewind()?;
+    let mut reader = serde_json::Deserializer::from_reader(reader);
+    let snapshot = entry.snapshot_id.as_deref();
+    let payload = Selection { index, snapshot }.deserialize(&mut reader)?;
+    reader.end()?;
+    let validation = payload
+        .ok_or_else(|| "Missing selected board payload".to_owned())
+        .and_then(|payload| validate_board(payload, snapshot));
+    if let Err(message) = validation {
+        audit
+            .issues
+            .push(AncestryIssue::InvalidBoard { revision, message });
+    }
+    Ok(audit)
+}
+
+struct Selection<'a> {
+    index: usize,
+    snapshot: Option<&'a str>,
+}
+
+impl<'de> DeserializeSeed<'de> for Selection<'_> {
+    type Value = Option<Value>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Selection<'_> {
+    type Value = Option<Value>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("an Etchline project object")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let mut payload = None;
+        while let Some(field) = map.next_key::<String>()? {
+            match (field.as_str(), self.snapshot) {
+                ("revisions", None) => {
+                    payload = map.next_value_seed(RevisionSelection(self.index))?
+                }
+                ("snapshots", Some(id)) => payload = map.next_value_seed(SnapshotSelection(id))?,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(payload)
+    }
+}
+
+struct RevisionSelection(usize);
+
+impl<'de> DeserializeSeed<'de> for RevisionSelection {
+    type Value = Option<Value>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for RevisionSelection {
+    type Value = Option<Value>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a revision array")
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+        #[derive(Deserialize)]
+        struct BoardEntry {
+            board: Option<Value>,
+        }
+        for _ in 0..self.0 {
+            if seq.next_element::<IgnoredAny>()?.is_none() {
+                return Ok(None);
+            }
+        }
+        let selected = seq
+            .next_element::<BoardEntry>()?
+            .and_then(|entry| entry.board);
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(selected)
+    }
+}
+
+struct SnapshotSelection<'a>(&'a str);
+
+impl<'de> DeserializeSeed<'de> for SnapshotSelection<'_> {
+    type Value = Option<Value>;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_map(self)
+    }
+}
+
+impl<'de> Visitor<'de> for SnapshotSelection<'_> {
+    type Value = Option<Value>;
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a board snapshot map")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+        let mut selected = None;
+        while let Some(key) = map.next_key::<String>()? {
+            if key == self.0 {
+                if selected.is_some() {
+                    return Err(de::Error::custom("duplicate selected board snapshot"));
+                }
+                selected = Some(map.next_value()?);
+            } else {
+                map.next_value::<IgnoredAny>()?;
+            }
+        }
+        Ok(selected)
+    }
+}
+
 fn audit_links(
     head: u64,
-    revisions: &[RevisionLink],
+    parents: &[Option<u64>],
     checkpoints: BTreeMap<String, u64>,
 ) -> AncestryAudit {
-    let count = revisions.len();
+    let count = parents.len();
     let mut issues = Vec::new();
-    for (revision, entry) in revisions.iter().enumerate() {
-        if let Some(parent) = entry.parent {
+    for (revision, &parent) in parents.iter().enumerate() {
+        if let Some(parent) = parent {
             if parent >= count as u64 {
                 issues.push(AncestryIssue::OutOfRangeParent {
                     revision: revision as u64,
@@ -133,7 +291,7 @@ fn audit_links(
             }
             position[current] = Some(path.len());
             path.push(current);
-            let Some(parent) = revisions[current].parent else {
+            let Some(parent) = parents[current] else {
                 break;
             };
             let Ok(next) = usize::try_from(parent) else {
@@ -174,17 +332,9 @@ mod tests {
     use super::*;
 
     fn audit(parents: &[Option<u64>]) -> AncestryAudit {
-        let revisions: Vec<RevisionLink> = parents
-            .iter()
-            .map(|parent| RevisionLink {
-                parent: *parent,
-                board: serde_json::Value::Null,
-                snapshot_id: None,
-            })
-            .collect();
         audit_links(
             parents.len().saturating_sub(1) as u64,
-            &revisions,
+            parents,
             BTreeMap::new(),
         )
     }

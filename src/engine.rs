@@ -263,7 +263,9 @@ enum Transaction {
     SnapshotIdentity {
         revision: u64,
     },
-    Audit,
+    Audit {
+        revision: Option<u64>,
+    },
     Storage,
     Snapshot {
         revision: u64,
@@ -1151,9 +1153,13 @@ impl Engine {
                     }
                     return crate::project::metadata::read(&self.project, cache);
                 }
-                if matches!(transaction, Transaction::Audit) {
-                    let file = std::fs::File::open(&self.project)?;
-                    let report = crate::project::audit_reader(std::io::BufReader::new(file))?;
+                if let Transaction::Audit { revision } = transaction {
+                    let file = std::io::BufReader::new(std::fs::File::open(&self.project)?);
+                    let report = if let Some(revision) = revision {
+                        crate::project::audit_selected(file, revision)?
+                    } else {
+                        crate::project::audit_reader(file)?
+                    };
                     return Ok(serde_json::to_value(report)?);
                 }
                 if let Transaction::VerifyBackup { path } = &transaction {
@@ -1285,7 +1291,7 @@ impl Engine {
                                 )
                             }
                             Transaction::Metadata { .. }
-                            | Transaction::Audit
+                            | Transaction::Audit { .. }
                             | Transaction::Pending
                             | Transaction::RecoverPending { .. } => {
                                 unreachable!("audit reads the saved file directly")

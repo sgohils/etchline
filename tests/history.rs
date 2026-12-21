@@ -319,3 +319,47 @@ fn opt_in_deduplicated_format_saves_equal_boards_once_and_reopens_the_same_histo
     assert_eq!(std::fs::read(&original).unwrap(), source);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn selected_audit_checks_only_the_requested_board_in_both_storage_formats() {
+    let directory = workspace();
+    let original = directory.join("series.etch");
+    let unique = directory.join("unique.etch");
+    let engine = dense_series(&original);
+    engine
+        .call("tx", json!({"action":"deduplicate","path":unique}))
+        .unwrap();
+    for (path, deduplicated) in [(&original, false), (&unique, true)] {
+        let mut document: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        if deduplicated {
+            let id = document["revisions"][7]["snapshot_id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            document["snapshots"][id] = json!(false);
+        } else {
+            document["revisions"][7]["board"] = json!(false);
+        }
+        std::fs::write(path, document.to_string()).unwrap();
+        let auditor = Engine::new(path, None);
+        let selected = auditor
+            .call("tx", json!({"action":"audit","revision":2}))
+            .unwrap();
+        assert_eq!(selected["issues"], json!([]));
+        let invalid = auditor
+            .call("tx", json!({"action":"audit","revision":7}))
+            .unwrap();
+        assert_eq!(invalid["issues"].as_array().unwrap().len(), 1);
+        assert_eq!(invalid["issues"][0]["kind"], "invalid_board");
+        assert_eq!(invalid["issues"][0]["revision"], 7);
+        let full = auditor.call("tx", json!({"action":"audit"})).unwrap();
+        assert!(
+            full["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["revision"] == 7)
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

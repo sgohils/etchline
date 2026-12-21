@@ -14,7 +14,7 @@ pub(crate) mod metadata;
 pub(crate) mod recovery;
 mod storage;
 
-pub(crate) use ancestry::audit_reader;
+pub(crate) use ancestry::{audit_reader, audit_selected};
 
 const TWO_LAYER_FORMAT: u32 = 1;
 const MULTILAYER_FORMAT: u32 = 2;
