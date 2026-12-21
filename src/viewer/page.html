@@ -69,6 +69,8 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     </span>
     <button id="cycle-hit" type="button" disabled>Next object</button>
     <output id="object-hit" aria-live="polite"></output>
+    <button id="isolate-net" type="button" disabled>Isolate net</button>
+    <button id="clear-isolation" type="button" hidden>Show all nets</button>
     <button id="pick-gap" type="button" disabled>Pick for copper gap</button>
     <output id="copper-gap" aria-live="polite"></output>
     <span id="overlay-controls" hidden>
@@ -294,8 +296,11 @@ const overlayLayer = document.getElementById("overlay-layer");
 const overlayOpacity = document.getElementById("overlay-opacity");
 const overlayView = document.getElementById("overlay-view");
 
+let isolatedNet = null;
+
 function copperUrl(name, revision) {
-  return "/copper.svg?layer=" + encodeURIComponent(name) + "&revision=" + revision;
+  const net = isolatedNet?.revision === revision ? "&net=" + encodeURIComponent(isolatedNet.net) : "";
+  return "/copper.svg?layer=" + encodeURIComponent(name) + "&revision=" + revision + net;
 }
 
 function showOverlay() {
@@ -335,6 +340,8 @@ function paintBoard() {
 
 const hitOutput = document.getElementById("object-hit");
 const cycleHit = document.getElementById("cycle-hit");
+const isolateNet = document.getElementById("isolate-net");
+const clearIsolation = document.getElementById("clear-isolation");
 const pickGap = document.getElementById("pick-gap");
 const copperGap = document.getElementById("copper-gap");
 let gapFirst = null;
@@ -418,11 +425,23 @@ function showHit() {
   hitOutput.textContent = hit ? hit.kind + " " + hit.id + " (" + (hitIndex + 1) + "/" + boardHits.length + ")" : "No object";
   cycleHit.disabled = boardHits.length < 2;
   pickGap.disabled = !hit;
+  isolateNet.disabled = !hit?.net;
 }
 
 cycleHit.addEventListener("click", () => {
   hitIndex = (hitIndex + 1) % boardHits.length;
   showHit();
+});
+
+isolateNet.addEventListener("click", () => {
+  const net = boardHits[hitIndex]?.net;
+  if (!net) return;
+  isolatedNet = {net, revision:selectedRevision};
+  render();
+});
+clearIsolation.addEventListener("click", () => {
+  isolatedNet = null;
+  render();
 });
 
 pickGap.addEventListener("click", async () => {
@@ -454,6 +473,8 @@ async function inspectPoint(point) {
   const revision = selectedRevision;
   const target = layer.value;
   const query = new URLSearchParams({revision, layer:target, x:point[0], y:point[1]});
+  const visible = isolatedNet?.revision === revision ? isolatedNet.net : null;
+  if (visible) query.set("net", visible);
   const response = await fetch("/board-hits.json?" + query);
   if (!response.ok) return;
   const data = await response.json();
@@ -726,6 +747,8 @@ function render() {
     distanceOutput.textContent = "";
   }
   hitRequest++;
+  isolateNet.disabled = true;
+  clearIsolation.hidden = !boardActive() || isolatedNet?.revision !== selectedRevision;
   gapContext++;
   gapFirst = null;
   copperGap.textContent = "";

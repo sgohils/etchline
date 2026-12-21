@@ -215,6 +215,18 @@ pub(crate) fn save(
     ratsnest: bool,
     overlays: Overlays<'_>,
 ) -> Result<()> {
+    let svg = render(board, side, inner, ratsnest, overlays, None)?;
+    publish(path, svg.as_bytes())
+}
+
+pub(crate) fn render(
+    board: &Board,
+    side: Option<Side>,
+    inner: Option<usize>,
+    ratsnest: bool,
+    overlays: Overlays<'_>,
+    isolated_net: Option<&str>,
+) -> Result<String> {
     let Overlays {
         courtyards,
         pair,
@@ -258,36 +270,44 @@ pub(crate) fn save(
         .filter(|&(side, _)| view.includes(side));
     for (side, name) in faces.clone().chain(inner.map(|_| (Side::Top, face))) {
         writeln!(svg, r#"<g id="copper-{name}" stroke-linecap="round">"#)?;
-        let pour_fill = inner.map_or_else(
-            || fills.on_layer(side),
-            |index| fills.on_copper_layer(geometry::CopperLayer::Inner(index)),
-        );
-        if let Some(fill) = pour_fill {
-            let color = preview::hex(preview::pour_color(side));
-            for region in &fill.regions {
-                write!(
-                    svg,
-                    r#"<path data-item="pour" fill="{color}" fill-rule="evenodd" d=""#
-                )?;
-                for contour in &region.contours_um {
-                    let [x, y] = at(contour[0]);
-                    write!(svg, " M {x} {y}")?;
-                    for &point in &contour[1..] {
-                        let [x, y] = at(point);
-                        write!(svg, " L {x} {y}")?;
-                    }
-                    svg.push_str(" Z");
-                }
-                svg.push_str("\"/>\n");
-            }
-        }
         let layer = match (inner, side) {
             (Some(index), _) => geometry::CopperLayer::Inner(index),
             (None, Side::Top) => geometry::CopperLayer::Top,
             (None, Side::Bottom) => geometry::CopperLayer::Bottom,
         };
+        let regions = if let Some(net) = isolated_net {
+            fills
+                .named_layer_fills(layer)
+                .filter(|(_, name, _)| *name == net)
+                .flat_map(|(_, _, fill)| &fill.regions)
+                .collect::<Vec<_>>()
+        } else {
+            fills
+                .on_copper_layer(layer)
+                .into_iter()
+                .flat_map(|fill| &fill.regions)
+                .collect()
+        };
+        let color = preview::hex(preview::pour_color(side));
+        for region in regions {
+            write!(
+                svg,
+                r#"<path data-item="pour" fill="{color}" fill-rule="evenodd" d=""#
+            )?;
+            for contour in &region.contours_um {
+                let [x, y] = at(contour[0]);
+                write!(svg, " M {x} {y}")?;
+                for &point in &contour[1..] {
+                    let [x, y] = at(point);
+                    write!(svg, " L {x} {y}")?;
+                }
+                svg.push_str(" Z");
+            }
+            svg.push_str("\"/>\n");
+        }
         for (item, c) in items
             .iter()
+            .filter(|item| isolated_net.is_none_or(|net| item.net_identity.as_deref() == Some(net)))
             .filter_map(|item| item.copper_on_layer(layer).map(|copper| (item, copper)))
         {
             let [x, y] = at(c.a);
@@ -319,9 +339,21 @@ pub(crate) fn save(
         r#"<g id="drills" fill="{}">"#,
         preview::hex(preview::DRILL)
     )?;
+    let isolated_items = isolated_net.map(|net| {
+        items
+            .iter()
+            .filter(|item| item.net_identity.as_deref() == Some(net))
+            .map(|item| item.id.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+    });
     for drill in drills(board, &items)
         .into_iter()
         .filter(|drill| view.includes_layers(drill.shape.layers))
+        .filter(|drill| {
+            isolated_items
+                .as_ref()
+                .is_none_or(|ids| drill.plated && ids.contains(drill.id.as_str()))
+        })
     {
         let [x, y] = at(drill.shape.a);
         let radius = mm(f64::from(drill.diameter) / 2.0);
@@ -507,7 +539,7 @@ pub(crate) fn save(
         svg.push_str("</g>\n");
     }
     svg.push_str("</svg>\n");
-    publish(path, svg.as_bytes())
+    Ok(svg)
 }
 
 #[cfg(test)]

@@ -371,8 +371,8 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
-    } else if let Some((layer, revision)) = copper_layer(path, pinned_revision) {
-        match copper_svg(engine, revision, &layer) {
+    } else if let Some((layer, revision, net)) = copper_layer(path, pinned_revision) {
+        match copper_svg(engine, revision, &layer, net.as_deref()) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
         }
@@ -577,14 +577,24 @@ fn decode_component(value: &str) -> Option<String> {
     String::from_utf8(decoded).ok()
 }
 
-fn copper_layer(path: &str, pinned: u64) -> Option<(String, u64)> {
-    let prefix = "/copper.svg?layer=";
+fn copper_layer(path: &str, pinned: u64) -> Option<(String, u64, Option<String>)> {
+    const PREFIX: &str = "/copper.svg?layer=";
+    path.strip_prefix(PREFIX)?;
+    let (path, net) = if let Some((path, name)) = path.split_once("&net=") {
+        let net = decode_component(name)?;
+        if net.is_empty() || net.len() > 256 || net.contains('&') {
+            return None;
+        }
+        (path, Some(net))
+    } else {
+        (path, None)
+    };
     let (layer_path, revision) = if let Some((path, revision)) = path.split_once("&revision=") {
         (path, revision.parse().ok()?)
     } else {
         (path, pinned)
     };
-    Some((named_layer(layer_path, prefix)?, revision))
+    Some((named_layer(layer_path, PREFIX)?, revision, net))
 }
 
 fn copper_layers(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
@@ -592,7 +602,10 @@ fn copper_layers(engine: &Engine, revision: u64) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&stackup["copper_layers"])?)
 }
 
-fn copper_svg(engine: &Engine, revision: u64, layer: &str) -> Result<Vec<u8>> {
+fn copper_svg(engine: &Engine, revision: u64, layer: &str, net: Option<&str>) -> Result<Vec<u8>> {
+    if let Some(net) = net {
+        return review::isolated_svg(engine, revision, layer, net);
+    }
     let mut request = json!({"revision":revision,"format":"svg"});
     if layer.eq_ignore_ascii_case("top") {
         request["side"] = json!("top");

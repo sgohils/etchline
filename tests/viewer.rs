@@ -859,3 +859,26 @@ fn picked_copper_gap_matches_the_engine_clearance_finding() {
     assert_eq!(gap["below_clearance"], true);
     engine.call("viewer", json!({"action":"stop"})).unwrap();
 }
+
+#[test]
+fn isolated_copper_retains_a_net_through_its_vias() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,16]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[3,10],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["R.1"]},
+        {"op":"connect","net":"M","pads":["R.2"]},
+        {"op":"track","id":"visible","net":"N","side":"top","from":[2,5],"to":[12,5],"width":0.3},
+        {"op":"via","id":"joint","net":"N","at":[7,5],"diameter":0.8,"drill":0.4},
+        {"op":"track","id":"hidden","net":"M","side":"bottom","from":[2,6],"to":[12,6],"width":0.3}
+    ]})).unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let bottom = get_viewer(url, "/copper.svg?layer=bottom&revision=1&net=N");
+    assert!(bottom.contains("data-item=\"via/joint\""), "{bottom}");
+    assert!(!bottom.contains("track/hidden"));
+    let top = get_viewer(url, "/copper.svg?layer=top&revision=1&net=N");
+    assert!(top.contains("data-item=\"track/visible\""), "{top}");
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

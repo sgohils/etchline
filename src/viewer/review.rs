@@ -14,11 +14,18 @@ impl<'a> Query<'a> {
         for pair in raw.split('&') {
             let (key, value) = pair.split_once('=').ok_or("invalid query parameter")?;
             let value = super::decode_component(value).ok_or("invalid encoded query value")?;
-            if !expected.contains(&key) || values.insert(key, value).is_some() {
+            if !expected
+                .iter()
+                .any(|allowed| allowed.trim_start_matches('?') == key)
+                || values.insert(key, value).is_some()
+            {
                 return Err("unexpected or duplicate query parameter".into());
             }
         }
-        if values.len() != expected.len() {
+        if expected
+            .iter()
+            .any(|key| !key.starts_with('?') && !values.contains_key(key))
+        {
             return Err("missing query parameter".into());
         }
         Ok(Self(values))
@@ -53,15 +60,24 @@ struct Hit<'a> {
 }
 
 pub(super) fn hits(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
-    let query = Query::parse(raw, &["revision", "layer", "x", "y"])?;
+    let query = Query::parse(raw, &["revision", "layer", "x", "y", "?net"])?;
     let revision = query.get("revision").parse()?;
     let point = query.point("x", "y")?;
     crate::project::with_project(engine.project_path(), false, |project| {
         let board = project.board(revision)?;
         let layer = layer(board, query.get("layer"))?;
+        let net_names = board.resolved_net_names();
+        let isolated = query
+            .0
+            .get("net")
+            .map(|net| net_names.get(net).ok_or("unknown isolated net"))
+            .transpose()?;
         let items = items(board);
         let mut hits = BTreeMap::new();
-        for item in &items {
+        for item in items
+            .iter()
+            .filter(|item| isolated.is_none_or(|net| item.net_identity.as_ref() == Some(net)))
+        {
             if item
                 .copper_on_layer(layer)
                 .is_some_and(|copper| copper.signed_distance(point) <= 0.0)
@@ -84,7 +100,10 @@ pub(super) fn hits(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
             }
         }
         let fills = FillSnapshot::evaluate(board, &items);
-        for (name, net, fill) in fills.named_layer_fills(layer) {
+        for (name, net, fill) in fills
+            .named_layer_fills(layer)
+            .filter(|(_, net, _)| isolated.is_none_or(|name| name == net))
+        {
             for region in &fill.regions {
                 if region.contains(point) {
                     let id = pour_id(name, region);
@@ -250,5 +269,32 @@ pub(super) fn copper_gap(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
             "gap_um":gap,"clearance_um":clearance,
             "below_clearance":clearance.is_some_and(|minimum|gap < minimum-1e-7)}),
         )?)
+    })
+}
+
+pub(super) fn isolated_svg(
+    engine: &Engine,
+    revision: u64,
+    name: &str,
+    net: &str,
+) -> Result<Vec<u8>> {
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let net_names = board.resolved_net_names();
+        let canonical = net_names.get(net).ok_or("unknown isolated net")?;
+        let (side, inner) = match layer(board, name)? {
+            CopperLayer::Top => (Some(crate::model::Side::Top), None),
+            CopperLayer::Bottom => (Some(crate::model::Side::Bottom), None),
+            CopperLayer::Inner(index) => (None, Some(index)),
+        };
+        Ok(crate::visual::svg::render(
+            board,
+            side,
+            inner,
+            false,
+            Default::default(),
+            Some(canonical),
+        )?
+        .into_bytes())
     })
 }
