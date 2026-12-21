@@ -4971,3 +4971,48 @@ fn newer_kicad_writer_reimports_explicit_via_tenting_and_preserves_legacy_mode()
     })
     .unwrap();
 }
+
+#[test]
+fn edited_mixed_board_reimports_with_profile_connections_and_locks() {
+    let dir = Workspace::new();
+    let fixture = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let source = dir.project();
+    let first = Engine::new(&source, None);
+    first
+        .call("import", asset(0, "kicad_pcb", fixture, false))
+        .unwrap();
+    first
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"set_board_thickness","thickness_mm":2.0}]}),
+        )
+        .unwrap();
+    let exported = first
+        .call(
+            "export",
+            json!({"format":"kicad_pcb","kicad_version":"modern"}),
+        )
+        .unwrap();
+    let exported = Path::new(exported["kicad_pcb"].as_str().unwrap());
+    let destination = dir.0.join("reimport.etch");
+    Engine::new(&destination, None)
+        .call("import", asset(0, "kicad_pcb", exported, false))
+        .unwrap();
+    with_project(&source, false, |left| {
+        with_project(&destination, false, |right| {
+            let left = left.board(2)?;
+            let right = right.board(1)?;
+            assert_eq!(left.outline, right.outline);
+            assert_eq!(left.profile, right.profile);
+            assert_eq!(left.nets, right.nets);
+            assert_eq!(left.locked_copper.len(), right.locked_copper.len());
+            assert_eq!(left.thickness_um(), right.thickness_um());
+            assert_eq!(
+                left.components.keys().collect::<Vec<_>>(),
+                right.components.keys().collect::<Vec<_>>()
+            );
+            Ok(())
+        })
+    })
+    .unwrap();
+}

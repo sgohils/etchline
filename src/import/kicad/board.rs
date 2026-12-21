@@ -89,6 +89,18 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
         }
     };
     let mut board = Board::default();
+    if let Some(thickness) = root
+        .field_node("general")
+        .and_then(|general| general.field("thickness"))
+    {
+        let thickness_mm = number(thickness, 1)?;
+        crate::model::edit(
+            &mut board,
+            Edit::SetBoardThickness { thickness_mm },
+            parts::get,
+        )?;
+    }
+
     if valid_layers {
         board.inner_copper_layers = (1..copper.len() - 1)
             .map(|index| {
