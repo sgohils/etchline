@@ -894,6 +894,11 @@ fn parse_footprint(
     for key in options.pin_map.keys().filter(|key| !used.contains(*key)) {
         preview.errors.push(format!("unused pin mapping {key:?}"));
     }
+    let parent_syntax = if board_apertures.is_some() {
+        "/kicad_pcb/footprint"
+    } else {
+        "/footprint"
+    };
     let mut courtyard_segments = BTreeMap::new();
     let mut courtyard_errors = BTreeMap::<Side, Vec<String>>::new();
     for (text_index, node) in nodes.iter().enumerate() {
@@ -948,6 +953,7 @@ fn parse_footprint(
             let kind = atom(fields, 1)?;
             let value = atom(fields, 2)?;
             if node.field("effects").is_none() {
+                preview.omit_syntax(parent_syntax, tag, node.span());
                 let reason = "missing text effects";
                 preview.omissions.push(format!(
                     "{tag} on {} omitted from legend: missing text effects",
@@ -970,6 +976,7 @@ fn parse_footprint(
                         reference: kind.eq_ignore_ascii_case("reference"),
                     }),
                 Ok(None) => {
+                    preview.omit_syntax(parent_syntax, tag, node.span());
                     preview.omissions.push(format!(
                         "hidden {tag} on {} omitted from legend",
                         atom(layer, 1)?

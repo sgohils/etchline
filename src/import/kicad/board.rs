@@ -206,6 +206,7 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                         Ok(())
                     }
                     Ok(None) => {
+                        preview.omit_syntax("/kicad_pcb", tag, node.span());
                         preview
                             .omissions
                             .push(format!("hidden or unsupported text object {index} omitted"));
@@ -232,6 +233,7 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                 }
             }
             (tag, _) if tag.starts_with("gr_") || tag == "dimension" || tag == "group" => {
+                preview.omit_syntax("/kicad_pcb", tag, node.span());
                 preview
                     .omissions
                     .push(format!("{tag} object {index} was omitted"));

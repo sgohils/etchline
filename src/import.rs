@@ -55,10 +55,18 @@ pub(crate) struct Preview {
     pub errors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub omissions: Vec<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub syntax_omissions: std::collections::BTreeMap<String, SyntaxOmission>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub component_models: Vec<Value>,
+}
+
+#[derive(Default, Serialize)]
+pub(crate) struct SyntaxOmission {
+    count: usize,
+    first_byte_range: Option<[usize; 2]>,
 }
 
 #[derive(Serialize)]
@@ -79,6 +87,22 @@ pub(crate) struct Plan {
 }
 
 impl Preview {
+    pub(crate) fn omit_syntax(
+        &mut self,
+        parent: &str,
+        tag: &str,
+        range: Option<std::ops::Range<usize>>,
+    ) {
+        let omission = self
+            .syntax_omissions
+            .entry(format!("{parent}/{tag}"))
+            .or_default();
+        if omission.count == 0 {
+            omission.first_byte_range = range.map(|range| [range.start, range.end]);
+        }
+        omission.count += 1;
+    }
+
     pub fn fallback(
         &mut self,
         object: impl Into<String>,
