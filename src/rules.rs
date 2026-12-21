@@ -247,13 +247,18 @@ fn trace_profile_exceptions(board: &Board, revision: u64) -> Vec<Value> {
         let expired = escape.expires_revision.is_some_and(|expiry| revision > expiry);
         let geometry_matches = fingerprint.as_deref() == Some(escape.track_fingerprint.as_str());
         let profile = track.and_then(|track| board.net_rules(&track.net).trace_profile);
+        let expiration_reason = if track.is_none() { Some("referenced_track_removed") }
+            else if expired { Some("expiry_revision_reached") }
+            else if !geometry_matches { Some("referenced_trace_changed") }
+            else { None };
         json!({"id":id,"track_id":escape.track_id,"reason":escape.reason,
             "source_revision":escape.source_revision,"expires_revision":escape.expires_revision,
             "measured_interval_um":track.map(|track| json!([track.a,track.b])),
             "actual_width_um":track.map(|track| [track.width,track.taper_end_width_um.unwrap_or(track.width)]),
             "target_width_um":profile.map(|profile| profile.trace_width_um),
             "tolerance_um":profile.map(|profile| profile.tolerance_um),
-            "status":if track.is_none() {"missing_track"} else if expired {"expired"} else if !geometry_matches {"geometry_changed"} else {"active"}})
+            "status":if expiration_reason.is_some() {"expired"} else {"active"},
+            "expiration_reason":expiration_reason})
     }).collect()
 }
 

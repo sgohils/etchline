@@ -414,6 +414,29 @@ fn trace_profile_tolerance_accepts_equality_and_reports_exact_violating_segments
             .unwrap()
             .is_empty()
     );
+    engine.call("apply", json!({"revision":2,"edits":[
+        {"op":"delete_copper","id":"track/outside-boundary"},
+        {"op":"track","id":"outside-boundary","net":"SIGNAL","side":"top","from":[8,8],"to":[11,9],"width":0.601}
+    ]})).unwrap();
+    let inspection = engine
+        .call("inspect", json!({"revision":3,"view":"rules"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["trace_profile_exceptions"][0]["status"], "expired");
+    assert_eq!(
+        report["trace_profile_exceptions"][0]["expiration_reason"],
+        "referenced_trace_changed"
+    );
+    assert_eq!(
+        report["trace_profile_exceptions"][0]["measured_interval_um"],
+        json!([[8000, 8000], [11000, 9000]])
+    );
+    assert_eq!(
+        report["trace_profile_violations"].as_array().unwrap().len(),
+        1
+    );
 }
 
 #[test]
