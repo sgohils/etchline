@@ -2300,10 +2300,14 @@ fn expanded_erc_attributes_the_open_input_to_the_unwired_sibling() {
     let issues = data["issues"].as_array().unwrap();
     assert!(
         issues.contains(&json!({
-            "code":"floating_input","instance":"root/U/open","endpoint":"root/U/open/U1.26"
+            "code":"floating_input","instance":"root/U/open","endpoint":"root/U/open/U1.26",
+            "source_path":"root/U/open/U1.26"
         })),
         "{issues:?}"
     );
+    let reopened = Engine::new(&project, None);
+    let reopened_issues = report(&reopened.call("inspect", json!({"view":"erc"})).unwrap());
+    assert_eq!(reopened_issues["issues"], data["issues"]);
     assert!(
         issues
             .iter()

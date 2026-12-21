@@ -486,12 +486,18 @@ fn expanded_issues(board: &Board) -> Result<Vec<Value>> {
         if let Some((path, endpoint)) = issue["endpoint"].as_str().and_then(qualified) {
             issue["instance"] = json!(path);
             issue["endpoint"] = json!(endpoint);
+            issue["source_path"] = json!(endpoint);
         }
         if let Some(pins) = issue.get_mut("pins").and_then(Value::as_array_mut) {
+            let mut source_paths = Vec::new();
             for pin in pins {
                 if let Some((_, endpoint)) = pin.as_str().and_then(qualified) {
                     *pin = json!(endpoint);
+                    source_paths.push(endpoint);
                 }
+            }
+            if !source_paths.is_empty() {
+                issue["source_paths"] = json!(source_paths);
             }
         }
     }
