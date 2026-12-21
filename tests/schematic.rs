@@ -3874,6 +3874,29 @@ fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
         .call("inspect", json!({"revision":3,"view":"copper"}))
         .unwrap();
     assert_eq!(copper_before["copper"], copper_after["copper"]);
+    apply(
+        &engine,
+        3,
+        json!([{"op":"assembly_variant","name":"standard","populate":{}}]),
+    );
+    let assembly = engine
+        .call(
+            "inspect",
+            json!({"revision":4,"view":"assembly","variant":"standard"}),
+        )
+        .unwrap();
+    assert_eq!(assembly["harness_wiring_evidence"]["variant"], "standard");
+    assert_eq!(
+        assembly["harness_wiring_evidence"]["harnesses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        assembly["harness_wiring_evidence"]["harnesses"][0]["assignments"]["VCC"],
+        "PWR"
+    );
 }
 
 #[test]

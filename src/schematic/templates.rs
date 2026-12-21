@@ -1896,6 +1896,25 @@ pub(crate) fn template_report(
     }))
 }
 
+pub(crate) fn harness_variant_evidence(
+    board: &Board,
+    revision: u64,
+    variant: &str,
+) -> Result<serde_json::Value> {
+    id(variant)?;
+    let mut harnesses = Vec::new();
+    for (harness_id, harness) in &board.schematic.harnesses {
+        if let Some(assignments) = harness.variants.get(variant) {
+            harnesses.push(serde_json::json!({
+                "harness":harness_id,"assignments":assignments,
+                "contacts":harness.contacts,"source_instance":harness.source_instance,
+                "destination_instances":harness.destination_instances
+            }));
+        }
+    }
+    Ok(serde_json::json!({"revision":revision,"variant":variant,"harnesses":harnesses}))
+}
+
 pub(crate) fn preview_mating_connector_map(
     board: &Board,
     source_path: &str,
