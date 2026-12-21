@@ -3152,3 +3152,39 @@ fn clear_gap_distribution_retains_both_outer_anchors() {
     assert_eq!(board.components["B"].at, [10000, 4000]);
     assert_eq!(board.components["C"].at, [16000, 4000]);
 }
+
+#[test]
+fn connector_constraints_check_overhang_and_the_local_facing_axis() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"port","revision":1,"description":"Fixture","source":"test",
+            "courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"1":{"at":[0,0],"diameter":0.6}}},
+        {"op":"place","id":"J","part":"port","library_revision":1,"at":[7,0.8],"rotation":0,"side":"top"},
+        {"op":"set_connector_placement","component":"J","segment":0,"facing":"top","maximum_setback_mm":0.2,"maximum_overhang_mm":0.3}
+    ]})).unwrap();
+    let state = engine.call("inspect", json!({"view":"placement"})).unwrap();
+    let report: Value =
+        serde_json::from_slice(&fs::read(state["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(
+        !report["courtyards"]["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| issue["code"]
+                .as_str()
+                .unwrap()
+                .starts_with("placement_connector_"))
+    );
+    let move_to = |y, rotation| {
+        engine.call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"move_component","id":"J","at":[7,y],"rotation":rotation,"side":"top"}
+            ]}),
+        )
+    };
+    assert!(move_to(0.3, 0).is_err());
+    assert!(move_to(0.8, 180).is_err());
+}

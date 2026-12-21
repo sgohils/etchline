@@ -7,6 +7,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod constraints;
 pub(crate) mod groups;
 mod metrics;
 pub(crate) use metrics::{cost_by_net, edge_distances};
@@ -426,6 +427,13 @@ pub(crate) fn validate_keepout_placement(board: &Board, id: &str) -> Result<()> 
     }) {
         return Err(format!("component {id} courtyard intersects a restricted keepout").into());
     }
+    if courtyards(board)
+        .issues
+        .iter()
+        .any(|issue| constraints::is_hard(issue.code) && issue.items.iter().any(|item| item == id))
+    {
+        return Err(format!("component {id} violates a placement constraint").into());
+    }
     Ok(())
 }
 
@@ -574,6 +582,9 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
         result.bounds.insert(id, bounds(&points));
         result.outlines.insert(id, placed);
     }
+    result
+        .issues
+        .extend(constraints::findings(board, &result.outlines));
     result
 }
 

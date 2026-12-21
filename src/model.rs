@@ -954,6 +954,11 @@ pub struct Board {
     pub(crate) stencil_grids: BTreeMap<String, crate::apertures::stencil_grid::Grid>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) paste_exclusions: BTreeMap<String, Vec<crate::apertures::stencil_grid::Exclusion>>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::placement::constraints::Constraints::is_empty"
+    )]
+    pub(crate) placement_constraints: crate::placement::constraints::Constraints,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) placement_groups: BTreeMap<String, BTreeSet<String>>,
     pub components: BTreeMap<String, Component>,
@@ -1336,6 +1341,7 @@ pub enum Edit {
         anchor: String,
         edge: crate::placement::groups::Edge,
     },
+    SetConnectorPlacement(crate::placement::constraints::ConnectorInput),
     SetPlacementGroup {
         id: String,
         members: BTreeSet<String>,
@@ -2339,6 +2345,7 @@ pub(crate) fn edit_with_report(
             anchor,
             edge,
         } => crate::placement::groups::align(board, &members, &anchor, edge)?,
+        Edit::SetConnectorPlacement(input) => input.put(board)?,
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?
         }
