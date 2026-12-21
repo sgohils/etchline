@@ -115,6 +115,9 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
         }
     }
     for (original, alias) in nets.mapping() {
+        preview
+            .net_aliases
+            .insert(original.to_owned(), alias.to_owned());
         board.nets.insert(alias.into(), BTreeSet::new());
         preview
             .objects

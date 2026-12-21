@@ -43,7 +43,9 @@ impl Format {
         }
         let mut plan = match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
-            Self::KicadNetlist if options.is_none() => kicad::netlist::parse(&text),
+            Self::KicadNetlist if options.is_none() => {
+                kicad::netlist::parse(&text, board.nets.keys().cloned().collect())
+            }
             Self::KicadPcb => kicad::board::parse(&text, path, options),
             Self::Kicad
                 if path
@@ -73,6 +75,8 @@ pub(crate) struct Preview {
     pub omissions: Vec<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub syntax_omissions: std::collections::BTreeMap<String, SyntaxOmission>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub net_aliases: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

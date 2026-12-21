@@ -48,7 +48,7 @@ impl Nets {
             }
         }
         names.remove("");
-        let aliases = native_names(names);
+        let aliases = native_names(names, BTreeSet::new());
         Ok(Self { ids, aliases })
     }
 
@@ -97,13 +97,12 @@ impl Nets {
     }
 }
 
-pub(super) fn native_names(names: BTreeSet<String>) -> BTreeMap<String, String> {
+pub(super) fn native_names(
+    names: BTreeSet<String>,
+    mut used: BTreeSet<String>,
+) -> BTreeMap<String, String> {
     let mut aliases = BTreeMap::new();
-    let mut used: BTreeSet<_> = names
-        .iter()
-        .filter(|name| id(name).is_ok())
-        .cloned()
-        .collect();
+    used.extend(names.iter().filter(|name| id(name).is_ok()).cloned());
     let mut next = 1;
     for name in names {
         let alias = if id(&name).is_ok() {
@@ -120,4 +119,20 @@ pub(super) fn native_names(names: BTreeSet<String>) -> BTreeMap<String, String> 
         aliases.insert(name, alias);
     }
     aliases
+}
+
+#[cfg(test)]
+#[test]
+fn generated_net_aliases_skip_native_and_reserved_identifiers() {
+    let aliases = native_names(
+        BTreeSet::from(["/long/net".into(), "KiCadNet1".into()]),
+        BTreeSet::from(["KiCadNet2".into()]),
+    );
+    assert_eq!(aliases["KiCadNet1"], "KiCadNet1");
+    assert_eq!(aliases["/long/net"], "KiCadNet3");
+    let reverse = aliases
+        .iter()
+        .map(|(source, native)| (native, source))
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(reverse.len(), aliases.len());
 }

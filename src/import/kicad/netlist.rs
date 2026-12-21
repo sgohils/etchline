@@ -4,7 +4,7 @@ use crate::model::{Board, Edit, Result, id};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(in crate::import) fn parse(text: &str) -> Result<Plan> {
+pub(in crate::import) fn parse(text: &str, reserved: BTreeSet<String>) -> Result<Plan> {
     let root = sexpr::parse(text)?;
     if root.tag() != Some("export") {
         return Err("expected a KiCad S-expression netlist (export root)".into());
@@ -48,7 +48,11 @@ pub(in crate::import) fn parse(text: &str) -> Result<Plan> {
     if source.is_empty() {
         return Err("KiCad netlist has no nets".into());
     }
-    let aliases = native_names(source.keys().map(|name| (*name).to_owned()).collect());
+    let aliases = native_names(
+        source.keys().map(|name| (*name).to_owned()).collect(),
+        reserved,
+    );
+    plan.preview.net_aliases = aliases.clone();
     for (original, pins) in source {
         let name = aliases[original].clone();
         if name != original {
