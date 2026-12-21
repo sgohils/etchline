@@ -612,7 +612,8 @@ pub(super) fn parse(
     options: Option<serde_json::Value>,
     inner_copper: &[String],
 ) -> Result<Plan> {
-    let root = sexpr::parse(text)?;
+    let mut root = sexpr::parse(text)?;
+    let quantization = root.quantize_coordinates();
     if let Some(layer) = root.field("layer")
         && atom(layer, 1)? != "F.Cu"
     {
@@ -622,14 +623,16 @@ pub(super) fn parse(
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
-    parse_footprint(
+    let mut plan = parse_footprint(
         &root,
         path,
         options,
         0.0,
         None,
         (!inner_copper.is_empty()).then_some(inner_copper),
-    )
+    )?;
+    plan.preview.quantization = quantization;
+    Ok(plan)
 }
 
 fn unsupported_pad_clearance(node: &Expr, footprint: &Expr) -> Result<Option<String>> {

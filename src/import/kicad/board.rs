@@ -20,11 +20,14 @@ pub(in crate::import) fn parse(
     options: Option<serde_json::Value>,
 ) -> Result<Plan> {
     let models = super::models::ModelRoots::new(options)?;
-    let root = sexpr::parse(text)?;
+    let mut root = sexpr::parse(text)?;
+    let quantization = root.quantize_coordinates();
     if root.tag() != Some("kicad_pcb") {
         return Err("expected a KiCad board root (kicad_pcb)".into());
     }
-    parse_board(&root, path, &models)
+    let mut plan = parse_board(&root, path, &models)?;
+    plan.preview.quantization = quantization;
+    Ok(plan)
 }
 
 fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> Result<Plan> {

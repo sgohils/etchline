@@ -83,6 +83,8 @@ pub(crate) struct Preview {
     pub source_graph: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connectivity: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantization: Option<sexpr::Quantization>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub fallbacks: Vec<Fallback>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

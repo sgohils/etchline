@@ -13,7 +13,63 @@ enum Node {
     List(Vec<Expr>),
 }
 
+#[derive(Default, serde::Serialize)]
+pub(crate) struct Quantization {
+    coordinates_rounded: usize,
+    maximum_error_um: f64,
+    largest_feature: String,
+    largest_source_byte_range: Option<[usize; 2]>,
+}
+
 impl Expr {
+    pub(super) fn quantize_coordinates(&mut self) -> Option<Quantization> {
+        fn visit(node: &mut Expr, parent: &str, summary: &mut Quantization) {
+            let Some(tag) = node.tag().map(str::to_owned) else {
+                return;
+            };
+            let feature = format!("{parent}/{tag}");
+            let Node::List(values) = &mut node.node else {
+                return;
+            };
+            if matches!(
+                tag.as_str(),
+                "at" | "start" | "mid" | "end" | "center" | "xy"
+            ) {
+                for value in values.iter_mut().skip(1).take(2) {
+                    let span = value.span().map(|range| [range.start, range.end]);
+                    let Node::Atom(text) = &mut value.node else {
+                        continue;
+                    };
+                    let Ok(mm) = text.parse::<f64>() else {
+                        continue;
+                    };
+                    if !mm.is_finite() || mm.abs() > 200.0 {
+                        continue;
+                    }
+                    let um = mm * 1000.0;
+                    let nearest = um.round();
+                    let error = (um - nearest).abs();
+                    if error <= 1e-7 {
+                        continue;
+                    }
+                    *text = format!("{:.3}", nearest / 1000.0);
+                    summary.coordinates_rounded += 1;
+                    if error > summary.maximum_error_um {
+                        summary.maximum_error_um = error;
+                        summary.largest_feature = feature.clone();
+                        summary.largest_source_byte_range = span;
+                    }
+                }
+            }
+            for child in values.iter_mut().skip(1) {
+                visit(child, &feature, summary);
+            }
+        }
+        let mut summary = Quantization::default();
+        visit(self, "", &mut summary);
+        (summary.coordinates_rounded > 0).then_some(summary)
+    }
+
     pub(super) fn span(&self) -> Option<std::ops::Range<usize>> {
         Some(self.start?..self.end?)
     }
@@ -239,4 +295,17 @@ fn wide_lists_respect_the_decoded_node_budget() {
         error.contains("node budget exceeded at line 1, column 13"),
         "{error}"
     );
+}
+
+#[cfg(test)]
+#[test]
+fn quantization_reports_the_largest_source_coordinate_error() {
+    let source = "(kicad_pcb (segment (start 1.000123 2.000420) (end -3.00010 4)))";
+    let mut root = parse(source).unwrap();
+    let summary = root.quantize_coordinates().unwrap();
+    assert_eq!(summary.coordinates_rounded, 3);
+    assert!((summary.maximum_error_um - 0.42).abs() < 1e-8);
+    assert_eq!(summary.largest_feature, "/kicad_pcb/segment/start");
+    let [start, end] = summary.largest_source_byte_range.unwrap();
+    assert_eq!(&source[start..end], "2.000420");
 }
