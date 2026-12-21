@@ -1152,6 +1152,11 @@ fn impedance_reference_requires_the_named_return_pour_and_a_covered_projection()
     assert_eq!(report["reference_planes"]["S"][0]["covered"], true);
     assert_eq!(report["reference_planes"]["S"][0]["net_class"], "clock");
     assert_eq!(report["reference_planes"]["R"].as_array().unwrap().len(), 0);
+    assert_eq!(report["reference_planes"]["S"][0]["track_id"], "S");
+    assert_eq!(
+        report["reference_planes"]["S"][0]["reference_islands"][0],
+        "pour/return-face/region/1"
+    );
     assert!(engine.call("apply",serde_json::json!({"revision":2,"edits":[
         {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"return-face","net":"RETURN","net_class":"unknown-class"}]}
     ]})).is_err());

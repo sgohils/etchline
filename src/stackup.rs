@@ -779,12 +779,14 @@ pub(crate) fn set_reference_planes(
 
 #[derive(Debug, Serialize)]
 pub(crate) struct PlaneEvidence<'a> {
+    pub(crate) track_id: &'a str,
     pub(crate) pour: &'a str,
     pub(crate) net: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) net_class: Option<&'a str>,
     pub(crate) layer: Option<&'a str>,
     pub(crate) covered: bool,
+    pub(crate) reference_islands: Vec<String>,
 }
 
 pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
@@ -898,16 +900,21 @@ pub(crate) fn reference_review<'a>(
                             .filter(|pour| pour.net == reference.net)
                             .and_then(pour_conductor)
                             .filter(|&layer| layer != track.layer.conductor_name());
-                        let covered = layer.is_some()
-                            && fills.is_some_and(|fill| {
-                                fill.named_plane_covers(&reference.pour, track)
-                            });
+                        let reference_islands = if layer.is_some() {
+                            fills.map_or_else(Vec::new, |fill| {
+                                fill.named_plane_covering_regions(&reference.pour, track)
+                            })
+                        } else {
+                            Vec::new()
+                        };
                         PlaneEvidence {
+                            track_id: id,
                             pour: &reference.pour,
                             net: &reference.net,
                             net_class: reference.net_class.as_deref(),
                             layer,
-                            covered,
+                            covered: !reference_islands.is_empty(),
+                            reference_islands,
                         }
                     })
                     .collect();
