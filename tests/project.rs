@@ -2,12 +2,7 @@ use etchline::model::{Edit, edit};
 use etchline::project::with_project;
 
 #[cfg(unix)]
-#[test]
-fn cli_reports_a_non_utf8_project_argument_before_writing() {
-    use std::ffi::OsString;
-    use std::os::unix::ffi::OsStringExt;
-    use std::process::Command;
-
+fn cli_path_workspace() -> std::path::PathBuf {
     let workspace = std::env::temp_dir().join(format!(
         "etchline-native-argv-{}-{}",
         std::process::id(),
@@ -17,13 +12,24 @@ fn cli_reports_a_non_utf8_project_argument_before_writing() {
             .as_nanos()
     ));
     std::fs::create_dir(&workspace).unwrap();
-    let project = OsString::from_vec(b"board-\xff.etch".to_vec());
+    workspace
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_reports_a_non_utf8_revision_argument_before_writing() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let revision = OsString::from_vec(b"0\xff".to_vec());
     let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
     let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
         .current_dir(&workspace)
-        .arg("apply")
-        .arg(project)
-        .args(["0", batch])
+        .args(["apply", "board.etch"])
+        .arg(revision)
+        .arg(batch)
         .output()
         .unwrap();
     let workspace_is_empty = std::fs::read_dir(&workspace).unwrap().next().is_none();
@@ -36,9 +42,41 @@ fn cli_reports_a_non_utf8_project_argument_before_writing() {
     assert_eq!(error["field"], "arguments");
     assert_eq!(
         error["message"],
-        "Command-line argument 2 must be valid UTF-8."
+        "Command-line argument 3 must be valid UTF-8."
     );
     assert!(workspace_is_empty);
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_creates_and_reopens_a_non_utf8_project_path() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join(OsString::from_vec(b"board-\xff.etch".to_vec()));
+    let batch = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/usb-uart.json");
+    let applied = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("apply")
+        .arg(&project)
+        .args(["0", batch])
+        .output()
+        .unwrap();
+    let reopened = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&project)
+        .arg("status")
+        .output()
+        .unwrap();
+    let saved = project.is_file();
+    std::fs::remove_dir_all(workspace).unwrap();
+
+    assert!(applied.status.success(), "{:?}", applied.stderr);
+    assert!(reopened.status.success(), "{:?}", reopened.stderr);
+    let status: serde_json::Value = serde_json::from_slice(&reopened.stdout).unwrap();
+    assert_eq!(status["revision"], 1);
+    assert!(saved);
 }
 
 #[test]

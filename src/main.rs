@@ -72,21 +72,45 @@ fn text_argument(index: usize, argument: &OsStr) -> Result<&str> {
     })
 }
 
-fn dispatch(mut native: &[OsString]) -> Result<()> {
-    let text = native
-        .iter()
-        .enumerate()
-        .map(|(index, argument)| text_argument(index, argument))
-        .collect::<Result<Vec<_>>>()?;
-    let mut args = text.as_slice();
+fn dispatch(arguments: &[OsString]) -> Result<()> {
+    let mut native = arguments;
     let mut catalogs = Vec::new();
     while let [flag, path, tail @ ..] = native
         && flag == "--catalog"
     {
+        text_argument(arguments.len() - native.len() + 1, path)?;
         catalogs.push(PathBuf::from(path));
         native = tail;
-        args = &args[2..];
     }
+    let offset = arguments.len() - native.len();
+    let uses_project = matches!(
+        native.first().and_then(|command| command.to_str()),
+        Some(
+            "apply"
+                | "export"
+                | "find"
+                | "import"
+                | "inspect"
+                | "library"
+                | "mcp"
+                | "render"
+                | "replay"
+                | "reroute"
+                | "route"
+                | "tx"
+                | "view"
+        )
+    );
+    let text = native
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| match index {
+            // The command patterns only need a slot for the native project filename.
+            1 if uses_project => Ok(""),
+            _ => text_argument(offset + index, argument),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let args = text.as_slice();
     if native == ["--version"] {
         println!("etchline {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
