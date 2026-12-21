@@ -576,6 +576,18 @@ fn publish_demo(binary: &Path, workspace: &Path, destination: &Path) -> Result<(
     let project = workspace.join("usb-uart.etch");
     let artifacts = workspace.join("usb-artifacts");
     let mut server = mcp::Session::spawn(binary, &project, &artifacts, None);
+    let (found, _) = server.tool(
+        "find",
+        json!({"queries":["FT232RL","USB-CABLE","C-0805"],"limit":1}),
+    );
+    if found["results"].as_array().is_none_or(|results| {
+        results.len() != 3
+            || results
+                .iter()
+                .any(|entry| entry["parts"].as_array().is_none_or(Vec::is_empty))
+    }) {
+        return Err("portable demo part lookup failed".into());
+    }
     let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json"))?;
     server.tool("apply", json!({"revision":0,"edits":edits}));
     let (route, _) = server.tool("apply", json!({"revision":1,"route":"route"}));
@@ -585,6 +597,23 @@ fn publish_demo(binary: &Path, workspace: &Path, destination: &Path) -> Result<(
     let (reply, _) = server.tool("export", json!({"revision":2,"format":"fab"}));
     if reply["check_status"] != "pass" {
         return Err("release demonstration fabrication checks failed".into());
+    }
+    let (release, _) = server.tool(
+        "inspect",
+        json!({"view":"fabrication_bundle","revision":2,"bundle":reply["zip"]}),
+    );
+    let checked = if let Some(report) = release["report"].as_str() {
+        serde_json::from_reader::<_, Value>(fs::File::open(report)?)?
+    } else {
+        release
+    };
+    if checked["source_revision"] != 2
+        || checked["project_revision"] != 2
+        || checked["checks"]["status"] != "pass"
+        || checked["inventory"]["matches"] != true
+        || checked["board_provenance"]["matches"] != true
+    {
+        return Err("portable fabrication archive failed its offline inspection".into());
     }
     server.close();
     fs::create_dir_all(destination)?;
