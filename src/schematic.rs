@@ -66,6 +66,8 @@ pub enum PortDirection {
 struct Port {
     net: String,
     direction: PortDirection,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    voltage_domain: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -563,19 +565,25 @@ pub(crate) fn put_port(
     name: String,
     net: String,
     direction: PortDirection,
+    voltage_domain: Option<String>,
 ) -> Result<()> {
     if sheet != "root" && !board.schematic.sheets.contains_key(&sheet) {
         return Err(format!("unknown schematic sheet {sheet:?}").into());
     }
     id(&name)?;
+    if let Some(domain) = &voltage_domain {
+        id(domain)?;
+    }
     board.require_net(&net)?;
     let before = board.resolved_net_names();
-    board
-        .schematic
-        .ports
-        .entry(sheet)
-        .or_default()
-        .insert(name, Port { net, direction });
+    board.schematic.ports.entry(sheet).or_default().insert(
+        name,
+        Port {
+            net,
+            direction,
+            voltage_domain,
+        },
+    );
     invalidate_changed_routes(board, before);
     Ok(())
 }

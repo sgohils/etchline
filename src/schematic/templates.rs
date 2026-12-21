@@ -103,6 +103,7 @@ impl DefineSheetTemplate {
                     Port {
                         net: port.net,
                         direction: port.direction,
+                        voltage_domain: None,
                     },
                 )
                 .is_some()

@@ -3335,3 +3335,55 @@ fn schematic_power_roles_distinguish_sources_passive_ties_and_sink_only_rails() 
         })
     );
 }
+
+#[test]
+fn schematic_ports_report_exact_incompatible_voltage_domain_paths() {
+    let run = Run::new("voltage-domain-erc", false);
+    let project = run.root.join("voltage-domains.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"add_component","id":"C1","part":"C-0805","library_revision":1},
+            {"op":"connect_pins","net":"ROOT_VDD","pins":["C1.1"]},
+            {"op":"connect_pins","net":"RADIO_VDD","pins":["C1.2"]},
+            {"op":"add_schematic_sheet","id":"radio","name":"Radio"},
+            {"op":"schematic_port","sheet":"root","name":"SUPPLY","net":"ROOT_VDD","direction":"output","voltage_domain":"3V3"},
+            {"op":"schematic_port","sheet":"radio","name":"SUPPLY","net":"RADIO_VDD","direction":"input","voltage_domain":"1V8"},
+            {"op":"bind_schematic_port","child_sheet":"radio","port_name":"SUPPLY"}
+        ]),
+    );
+    let report_at = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"erc"}))
+                .unwrap(),
+        )
+    };
+    let mismatch = report_at(1);
+    let finding = mismatch["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|issue| issue["code"] == "voltage_domain_mismatch")
+        .unwrap();
+    assert_eq!(finding["parent_instance"], "root");
+    assert_eq!(finding["child_instance"], "radio");
+    assert_eq!(finding["parent_port"], "root/SUPPLY");
+    assert_eq!(finding["child_port"], "radio/SUPPLY");
+    assert_eq!(finding["parent_domain"], "3V3");
+    assert_eq!(finding["child_domain"], "1V8");
+    apply(
+        &engine,
+        1,
+        json!([{"op":"schematic_port","sheet":"radio","name":"SUPPLY","net":"RADIO_VDD","direction":"input","voltage_domain":"3V3"}]),
+    );
+    assert!(
+        !report_at(2)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["code"] == "voltage_domain_mismatch" })
+    );
+}

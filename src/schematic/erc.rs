@@ -276,6 +276,20 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 issues.push(json!({"code":"sheet_port_net_mismatch","parent":parent,
                     "sheet":child,"port":name,"parent_net":parent_port.net,"net":port.net}));
             }
+            if let (Some(parent_domain), Some(child_domain)) =
+                (&parent_port.voltage_domain, &port.voltage_domain)
+                && parent_domain != child_domain
+            {
+                issues.push(json!({
+                    "code":"voltage_domain_mismatch",
+                    "parent_instance":parent,
+                    "child_instance":child,
+                    "parent_port":format!("{parent}/{name}"),
+                    "child_port":format!("{child}/{name}"),
+                    "parent_domain":parent_domain,
+                    "child_domain":child_domain
+                }));
+            }
             let directions_match = matches!(
                 (parent_port.direction, port.direction),
                 (super::PortDirection::Input, super::PortDirection::Output)

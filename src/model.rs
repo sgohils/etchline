@@ -1495,6 +1495,8 @@ pub enum Edit {
         name: String,
         net: String,
         direction: crate::schematic::PortDirection,
+        #[serde(default)]
+        voltage_domain: Option<String>,
     },
     BindSchematicPort {
         child_sheet: String,
@@ -1984,7 +1986,8 @@ pub(crate) fn edit_with_report(
             name,
             net,
             direction,
-        } => crate::schematic::put_port(board, sheet, name, net, direction)?,
+            voltage_domain,
+        } => crate::schematic::put_port(board, sheet, name, net, direction, voltage_domain)?,
         Edit::BindSchematicPort {
             child_sheet,
             port_name,
