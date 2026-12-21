@@ -866,6 +866,32 @@ pub(crate) fn define(
     if definition.pins.iter().any(|pin| pin.number.contains('/')) {
         let footprint = board.footprint(symbol.part, symbol.library_revision, crate::parts::get)?;
         definition.validate_mapping(&footprint)?;
+        if let Some(previous) = board.schematic.custom.get(&reference)
+            && previous.pins.iter().any(|pin| pin.number.contains('/'))
+        {
+            for pin in &definition.pins {
+                let Some(pad) = pin.pad.as_deref() else {
+                    continue;
+                };
+                let previous_pin = previous
+                    .pins
+                    .iter()
+                    .find(|previous_pin| previous_pin.number == pin.number);
+                if previous_pin.is_some_and(|previous_pin| previous_pin.pad.as_deref() != Some(pad))
+                    && let Some(previous_owner) = previous
+                        .pins
+                        .iter()
+                        .find(|previous_pin| previous_pin.pad.as_deref() == Some(pad))
+                    && previous_owner.kind != pin.kind
+                {
+                    return Err(format!(
+                        "cannot swap {}.{} onto pad {pad} assigned to a pin with a different function",
+                        reference, pin.number
+                    )
+                    .into());
+                }
+            }
+        }
     }
     definition.pins.sort_by(|a, b| a.number.cmp(&b.number));
     board.schematic.custom.insert(reference, definition);

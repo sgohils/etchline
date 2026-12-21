@@ -3655,3 +3655,51 @@ fn shared_power_pads_create_one_board_connection_and_keep_each_unit_reference() 
             .any(|issue| { issue["code"] == "multiple_outputs" && issue["net"] == "VCC" })
     );
 }
+
+#[test]
+fn multi_unit_gate_swaps_require_matching_pin_functions() {
+    let run = Run::new("gate-swap-erc", false);
+    let project = run.root.join("gate-swap.etch");
+    let engine = Engine::new(&project, None);
+    let pins = |a1: &str, a2: &str, b1: &str| {
+        json!([
+            {"number":"A/1","pad":a1,"label":"A output 1","at":[-100,0],"kind":"output"},
+            {"number":"A/2","pad":a2,"label":"A output 2","at":[100,0],"kind":"output"},
+            {"number":"B/1","pad":b1,"label":"B input","at":[-100,24],"kind":"input"}
+        ])
+    };
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-GATES","revision":1,"description":"gate swap test","source":"test",
+              "pads":{"P1":{"at":[0,0],"diameter":1},"P2":{"at":[2,0],"diameter":1},
+                       "P3":{"at":[4,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-GATES","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Two outputs and an input","pins":pins("P1", "P2", "P3")}
+        ]),
+    );
+    let swapped = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"define_symbol","id":"U1","name":"Compatible output swap",
+                "pins":pins("P2", "P1", "P3")}]}),
+        )
+        .unwrap();
+    assert_eq!(swapped["revision"], 2);
+    assert_eq!(
+        report(&engine.call("inspect", json!({"view":"erc"})).unwrap())["unit_coverage"]["U1"]["A"]
+            [0]["pad"],
+        "P2"
+    );
+    let before = fs::read(&project).unwrap();
+    let conflict = engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[{"op":"define_symbol","id":"U1","name":"Output input swap",
+                "pins":pins("P3", "P1", "P2")}]}),
+        )
+        .unwrap_err();
+    assert!(conflict.to_string().contains("different function"));
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
