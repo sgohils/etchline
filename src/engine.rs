@@ -253,6 +253,7 @@ enum Transaction {
     Status,
     Format,
     History,
+    Metadata,
     Audit,
     Storage,
     Snapshot {
@@ -1114,6 +1115,9 @@ impl Engine {
             }
             "tx" => {
                 let transaction: Transaction = args(input)?;
+                if matches!(transaction, Transaction::Metadata) {
+                    return crate::project::metadata::read(&self.project);
+                }
                 if matches!(transaction, Transaction::Audit) {
                     let file = std::fs::File::open(&self.project)?;
                     let report = crate::project::audit_reader(std::io::BufReader::new(file))?;
@@ -1233,7 +1237,8 @@ impl Engine {
                                     "artifact transactions are handled without opening the project"
                                 )
                             }
-                            Transaction::Audit
+                            Transaction::Metadata
+                            | Transaction::Audit
                             | Transaction::Pending
                             | Transaction::RecoverPending { .. } => {
                                 unreachable!("audit reads the saved file directly")

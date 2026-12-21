@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 mod ancestry;
 pub(crate) mod backup;
+pub(crate) mod metadata;
 pub(crate) mod recovery;
 
 pub(crate) use ancestry::audit_reader;
@@ -335,6 +336,18 @@ pub struct Project {
     checkpoints: BTreeMap<String, u64>,
 }
 
+fn valid_topology(
+    head: u64,
+    parents: impl ExactSizeIterator<Item = Option<u64>>,
+    checkpoints: &BTreeMap<String, u64>,
+) -> bool {
+    parents.len().checked_sub(1).map(|index| index as u64) == Some(head)
+        && parents
+            .enumerate()
+            .all(|(index, parent)| parent.is_none_or(|parent| parent < index as u64))
+        && checkpoints.values().all(|revision| *revision <= head)
+}
+
 impl Default for Project {
     fn default() -> Self {
         Self {
@@ -655,17 +668,11 @@ impl Project {
                 | PLACEMENT_GROUP_FORMAT
                 | PLACEMENT_CONSTRAINT_FORMAT
                 | PAIR_TERMINALS_FORMAT
-        ) || project.revisions.len().checked_sub(1).map(|i| i as u64) != Some(project.head)
-            || project
-                .revisions
-                .iter()
-                .enumerate()
-                .any(|(index, entry)| entry.parent.is_some_and(|p| p >= index as u64))
-            || project
-                .checkpoints
-                .values()
-                .any(|revision| *revision > project.head)
-        {
+        ) || !valid_topology(
+            project.head,
+            project.revisions.iter().map(|entry| entry.parent),
+            &project.checkpoints,
+        ) {
             return Err("invalid or unsupported Etchline project".into());
         }
         if project.format < INNER_COPPER_POUR_FORMAT

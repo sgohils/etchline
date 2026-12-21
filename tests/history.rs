@@ -103,3 +103,39 @@ fn dense_revision_series_records_deterministic_storage_and_replay_work() {
     assert_eq!(reopened, measured);
     std::fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn lightweight_revision_metadata_matches_full_history_across_branches() {
+    let directory = workspace();
+    let project = directory.join("history.etch");
+    let engine = dense_series(&project);
+    let full = engine.call("tx", json!({"action":"history"})).unwrap();
+    let format = engine.call("tx", json!({"action":"format"})).unwrap();
+    let payload = std::fs::read(&project).unwrap();
+    std::fs::remove_file(directory.join("history.etch.lock")).unwrap();
+    let metadata = engine.call("tx", json!({"action":"metadata"})).unwrap();
+    assert_eq!(metadata["format"], format["format"]);
+    assert_eq!(metadata["revision"], full["revision"]);
+    assert_eq!(metadata["checkpoints"], full["checkpoints"]);
+    let expected: Vec<_> = full["revisions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| json!({"revision":entry["revision"],"parent":entry["parent"]}))
+        .collect();
+    assert_eq!(metadata["revisions"], json!(expected));
+    assert!(!directory.join("history.etch.lock").exists());
+    assert_eq!(std::fs::read(&project).unwrap(), payload);
+
+    let metadata_only = directory.join("metadata.etch");
+    let mut raw: Value = serde_json::from_slice(&payload).unwrap();
+    raw["revisions"][3]["board"] = json!("this payload is not a board");
+    std::fs::write(&metadata_only, raw.to_string()).unwrap();
+    let reader = Engine::new(&metadata_only, None);
+    assert_eq!(
+        reader.call("tx", json!({"action":"metadata"})).unwrap(),
+        metadata
+    );
+    assert!(reader.call("tx", json!({"action":"history"})).is_err());
+    std::fs::remove_dir_all(directory).unwrap();
+}
