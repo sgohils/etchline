@@ -1366,6 +1366,25 @@ impl Engine {
                                     "changed_copper_layers":changed_copper,
                                     "changed_dielectric_intervals":changed_intervals,
                                     "changed_material_records":changed_materials});
+                                if before_stack
+                                    .is_some_and(|stack| !stack.reference_planes.is_empty())
+                                    || after_stack
+                                        .is_some_and(|stack| !stack.reference_planes.is_empty())
+                                {
+                                    let before_items = crate::geometry::items(before);
+                                    let after_items = crate::geometry::items(board);
+                                    let before_fills =
+                                        crate::pour::FillSnapshot::evaluate(before, &before_items);
+                                    let after_fills =
+                                        crate::pour::FillSnapshot::evaluate(board, &after_items);
+                                    stackup["revision_comparison"]["reference_plane_changes"] =
+                                        crate::stackup::reference_review_delta(
+                                            before,
+                                            Some(&before_fills),
+                                            board,
+                                            Some(&after_fills),
+                                        );
+                                }
                             }
                             if !board.vias.is_empty() {
                                 let depths: std::collections::BTreeMap<_, _> = board

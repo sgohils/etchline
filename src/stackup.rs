@@ -886,12 +886,12 @@ pub(crate) fn reference_review_delta(
     if let (Some(before_review), Some(after_review)) = (before_review, after_review) {
         for (track_id, after_evidence) in &after_review {
             for after_plane in after_evidence {
-                let before_spans = before_review
+                let before_plane = before_review
                     .get(track_id)
                     .into_iter()
                     .flatten()
-                    .find(|plane| plane.pour == after_plane.pour)
-                    .map(|plane| &plane.unsupported_intervals);
+                    .find(|plane| plane.pour == after_plane.pour);
+                let before_spans = before_plane.map(|plane| &plane.unsupported_intervals);
                 let before_spans = before_spans.cloned().unwrap_or_default();
                 let added: Vec<_> = after_plane
                     .unsupported_intervals
@@ -904,10 +904,16 @@ pub(crate) fn reference_review_delta(
                     .filter(|span| !after_plane.unsupported_intervals.contains(span))
                     .cloned()
                     .collect();
-                if !added.is_empty() || !cleared.is_empty() {
+                let before_islands =
+                    before_plane.map_or_else(Vec::new, |plane| plane.reference_islands.clone());
+                let island_topology_changed = before_islands != after_plane.reference_islands;
+                if !added.is_empty() || !cleared.is_empty() || island_topology_changed {
                     changes.push(
-                        serde_json::json!({"track_id":track_id,"pour":after_plane.pour,
-                        "added_gaps":added,"cleared_gaps":cleared}),
+                        serde_json::json!({"track_id":track_id,
+                        "plane_assignment":{"before":before_plane.map(|plane| serde_json::json!({"pour":plane.pour,"net":plane.net,"layer":plane.layer})),
+                            "after":{"pour":after_plane.pour,"net":after_plane.net,"layer":after_plane.layer}},
+                        "island_topology":{"before":before_islands,"after":after_plane.reference_islands,"changed":island_topology_changed},
+                        "affected_intervals":{"added_gaps":added,"cleared_gaps":cleared}}),
                     );
                 }
             }

@@ -1268,11 +1268,40 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
     assert!(
         changes.iter().any(|change| {
             change["track_id"] == "SPLIT-TRACE"
-                && change["cleared_gaps"]
+                && change["affected_intervals"]["cleared_gaps"]
                     .as_array()
                     .is_some_and(|gaps| !gaps.is_empty())
         }),
         "{preview}"
+    );
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":2,"edits":[
+                {"op":"delete_copper_pour","id":"split-return"},
+                {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"}
+            ]}),
+        )
+        .unwrap();
+    let compared = engine
+        .call(
+            "inspect",
+            serde_json::json!({"revision":3,"view":"stackup","stackup_against":2}),
+        )
+        .unwrap();
+    let reference_changes = &compared["revision_comparison"]["reference_plane_changes"]["changes"];
+    assert!(
+        reference_changes.as_array().is_some_and(|changes| {
+            changes.iter().any(|change| {
+                change["track_id"] == "SPLIT-TRACE"
+                    && change["affected_intervals"]["cleared_gaps"]
+                        .as_array()
+                        .is_some_and(|gaps| !gaps.is_empty())
+                    && change["plane_assignment"]["after"]["pour"] == "split-return"
+                    && change["island_topology"].get("changed").is_some()
+            })
+        }),
+        "{compared}"
     );
 }
 
