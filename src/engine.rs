@@ -108,6 +108,7 @@ struct Selected {
     revision: Option<u64>,
     other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
+    panel: Option<crate::fab::panel::Input>,
     view: Option<InspectView>,
     variant: Option<String>,
     sheet: Option<String>,
@@ -167,6 +168,7 @@ enum InspectView {
     StencilCompare,
     #[serde(rename = "fabrication_bundle")]
     FabricationBundle,
+    Panel,
     Assembly,
     Dfm,
     #[serde(rename = "dfm_compare")]
@@ -489,6 +491,7 @@ impl Engine {
                     revision,
                     other_bundle,
                     bundle,
+                    panel,
                     view,
                     variant,
                     sheet,
@@ -533,6 +536,9 @@ impl Engine {
                 }
                 if bundle.is_some() || other_bundle.is_some() {
                     return Err("bundle path requires fabrication_bundle inspection".into());
+                }
+                if panel.is_some() && !matches!(view, Some(InspectView::Panel)) {
+                    return Err("panel options require panel inspection".into());
                 }
                 if variant.is_some()
                     && !matches!(view, Some(InspectView::Stencil | InspectView::Assembly))
@@ -825,6 +831,11 @@ impl Engine {
                         }
                         Some(InspectView::FabricationBundle) => {
                             unreachable!("handled without opening a project")
+                        }
+                        Some(InspectView::Panel) => {
+                            let options =
+                                panel.ok_or("panel inspection requires rows and columns")?;
+                            return options.inspect(revision, board);
                         }
                         Some(InspectView::Assembly) => {
                             let mut report =

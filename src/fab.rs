@@ -13,6 +13,7 @@ pub mod assembly;
 pub(crate) mod assurance;
 pub mod drill;
 pub mod gerber;
+pub(crate) mod panel;
 
 #[derive(Default)]
 pub struct Options<'a> {

@@ -2411,3 +2411,25 @@ fn fabrication_parser_flags_a_missing_flash_and_incorrect_mask_polarity() {
     );
     assert_eq!(report["coordinate_frames"]["issues"][0]["actual_points"], 0);
 }
+
+#[test]
+fn panel_grid_checks_dimension_and_total_copy_limits() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[8,6]}]}),
+        )
+        .unwrap();
+    let inspect = |rows, columns| {
+        engine.call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":rows,"columns":columns}}),
+        )
+    };
+    for size in [(0, 2), (32, 32), (65535, 65535), (33, 1)] {
+        assert!(inspect(size.0, size.1).is_err());
+    }
+    assert_eq!(inspect(2, 3).unwrap()["copy_count"], 6);
+}

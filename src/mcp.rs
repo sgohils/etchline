@@ -466,8 +466,13 @@ fn full_tools() -> Value {
             &["id","net","at","diameter","drill"])
     ];
     let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
+    let panel = object(
+        json!({"rows":{"type":"integer","minimum":1,"maximum":32},
+        "columns":{"type":"integer","minimum":1,"maximum":32}}),
+        &["rows", "columns"],
+    );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","stackup","dfm","dfm_compare","mechanical"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"view":{"enum":["board","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -616,7 +621,7 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                 }
                 Some("inspect") => {
                     tool["inputSchema"] = object(
-                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"bundle":{"type":"string"},"other_bundle":{"type":"string"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
+                        json!({"revision":{"type":"integer"},"variant":{"type":"string"},"panel":{"type":"object"},"bundle":{"type":"string"},"other_bundle":{"type":"string"},"view":{"type":"string"},"track_point":{"type":"object"},"pair_tuning":{"type":"object"},
                             "sheet":{"type":"string"},
                             "topic":{"type":"string"},"net":{"type":"string"},
                             "movement":{"type":"object"},"against":{"type":"integer"},
