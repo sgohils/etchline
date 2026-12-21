@@ -29,7 +29,7 @@ impl fmt::Display for InputError {
 
 impl std::error::Error for InputError {}
 
-fn child(path: &str, name: &str) -> String {
+pub(super) fn child(path: &str, name: &str) -> String {
     format!("{path}/{}", name.replace('~', "~0").replace('/', "~1"))
 }
 

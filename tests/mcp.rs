@@ -1514,6 +1514,61 @@ fn feature_gates_discover_model_and_modern_kicad_variants_without_writing() {
 }
 
 #[test]
+fn capability_diff_classifies_sorted_fields_and_matches_cli_inspection() {
+    let dir = temporary("mcp-capability-diff");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    let mut client = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (before, _) = client.tool("inspect", json!({"topic":"capabilities"}));
+    let mut after = before.clone();
+    let help = after["help"].as_object_mut().unwrap();
+    let retired = help.remove("formats").unwrap();
+    help.insert("z".into(), json!(true));
+    help.insert("experimental/~".into(), json!({"enabled":true}));
+    help.insert("tool_response_version".into(), json!(2));
+    let input = json!({"view":"capability_diff","before":before,"after":after});
+    let (diff, _) = client.tool("inspect", input.clone());
+    assert_eq!(diff["schema_version"], 1);
+    assert_eq!(
+        diff["added"],
+        json!([{"path":"/help/experimental~1~0","value":{"enabled":true}},
+            {"path":"/help/z","value":true}])
+    );
+    assert_eq!(
+        diff["retired"],
+        json!([{"path":"/help/formats","value":retired}])
+    );
+    assert_eq!(
+        diff["changed"],
+        json!([{"path":"/help/tool_response_version","before":1,"after":2}])
+    );
+    let request = dir.join("diff.json");
+    std::fs::write(&request, input.to_string()).unwrap();
+    let output = Command::new(BIN)
+        .arg("inspect")
+        .arg(&project)
+        .arg("--request")
+        .arg(&request)
+        .arg(&artifacts)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        diff
+    );
+    assert!(!project.exists());
+    assert!(!dir.join("board.etch.lock").exists());
+    assert!(!artifacts.exists());
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

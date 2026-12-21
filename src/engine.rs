@@ -576,6 +576,9 @@ impl Engine {
                 }) => self.import_asset(revision, format, &path, options, preview),
             },
             "inspect" => {
+                if input["view"] == "capability_diff" {
+                    return crate::mcp::capability_diff::inspect(input);
+                }
                 if matches!(input["view"].as_str(), Some("components" | "drc_findings")) {
                     return self.inspect_page(args(input)?);
                 }

@@ -1,3 +1,4 @@
+pub(crate) mod capability_diff;
 pub(crate) mod diagnostics;
 mod operations;
 mod responses;
@@ -548,7 +549,7 @@ fn build_full_tools() -> Value {
         &[],
     );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations","capability_diff"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -564,6 +565,8 @@ fn build_full_tools() -> Value {
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
             "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
             "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},
+            "before":{"type":"object","description":"Earlier local capability snapshot for capability_diff."},
+            "after":{"type":"object","description":"Later local capability snapshot for capability_diff."},
             "operation_id":text,
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
@@ -878,6 +881,10 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "scope":"Recent outcomes for apply, import and export in the current MCP session.",
             "cancellation":"A notifications/cancelled notification can cancel a queued request by JSON-RPC request ID before dispatch. Requests already executing finish normally."
         }),
+        "capability_diff" => json!({
+            "inspect":{"view":"capability_diff","before":{},"after":{}},
+            "details":"Compare saved capability objects. Paths are sorted JSON pointers. Arrays are compared as whole values, preserving their order."
+        }),
         "errors" => json!({
             "tool_response_version":TOOL_RESPONSE_VERSION,
             "codes":crate::error::tool_codes::ALL,
@@ -890,7 +897,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["capabilities","operations","operation_history","errors","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["capabilities","operations","operation_history","capability_diff","errors","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
