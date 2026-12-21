@@ -443,6 +443,44 @@ fn batch_rejects_a_track_in_a_regional_clearance_violation() {
 }
 
 #[test]
+fn rules_report_lists_new_clearance_violations_against_a_prior_revision() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("regional-rule-impact.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"A1","part":"R-0805","library_revision":1,"at":[2,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"A2","part":"R-0805","library_revision":1,"at":[18,4],"rotation":0,"side":"top"},
+        {"op":"place","id":"B1","part":"R-0805","library_revision":1,"at":[2,4.8],"rotation":0,"side":"top"},
+        {"op":"place","id":"B2","part":"R-0805","library_revision":1,"at":[18,4.8],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N1","pads":["A1.1","A2.1"]},
+        {"op":"connect","net":"N2","pads":["B1.1","B2.1"]},
+        {"op":"track","id":"T1","net":"N1","side":"top","from":[4,4],"to":[16,4],"width":0.2},
+        {"op":"track","id":"T2","net":"N2","side":"top","from":[4,4.8],"to":[16,4.8],"width":0.2}
+    ]})).unwrap();
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"rule_region","id":"tight","polygon":[[1,3],[19,3],[19,5],[1,5]],"net":"N1","clearance_mm":0.8}
+    ]})).unwrap();
+    let response = engine
+        .call("inspect", json!({"view":"rules","revision":2,"against":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let impact = report["regional_hierarchy_impact"]["newly_violating_objects"]
+        .as_array()
+        .unwrap();
+    assert!(
+        impact
+            .iter()
+            .any(|item| item["track"] == "T1" && item["other"] == "track/T2"),
+        "{impact:?}"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

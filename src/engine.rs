@@ -950,10 +950,9 @@ impl Engine {
                         ))
                     || (pair_tuning.is_some() && !matches!(view, Some(InspectView::PairTuning)))
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
-                    || ((against.is_some()
-                        || copper_diff.is_some()
-                        || silk_diff.is_some()
-                        || schematic_diff)
+                    || (against.is_some()
+                        && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
+                    || ((copper_diff.is_some() || silk_diff.is_some() || schematic_diff)
                         && !matches!(view, Some(InspectView::Compare)))
                     || ((trial_route || search_nodes.is_some())
                         && !matches!(view, Some(InspectView::Compare))
@@ -1082,6 +1081,14 @@ impl Engine {
                         Some(InspectView::Rules) => {
                             let path = self.output_path(&format!("rules-r{revision}.json"))?;
                             let rule_point = rule_point.map(crate::model::point).transpose()?;
+                            let baseline = against
+                                .map(|baseline_revision| {
+                                    Ok::<_, Box<dyn std::error::Error>>((
+                                        project.board(baseline_revision)?,
+                                        baseline_revision,
+                                    ))
+                                })
+                                .transpose()?;
                             return crate::rules::report(
                                 board,
                                 revision,
@@ -1094,6 +1101,7 @@ impl Engine {
                                     trace: rule_trace.as_deref(),
                                     via: rule_via.as_deref(),
                                 },
+                                baseline,
                             );
                         }
                         Some(InspectView::Pour) => {

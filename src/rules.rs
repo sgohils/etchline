@@ -159,12 +159,33 @@ pub(crate) fn validate_regional_clearances(
     board: &Board,
     previous: Option<&std::collections::BTreeMap<String, crate::model::Track>>,
 ) -> Result<()> {
+    if let Some(violation) = regional_clearance_violations(board)
+        .into_iter()
+        .find(|violation| {
+            previous.is_none_or(|old| {
+                old.get(violation["track"].as_str().unwrap_or_default())
+                    .is_some_and(|track| {
+                        board
+                            .tracks
+                            .get(violation["track"].as_str().unwrap_or_default())
+                            != Some(track)
+                    })
+            })
+        })
+    {
+        return Err(format!(
+            "track {} violates regional clearance to {} in region {}",
+            violation["track"], violation["other"], violation["region"]
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn regional_clearance_violations(board: &Board) -> Vec<Value> {
     let items = crate::geometry::items(board);
+    let mut violations = Vec::new();
     for (track_id, track) in &board.tracks {
-        if previous.is_some_and(|old| old.get(track_id).is_none_or(|old_track| old_track == track))
-        {
-            continue;
-        }
         let layer = match &track.layer {
             crate::model::TrackLayer::Outer {
                 side: crate::model::Side::Top,
@@ -188,7 +209,6 @@ pub(crate) fn validate_regional_clearances(
         if subjects.is_empty() {
             continue;
         }
-        let mut clearance_failure = None;
         for subject in &subjects {
             for other in &items {
                 if other.id.starts_with(&format!("track/{track_id}"))
@@ -200,23 +220,16 @@ pub(crate) fn validate_regional_clearances(
                     continue;
                 }
                 if subject.copper.gap(&other.copper) + 1e-7 < f64::from(required) {
-                    clearance_failure = Some(other.id.clone());
-                    break;
+                    violations.push(json!({"track":track_id,"other":other.id,
+                        "region":regional.selected_region,"required_clearance_um":required,
+                        "actual_gap_um":subject.copper.gap(&other.copper).round() as i32}));
                 }
             }
-            if clearance_failure.is_some() {
-                break;
-            }
-        }
-        if let Some(other) = clearance_failure {
-            return Err(format!(
-                "track {track_id} violates regional clearance to {other} in region {}",
-                regional.selected_region.as_deref().unwrap_or("<overlap>")
-            )
-            .into());
         }
     }
-    Ok(())
+    violations.sort_by_key(|value| (value["track"].to_string(), value["other"].to_string()));
+    violations.dedup();
+    violations
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -694,7 +707,13 @@ pub(crate) struct Probe<'a> {
     pub via: Option<&'a str>,
 }
 
-pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>) -> Result<Value> {
+pub(crate) fn report(
+    board: &Board,
+    revision: u64,
+    path: &Path,
+    probe: Probe<'_>,
+    baseline: Option<(&Board, u64)>,
+) -> Result<Value> {
     let nets: BTreeMap<_, _> = board
         .nets
         .keys()
@@ -731,6 +750,20 @@ pub(crate) fn report(board: &Board, revision: u64, path: &Path, probe: Probe<'_>
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions});
+    if let Some((previous, previous_revision)) = baseline {
+        let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
+            .into_iter()
+            .map(|item| serde_json::to_string(&item))
+            .collect::<std::result::Result<_, _>>()?;
+        let newly_violating: Vec<_> = regional_clearance_violations(board)
+            .into_iter()
+            .filter(|item| {
+                serde_json::to_string(item).is_ok_and(|encoded| !before.contains(&encoded))
+            })
+            .collect();
+        value["regional_hierarchy_impact"] = json!({"against_revision":previous_revision,
+            "newly_violating_objects":newly_violating});
+    }
     if let Some(point) = probe.point {
         value["regional_clearance"] = json!({"at_um":point,"layer":probe.layer,"net_class":probe.class,"net":probe.net,
                 "resolution":regional_clearance(board, point, probe.layer, probe.class, probe.net)});
