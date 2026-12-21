@@ -193,6 +193,7 @@ fn smoke(path: &Path) -> Result<()> {
     let unicode_root = scratch.0.join("Etchline – revisión Ω");
     fs::create_dir_all(&unicode_root)?;
     smoke_quickstart(&binary, &unicode_root)?;
+    verify_historical_formats(&binary, &unicode_root)?;
     let project = unicode_root.join("démonstration.etch");
     let artifacts = unicode_root.join("sorties locales");
     fs::create_dir_all(&artifacts)?;
@@ -287,6 +288,35 @@ fn smoke_quickstart(binary: &Path, workspace: &Path) -> Result<()> {
             String::from_utf8_lossy(&export.stderr)
         )
         .into());
+    }
+    Ok(())
+}
+
+fn verify_historical_formats(binary: &Path, root: &Path) -> Result<()> {
+    for format in 1..=8 {
+        let project = root.join(format!("format-{format}.etch"));
+        let history = json!({"format":format,"head":0,"checkpoints":{},
+            "revisions":[{"parent":null,"board":etchline::model::Board::default()}]});
+        let bytes = serde_json::to_vec(&history)?;
+        fs::write(&project, &bytes)?;
+        let output = Command::new(binary)
+            .arg("tx")
+            .arg(&project)
+            .arg("format")
+            .output()?;
+        if !output.status.success() {
+            return Err(format!(
+                "format {format} failed to open: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        let details: Value = serde_json::from_slice(&output.stdout)?;
+        if details["format"] != json!(format) || fs::read(&project)? != bytes {
+            return Err(
+                format!("opening format {format} changed or misidentified its history").into(),
+            );
+        }
     }
     Ok(())
 }
