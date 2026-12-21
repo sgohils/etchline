@@ -9,6 +9,8 @@ pub(crate) struct Stackup {
     pub(crate) fabrication_profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) fabrication_profile_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) via_capability_um: Option<ViaCapability>,
     pub(crate) copper_um: BTreeMap<String, i32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) total_tolerance_um: i32,
@@ -24,6 +26,15 @@ pub(crate) struct Stackup {
 
 fn is_zero(value: &i32) -> bool {
     *value == 0
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ViaCapability {
+    pub(crate) drill_min_um: i32,
+    pub(crate) drill_max_um: i32,
+    pub(crate) pad_min_um: i32,
+    pub(crate) pad_max_um: i32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +74,7 @@ pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         fabrication_profile: None,
         fabrication_profile_version: None,
+        via_capability_um: None,
         copper_um: BTreeMap::new(),
         total_tolerance_um: 0,
         foil_um: BTreeMap::new(),
@@ -557,6 +569,16 @@ impl Replacement {
             .expect("set_copper creates physical stackup")
             .fabrication_profile_version =
             profile_defaults.as_ref().map(|(_, version, _)| *version);
+        candidate
+            .physical_stackup
+            .as_mut()
+            .expect("set_copper creates physical stackup")
+            .via_capability_um = profile_defaults.as_ref().map(|_| ViaCapability {
+            drill_min_um: 200,
+            drill_max_um: 500,
+            pad_min_um: 400,
+            pad_max_um: 1200,
+        });
         candidate
             .physical_stackup
             .as_mut()

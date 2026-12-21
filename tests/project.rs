@@ -1003,6 +1003,44 @@ fn fabrication_profile_defaults_yield_to_explicit_project_values() {
 }
 
 #[test]
+fn fabrication_profile_enforces_via_drill_and_pad_ranges() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-via-capability.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"GND","pads":["R1.1","R2.1"]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53}],
+            "thickness_mm":1.6,"fabrication_profile":"prototype"},
+        {"op":"via","id":"V1","net":"GND","at":[5,5],"diameter":0.6,"drill":0.3}
+    ]})).unwrap();
+    let rejected = engine.call(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"via","id":"V2","net":"GND","at":[8,5],"diameter":0.6,"drill":0.6}
+        ]}),
+    );
+    assert!(rejected.is_err());
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert_eq!(
+        report["physical_stackup"]["via_capability_um"]["drill_min_um"],
+        200
+    );
+    assert_eq!(
+        report["physical_stackup"]["via_capability_um"]["pad_max_um"],
+        1200
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

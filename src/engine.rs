@@ -1245,6 +1245,7 @@ impl Engine {
                                 stackup["physical_stackup"] = json!({
                                     "fabrication_profile":physical.fabrication_profile,
                                     "fabrication_profile_version":physical.fabrication_profile_version,
+                                    "via_capability_um":physical.via_capability_um,
                                     "copper_um":physical.copper_um,
                                     "thickness_tolerance_um":physical.total_tolerance_um,
                                     "foil_um":physical.foil_um,

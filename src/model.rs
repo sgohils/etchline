@@ -3235,6 +3235,20 @@ pub(crate) fn edit_with_report(
             span,
         } => {
             board.require_net(&net)?;
+            let diameter_um = size(diameter)?;
+            let drill_um = size(drill)?;
+            if let Some(capability) = board
+                .physical_stackup
+                .as_ref()
+                .and_then(|stackup| stackup.via_capability_um.as_ref())
+                && (!(capability.drill_min_um..=capability.drill_max_um).contains(&drill_um)
+                    || !(capability.pad_min_um..=capability.pad_max_um).contains(&diameter_um))
+            {
+                return Err(
+                    "via drill or pad is outside the selected fabrication profile capability range"
+                        .into(),
+                );
+            }
             if let Some(span) = &span {
                 span.indices(&board.inner_copper_layers)?;
             }
@@ -3248,8 +3262,8 @@ pub(crate) fn edit_with_report(
                 id,
                 Via {
                     at: point(at)?,
-                    diameter: size(diameter)?,
-                    drill: size(drill)?,
+                    diameter: diameter_um,
+                    drill: drill_um,
                     net,
                     span,
                     tenting: Default::default(),
