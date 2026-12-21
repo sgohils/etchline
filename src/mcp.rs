@@ -468,7 +468,7 @@ fn full_tools() -> Value {
     let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
     let panel = object(
         json!({"rows":{"type":"integer","minimum":1,"maximum":32},
-        "columns":{"type":"integer","minimum":1,"maximum":32},"gap_mm":point,"maximum_size_mm":point,"silk_labels":boolean}),
+        "columns":{"type":"integer","minimum":1,"maximum":32},"gap_mm":point,"maximum_size_mm":point,"silk_labels":boolean,"rail_mm":{"type":"number","minimum":0}}),
         &["rows", "columns"],
     );
     let selected = object(

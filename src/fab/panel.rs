@@ -12,6 +12,8 @@ pub(crate) struct Input {
     maximum_size_mm: Option<[f64; 2]>,
     #[serde(default)]
     silk_labels: bool,
+    #[serde(default)]
+    rail_mm: f64,
 }
 
 impl Input {
@@ -52,11 +54,16 @@ impl Input {
         if extent.iter().any(|&axis| axis <= 0) {
             return Err("panel source outline must have positive dimensions".into());
         }
+        let rail = crate::model::um(self.rail_mm)?;
+        if rail < 0 {
+            return Err("panel rail width must be nonnegative".into());
+        }
+        let extra = i64::from(rail) * 2;
         let stride: [i64; 2] =
             std::array::from_fn(|axis| i64::from(extent[axis]) + i64::from(gap[axis]));
         let panel_size = [
-            stride[0] * i64::from(self.columns) - i64::from(gap[0]),
-            stride[1] * i64::from(self.rows) - i64::from(gap[1]),
+            stride[0] * i64::from(self.columns) - i64::from(gap[0]) + extra,
+            stride[1] * i64::from(self.rows) - i64::from(gap[1]) + extra,
         ];
         let maximum = self
             .maximum_size_mm
@@ -78,7 +85,10 @@ impl Input {
         let mut instances = Vec::with_capacity(count);
         for row in 0..self.rows {
             for column in 0..self.columns {
-                let drawing = [i64::from(column) * stride[0], i64::from(row) * stride[1]];
+                let drawing = [
+                    i64::from(column) * stride[0] + i64::from(rail),
+                    i64::from(row) * stride[1] + i64::from(rail),
+                ];
                 instances.push(Instance {
                     id: format!("R{:02}C{:02}", row + 1, column + 1),
                     row,
@@ -92,6 +102,7 @@ impl Input {
             }
         }
         Ok(Layout {
+            rail_um: rail,
             source_um: extent,
             size_um: panel_size,
             instances,
@@ -102,7 +113,7 @@ impl Input {
         let layout = self.layout(board)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "source_size_um":layout.source_um,"size_um":layout.size_um,"instances":layout.instances}),
+            "rail_um":layout.rail_um,"source_size_um":layout.source_um,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -118,6 +129,7 @@ struct Instance {
 
 struct Layout {
     source_um: [i32; 2],
+    rail_um: i32,
     size_um: [i64; 2],
     instances: Vec<Instance>,
 }
@@ -150,6 +162,14 @@ impl Input {
         }) {
             files.insert(name.clone(), repeat_gerber(text, &layout)?);
         }
+        let outline = crate::model::Rect {
+            min: [0, -(layout.size_um[1] as i32)],
+            max: [layout.size_um[0] as i32, 0],
+        };
+        files.insert(
+            "outline.gbr".to_owned(),
+            super::gerber::profile(outline, super::Frame { origin: [0, 0] }),
+        );
         let labels = if self.silk_labels {
             self.add_silk_labels(&layout, &mut files)?
         } else {
@@ -176,7 +196,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels});
+            "instances":layout.instances,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",

@@ -2614,3 +2614,24 @@ fn panel_drill_slots_are_repeated_with_their_original_tool() {
     assert!(drill.contains("X2.800Y6.000G85X5.200Y6.000"));
     assert!(drill.contains("X13.800Y6.000G85X16.200Y6.000"));
 }
+
+#[test]
+fn panel_rails_expand_the_outer_envelope_and_offset_board_copies() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":2,"columns":1,"gap_mm":[0,2],"rail_mm":3}}),
+        )
+        .unwrap();
+    assert_eq!(result["size_um"], json!([16000, 24000]));
+    assert_eq!(result["rail_um"], 3000);
+    assert_eq!(result["instances"][1]["offset_um"], json!([3000, 13000]));
+}
