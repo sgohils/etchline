@@ -3925,6 +3925,26 @@ fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
         assembly["harness_wiring_evidence"]["harnesses"][0]["assignments"]["VCC"],
         "PWR"
     );
+    etchline::project::with_project(&project, false, |history| {
+        let bundle = etchline::fab::Bundle::build_with_options(
+            etchline::fab::Snapshot::select(history, Some(4))?,
+            etchline::fab::Options {
+                variant: Some("standard"),
+                ..Default::default()
+            },
+        )?;
+        let manifest: Value = serde_json::from_str(&bundle.files()["manifest.json"])?;
+        let evidence_file = manifest["assembly"]["harness_wiring"]["file"]
+            .as_str()
+            .unwrap();
+        assert_eq!(evidence_file, "harness-wiring.json");
+        let evidence: Value = serde_json::from_str(&bundle.files()[evidence_file])?;
+        assert_eq!(evidence["revision"], 4);
+        assert_eq!(evidence["variant"], "standard");
+        assert_eq!(evidence["harnesses"].as_array().unwrap().len(), 1);
+        Ok(())
+    })
+    .unwrap();
     let selected = engine
         .call(
             "inspect",

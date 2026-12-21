@@ -230,6 +230,21 @@ impl Bundle {
                 }))? + "\n",
             );
         }
+        let harness_wiring_file = if let Some(name) = options.variant {
+            let evidence = crate::schematic::harness_variant_evidence(board, revision, name)?;
+            if evidence["harnesses"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+            {
+                let file = "harness-wiring.json";
+                files.insert(file.into(), serde_json::to_string_pretty(&evidence)? + "\n");
+                Some(file)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let manifest_name = "manifest.json";
         let names: Vec<_> = files
             .keys()
@@ -303,6 +318,11 @@ impl Bundle {
         if variant.is_some() || stencil.is_some() {
             manifest["assembly"]["reconciliation"] = assembly::reconciliation(board, variant);
             manifest["assembly"]["variant"] = json!(options.variant);
+            if let Some(file) = harness_wiring_file {
+                manifest["assembly"]["harness_wiring"] = json!({
+                    "file":file,"variant":options.variant,"source_revision":revision
+                });
+            }
             manifest["assembly"]["dnp_references"] = json!(
                 variant
                     .into_iter()

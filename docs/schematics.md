@@ -212,3 +212,20 @@ etchline export receiver.etch 1 --schematic-hierarchy
 Open the report returned by `inspect`. Under `net_groups`, `root/RX/left/VCC` and `root/RX/right/VCC` share the representative `root/RX/VBUS`. The two `SIGNAL` entries have different representatives. Under `references`, the two local `R1` symbols have board references `R1` and `R2`.
 
 Extract the hierarchy ZIP and open `index.html`. Follow the two child links and use **Parent sheet** to return to the receiver. In the loopback viewer, open the same hierarchy by running `etchline view receiver.etch`. On the hierarchy links, Right enters the first child, Left returns to the parent, Up and Down move between siblings, and Home returns to the root.
+
+## Review a two-board connector and cable
+
+The [two-board interface fixture](../fixtures/two-board-interface.json) declares logical contacts for two USB cable terminations, maps them to physical pads, and describes a five-conductor harness. The sensor connector is mounted on the back side, so its physical order is reversed while the logical mating order stays the same. The shield is grounded at the controller and left open at the sensor.
+
+Apply the fixture and request the selected harness report:
+
+```sh
+etchline apply interface.etch 0 fixtures/two-board-interface.json
+printf '%s\n' '{"view":"sheet_templates","harness":"H1","variant":"standard"}' > harness-review.json
+etchline inspect interface.etch --request harness-review.json
+printf '%s\n' '{"view":"assembly","variant":"standard"}' > assembly-review.json
+etchline inspect interface.etch --request assembly-review.json
+etchline export interface.etch 1 --fab --variant standard
+```
+
+The harness report shows source and destination roles, keyed contact mappings, one point-to-point record per conductor, and each shield termination. The assembly report and fabrication ZIP carry the selected harness variant with its source revision; the ZIP includes `harness-wiring.json` and a manifest reference to it. This fixture does not place or route the two board layouts, so the bundle remains a draft until each physical board passes its own fabrication checks. The same report arguments are accepted by MCP `inspect`.
