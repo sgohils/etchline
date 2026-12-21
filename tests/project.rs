@@ -472,6 +472,96 @@ fn workspace_publishes_an_export_group_and_returns_final_paths() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn concurrent_workspace_publications_produce_one_complete_manifest() {
+    use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
+    use std::process::Command;
+    use std::sync::Barrier;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("board.etch");
+    let group = workspace.join("shared");
+    let edits = workspace.join("edits.json");
+    std::fs::write(
+        &edits,
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let applied = Command::new(bin)
+        .arg("apply")
+        .arg(&project)
+        .arg("0")
+        .arg(edits)
+        .output()
+        .unwrap();
+    assert!(applied.status.success());
+    let ready = &Barrier::new(2);
+    let group_path = &group;
+    let project_path = &project;
+    let results = std::thread::scope(|scope| {
+        [(), ()]
+            .map(|()| {
+                scope.spawn(move || {
+                    ready.wait();
+                    Command::new(bin)
+                        .arg("--publish-dir")
+                        .arg(group_path)
+                        .arg("export")
+                        .arg(project_path)
+                        .arg("1")
+                        .output()
+                        .unwrap()
+                })
+            })
+            .map(|worker| worker.join().unwrap())
+    });
+    let success = results
+        .iter()
+        .find(|output| output.status.success())
+        .unwrap();
+    let failure = results
+        .iter()
+        .find(|output| !output.status.success())
+        .unwrap();
+    let error: Value = serde_json::from_slice(&failure.stderr).unwrap();
+    assert_eq!(error["code"], "publication_conflict");
+    let report: Value = serde_json::from_slice(&success.stdout).unwrap();
+    assert_eq!(
+        report["publication_manifest"],
+        json!(
+            group
+                .join("publication-manifest.json")
+                .canonicalize()
+                .unwrap()
+        )
+    );
+    let manifest: Value =
+        serde_json::from_slice(&std::fs::read(group.join("publication-manifest.json")).unwrap())
+            .unwrap();
+    assert_eq!(manifest["source_revision"], 1);
+    let members = manifest["members"].as_object().unwrap();
+    assert_eq!(members.len(), 2);
+    for (name, claim) in members {
+        let bytes = std::fs::read(group.join(name)).unwrap();
+        assert_eq!(claim["bytes"], bytes.len());
+        assert_eq!(claim["sha256"], format!("{:x}", Sha256::digest(&bytes)));
+    }
+    assert_eq!(
+        std::fs::read_dir(&group).unwrap().count(),
+        members.len() + 1
+    );
+    assert!(!std::fs::read_dir(&workspace).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".etchline-stage-")
+    }));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

@@ -1,11 +1,74 @@
+use crate::error::{CallError, tool_codes};
 use crate::model::Result;
+use serde::Serialize;
 use serde_json::Value;
-use std::fs::{self, OpenOptions};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
+
+const MANIFEST_NAME: &str = "publication-manifest.json";
+
+#[derive(Serialize)]
+struct Member {
+    bytes: u64,
+    sha256: String,
+}
+
+#[derive(Serialize)]
+struct Manifest {
+    format: u32,
+    source_revision: Option<u64>,
+    members: BTreeMap<String, Member>,
+}
+
+fn member(path: &Path) -> Result<Member> {
+    let mut digest = Sha256::new();
+    let bytes = io::copy(&mut File::open(path)?, &mut digest)?;
+    Ok(Member {
+        bytes,
+        sha256: format!("{:x}", digest.finalize()),
+    })
+}
+
+fn write_manifest(stage: &Path, source_revision: Option<u64>) -> Result<()> {
+    let mut members = BTreeMap::new();
+    for entry in stage.read_dir()? {
+        let entry = entry?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| "Publication member name must be UTF-8")?;
+        if name == MANIFEST_NAME || !entry.file_type()?.is_file() {
+            return Err(format!("Unexpected publication member {name:?}").into());
+        }
+        members.insert(name, member(&entry.path())?);
+    }
+    if members.is_empty() {
+        return Err("Export did not produce any publication members".into());
+    }
+    let manifest = Manifest {
+        format: 1,
+        source_revision,
+        members,
+    };
+    crate::project::publish_atomic(&stage.join(MANIFEST_NAME), |output| {
+        serde_json::to_writer_pretty(output, &manifest)?;
+        Ok(())
+    })
+}
+
+fn conflict(destination: &Path, reason: &str) -> CallError {
+    CallError::new(
+        tool_codes::PUBLICATION_CONFLICT,
+        format!("Publication destination {} {reason}", destination.display()),
+    )
+    .at("publish_directory")
+}
 
 pub(crate) fn lock_path(destination: &Path) -> Result<PathBuf> {
     let name = destination
@@ -55,32 +118,37 @@ pub(crate) fn publish(
         .read(true)
         .write(true)
         .open(lock)?;
-    lock.lock()?;
-    match destination.symlink_metadata() {
-        Ok(_) => {
-            return Err(format!(
-                "Publication destination {} already exists",
-                destination.display()
-            )
-            .into());
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => {
+            return Err(conflict(destination, "already has an active writer").into());
         }
+        Err(TryLockError::Error(error)) => return Err(error.into()),
+    }
+    match destination.symlink_metadata() {
+        Ok(_) => return Err(conflict(destination, "already exists").into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
     let mut stage = Stage::create(parent)?;
     let working = stage.0.as_deref().expect("active staging directory");
     let mut response = write(working)?;
+    write_manifest(working, response["revision"].as_u64())?;
     crate::native_path::rewrite(&mut response, |path| {
         let relative = path.strip_prefix(working).ok()?;
         Some(crate::native_path::encode(&destination.join(relative)))
     });
-    response
+    let result = response
         .as_object_mut()
-        .ok_or("Export response must be an object")?
-        .insert(
-            "publication".into(),
-            crate::native_path::encode(destination),
-        );
+        .ok_or("Export response must be an object")?;
+    result.insert(
+        "publication".into(),
+        crate::native_path::encode(destination),
+    );
+    result.insert(
+        "publication_manifest".into(),
+        crate::native_path::encode(&destination.join(MANIFEST_NAME)),
+    );
     fs::rename(working, destination)?;
     stage.0 = None;
     Ok(response)
