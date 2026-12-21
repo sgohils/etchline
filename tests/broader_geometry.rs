@@ -1193,6 +1193,7 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
         {"op":"connect","net":"SIGNAL","pads":["P1.GND"]},
         {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"},
         {"op":"track","id":"SPLIT-TRACE","net":"SIGNAL","side":"top","from":[8,7],"to":[15,7],"width":0.25},
+        {"op":"track","id":"UNSUPPORTED-TRACE","net":"SIGNAL","side":"top","from":[9.6,7],"to":[10.4,7],"width":0.25},
         {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN"}]}
     ]})).unwrap();
     let report = engine
@@ -1208,6 +1209,13 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
     assert_eq!(spans[0]["to_um"][1], 7000.0);
     assert!((spans[0]["from_um"][0].as_f64().unwrap() - 9500.0).abs() < 1.0);
     assert!((spans[0]["to_um"][0].as_f64().unwrap() - 10500.0).abs() < 1.0);
+    assert_eq!(evidence["unsupported_length_um"], 1000.0);
+    assert_eq!(evidence["supported_length_um"], 6000.0);
+    assert_eq!(evidence["coverage_ppm"], 857143);
+    let fully_unsupported = &report["reference_planes"]["UNSUPPORTED-TRACE"][0];
+    assert_eq!(fully_unsupported["unsupported_length_um"], 800.0);
+    assert_eq!(fully_unsupported["supported_length_um"], 0.0);
+    assert_eq!(fully_unsupported["coverage_ppm"], 0);
     engine.call("apply",serde_json::json!({"revision":1,"edits":[
         {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN","split_annotation":"Intentional split for power island isolation"}]}
     ]})).unwrap();

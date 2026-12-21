@@ -795,6 +795,10 @@ pub(crate) struct PlaneEvidence<'a> {
     pub(crate) covered: bool,
     pub(crate) reference_islands: Vec<String>,
     pub(crate) unsupported_intervals: Vec<serde_json::Value>,
+    pub(crate) route_length_um: Option<f64>,
+    pub(crate) supported_length_um: Option<f64>,
+    pub(crate) unsupported_length_um: Option<f64>,
+    pub(crate) coverage_ppm: Option<u32>,
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) split_annotation: Option<&'a str>,
@@ -919,6 +923,30 @@ pub(crate) fn reference_review<'a>(
                         } else {
                             (Vec::new(), Vec::new())
                         };
+                        let route_length_um =
+                            (track.arc.is_none() && layer.is_some() && fills.is_some())
+                                .then(|| track.centerline_length_um());
+                        let unsupported_length_um = route_length_um.map(|_| {
+                            unsupported_intervals
+                                .iter()
+                                .map(|interval| {
+                                    interval["end_distance_um"].as_f64().unwrap_or(0.0)
+                                        - interval["start_distance_um"].as_f64().unwrap_or(0.0)
+                                })
+                                .sum::<f64>()
+                        });
+                        let supported_length_um = route_length_um
+                            .zip(unsupported_length_um)
+                            .map(|(route, unsupported)| (route - unsupported).max(0.0));
+                        let coverage_ppm =
+                            route_length_um
+                                .zip(supported_length_um)
+                                .map(|(route, supported)| {
+                                    (supported / route * 1_000_000.0)
+                                        .round()
+                                        .clamp(0.0, 1_000_000.0)
+                                        as u32
+                                });
                         PlaneEvidence {
                             track_id: id,
                             pour: &reference.pour,
@@ -936,6 +964,10 @@ pub(crate) fn reference_review<'a>(
                             split_annotation: reference.split_annotation.as_deref(),
                             reference_islands,
                             unsupported_intervals,
+                            route_length_um,
+                            supported_length_um,
+                            unsupported_length_um,
+                            coverage_ppm,
                         }
                     })
                     .collect();
