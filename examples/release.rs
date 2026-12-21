@@ -55,21 +55,54 @@ fn executable_name(target: &str) -> &str {
     }
 }
 
+fn toolchain_provenance(target: &str) -> Result<Vec<u8>> {
+    let output = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .arg("-vV")
+        .output()?;
+    if !output.status.success() {
+        return Err("rustc -vV failed while recording release provenance".into());
+    }
+    let source = std::env::var("ETCHLINE_SOURCE_REVISION")
+        .ok()
+        .or_else(|| std::env::var("GITHUB_SHA").ok())
+        .or_else(|| {
+            let git = Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()?;
+            git.status
+                .success()
+                .then(|| String::from_utf8_lossy(&git.stdout).trim().to_owned())
+        });
+    if let Some(source) = &source
+        && (source.len() != 40 || !source.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Err("expected a full hexadecimal source revision".into());
+    }
+    Ok(serde_json::to_vec_pretty(
+        &json!({"version":VERSION,"target":target,
+        "source_revision":source,"rustc":String::from_utf8(output.stdout)?.trim()}),
+    )?)
+}
+
 fn pack(target: &str, binary: &Path, output: &Path) -> Result<()> {
     let executable = fs::read(binary)?;
     if executable.is_empty() {
         return Err("release executable is empty".into());
     }
     let name = executable_name(target);
+    let provenance = toolchain_provenance(target)?;
     let sums = format!(
-        "{}  {name}\n{}  QUICKSTART.md\n",
+        "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n",
         hash(&executable),
-        hash(QUICK_START)
+        hash(QUICK_START),
+        hash(&provenance)
     );
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (filename, bytes, mode) in [
         (name, executable.as_slice(), 0o755),
         ("QUICKSTART.md", QUICK_START, 0o644),
+        ("BUILD.json", provenance.as_slice(), 0o644),
         ("SHA256SUMS", sums.as_bytes(), 0o644),
     ] {
         zip.start_file(
@@ -159,7 +192,7 @@ fn smoke(path: &Path) -> Result<()> {
     fs::create_dir(&install)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes))?;
     let name = executable_name(target);
-    let expected_members = [name, "QUICKSTART.md", "SHA256SUMS"];
+    let expected_members = [name, "QUICKSTART.md", "BUILD.json", "SHA256SUMS"];
     if zip.len() != expected_members.len()
         || expected_members
             .iter()
@@ -170,12 +203,21 @@ fn smoke(path: &Path) -> Result<()> {
     zip.extract(&install)?;
     let binary = install.join(name);
     let quick_start = fs::read(install.join("QUICKSTART.md"))?;
+    let provenance = fs::read(install.join("BUILD.json"))?;
+    let record: Value = serde_json::from_slice(&provenance)?;
+    if record["target"] != target
+        || record["version"] != VERSION
+        || record["rustc"].as_str().is_none_or(str::is_empty)
+    {
+        return Err("archive toolchain provenance does not match its target and version".into());
+    }
     let manifest = fs::read_to_string(install.join("SHA256SUMS"))?;
     if manifest
         != format!(
-            "{}  {name}\n{}  QUICKSTART.md\n",
+            "{}  {name}\n{}  QUICKSTART.md\n{}  BUILD.json\n",
             hash(&fs::read(&binary)?),
-            hash(&quick_start)
+            hash(&quick_start),
+            hash(&provenance)
         )
     {
         return Err("release member checksum mismatch".into());
