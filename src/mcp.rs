@@ -90,7 +90,11 @@ fn build_full_tools() -> Value {
                 "items":object(json!({"document":text,"revision":text}), &["document"])},
             "qualification":object(json!({"drawing":object(json!({"document":text,"revision":text}), &["document"]),
                 "footprint_revision":library_rev,"reviewer":text,
-                "permitted_package_families":{"type":"array","uniqueItems":true,"items":text}}), &["drawing","footprint_revision","reviewer"])
+                "permitted_package_families":{"type":"array","uniqueItems":true,"items":text}}), &["drawing","footprint_revision","reviewer"]),
+            "replacements":{"type":"array","maxItems":32,"items":object(json!({
+                "key":key,"reason":{"type":"string","minLength":1,"maxLength":256},
+                "package_compatible":{"type":"boolean"},"pin_compatible":{"type":"boolean"},
+                "electrical_differences":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":128}}}), &["key","reason"])}
         }),
         &[],
     );

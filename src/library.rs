@@ -105,6 +105,19 @@ pub struct Metadata {
     pub sources: Vec<Source>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qualification: Option<Qualification>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replacements: Vec<ReplacementCandidate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReplacementCandidate {
+    pub key: Key,
+    pub reason: String,
+    pub package_compatible: Option<bool>,
+    pub pin_compatible: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub electrical_differences: Vec<String>,
 }
 
 fn is_active(lifecycle: &Lifecycle) -> bool {

@@ -253,6 +253,36 @@ fn retired_catalog_part_remains_available_to_existing_saved_projects() {
 }
 
 #[test]
+fn catalog_search_explains_replacement_package_pin_and_electrical_differences() {
+    let root = Workspace::new(None);
+    let project = root.path("replacement-metadata.etch");
+    let catalog = root.path("replacement-metadata.json");
+    let client = engine(&project, &[&catalog]);
+    seed(&client);
+    let mut request = publish();
+    request["metadata"]["replacements"] = json!([{
+        "key":{"namespace":"etchline-ref","part":"UART-TEST-3-WIDE","revision":1},
+        "reason":"Approved for the same interface after board review",
+        "package_compatible":false,"pin_compatible":true,
+        "electrical_differences":["Package family is wider; voltage ratings are unchanged"]
+    }]);
+    client.call("library", request).unwrap();
+    let report = client
+        .call("find", json!({"queries":[PART],"exact":true,"source":true}))
+        .unwrap();
+    let candidate = &report["results"][0]["parts"][0]["metadata"]["replacements"][0];
+    assert_eq!(candidate["key"]["part"], "UART-TEST-3-WIDE");
+    assert_eq!(candidate["package_compatible"], false);
+    assert_eq!(candidate["pin_compatible"], true);
+    assert!(
+        candidate["electrical_differences"][0]
+            .as_str()
+            .unwrap()
+            .contains("voltage ratings")
+    );
+}
+
+#[test]
 fn publication_rejects_a_required_logical_pin_without_a_physical_contact() {
     let part: etchline::library::Part = serde_json::from_value(json!({
         "key":{"namespace":"review","part":"MISSING-CONTACT","revision":1},

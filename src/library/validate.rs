@@ -33,6 +33,19 @@ impl Part {
             )
             .into());
         }
+        for replacement in &self.metadata.replacements {
+            replacement.key.validate()?;
+            if replacement.key == self.key {
+                return Err("part cannot replace itself".into());
+            }
+            printable(&replacement.reason, 256)?;
+            if replacement.electrical_differences.len() > 32 {
+                return Err("replacement has too many electrical difference notes".into());
+            }
+            for difference in &replacement.electrical_differences {
+                printable(difference, 128)?;
+            }
+        }
         if let Some(qualification) = &self.metadata.qualification
             && !qualification.permitted_package_families.is_empty()
             && self
@@ -80,6 +93,9 @@ impl Metadata {
         }
         if self.electrical.len() > 32 || self.sources.len() > 32 {
             return Err("a part supports at most 32 attributes and 32 source references".into());
+        }
+        if self.replacements.len() > 32 {
+            return Err("a part supports at most 32 replacement candidates".into());
         }
         for source in &self.sources {
             printable(&source.document, 1000)?;
