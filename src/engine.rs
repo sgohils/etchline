@@ -513,15 +513,18 @@ impl Engine {
         let destination = resolve_destination(&std::path::absolute(directory)?)?;
         let publication_lock =
             resolve_destination(&crate::workspace::publication::lock_path(&destination)?)?;
+        let journal =
+            resolve_destination(&crate::workspace::publication::journal_path(&destination)?)?;
         let mut reserved = file_and_lock(&self.project)?.to_vec();
         reserved.push(resolve_suffix(&self.project, ".pending")?);
         for catalog in &self.catalogs {
             reserved.extend(file_and_lock(catalog)?);
         }
-        if reserved
-            .iter()
-            .any(|path| overlaps(path, &destination) || overlaps(path, &publication_lock))
-        {
+        if reserved.iter().any(|path| {
+            overlaps(path, &destination)
+                || overlaps(path, &publication_lock)
+                || overlaps(path, &journal)
+        }) {
             return Err(
                 "Publication destination overlaps the project or a configured catalog".into(),
             );

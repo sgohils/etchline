@@ -1227,7 +1227,7 @@ fn finish_atomic_with(
     result
 }
 
-fn publish_fresh(
+pub(crate) fn publish_fresh(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {

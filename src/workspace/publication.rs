@@ -185,7 +185,21 @@ pub(crate) fn lock_path(destination: &Path) -> Result<PathBuf> {
     Ok(destination.with_file_name(lock))
 }
 
-struct Stage(Option<PathBuf>);
+const OWNER_RECORD: &str = "publication-owner.json";
+
+pub(crate) fn journal_path(destination: &Path) -> Result<PathBuf> {
+    let name = destination
+        .file_name()
+        .ok_or("Publication needs a named destination directory")?;
+    let mut journal = name.to_owned();
+    journal.push(".etchline-publication.pending");
+    Ok(destination.with_file_name(journal))
+}
+
+struct Stage {
+    root: Option<PathBuf>,
+    journal: Option<PathBuf>,
+}
 
 impl Stage {
     fn create(parent: &Path) -> io::Result<Self> {
@@ -193,20 +207,121 @@ impl Stage {
             let ordinal = NEXT_STAGE.fetch_add(1, Ordering::Relaxed);
             let path = parent.join(format!(".etchline-stage-{}-{ordinal}", std::process::id()));
             match fs::create_dir(&path) {
-                Ok(()) => return Ok(Self(Some(path))),
+                Ok(()) => {
+                    return Ok(Self {
+                        root: Some(path),
+                        journal: None,
+                    });
+                }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => return Err(error),
             }
         }
     }
+    fn track(&mut self, destination: &Path) -> Result<()> {
+        let root = self.root.as_deref().expect("active staging directory");
+        let name = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .expect("staging filename");
+        let data = serde_json::to_vec(&owner_record(destination, name)?)?;
+        fs::write(root.join(OWNER_RECORD), &data)?;
+        let journal = journal_path(destination)?;
+        crate::project::publish_fresh(&journal, |output| {
+            std::io::Write::write_all(output, &data)?;
+            Ok(())
+        })?;
+        self.journal = Some(journal);
+        Ok(())
+    }
 }
 
 impl Drop for Stage {
     fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = fs::remove_dir_all(path);
+        if let Some(path) = self.root.take()
+            && fs::remove_dir_all(path).is_ok()
+            && let Some(journal) = self.journal.take()
+        {
+            let _ = fs::remove_file(journal);
         }
     }
+}
+
+fn owner_record(destination: &Path, stage: &str) -> Result<Value> {
+    let name = destination
+        .file_name()
+        .ok_or("Publication needs a named destination directory")?;
+    Ok(serde_json::json!({"version":1,"stage":stage,
+        "destination_name":crate::native_path::encode(Path::new(name))}))
+}
+
+fn recover_interrupted(destination: &Path) -> Result<()> {
+    let journal = journal_path(destination)?;
+    match journal.symlink_metadata() {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Err(conflict(destination, "has an unreadable recovery record").into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+    let record: Value = serde_json::from_reader(File::open(&journal)?)?;
+    let name = record["stage"]
+        .as_str()
+        .ok_or("Publication recovery record lacks the staging name")?;
+    let recognized = name
+        .strip_prefix(".etchline-stage-")
+        .and_then(|name| name.split_once('-'))
+        .is_some_and(|parts| {
+            [parts.0, parts.1]
+                .into_iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        });
+    if !recognized || record != owner_record(destination, name)? {
+        return Err(conflict(destination, "has an invalid recovery record").into());
+    }
+    let root = destination.with_file_name(name);
+    match root.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => {}
+        Ok(_) => return Err(conflict(destination, "has an invalid recovery directory").into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs::remove_file(journal)?;
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    }
+    let owner = root.join(OWNER_RECORD);
+    if !owner.symlink_metadata()?.is_file() || fs::read(&owner)? != serde_json::to_vec(&record)? {
+        return Err(conflict(
+            destination,
+            "has a recovery directory for a different publication",
+        )
+        .into());
+    }
+
+    let previous = root.join("previous");
+    let previous_exists = match previous.symlink_metadata() {
+        Ok(metadata) if metadata.is_dir() => true,
+        Ok(_) => return Err(conflict(destination, "has an invalid previous publication").into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error.into()),
+    };
+    if previous_exists {
+        match destination.symlink_metadata() {
+            Ok(metadata) if metadata.is_dir() => {
+                verify_manifest(destination)?;
+            }
+            Ok(_) => {
+                return Err(conflict(destination, "cannot restore over an unmanaged file").into());
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                verify_manifest(&previous)?;
+                fs::rename(previous, destination)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    fs::remove_dir_all(root)?;
+    fs::remove_file(journal)?;
+    Ok(())
 }
 
 fn lock_destination(destination: &Path) -> Result<File> {
@@ -239,13 +354,15 @@ pub(super) fn publish_fresh_directory(
         .parent()
         .ok_or("Publication needs a parent directory")?;
     let _lock = lock_destination(destination)?;
+    recover_interrupted(destination)?;
     match destination.symlink_metadata() {
         Ok(_) => return Err(conflict(destination, "already exists").into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
     }
-    let stage = Stage::create(parent)?;
-    let root = stage.0.as_deref().expect("active staging directory");
+    let mut stage = Stage::create(parent)?;
+    stage.track(destination)?;
+    let root = stage.root.as_deref().expect("active staging directory");
     let working = root.join("next");
     fs::create_dir(&working)?;
     write(&working)?;
@@ -263,6 +380,7 @@ pub(crate) fn publish(
         .parent()
         .ok_or("Publication needs a parent directory")?;
     let _lock = lock_destination(destination)?;
+    recover_interrupted(destination)?;
     let previous = match destination.symlink_metadata() {
         Ok(metadata) if replace && metadata.is_dir() => {
             verify_manifest(destination)?;
@@ -273,8 +391,9 @@ pub(crate) fn publish(
         Err(error) => return Err(error.into()),
     };
     let mut stage = Stage::create(parent)?;
+    stage.track(destination)?;
     let working = stage
-        .0
+        .root
         .as_deref()
         .expect("active staging directory")
         .join("next");
@@ -348,14 +467,14 @@ fn install(stage: &mut Stage, working: &Path, destination: &Path, previous: bool
     }
 
     let backup = stage
-        .0
+        .root
         .as_deref()
         .expect("active staging directory")
         .join("previous");
     fs::rename(destination, &backup)?;
     if let Err(error) = fs::rename(working, destination) {
         if let Err(restore) = fs::rename(&backup, destination) {
-            stage.0 = None;
+            stage.root = None;
             return Err(format!("Publication failed: {error}. Prior data remains at {} after rollback failed: {restore}",
                 backup.display()).into());
         }
@@ -367,6 +486,60 @@ fn install(stage: &mut Stage, working: &Path, destination: &Path, previous: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publication_recovers_after_interruption_at_each_installation_phase() {
+        let parent = std::env::temp_dir().join(format!(
+            "etchline-interrupted-{}-{}",
+            std::process::id(),
+            NEXT_STAGE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&parent).unwrap();
+        for phase in ["staged", "verified", "reserved"] {
+            let destination = parent.join(phase);
+            if phase == "reserved" {
+                publish(&destination, &[], false, |working| {
+                    fs::write(working.join("board.svg"), b"previous payload")?;
+                    Ok(serde_json::json!({"revision":1}))
+                })
+                .unwrap();
+            }
+            let lock = lock_destination(&destination).unwrap();
+            let mut stage = Stage::create(&parent).unwrap();
+            stage.track(&destination).unwrap();
+            let root = stage.root.take().unwrap();
+            let working = root.join("next");
+            fs::create_dir(&working).unwrap();
+            fs::write(working.join("board.svg"), b"candidate data").unwrap();
+            if phase != "staged" {
+                write_manifest(&working, Some(2), None, &BTreeSet::new()).unwrap();
+                verify_manifest(&working).unwrap();
+            }
+            if phase == "reserved" {
+                fs::rename(&destination, root.join("previous")).unwrap();
+            }
+            drop(stage);
+            drop(lock);
+
+            assert!(!destination.exists());
+            assert!(journal_path(&destination).unwrap().is_file());
+            let lock = lock_destination(&destination).unwrap();
+            recover_interrupted(&destination).unwrap();
+            drop(lock);
+            assert!(!root.exists());
+            assert!(!journal_path(&destination).unwrap().exists());
+            if phase == "reserved" {
+                assert_eq!(
+                    fs::read(destination.join("board.svg")).unwrap(),
+                    b"previous payload"
+                );
+                verify_manifest(&destination).unwrap();
+            } else {
+                assert!(!destination.exists());
+            }
+        }
+        fs::remove_dir_all(parent).unwrap();
+    }
 
     #[test]
     fn corrupt_staged_payload_preserves_the_previous_publication() {
@@ -384,7 +557,7 @@ mod tests {
         .unwrap();
         let manifest = fs::read(destination.join(MANIFEST_NAME)).unwrap();
         let mut stage = Stage::create(&parent).unwrap();
-        let working = stage.0.as_deref().unwrap().join("next");
+        let working = stage.root.as_deref().unwrap().join("next");
         fs::create_dir(&working).unwrap();
         fs::write(working.join("board.svg"), b"staged payload").unwrap();
         write_manifest(&working, Some(2), None, &BTreeSet::new()).unwrap();
@@ -399,7 +572,7 @@ mod tests {
             b"original payload"
         );
         assert_eq!(fs::read(destination.join(MANIFEST_NAME)).unwrap(), manifest);
-        assert!(!stage.0.as_deref().unwrap().join("previous").exists());
+        assert!(!stage.root.as_deref().unwrap().join("previous").exists());
         drop(stage);
         fs::remove_dir_all(parent).unwrap();
     }
