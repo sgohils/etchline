@@ -538,6 +538,7 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     let a = roles(&left)?;
     let b = roles(&right)?;
     let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    let mut copper = Vec::new();
     let mut differences = Vec::new();
     for key in keys {
         let from = a.get(key).map_or(&[][..], Vec::as_slice);
@@ -550,6 +551,13 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
             digests.sort_unstable();
             digests
         };
+        if key.starts_with("gerber/Copper,") && content(from) != content(to) {
+            let before = copper_operations(from)?;
+            let after = copper_operations(to)?;
+            let removed: Vec<_> = before.difference(&after).take(64).collect();
+            let added: Vec<_> = after.difference(&before).take(64).collect();
+            copper.push(json!({"role":key,"geometry_changed":before!=after,"removed":removed,"added":added}));
+        }
         if content(from) != content(to) {
             let files = |members: &[(&str, &[u8])]| {
                 members
@@ -560,5 +568,62 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
             differences.push(json!({"role":key,"left":files(from),"right":files(to)}));
         }
     }
-    Ok(json!({"matches":differences.is_empty(),"differences":differences}))
+    Ok(json!({"matches":differences.is_empty(),"differences":differences,"copper_geometry":copper}))
+}
+
+fn copper_operations(members: &[(&str, &[u8])]) -> Result<BTreeSet<String>> {
+    let mut signatures = BTreeSet::new();
+    for (_, bytes) in members {
+        let text = std::str::from_utf8(bytes)?;
+        let mut apertures = BTreeMap::new();
+        for line in text.lines().filter_map(|line| {
+            line.strip_prefix("%ADD")
+                .and_then(|line| line.strip_suffix("*%"))
+        }) {
+            let cut = line
+                .find(|char: char| !char.is_ascii_digit())
+                .ok_or("invalid Gerber aperture definition")?;
+            apertures.insert(&line[..cut], &line[cut..]);
+        }
+        let mut active = "";
+        let mut mode = "G01*";
+        let mut start = "";
+        let mut region = None::<Vec<&str>>;
+        for line in text.lines() {
+            match line {
+                "G01*" | "G02*" | "G03*" => mode = line,
+                "G36*" => region = Some(Vec::new()),
+                "G37*" => {
+                    if let Some(points) = region.take() {
+                        signatures.insert(format!("region {}", points.join(" ")));
+                    }
+                }
+                line if line.starts_with('X') => {
+                    if let Some(points) = &mut region {
+                        points.push(line);
+                        continue;
+                    }
+                    if line.ends_with("D02*") {
+                        start = line;
+                    } else if line.ends_with("D03*") {
+                        signatures.insert(format!("flash {active} {line}"));
+                    } else if line.ends_with("D01*") {
+                        signatures.insert(format!("stroke {mode} {active} {start} {line}"));
+                        start = line;
+                    }
+                }
+                line if line.starts_with('D') => {
+                    if let Some(definition) = line
+                        .strip_prefix('D')
+                        .and_then(|line| line.strip_suffix('*'))
+                        .and_then(|label| apertures.get(label))
+                    {
+                        active = definition;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(signatures)
 }

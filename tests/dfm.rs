@@ -2224,3 +2224,48 @@ fn fabrication_comparison_ignores_zip_order_and_gerber_member_renames() {
     ]);
     assert_eq!(report["matches"], true);
 }
+
+#[test]
+fn copper_geometry_summary_distinguishes_an_aperture_rename_from_a_moved_flash() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let archive = |filename: &str, aperture: u32, x: i32| {
+        let path = dir.path(filename);
+        let mut writer = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        writer
+            .start_file("manifest.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer
+            .write_all(br#"{"files":["manifest.json","copper-top.gbr"]}"#)
+            .unwrap();
+        writer
+            .start_file("copper-top.gbr", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        write!(writer,"%TF.FileFunction,Copper,L1,Top*%\n%ADD{aperture}C,0.900*%\nD{aperture}*\nX{x}Y5000D03*\n").unwrap();
+        writer.finish().unwrap();
+        path
+    };
+    let original = archive("source.zip", 10, 5000);
+    let rename = archive("rename.zip", 12, 5000);
+    let moved = archive("moved.zip", 12, 6000);
+    let compare = |right: &std::path::Path| {
+        cli(&[
+            "fab-compare",
+            original.to_str().unwrap(),
+            right.to_str().unwrap(),
+        ])
+    };
+    assert_eq!(
+        compare(&rename)["copper_geometry"][0]["geometry_changed"],
+        false
+    );
+    let changes = compare(&moved);
+    assert_eq!(changes["copper_geometry"][0]["geometry_changed"], true);
+    assert_eq!(
+        changes["copper_geometry"][0]["added"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
