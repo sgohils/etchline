@@ -524,17 +524,28 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
         .windows(2)
         .filter(|pair| pair[1] - pair[0] > 1e-10)
         .map(|pair| {
-            let point = |t: f64| arc.as_ref().map_or_else(
-                || [
-                    (f64::from(a[0]) + delta[0] * t).round() as i32,
-                    (f64::from(a[1]) + delta[1] * t).round() as i32,
-                ],
-                |arc| arc.sample(t).map(|value| value.round() as i32),
-            );
+            let point = |t: f64| {
+                arc.as_ref().map_or_else(
+                    || {
+                        [
+                            (f64::from(a[0]) + delta[0] * t).round() as i32,
+                            (f64::from(a[1]) + delta[1] * t).round() as i32,
+                        ]
+                    },
+                    |arc| arc.sample(t).map(|value| value.round() as i32),
+                )
+            };
             let midpoint = point((pair[0] + pair[1]) / 2.0);
-            let rule = regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
+            let rule =
+                regional_clearance(board, midpoint, Some(layer), Some(class), Some(&track.net));
+            let minimum_trace_width_um = rule
+                .selected_region
+                .as_ref()
+                .and_then(|name| board.rule_regions.get(name))
+                .and_then(|region| region.minimum_trace_width_um);
             json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
-                "region":rule.selected_region,"clearance_um":rule.clearance_um,"source":rule.source})
+                "region":rule.selected_region,"clearance_um":rule.clearance_um,
+                "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source})
         })
         .collect();
     Ok(json!(segments))
@@ -556,6 +567,29 @@ pub const DEFAULT_CLASS: NetClass = NetClass {
     via_land: MIN_DRILL + 2 * ANNULUS,
     via_drill: MIN_DRILL,
 };
+
+fn portable_rule_table(board: &Board) -> Value {
+    let mut classes = vec![(DEFAULT, DEFAULT_CLASS)];
+    classes.extend(
+        board
+            .net_classes
+            .iter()
+            .map(|(name, rules)| (name.as_str(), *rules)),
+    );
+    let resolved: Vec<_> = board.rule_regions.iter().flat_map(|(id, region)| {
+        classes.iter().filter(move |(name, _)| region.net_class.as_deref().is_none_or(|required| required == *name))
+            .map(move |(name, rules)| json!({
+                "id":id,"polygon_um":region.polygon,"layers":region.layers,
+                "net_class":region.net_class,"net":region.net,"precedence":region.precedence,
+                "class":name,"effective_trace_width_um":rules.trace_width.max(region.minimum_trace_width_um.unwrap_or(0)),
+                "effective_clearance_um":rules.clearance.max(region.clearance_um.unwrap_or(0)),
+                "width_source":if region.minimum_trace_width_um.is_some() {"region"} else {"class"},
+                "clearance_source":if region.clearance_um.is_some() {"region"} else {"class"}
+            }))
+    }).collect();
+    json!({"schema_version":1,"coordinate_unit":"um","revision_scoped":true,
+        "copper_layers":board.copper_layer_names().collect::<Vec<_>>(),"regions":resolved})
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -749,7 +783,7 @@ pub(crate) fn report(
         .collect();
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
-        "rule_regions":board.rule_regions});
+        "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board)});
     if let Some((previous, previous_revision)) = baseline {
         let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
             .into_iter()
