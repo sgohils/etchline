@@ -1,5 +1,7 @@
 # Etchline CLI scripting
 
+For descriptor-backed projects and relocatable publication groups, see [Etchline workspaces](workspaces.md).
+
 Run `etchline help import` or `etchline export --help` for command-specific syntax. Use `etchline help release` for fabrication release and verification commands, and `etchline --commands` to read the command inventory as JSON.
 
 ## Project and artifact paths
