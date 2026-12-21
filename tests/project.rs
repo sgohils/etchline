@@ -495,6 +495,19 @@ fn rules_report_lists_new_clearance_violations_against_a_prior_revision() {
             .any(|item| item["track"] == "T1" && item["other"] == "track/T2"),
         "{impact:?}"
     );
+    let finding = report["regional_clearance_violations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["track"] == "T1" && item["other"] == "track/T2")
+        .unwrap();
+    assert_eq!(finding["rule_id"], "tight");
+    assert_eq!(finding["source_region"], "tight");
+    assert_eq!(
+        finding["overridden_rules"],
+        json!(["board.default_clearance"])
+    );
+    assert_eq!(finding["at_um"], json!([10000, 4000]));
     std::fs::remove_dir_all(workspace).unwrap();
 }
 

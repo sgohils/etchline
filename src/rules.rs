@@ -175,7 +175,7 @@ pub(crate) fn validate_regional_clearances(
     {
         return Err(format!(
             "track {} violates regional clearance to {} in region {}",
-            violation["track"], violation["other"], violation["region"]
+            violation["track"], violation["other"], violation["source_region"]
         )
         .into());
     }
@@ -221,7 +221,11 @@ fn regional_clearance_violations(board: &Board) -> Vec<Value> {
                 }
                 if subject.copper.gap(&other.copper) + 1e-7 < f64::from(required) {
                     violations.push(json!({"track":track_id,"other":other.id,
-                        "region":regional.selected_region,"required_clearance_um":required,
+                        "rule_id":regional.selected_region,"source_region":regional.selected_region,
+                        "overridden_rules":if board.class_name(&track.net) == DEFAULT {
+                            vec!["board.default_clearance"]
+                        } else { vec!["net_class.clearance"] },
+                        "at_um":midpoint,"effective_clearance_um":required,
                         "actual_gap_um":subject.copper.gap(&other.copper).round() as i32}));
                 }
             }
@@ -783,7 +787,8 @@ pub(crate) fn report(
         .collect();
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
-        "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board)});
+        "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
+        "regional_clearance_violations":regional_clearance_violations(board)});
     if let Some((previous, previous_revision)) = baseline {
         let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
             .into_iter()
