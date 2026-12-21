@@ -17,6 +17,7 @@ pub(crate) struct Input {
     route_width_mm: Option<f64>,
     #[serde(default)]
     tabs: Vec<TabInput>,
+    mouse_bites: Option<MouseBiteInput>,
     #[serde(default)]
     tooling_holes: Vec<CircleInput>,
     #[serde(default)]
@@ -269,14 +270,58 @@ impl Input {
         }))
     }
 
+    fn mouse_bites(
+        &self,
+        layout: &Layout,
+        channels: Option<&Channels>,
+    ) -> Result<Vec<PanelCircle>> {
+        let Some(input) = &self.mouse_bites else {
+            return Ok(Vec::new());
+        };
+        let channels = channels
+            .filter(|channels| !channels.tabs.is_empty())
+            .ok_or("mouse bites require retained tabs")?;
+        let diameter = crate::model::size(input.diameter_mm)?;
+        let pitch = crate::model::size(input.pitch_mm)?;
+        let web = crate::model::size(input.minimum_web_mm)?;
+        let margin = crate::model::size(input.end_margin_mm)?;
+        if pitch - diameter < web {
+            return Err("mouse-bite pitch leaves insufficient drill web".into());
+        }
+        let mut bites = Vec::new();
+        for tab in &channels.tabs {
+            let instance = layout
+                .instances
+                .iter()
+                .find(|instance| instance.id == tab.instance)
+                .expect("validated tab instance");
+            let (origin, _) = tab.edge.origin(instance, layout.source_um);
+            let usable = tab.end_um - tab.start_um - diameter - 2 * margin;
+            if usable < 0 {
+                return Err("mouse-bite drill and end margins do not fit the tab".into());
+            }
+            let steps = usable / pitch;
+            if bites.len() + steps as usize + 1 > 4096 {
+                return Err("panel exceeds 4096 mouse-bite holes".into());
+            }
+            let first = tab.start_um + (diameter + 1) / 2 + margin + (usable - steps * pitch) / 2;
+            bites.extend((0..=steps).map(|step| PanelCircle {
+                at_um: tab.edge.offset(origin, first + step * pitch),
+                diameter_um: diameter,
+            }));
+        }
+        Ok(bites)
+    }
+
     pub(crate) fn inspect(&self, revision: u64, board: &Board) -> Result<Value> {
         let layout = self.layout(board)?;
         let channels = self.routed_channels(&layout)?;
+        let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -312,6 +357,15 @@ impl CircleInput {
     }
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MouseBiteInput {
+    diameter_mm: f64,
+    pitch_mm: f64,
+    minimum_web_mm: f64,
+    end_margin_mm: f64,
+}
+
 #[derive(Debug, serde::Serialize)]
 struct Channels {
     width_um: i32,
@@ -337,6 +391,7 @@ impl Input {
         let revision = snapshot.revision;
         let layout = self.layout(snapshot.board)?;
         let channels = self.routed_channels(&layout)?;
+        let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         let board = snapshot.board;
@@ -389,7 +444,7 @@ impl Input {
         for instance in &layout.instances {
             repeated.add_copy(&drills, instance.native_translation_um)?;
         }
-        for hole in &tooling {
+        for hole in tooling.iter().chain(&mouse_bites) {
             repeated.add_tooling_hit([hole.at_um[0], -hole.at_um[1]], hole.diameter_um);
         }
         let drill_frame = super::Frame { origin: [0, 0] };
@@ -408,7 +463,7 @@ impl Input {
             .collect();
         let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
             "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials});
+            "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",

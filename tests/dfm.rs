@@ -2746,3 +2746,27 @@ fn panel_routes_leave_a_breakaway_bridge_between_each_named_tab_boundary() {
     assert!(paths.contains(&json!([[9500, 11000], [13000, 11000]])));
     assert!(!paths.contains(&json!([[6500, 11000], [9500, 11000]])));
 }
+
+#[test]
+fn mouse_bites_require_drill_web_and_leave_material_at_each_tab_end() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let inspect = |pitch| {
+        engine.call("inspect",json!({"view":"panel","panel":{"rows":1,"columns":1,"rail_mm":3,
+        "route_width_mm":1,"tabs":[{"instance":"R01C01","edge":"top","center_mm":5,"width_mm":2}],
+        "mouse_bites":{"diameter_mm":0.3,"pitch_mm":pitch,"minimum_web_mm":0.15,"end_margin_mm":0.2}
+    }}))
+    };
+    assert!(inspect(0.4).unwrap_err().to_string().contains("drill web"));
+    let accepted = inspect(0.5).unwrap();
+    let holes = accepted["mouse_bite_holes"].as_array().unwrap();
+    assert_eq!(holes.len(), 3);
+    assert_eq!(holes[0]["at_um"], json!([7500, 11000]));
+    assert_eq!(holes[2]["at_um"], json!([8500, 11000]));
+}
