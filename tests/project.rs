@@ -400,6 +400,9 @@ fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
             {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,5],"rotation":0,"side":"top"},
             {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[18,5],"rotation":0,"side":"top"},
             {"op":"connect","net":"N","pads":["R1.1","R2.1"]},
+            {"op":"net_class","name":"clock","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+                "trace_profile":{"revision":1,"layer":"top","trace_width_mm":0.5,"tolerance_mm":0.1,"permissible_layers":["top"]}},
+            {"op":"assign_net_class","net":"N","class":"clock"},
             {"op":"track","id":"T1","net":"N","side":"top","from":[2,5],"to":[18,5],"width":0.3}
         ]}))
         .unwrap();
@@ -421,6 +424,9 @@ fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     assert_eq!(segments[1]["region"], "tight-band");
     assert_eq!(segments[1]["clearance_um"], 600);
     assert_eq!(segments[1]["minimum_trace_width_um"], 500);
+    assert_eq!(segments[1]["profile_target_width_um"], 500);
+    assert_eq!(segments[1]["profile_tolerance_um"], 100);
+    assert_eq!(segments[1]["profile_width_within_tolerance"], false);
     assert_eq!(segments[1]["from_um"], json!([8000, 5000]));
     assert_eq!(segments[1]["to_um"], json!([12000, 5000]));
     assert_eq!(segments[2]["from_um"], json!([12000, 5000]));

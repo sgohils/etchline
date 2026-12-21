@@ -631,10 +631,34 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
                 .as_ref()
                 .and_then(|name| board.rule_regions.get(name))
                 .and_then(|region| region.minimum_trace_width_um);
+            let profile = board.net_rules(&track.net).trace_profile.filter(|profile| {
+                let track_layer = match &track.layer {
+                    crate::model::TrackLayer::Outer {
+                        side: crate::model::Side::Top,
+                    } => Some(crate::geometry::CopperLayer::Top),
+                    crate::model::TrackLayer::Outer {
+                        side: crate::model::Side::Bottom,
+                    } => Some(crate::geometry::CopperLayer::Bottom),
+                    crate::model::TrackLayer::Inner { layer } => board
+                        .inner_copper_layers
+                        .iter()
+                        .position(|name| name == layer)
+                        .map(crate::geometry::CopperLayer::Inner),
+                };
+                track_layer == Some(profile.layer)
+            });
+            let profile_width_within_tolerance = profile.map(|profile| {
+                [track.width, track.taper_end_width_um.unwrap_or(track.width)]
+                    .iter()
+                    .all(|width| (*width - profile.trace_width_um).abs() <= profile.tolerance_um)
+            });
             json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
                 "actual_trace_width_um":track.width,
                 "region":rule.selected_region,"clearance_um":rule.clearance_um,
-                "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source})
+                "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source,
+                "profile_target_width_um":profile.map(|profile| profile.trace_width_um),
+                "profile_tolerance_um":profile.map(|profile| profile.tolerance_um),
+                "profile_width_within_tolerance":profile_width_within_tolerance})
         })
         .collect();
     Ok(json!(segments))
