@@ -104,6 +104,8 @@ pub(crate) enum Kind {
     Output,
     Bidirectional,
     OpenDrain,
+    TriState,
+    TriStateDisabled,
     PowerIn,
     PowerOut,
     NoConnect,

@@ -93,7 +93,8 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 if matches!(
                     pin.kind,
                     Kind::Output | Kind::Bidirectional | Kind::OpenDrain | Kind::PowerOut
-                ) {
+                ) || pin.kind == Kind::TriState
+                {
                     for net in nets {
                         drivers
                             .entry(*net)

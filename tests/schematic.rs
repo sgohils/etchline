@@ -3221,3 +3221,62 @@ fn schematic_distinguishes_open_drain_and_bidirectional_driver_rules() {
             })
     );
 }
+
+#[test]
+fn schematic_tri_state_enables_resolve_exclusive_drivers_and_flag_contention() {
+    let run = Run::new("tri-state-erc", false);
+    let project = run.root.join("tri-state.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-TRI","revision":1,"description":"tri-state test","source":"test",
+              "pads":{"A":{"at":[0,0],"diameter":1},"B":{"at":[2,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-TRI","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Tri-state pair","pins":[
+                {"number":"1","pad":"A","label":"Driver A","at":[-100,0],"kind":"tri_state"},
+                {"number":"2","pad":"B","label":"Driver B","at":[-100,20],"kind":"tri_state_disabled"}
+            ]},
+            {"op":"connect_pins","net":"SHARED","pins":["U1.1","U1.2"]},
+            {"op":"generate_schematic"}
+        ]),
+    );
+    let inspect = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"schematic"}))
+                .unwrap(),
+        )
+    };
+    let exclusive = inspect(1);
+    assert!(
+        !exclusive["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| { issue["net"] == "SHARED" && issue["code"] == "pin_direction_conflict" })
+    );
+    assert_eq!(exclusive["pins"]["U1.1"]["kind"], "tri_state");
+    assert_eq!(exclusive["pins"]["U1.2"]["kind"], "tri_state_disabled");
+    apply(
+        &engine,
+        1,
+        json!([{"op":"define_symbol","id":"U1","name":"Tri-state pair","pins":[
+            {"number":"1","pad":"A","label":"Driver A","at":[-100,0],"kind":"tri_state"},
+            {"number":"2","pad":"B","label":"Driver B","at":[-100,20],"kind":"tri_state"}
+        ]}]),
+    );
+    let simultaneous = inspect(2);
+    assert!(
+        simultaneous["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["net"] == "SHARED"
+                    && issue["code"] == "pin_direction_conflict"
+                    && issue["directions"] == json!(["tri_state", "tri_state"])
+            })
+    );
+}
