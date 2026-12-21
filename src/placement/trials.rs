@@ -77,10 +77,31 @@ pub(crate) fn preview(board: &Board, revision: u64, options: &Options) -> Result
             trial.delta_um,
         )
     });
-    let records: Vec<_> = candidates.into_iter().take(16).collect();
+    let frontier: Vec<_> = (0..candidates.len())
+        .filter(|&index| {
+            !candidates
+                .iter()
+                .enumerate()
+                .any(|(other, trial)| other != index && dominates(trial, &candidates[index]))
+        })
+        .collect();
+    let records: Vec<_> = frontier
+        .iter()
+        .take(16)
+        .map(|&index| &candidates[index])
+        .collect();
     Ok(
-        json!({"revision":revision,"group":options.group,"candidate_limit":(2*radius+1).pow(2),"trials":records}),
+        json!({"revision":revision,"group":options.group,"candidate_limit":(2*radius+1).pow(2),"frontier_count":frontier.len(),"trials":records}),
     )
+}
+
+fn dominates(a: &Trial, b: &Trial) -> bool {
+    a.wirelength_um <= b.wirelength_um
+        && a.congestion.score <= b.congestion.score
+        && a.displacement_um <= b.displacement_um
+        && (a.wirelength_um < b.wirelength_um
+            || a.congestion.score < b.congestion.score
+            || a.displacement_um < b.displacement_um)
 }
 
 #[derive(Debug, Serialize)]
@@ -141,5 +162,31 @@ mod congestion_tests {
         assert!(combined.score > divided.score);
         assert_eq!(combined.peak_links, 2);
         assert_eq!(divided.peak_links, 1);
+    }
+}
+
+#[cfg(test)]
+mod frontier_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_metric_tradeoffs_survive_while_a_strictly_worse_trial_does_not() {
+        let trial = |wirelength_um, score, displacement_um| Trial {
+            delta_um: [0, 0],
+            wirelength_um,
+            displacement_um,
+            congestion: Congestion {
+                score,
+                peak_links: 0,
+                tile_um: 4000,
+            },
+        };
+        let quiet = trial(100, 1, 8);
+        let short = trial(70, 4, 8);
+        let worse = trial(105, 5, 10);
+        assert!(dominates(&quiet, &worse));
+        assert!(dominates(&short, &worse));
+        assert!(!dominates(&quiet, &short));
+        assert!(!dominates(&short, &quiet));
     }
 }
