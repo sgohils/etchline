@@ -8,13 +8,15 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT\n\
+    help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
     apply PROJECT REVISION BATCH.json [--dry-run] | apply PROJECT REVISION --auto-place [LIMIT] [--dry-run]\n\
     apply PROJECT REVISION --auto-place-options OPTIONS.json [--dry-run]\n\
     import PROJECT REVISION FOOTPRINT.json [--preview]\n\
     import PROJECT REVISION (netlist|dxf|svg) FILE [--preview]\n\
-    import PROJECT REVISION kicad-pcb FILE [--options OPTIONS.json] [--preview]\\n\\\n    import PROJECT REVISION kicad-netlist FILE [--preview]\n\
+    import PROJECT REVISION kicad-pcb FILE [--options OPTIONS.json] [--preview]\n\
+    import PROJECT REVISION kicad-netlist FILE [--preview]\n\
     import PROJECT REVISION kicad FILE [--options OPTIONS.json] [--preview]\n\
     route PROJECT REVISION [NET [through X,Y]] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\
@@ -37,7 +39,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --paste --side top|bottom [--variant NAME]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --experimental (--step [--board-only] | --blend [--board-only])\n\
-    render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--transparent]\n\
+    render PROJECT [REVISION [ARTIFACT_DIR]] [--preset draft|standard|high] [--view VIEW] [--solder-mask COLOR] [--surface-finish enig|hasl] [--resolution WIDTHxHEIGHT] [--board-thickness-mm MM] [--copper-thickness-um UM] [--transparent]\n\
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
@@ -65,6 +67,33 @@ fn main() {
         }
         std::process::exit(1);
     }
+}
+
+fn unknown_command(command: &str) -> CallError {
+    CallError::new("unknown_command", format!("Unknown command {command}.")).at("command")
+}
+
+fn command_usage(command: &str) -> impl Iterator<Item = &'static str> {
+    USAGE.lines().skip(1).map(str::trim).filter(move |line| {
+        let name = line.split_ascii_whitespace().next();
+        if command == "release" {
+            matches!(name, Some("fab-inspect" | "fab-compare"))
+                || name == Some("export") && line.contains("--release")
+        } else {
+            name == Some(command)
+        }
+    })
+}
+
+fn write_command_help(command: &str, mut output: impl Write) -> Result<()> {
+    let mut usage = command_usage(command).peekable();
+    if usage.peek().is_none() {
+        return Err(unknown_command(command).into());
+    }
+    for line in usage {
+        writeln!(output, "etchline {line}")?;
+    }
+    Ok(())
 }
 
 fn invalid_option(option: &str) -> CallError {
@@ -258,16 +287,19 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         writeln!(output, "{USAGE}")?;
         return Ok(());
     }
+    if args == ["help"] {
+        writeln!(output, "{USAGE}")?;
+        return Ok(());
+    }
+    if !literal_project && let [topic, "--help" | "-h"] | ["help", topic] = args {
+        return write_command_help(topic, &mut output);
+    }
     if !uses_project && !matches!(args, ["fab-compare" | "fab-inspect", ..]) {
         let command = args[0];
         if command.starts_with('-') {
             return Err(invalid_option(command).into());
         }
-        return Err(
-            CallError::new("unknown_command", format!("Unknown command {command}."))
-                .at("command")
-                .into(),
-        );
+        return Err(unknown_command(command).into());
     }
     if let ["replay", _, _, rest @ ..] = args {
         if rest.len() > 1 {

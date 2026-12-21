@@ -391,6 +391,41 @@ fn cli_rejects_malformed_numeric_options_before_creating_a_project_lock() {
 }
 
 #[test]
+fn cli_scopes_help_to_import_viewer_and_release_topics() {
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    for (args, expected, unrelated) in [
+        (
+            ["import", "--help"],
+            ["kicad-pcb", "--preview"],
+            "view PROJECT",
+        ),
+        (["help", "view"], ["PORT", "ARTIFACT_DIR"], "import PROJECT"),
+        (
+            ["help", "release"],
+            ["--release", "fab-inspect"],
+            "render PROJECT",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {:?}", output.stderr);
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            expected.iter().all(|needle| help.contains(needle)),
+            "{help}"
+        );
+        assert!(!help.contains(unrelated), "{help}");
+    }
+    assert!(std::fs::read_dir(&workspace).unwrap().next().is_none());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn revisions_survive_reopen_and_failed_batches_leave_no_edits() {
     let dir = std::env::temp_dir().join(format!(
         "etchline-core-{}-{}",
