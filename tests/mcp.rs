@@ -1313,6 +1313,143 @@ fn concurrent_requests_keep_distinct_operation_and_rpc_ids() {
 }
 
 #[test]
+fn operation_history_records_success_cancellation_and_validation_failure() {
+    use std::io::{Cursor, Read};
+    use std::sync::mpsc;
+
+    struct WatchedInput {
+        data: Cursor<Vec<u8>>,
+        eof: Option<mpsc::Sender<()>>,
+    }
+
+    impl Read for WatchedInput {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let count = self.data.read(buffer)?;
+            if count == 0
+                && let Some(eof) = self.eof.take()
+            {
+                eof.send(()).unwrap();
+            }
+            Ok(count)
+        }
+    }
+
+    let dir = temporary("mcp-operation-history");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let lock = std::fs::File::create(dir.join("board.etch.lock")).unwrap();
+    lock.lock().unwrap();
+    let call = |id, name, arguments| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}});
+    let edits = json!([{"op":"outline","min":[0,0],"max":[20,15]}]);
+    let requests = [
+        call("commit", "apply", json!({"revision":0,"edits":edits})),
+        call("skip", "apply", json!({"revision":1,"edits":edits})),
+        json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"skip"}}),
+        call("stale", "apply", json!({"revision":0,"edits":edits})),
+        call("history", "inspect", json!({"view":"operations"})),
+        call("head", "tx", json!({"action":"status"})),
+    ];
+    let data = requests
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (eof, consumed) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let input = BufReader::new(WatchedInput {
+            data: Cursor::new(data.into_bytes()),
+            eof: Some(eof),
+        });
+        let mut output = Vec::new();
+        etchline::mcp::serve_queued(&engine, input, &mut output, false).unwrap();
+        String::from_utf8(output).unwrap()
+    });
+    consumed
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .unwrap();
+    lock.unlock().unwrap();
+    let output = server.join().unwrap();
+    let responses = output
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(responses.len(), 4);
+    let response = |id: &str| {
+        responses
+            .iter()
+            .find(|response| response["id"] == id)
+            .unwrap()
+    };
+    let payload = |id| {
+        serde_json::from_str::<Value>(
+            response(id)["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    assert_eq!(payload("head")["revision"], 1);
+    let history = payload("history");
+    let records = history["operations"].as_array().unwrap();
+    assert_eq!(records.len(), 3);
+    for (request, outcome) in [
+        ("commit", "success"),
+        ("skip", "cancelled"),
+        ("stale", "validation_failure"),
+    ] {
+        let record = records
+            .iter()
+            .find(|record| record["request_id"] == request)
+            .unwrap();
+        assert_eq!(record["outcome"], outcome);
+        assert!(record["operation_id"].is_string());
+        if request != "skip" {
+            assert_eq!(
+                record["operation_id"],
+                response(request)["result"]["_meta"]["com.github.sgohils.etchline/operationId"]
+            );
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn operation_history_lookup_evicts_the_oldest_completed_operation() {
+    let dir = temporary("mcp-operation-retention");
+    let mut client =
+        mcp::Session::spawn(BIN, &dir.join("board.etch"), &dir.join("artifacts"), None);
+    let (initial, _) = client.tool("inspect", json!({"view":"operations"}));
+    let limit = initial["history_limit"].as_u64().unwrap();
+    let mut ids = Vec::new();
+    for _ in 0..=limit {
+        let (response, _) = client.request(
+            "tools/call",
+            json!({"name":"apply","arguments":{"revision":0,"dry_run":true,
+                "edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}}),
+        );
+        ids.push(response["_meta"]["com.github.sgohils.etchline/operationId"].clone());
+    }
+    let (history, _) = client.tool("inspect", json!({"view":"operations"}));
+    assert_eq!(
+        history["operations"].as_array().unwrap().len() as u64,
+        limit
+    );
+    let (first, _) = client.tool(
+        "inspect",
+        json!({"view":"operations","operation_id":ids[0]}),
+    );
+    assert_eq!(first["operations"], json!([]));
+    let (last, _) = client.tool(
+        "inspect",
+        json!({"view":"operations","operation_id":ids.last().unwrap()}),
+    );
+    assert_eq!(last["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(last["operations"][0]["operation_id"], *ids.last().unwrap());
+    assert_eq!(last["operations"][0]["outcome"], "success");
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

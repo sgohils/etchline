@@ -1,12 +1,14 @@
 pub(crate) mod diagnostics;
+mod operations;
 mod responses;
 
 use crate::engine::Engine;
 use crate::model::Result;
+use operations::{Operations, Ticket};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, mpsc};
 
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 
@@ -546,7 +548,7 @@ fn build_full_tools() -> Value {
         &[],
     );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations"]},
             "sheet":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,"trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
@@ -562,6 +564,7 @@ fn build_full_tools() -> Value {
             "max_placements":{"type":"integer","minimum":1,"maximum":32,"default":8},
             "sides":{"type":"array","items":side,"minItems":1,"uniqueItems":true},
             "rotations":{"type":"array","items":component_rotation,"minItems":1,"uniqueItems":true},
+            "operation_id":text,
             "topic":{"type":"string","description":"See quickstart."}}),
         &[],
     );
@@ -848,6 +851,12 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 }
             })
         }
+        "operation_history" => json!({
+            "inspect":{"view":"operations"},
+            "lookup":{"view":"operations","operation_id":"OPERATION_ID"},
+            "scope":"Recent outcomes for apply, import and export in the current MCP session.",
+            "cancellation":"A notifications/cancelled notification can cancel a queued request by JSON-RPC request ID before dispatch. Requests already executing finish normally."
+        }),
         "errors" => json!({
             "tool_response_version":TOOL_RESPONSE_VERSION,
             "codes":crate::error::tool_codes::ALL,
@@ -860,7 +869,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["capabilities","operations","errors","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["capabilities","operations","operation_history","errors","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
@@ -1119,14 +1128,22 @@ fn new_operation_id() -> String {
     format!("{prefix}-{:x}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-fn dispatch(engine: &Engine, discovery: &Value, request: Value, live: bool) -> Option<Value> {
+fn valid_request_id(id: &Value) -> bool {
+    id.is_string() || id.is_i64() || id.is_u64()
+}
+
+fn dispatch(
+    engine: &Engine,
+    discovery: &Value,
+    request: Value,
+    history: Option<&Operations>,
+    operation: Option<Ticket>,
+) -> Option<Value> {
     let id = &request["id"];
     let method = request["method"].as_str();
     if request["jsonrpc"] != "2.0"
         || method.is_none()
-        || request
-            .get("id")
-            .is_some_and(|id| !id.is_string() && !id.is_i64() && !id.is_u64())
+        || request.get("id").is_some_and(|id| !valid_request_id(id))
     {
         return Some(error(&Value::Null, -32600, "Invalid Request"));
     }
@@ -1162,17 +1179,37 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value, live: bool) -> O
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            let operation =
-                (live && matches!(name, "apply" | "import" | "export")).then(new_operation_id);
-            let (text, failed, recovery) = match engine.call(name, args) {
-                Ok(result) => (result.to_string(), false, None),
-                Err(error) => (
-                    error.to_string(),
-                    true,
-                    error
-                        .downcast_ref::<crate::error::CallError>()
-                        .and_then(|error| error.recovery()),
-                ),
+            let call = if let Some(history) = history
+                && name == "inspect"
+                && args["view"] == "operations"
+            {
+                history.inspect(args)
+            } else {
+                engine.call(name, args)
+            };
+            let (text, failed, recovery, outcome, code) = match call {
+                Ok(result) => (result.to_string(), false, None, "success", None),
+                Err(error) => {
+                    let diagnostic = error.downcast_ref::<crate::error::CallError>();
+                    let code = diagnostic.map(|diagnostic| diagnostic.code());
+                    let validation = code
+                        .is_some_and(|code| code != crate::error::tool_codes::OUTPUT_FILE)
+                        || error
+                            .downcast_ref::<serde_json::Error>()
+                            .is_some_and(|source| source.is_data());
+                    let outcome = if validation {
+                        "validation_failure"
+                    } else {
+                        "failure"
+                    };
+                    (
+                        error.to_string(),
+                        true,
+                        diagnostic.and_then(|diagnostic| diagnostic.recovery()),
+                        outcome,
+                        code,
+                    )
+                }
             };
             let mut result = json!({
                 "content":[{"type":"text","text":text}],
@@ -1181,8 +1218,9 @@ fn dispatch(engine: &Engine, discovery: &Value, request: Value, live: bool) -> O
             if failed {
                 result["isError"] = json!(true);
             }
-            if let Some(operation) = operation {
-                result["_meta"][OPERATION_ID_KEY] = json!(operation);
+            if let (Some(history), Some(operation)) = (history, operation) {
+                result["_meta"][OPERATION_ID_KEY] = json!(operation.id);
+                history.finish(operation, outcome, code);
             }
             if let Some(action) = recovery {
                 result["_meta"][TOOL_RECOVERY_KEY] = json!(action);
@@ -1221,6 +1259,58 @@ fn bounded_line(input: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result
     }
 }
 
+enum Packet {
+    Request(Value, Option<Ticket>),
+    Error(Value),
+}
+
+fn packet(
+    input: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    operations: &Operations,
+) -> std::io::Result<Option<Packet>> {
+    Ok(match bounded_line(input, line)? {
+        None => None,
+        Some(true) => Some(Packet::Error(error(
+            &Value::Null,
+            -32001,
+            "Request exceeds 1048576 bytes",
+        ))),
+        Some(false) => Some(match serde_json::from_slice(line) {
+            Ok(request) => {
+                let ticket = operations.accept(&request);
+                Packet::Request(request, ticket)
+            }
+            Err(_) => Packet::Error(error(&Value::Null, -32700, "Parse error")),
+        }),
+    })
+}
+
+fn answer(
+    packet: Packet,
+    engine: &Engine,
+    discovery: &Value,
+    operations: &Operations,
+    output: &mut impl Write,
+) -> Result<()> {
+    let response = match packet {
+        Packet::Error(error) => Some(error),
+        Packet::Request(_, Some(ticket)) if !operations.begin(&ticket) => {
+            operations.finish(ticket, "cancelled", None);
+            None
+        }
+        Packet::Request(request, ticket) => {
+            dispatch(engine, discovery, request, Some(operations), ticket)
+        }
+    };
+    if let Some(response) = response {
+        serde_json::to_writer(&mut *output, &response)?;
+        output.write_all(b"\n")?;
+        output.flush()?;
+    }
+    Ok(())
+}
+
 pub fn serve_with_schema(
     engine: &Engine,
     mut input: impl BufRead,
@@ -1228,22 +1318,48 @@ pub fn serve_with_schema(
     full_schema: bool,
 ) -> Result<()> {
     let discovery = tools(full_schema, engine.has_catalogs());
+    let operations = Operations::default();
     let mut line = Vec::new();
-    while let Some(oversized) = bounded_line(&mut input, &mut line)? {
-        let response = if oversized {
-            Some(error(&Value::Null, -32001, "Request exceeds 1048576 bytes"))
-        } else {
-            match serde_json::from_slice(&line) {
-                Ok(request) => dispatch(engine, &discovery, request, true),
-                Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
-            }
-        };
-        if let Some(response) = response {
-            serde_json::to_writer(&mut output, &response)?;
-            output.write_all(b"\n")?;
-            output.flush()?;
-        }
+    while let Some(packet) = packet(&mut input, &mut line, &operations)? {
+        answer(packet, engine, &discovery, &operations, &mut output)?;
     }
+    Ok(())
+}
+
+/// Serve a live input stream, allowing MCP notifications to cancel queued calls.
+pub fn serve_queued(
+    engine: &Engine,
+    mut input: impl BufRead + Send + 'static,
+    mut output: impl Write,
+    full_schema: bool,
+) -> Result<()> {
+    let discovery = tools(full_schema, engine.has_catalogs());
+    let operations = Arc::new(Operations::default());
+    let (sender, receiver) = mpsc::sync_channel(8);
+    let pending = Arc::clone(&operations);
+    let reader = std::thread::Builder::new()
+        .name("etchline-mcp-input".to_owned())
+        .spawn(move || {
+            let mut line = Vec::new();
+            loop {
+                match packet(&mut input, &mut line, &pending) {
+                    Ok(Some(packet)) => {
+                        if sender.send(Ok(packet)).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                        break;
+                    }
+                }
+            }
+        })?;
+    for packet in receiver {
+        answer(packet?, engine, &discovery, &operations, &mut output)?;
+    }
+    reader.join().map_err(|_| "MCP input thread stopped")?;
     Ok(())
 }
 
@@ -1293,7 +1409,7 @@ pub fn replay(
         if request["method"] != "tools/call" {
             continue;
         }
-        let Some(mut response) = dispatch(engine, &discovery, request, false) else {
+        let Some(mut response) = dispatch(engine, &discovery, request, None, None) else {
             continue;
         };
         if let Some(text) = response["result"]["content"][0]["text"].as_str()

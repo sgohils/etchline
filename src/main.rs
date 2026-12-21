@@ -377,7 +377,12 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             artifact_directory.or_else(|| artifacts.first().map(PathBuf::from)),
         )
         .with_catalogs(catalogs)?;
-        return mcp::serve_with_schema(&engine, std::io::stdin().lock(), &mut output, full_schema);
+        return mcp::serve_queued(
+            &engine,
+            io::BufReader::new(io::stdin()),
+            &mut output,
+            full_schema,
+        );
     }
     if let ["view", _, tail @ ..] = args {
         if tail.len() > 2 {

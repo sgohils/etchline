@@ -54,7 +54,8 @@ pub(super) fn shapes(name: &str) -> Value {
             })),
             "components":inspection_page(),
             "drc_findings":inspection_page(),
-            "help":object(json!({"topic":{"type":"string"},"help":{"type":"object"}}))
+            "help":object(json!({"topic":{"type":"string"},"help":{"type":"object"}})),
+            "operations":object(json!({"history_limit":count,"operations":{"type":"array"}}))
         }),
         "find" => json!({
             "query":object(json!({"parts":{"type":"array"}})),

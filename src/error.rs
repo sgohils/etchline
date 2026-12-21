@@ -86,6 +86,10 @@ impl CallError {
         }
     }
 
+    pub(crate) fn code(&self) -> &'static str {
+        self.code
+    }
+
     pub(crate) fn recovery(&self) -> Option<&'static str> {
         tool_codes::recovery(self.code)
     }
