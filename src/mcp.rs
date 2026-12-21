@@ -563,6 +563,8 @@ fn build_full_tools() -> Value {
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,
             "preview_symbol_role":object(json!({"reference":name,"pin":name,"role":{"enum":["unknown","passive","input","output","bidirectional","open_drain","tri_state","tri_state_disabled","level_shift_input","level_shift_output","pull_up","pull_down","enable_input","power_in","power_out","no_connect"]}}), &["reference","pin","role"]),
+            "mating_connector_preview":object(json!({"source_instance":name,"destination_instance":name,
+                "required_contacts":{"type":"array","items":name}}), &["source_instance","destination_instance"]),
             "trial_route":boolean,"search_nodes":{"type":"integer","minimum":1,"maximum":crate::router::SEARCH_LIMIT},
             "track_point":object(json!({"track":name,"at":point}), &["track","at"]),
             "pair_tuning":object(json!({"pair":name,"max_added_mm":{"type":"number","minimum":0},

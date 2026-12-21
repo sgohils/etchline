@@ -3564,6 +3564,64 @@ fn logical_contact_keys_follow_physical_pads_when_pin_rows_are_reordered() {
 }
 
 #[test]
+fn mating_connector_preview_detects_reversed_contacts_and_missing_required_contact() {
+    let run = Run::new("mating-preview", false);
+    let project = run.root.join("mating-preview.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"define_sheet_template","id":"source","name":"Source","ports":[
+                {"name":"OUT","net":"OUT","direction":"output","role":"source"}
+            ]},
+            {"op":"define_sheet_template","id":"destination","name":"Destination","ports":[
+                {"name":"IN","net":"IN","direction":"input","role":"destination"}
+            ]},
+            {"op":"set_sheet_template_nets","id":"source","nets":["RETURN"]},
+            {"op":"set_sheet_template_nets","id":"destination","nets":["RETURN"]},
+            {"op":"set_sheet_template_symbols","id":"source","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_symbols","id":"destination","symbols":[
+                {"local_ref":"J1","part":"POWER-2","library_revision":1}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"source","local_ref":"J1","contacts":[
+                {"pin":"POS","key":"VCC"},{"pin":"GND","key":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_contact_keys","id":"destination","local_ref":"J1","contacts":[
+                {"pin":"GND","key":"VCC"},{"pin":"POS","key":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"source","connections":[
+                {"pin":"J1.POS","net":"OUT"},{"pin":"J1.GND","net":"RETURN"}
+            ]},
+            {"op":"set_sheet_template_pins","id":"destination","connections":[
+                {"pin":"J1.POS","net":"IN"},{"pin":"J1.GND","net":"RETURN"}
+            ]},
+            {"op":"instantiate_sheet_template","path":"root/SRC","template":"source"},
+            {"op":"instantiate_sheet_template","path":"root/DST","template":"destination"}
+        ]),
+    );
+    let response = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"sheet_templates",
+        "mating_connector_preview":{"source_instance":"root/SRC","destination_instance":"root/DST",
+            "required_contacts":["VCC","RETURN","SIGNAL"]}}),
+        )
+        .unwrap();
+    let preview = &response["mating_connector_preview"];
+    assert_eq!(preview["accepted"], false);
+    assert_eq!(preview["mismatched_numbering"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        preview["unmatched_required"],
+        json!([
+            {"contact":"SIGNAL","missing_from_source":true,"missing_from_destination":true}
+        ])
+    );
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

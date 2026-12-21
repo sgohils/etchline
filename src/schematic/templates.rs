@@ -1629,6 +1629,89 @@ pub(crate) fn template_report(
     }))
 }
 
+pub(crate) fn preview_mating_connector_map(
+    board: &Board,
+    source_path: &str,
+    destination_path: &str,
+    required_contacts: &[String],
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let instances = board
+        .schematic
+        .expand_template_instances()?
+        .into_iter()
+        .map(|(path, template)| (String::from(path), template))
+        .collect::<BTreeMap<_, _>>();
+    let role_at = |path: &str| -> Result<Option<InterfaceRole>> {
+        let id = instances
+            .get(path)
+            .ok_or_else(|| format!("unknown connector interface instance {path}"))?;
+        let template = board
+            .schematic
+            .templates
+            .get(*id)
+            .ok_or_else(|| format!("unknown connector interface template {id}"))?;
+        Ok(template.ports.values().find_map(|port| port.role))
+    };
+    if role_at(source_path)? != Some(InterfaceRole::Source)
+        || role_at(destination_path)? != Some(InterfaceRole::Destination)
+    {
+        return Err("mating preview requires a source and a destination interface instance".into());
+    }
+    let pins = board.schematic.expanded_template_pins(board)?;
+    let contacts_at = |path: &str| -> Result<BTreeMap<String, ExpandedTemplatePin>> {
+        let mut contacts = BTreeMap::new();
+        for pin in pins
+            .iter()
+            .filter(|pin| pin.path == path || pin.path.starts_with(&format!("{path}/")))
+        {
+            if let Some(key) = &pin.contact_key
+                && contacts.insert(key.clone(), pin.clone()).is_some()
+            {
+                return Err(
+                    format!("connector instance {path} repeats logical contact {key}").into(),
+                );
+            }
+        }
+        Ok(contacts)
+    };
+    let source = contacts_at(source_path)?;
+    let destination = contacts_at(destination_path)?;
+    let keys = source
+        .keys()
+        .chain(destination.keys())
+        .cloned()
+        .collect::<BTreeSet<_>>();
+    let mut matched = Vec::new();
+    let mut mismatched_numbering = Vec::new();
+    for key in &keys {
+        if let (Some(from), Some(to)) = (source.get(key), destination.get(key)) {
+            let from_pin = from.pin.rsplit('.').next().unwrap_or(&from.pin);
+            let to_pin = to.pin.rsplit('.').next().unwrap_or(&to.pin);
+            let entry = json!({"contact":key,"source_pin":from.pin,"destination_pin":to.pin,
+                "source_pad":from.pad,"destination_pad":to.pad});
+            matched.push(entry.clone());
+            if from_pin != to_pin {
+                mismatched_numbering.push(entry);
+            }
+        }
+    }
+    let unmatched_required = required_contacts
+        .iter()
+        .filter(|key| !source.contains_key(*key) || !destination.contains_key(*key))
+        .map(|key| {
+            json!({"contact":key,"missing_from_source":!source.contains_key(key),
+            "missing_from_destination":!destination.contains_key(key)})
+        })
+        .collect::<Vec<_>>();
+    Ok(
+        json!({"source_instance":source_path,"destination_instance":destination_path,
+        "matched_contacts":matched,"mismatched_numbering":mismatched_numbering,
+        "unmatched_required":unmatched_required,
+        "accepted":mismatched_numbering.is_empty() && unmatched_required.is_empty()}),
+    )
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RenameSheetTemplate {

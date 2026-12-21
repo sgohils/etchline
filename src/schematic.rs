@@ -6,8 +6,9 @@ mod symbols;
 mod templates;
 
 pub(crate) use templates::{
-    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, preview_template_changes,
-    project_templates, template_definition_changes, template_report,
+    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle,
+    preview_mating_connector_map, preview_template_changes, project_templates,
+    template_definition_changes, template_report,
 };
 pub use templates::{
     DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate, ExpandedTemplatePin,

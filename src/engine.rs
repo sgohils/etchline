@@ -132,6 +132,7 @@ struct Selected {
     #[serde(default)]
     schematic_diff: bool,
     preview_symbol_role: Option<SymbolRolePreview>,
+    mating_connector_preview: Option<MatingConnectorPreview>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -146,6 +147,15 @@ struct SymbolRolePreview {
     reference: String,
     pin: String,
     role: crate::schematic::Kind,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MatingConnectorPreview {
+    source_instance: String,
+    destination_instance: String,
+    #[serde(default)]
+    required_contacts: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -792,6 +802,7 @@ impl Engine {
                     silk_diff,
                     schematic_diff,
                     preview_symbol_role,
+                    mating_connector_preview,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -890,6 +901,8 @@ impl Engine {
                     || ((max_placements.is_some() || sides.is_some() || rotations.is_some())
                         && !matches!(view, Some(InspectView::AutoPlace)))
                     || (preview_symbol_role.is_some() && !matches!(view, Some(InspectView::Erc)))
+                    || (mating_connector_preview.is_some()
+                        && !matches!(view, Some(InspectView::SheetTemplates)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -923,6 +936,15 @@ impl Engine {
                             preview.role,
                         )?;
                         return Ok(json!({"revision":revision,"symbol_role_preview":detail}));
+                    }
+                    if let Some(preview) = mating_connector_preview {
+                        let detail = crate::schematic::preview_mating_connector_map(
+                            board,
+                            &preview.source_instance,
+                            &preview.destination_instance,
+                            &preview.required_contacts,
+                        )?;
+                        return Ok(json!({"revision":revision,"mating_connector_preview":detail}));
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
