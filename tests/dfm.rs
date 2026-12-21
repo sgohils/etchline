@@ -2859,3 +2859,47 @@ fn panel_svg_annotates_unit_bounds_channels_tabs_and_rail_tooling() {
         assert!(text.contains(marker), "{marker}");
     }
 }
+
+#[test]
+fn panel_zip_inherits_draft_status_and_does_not_modify_the_source_project() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[14,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[10,5],"rotation":0,"side":"top"},
+        {"op":"connect","net":"open","pads":["A.1","B.1"]}
+    ]})).unwrap();
+    let before = fs::read(&project).unwrap();
+    let request = dir.path("panel.json");
+    fs::write(
+        &request,
+        br#"{"revision":1,"panel":{"rows":2,"columns":2,"gap_mm":[1,1],"rail_mm":2}}"#,
+    )
+    .unwrap();
+    let response = cli(&[
+        "export",
+        project.to_str().unwrap(),
+        "--panel",
+        request.to_str().unwrap(),
+    ]);
+    assert_eq!(response["status"], "draft");
+    let path = response["zip"].as_str().unwrap();
+    let bytes = fs::read(path).unwrap();
+    assert_eq!(fs::read(&project).unwrap(), before);
+    let repeat = cli(&[
+        "export",
+        project.to_str().unwrap(),
+        "--panel",
+        request.to_str().unwrap(),
+    ]);
+    assert_eq!(fs::read(repeat["zip"].as_str().unwrap()).unwrap(), bytes);
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let manifest: Value =
+        serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["kind"], "derived_panel");
+    assert_eq!(manifest["instances"].as_array().unwrap().len(), 4);
+    assert_eq!(manifest["source_revision"], 1);
+    assert_eq!(manifest["checks"]["status"], "fail");
+}

@@ -541,9 +541,13 @@ impl Input {
             .map(String::as_str)
             .chain(["manifest.json"])
             .collect();
-        let manifest = json!({"format":1,"source_revision":revision,"board_sha256":source_manifest["board_sha256"],
-            "status":source_manifest["status"],"checks":source_manifest["checks"],"panel_size_um":layout.size_um,
-            "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,"tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites});
+        let manifest = json!({"format":1,"kind":"derived_panel","source_revision":revision,
+            "board_sha256":source_manifest["board_sha256"],"status":source_manifest["status"],
+            "checks":source_manifest["checks"],"units":"um","axes":"x_right_y_up_top_view",
+            "panel_size_um":layout.size_um,"rows":self.rows,"columns":self.columns,
+            "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,
+            "source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,
+            "tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
