@@ -74,6 +74,15 @@ impl<'de> Deserialize<'de> for Project {
                 ));
             }
         };
+        if let Some(snapshots) = &snapshots {
+            for (id, board) in snapshots {
+                if snapshot_digest(board).map_err(de::Error::custom)? != *id {
+                    return Err(de::Error::custom(format!(
+                        "Board snapshot {id} does not match its content"
+                    )));
+                }
+            }
+        }
         let revisions = stored
             .revisions
             .into_iter()
@@ -109,9 +118,60 @@ impl<'de> Deserialize<'de> for Project {
 impl Project {
     pub(crate) fn save_deduplicated_copy(mut self, destination: &Path) -> Result<()> {
         self.format = DEDUPLICATED_SNAPSHOT_FORMAT;
-        super::publish_fresh(destination, |writer| {
-            serde_json::to_writer(writer, &self)?;
-            Ok(())
-        })
+        super::publish_fresh_checked(
+            destination,
+            |writer| {
+                serde_json::to_writer(writer, &self)?;
+                Ok(())
+            },
+            |pending| Self::read(pending).map(|_| ()),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn snapshot_reference_validation_preserves_the_previous_project() {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "etchline-snapshot-reference-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let path = directory.join("live.etch");
+        Project::default().save_deduplicated_copy(&path).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let mut dangling: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        dangling["revisions"][0]["snapshot_id"] = serde_json::json!("unknown-snapshot");
+        let mut mismatched: serde_json::Value = serde_json::from_slice(&original).unwrap();
+        let id = mismatched["revisions"][0]["snapshot_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        mismatched["snapshots"][id]["thickness_um"] = serde_json::json!(1800);
+        for (corrupt, expected) in [
+            (dangling, "Missing board snapshot"),
+            (mismatched, "does not match its content"),
+        ] {
+            let error = super::super::write_atomic_checked(
+                &path,
+                |file| {
+                    serde_json::to_writer(file, &corrupt)?;
+                    Ok(())
+                },
+                |pending| Project::read(pending).map(|_| ()),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert!(!directory.join("live.etch.pending").exists());
+        }
+        assert_eq!(Project::read(&path).unwrap().head(), 0);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

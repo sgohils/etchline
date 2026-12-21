@@ -1223,9 +1223,23 @@ pub fn write_atomic(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
+    write_atomic_checked(path, write, |_| Ok(()))
+}
+
+fn write_atomic_checked(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    validate: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
     let pending = sibling(path, ".pending");
     let file = File::create(&pending)?;
-    finish_atomic(path, &pending, file, write)
+    let mut validate = Some(validate);
+    finish_atomic_with(path, &pending, file, write, |step| {
+        if step == SaveStep::Replace {
+            validate.take().expect("publication validation")(&pending)?;
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn publish_atomic(
@@ -1289,6 +1303,14 @@ pub(crate) fn publish_fresh(
     path: &Path,
     write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
 ) -> Result<()> {
+    publish_fresh_checked(path, write, |_| Ok(()))
+}
+
+fn publish_fresh_checked(
+    path: &Path,
+    write: impl FnOnce(&mut BufWriter<File>) -> Result<()>,
+    validate: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     loop {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -1304,6 +1326,7 @@ pub(crate) fn publish_fresh(
             writer.flush()?;
             writer.get_ref().sync_all()?;
             drop(writer);
+            validate(&pending)?;
             // Hard-link publication is atomic and fails if path already exists.
             fs::hard_link(&pending, path)?;
             Ok(())
@@ -1333,10 +1356,19 @@ pub fn with_project<T>(
     let mut project = read_snapshot(path)?;
     let result = action(&mut project)?;
     if save {
-        write_atomic(path, |out| {
-            serde_json::to_writer(out, &project)?;
-            Ok(())
-        })?;
+        write_atomic_checked(
+            path,
+            |out| {
+                serde_json::to_writer(out, &project)?;
+                Ok(())
+            },
+            |pending| {
+                if project.format == DEDUPLICATED_SNAPSHOT_FORMAT {
+                    Project::read(pending)?;
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok(result)
 }

@@ -43,8 +43,8 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
     let project: ProjectTopology = serde_json::from_reader(reader)?;
     let mut audit = audit_links(project.head, &project.revisions, project.checkpoints);
     for (revision, entry) in project.revisions.into_iter().enumerate() {
-        let payload = if let Some(id) = entry.snapshot_id {
-            let Some(saved) = project.snapshots.get(&id) else {
+        let payload = if let Some(id) = &entry.snapshot_id {
+            let Some(saved) = project.snapshots.get(id) else {
                 audit.issues.push(AncestryIssue::InvalidBoard {
                     revision: revision as u64,
                     message: format!("Missing board snapshot {id}"),
@@ -57,6 +57,13 @@ pub fn audit_reader(reader: impl Read) -> Result<AncestryAudit, serde_json::Erro
         };
         let invalid = match serde_json::from_value::<super::Board>(payload) {
             Err(error) => Some(error.to_string()),
+            Ok(board)
+                if entry.snapshot_id.as_ref().is_some_and(|id| {
+                    super::snapshot_digest(&board).is_ok_and(|hash| hash != *id)
+                }) =>
+            {
+                Some("Snapshot identifier does not match its board payload".into())
+            }
             Ok(mut board) => super::normalize_legacy_pour(&mut board)
                 .and_then(|()| super::validate_saved_board(&board))
                 .err()
