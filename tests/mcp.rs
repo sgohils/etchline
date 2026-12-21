@@ -1569,6 +1569,61 @@ fn capability_diff_classifies_sorted_fields_and_matches_cli_inspection() {
 }
 
 #[test]
+fn previous_client_initialize_inspect_and_recovery_conversation_replays() {
+    let dir = temporary("mcp-previous-client");
+    let artifacts = dir.join("artifacts");
+    let fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/mcp-previous-client.json")).unwrap();
+    let mut process = Command::new(BIN)
+        .arg("mcp")
+        .arg(dir.join("board.etch"))
+        .arg(&artifacts)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = process.stdin.take().unwrap();
+    for request in fixture["requests"].as_array().unwrap() {
+        writeln!(input, "{request}").unwrap();
+    }
+    drop(input);
+    let output = process.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let output = String::from_utf8(output.stdout).unwrap();
+    let prior = fixture["responses"].as_array().unwrap();
+    assert_eq!(output.lines().count(), prior.len());
+    for (line, expected) in output.lines().zip(prior) {
+        let mut response: Value = serde_json::from_str(line).unwrap();
+        if let Some(text) = response["result"]["content"][0]["text"].as_str() {
+            assert_eq!(
+                response["result"]["_meta"]["com.github.sgohils.etchline/version"],
+                1
+            );
+            let mut payload: Value = serde_json::from_str(text).unwrap();
+            if let Some(report) = payload["report"].as_str() {
+                let path = Path::new(report);
+                assert_eq!(path.parent().unwrap(), artifacts);
+                assert!(path.is_file());
+                payload["report"] = json!(format!(
+                    "$ARTIFACTS/{}",
+                    path.file_name().unwrap().to_str().unwrap()
+                ));
+            }
+            if payload["code"] == "stale_revision" {
+                assert_eq!(
+                    response["result"]["_meta"]["com.github.sgohils.etchline/recoveryAction"],
+                    "refresh_revision"
+                );
+            }
+            response["result"]["content"][0]["text"] = json!(payload.to_string());
+            response["result"].as_object_mut().unwrap().remove("_meta");
+        }
+        assert_eq!(&response, expected, "response {}", expected["id"]);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

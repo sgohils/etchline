@@ -1,0 +1,204 @@
+{
+  "requests": [
+    {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "method": "initialize",
+      "params": {
+        "capabilities": {},
+        "clientInfo": {
+          "name": "etchline-compatibility-fixture",
+          "version": "1.0"
+        },
+        "protocolVersion": "2025-06-18"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "notifications/initialized"
+    },
+    {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "revision": 0,
+          "view": "board"
+        },
+        "name": "inspect"
+      }
+    },
+    {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "edits": [
+            {
+              "max": [
+                20,
+                15
+              ],
+              "min": [
+                0,
+                0
+              ],
+              "op": "outline"
+            }
+          ],
+          "revision": 0
+        },
+        "name": "apply"
+      }
+    },
+    {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "edits": [
+            {
+              "op": "set_board_thickness",
+              "thickness_mm": 2.0
+            }
+          ],
+          "revision": 0
+        },
+        "name": "apply"
+      }
+    },
+    {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "action": "status"
+        },
+        "name": "tx"
+      }
+    },
+    {
+      "id": 6,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "edits": [
+            {
+              "op": "set_board_thickness",
+              "thickness_mm": 2.0
+            }
+          ],
+          "revision": 1
+        },
+        "name": "apply"
+      }
+    },
+    {
+      "id": 7,
+      "jsonrpc": "2.0",
+      "method": "tools/call",
+      "params": {
+        "arguments": {
+          "revision": 2,
+          "view": "board"
+        },
+        "name": "inspect"
+      }
+    }
+  ],
+  "responses": [
+    {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "capabilities": {
+          "tools": {}
+        },
+        "protocolVersion": "2025-06-18",
+        "serverInfo": {
+          "name": "etchline",
+          "version": "0.4.0"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"components\":0,\"issue_count\":1,\"nets\":0,\"ok\":false,\"report\":\"$ARTIFACTS/drc-r0.json\",\"revision\":0,\"tracks\":0,\"vias\":0}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"revision\":1}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"code\":\"stale_revision\",\"current_revision\":1,\"expected_revision\":0,\"field\":\"revision\",\"message\":\"Retry with the current revision.\"}",
+            "type": "text"
+          }
+        ],
+        "isError": true
+      }
+    },
+    {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"checkpoints\":{},\"revision\":1}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"revision\":2}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "text": "{\"components\":0,\"issue_count\":0,\"nets\":0,\"ok\":true,\"report\":\"$ARTIFACTS/drc-r2.json\",\"revision\":2,\"tracks\":0,\"vias\":0}",
+            "type": "text"
+          }
+        ]
+      }
+    }
+  ],
+  "source_revision": "4bc8861a1460e7d074f8b719b1d25c7a809519fd"
+}
