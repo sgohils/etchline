@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Stackup {
     pub(crate) copper_um: BTreeMap<String, i32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) materials: BTreeMap<String, DielectricMaterial>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) dielectrics: Vec<Dielectric>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -33,12 +35,60 @@ fn native_copper(layers: Vec<CopperInput>) -> Result<BTreeMap<String, i32>> {
 pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<()> {
     let mut next = board.physical_stackup.clone().unwrap_or(Stackup {
         copper_um: BTreeMap::new(),
+        materials: BTreeMap::new(),
         dielectrics: Vec::new(),
         reference_planes: Vec::new(),
     });
     next.copper_um = native_copper(layers)?;
     next.validate(board)?;
     board.physical_stackup = Some(next);
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DielectricMaterial {
+    pub(crate) name: String,
+    pub(crate) source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_revision: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DielectricMaterialInput {
+    id: String,
+    name: String,
+    source: String,
+    source_revision: Option<String>,
+}
+
+pub(crate) fn set_material(board: &mut Board, input: DielectricMaterialInput) -> Result<()> {
+    crate::model::id(&input.id)?;
+    let valid_text = |value: &str, maximum: usize| {
+        !value.trim().is_empty() && value.len() <= maximum && !value.chars().any(char::is_control)
+    };
+    if !valid_text(&input.name, 128)
+        || !valid_text(&input.source, 256)
+        || input
+            .source_revision
+            .as_deref()
+            .is_some_and(|value| !valid_text(value, 64))
+    {
+        return Err("dielectric material name and source metadata must be printable and within their size limits".into());
+    }
+    let stackup = board
+        .physical_stackup
+        .as_mut()
+        .ok_or("define copper thicknesses before dielectric materials")?;
+    stackup.materials.insert(
+        input.id,
+        DielectricMaterial {
+            name: input.name,
+            source: input.source,
+            source_revision: input.source_revision,
+        },
+    );
     Ok(())
 }
 

@@ -1244,6 +1244,7 @@ impl Engine {
                             if let Some(physical) = &board.physical_stackup {
                                 stackup["physical_stackup"] = json!({
                                     "copper_um":physical.copper_um,
+                                    "materials":physical.materials,
                                     "dielectrics":physical.dielectrics,
                                     "conductors":physical.conductors(board),
                                     "reference_planes":physical.reference_planes,
