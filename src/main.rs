@@ -53,7 +53,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
-    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json\n\
+    inspect PROJECT --help-topic TOPIC | --workspace-config | --workspace-check | --workspace-artifacts | --workspace-managed | --workspace-cleanup | --resolve-report REFERENCE.json | --workspace-drift SNAPSHOT_MANIFEST.json\n\
     export PROJECT --panel PANEL_REQUEST.json [ARTIFACT_DIR]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
@@ -233,7 +233,13 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
         ["library" | "replay", _, _, ..] => Some(2),
         ["tx", _, "restore-publication", _, _] => Some(3),
         ["find", _, "--batch", _]
-        | ["inspect", _, "--request" | "--resolve-report", _, ..]
+        | [
+            "inspect",
+            _,
+            "--request" | "--resolve-report" | "--workspace-drift",
+            _,
+            ..,
+        ]
         | ["export", _, "--panel", _, ..] => Some(3),
         ["apply", _, _, "--auto-place-options", _, ..] => Some(4),
         ["apply", _, _, "--auto-place", ..] => None,
@@ -436,6 +442,18 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             .at("publication")
             .into());
         }
+    }
+    if let ["inspect", _, "--workspace-drift", _] = args {
+        let descriptor = workspace.as_ref().ok_or_else(|| {
+            CallError::new(
+                "invalid_arguments",
+                "Workspace drift inspection requires --workspace.",
+            )
+            .at("workspace")
+        })?;
+        let report = descriptor.input_drift(std::path::Path::new(&native[3]))?;
+        writeln!(output, "{report}")?;
+        return Ok(());
     }
     if let ["inspect", _, "--resolve-report", _] = args {
         let reference = read_input_json(&native[3])?;

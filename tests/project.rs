@@ -1159,6 +1159,77 @@ fn workspace_snapshot_copies_declared_inputs_and_reopens_with_equal_preview() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_input_drift_lists_only_outputs_linked_to_the_changed_optional_source() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    std::fs::write(
+        workspace.join("board.etch"),
+        serde_json::to_vec(&etchline::project::Project::default()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(workspace.join("descriptor.json"), json!({
+        "version":1,"project":"board.etch",
+        "inputs":[
+            {"role":"reference","path":"reference.svg","required":false,"affects":["overview"]},
+            {"role":"requirements","path":"requirements.txt","required":false,"affects":["review"]}
+        ],
+        "artifact_roles":{"overview":"preview.svg","review":"report.json"}
+    }).to_string()).unwrap();
+    std::fs::write(workspace.join("reference.svg"), "original reference").unwrap();
+    std::fs::write(workspace.join("requirements.txt"), "stable requirements").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&[
+        "tx",
+        "--workspace",
+        "descriptor.json",
+        "workspace-snapshot",
+        "baseline",
+    ]);
+    let drift = || {
+        run(&[
+            "inspect",
+            "--workspace",
+            "descriptor.json",
+            "--workspace-drift",
+            "baseline/snapshot-manifest.json",
+        ])
+    };
+    assert_eq!(drift()["regenerate"], json!([]));
+    std::fs::write(workspace.join("reference.svg"), "updated reference").unwrap();
+    let changed = drift();
+    assert_eq!(
+        changed["regenerate"],
+        json!([{"role":"overview","relative":"preview.svg"}])
+    );
+    assert_eq!(changed["changed_inputs"].as_array().unwrap().len(), 1);
+    assert_eq!(changed["changed_inputs"][0]["role"], "reference");
+    assert_ne!(
+        changed["changed_inputs"][0]["previous_sha256"],
+        changed["changed_inputs"][0]["current_sha256"]
+    );
+    assert_eq!(
+        std::fs::read(workspace.join("baseline/inputs/0-reference/reference.svg")).unwrap(),
+        b"original reference"
+    );
+    assert!(!workspace.join("board.etch.artifacts").exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

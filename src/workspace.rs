@@ -42,6 +42,8 @@ struct InputRegistration {
     path: PathBuf,
     #[serde(default = "required_by_default")]
     required: bool,
+    #[serde(default)]
+    affects: Vec<String>,
 }
 
 fn required_by_default() -> bool {
@@ -130,7 +132,29 @@ impl Descriptor {
             }
             registration.path = directory.join(&registration.path);
         }
+        let mut input_roles = std::collections::BTreeSet::new();
         for input in &mut document.inputs {
+            if !input_roles.insert(input.role.clone()) {
+                return Err(descriptor_error(
+                    &source,
+                    format!("Repeated input role {}.", input.role),
+                )
+                .into());
+            }
+            if let Some(unknown) = input
+                .affects
+                .iter()
+                .find(|role| !document.artifact_roles.contains_key(*role))
+            {
+                return Err(descriptor_error(
+                    &source,
+                    format!(
+                        "Input {} refers to unknown artifact role {unknown}.",
+                        input.role
+                    ),
+                )
+                .into());
+            }
             id(&input.role).map_err(|error| descriptor_error(&source, error))?;
             if input.path.as_os_str().is_empty() {
                 return Err(descriptor_error(
@@ -177,6 +201,10 @@ impl Descriptor {
 
     pub fn write_snapshot(&self, directory: &Path) -> Result<serde_json::Value> {
         snapshot::write(self, directory)
+    }
+
+    pub fn input_drift(&self, manifest: &Path) -> Result<serde_json::Value> {
+        snapshot::drift(self, manifest)
     }
 
     pub fn source(&self) -> &Path {
