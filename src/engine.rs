@@ -124,6 +124,7 @@ struct Selected {
     rule_point: Option<[f64; 2]>,
     rule_layer: Option<String>,
     rule_class: Option<String>,
+    rule_net: Option<String>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -841,6 +842,7 @@ impl Engine {
                     rule_point,
                     rule_layer,
                     rule_class,
+                    rule_net,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -1083,6 +1085,7 @@ impl Engine {
                                 rule_point,
                                 rule_layer.as_deref(),
                                 rule_class.as_deref(),
+                                rule_net.as_deref(),
                             );
                         }
                         Some(InspectView::Pour) => {

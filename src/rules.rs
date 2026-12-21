@@ -14,6 +14,8 @@ pub struct RuleRegion {
     pub layers: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<String>,
     #[serde(default)]
     pub precedence: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -38,6 +40,9 @@ impl RuleRegion {
         if let Some(class) = &self.net_class {
             id(class)?;
         }
+        if let Some(net) = &self.net {
+            id(net)?;
+        }
         Ok(())
     }
 }
@@ -50,6 +55,7 @@ pub struct RegionEdit {
     #[serde(default)]
     layers: std::collections::BTreeSet<String>,
     net_class: Option<String>,
+    net: Option<String>,
     #[serde(default)]
     precedence: i32,
     clearance_mm: Option<f64>,
@@ -67,6 +73,7 @@ impl RegionEdit {
             polygon,
             layers: self.layers,
             net_class: self.net_class,
+            net: self.net,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
         };
@@ -100,6 +107,7 @@ pub fn regional_clearance(
     point: crate::model::Point,
     layer: Option<&str>,
     class: Option<&str>,
+    net: Option<&str>,
 ) -> RegionalClearance {
     let mut matches: Vec<_> = board
         .rule_regions
@@ -112,6 +120,10 @@ pub fn regional_clearance(
                     .net_class
                     .as_deref()
                     .is_none_or(|required| Some(required) == class)
+                && region
+                    .net
+                    .as_deref()
+                    .is_none_or(|required| Some(required) == net)
                 && crate::profile::contains(&region.polygon, point)
         })
         .collect();
@@ -303,6 +315,7 @@ pub(crate) fn report(
     rule_point: Option<crate::model::Point>,
     rule_layer: Option<&str>,
     rule_class: Option<&str>,
+    rule_net: Option<&str>,
 ) -> Result<Value> {
     let nets: BTreeMap<_, _> = board
         .nets
@@ -340,8 +353,8 @@ pub(crate) fn report(
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions});
     if let Some(point) = rule_point {
-        value["regional_clearance"] = json!({"at_um":point,"layer":rule_layer,"net_class":rule_class,
-                "resolution":regional_clearance(board, point, rule_layer, rule_class)});
+        value["regional_clearance"] = json!({"at_um":point,"layer":rule_layer,"net_class":rule_class,"net":rule_net,
+                "resolution":regional_clearance(board, point, rule_layer, rule_class, rule_net)});
     }
     if !board.differential_pairs.is_empty() {
         value["differential_pairs"] = json!(board.differential_pairs);
@@ -376,6 +389,7 @@ mod regional_tests {
                 polygon: square(0, 10_000),
                 layers: std::collections::BTreeSet::new(),
                 net_class: None,
+                net: None,
                 precedence: 10,
                 clearance_um: Some(400),
             },
@@ -386,12 +400,13 @@ mod regional_tests {
                 polygon: square(5_000, 15_000),
                 layers: std::collections::BTreeSet::new(),
                 net_class: None,
+                net: None,
                 precedence: 20,
                 clearance_um: Some(750),
             },
         );
         assert_eq!(
-            regional_clearance(&board, [7_000, 7_000], None, None),
+            regional_clearance(&board, [7_000, 7_000], None, None, None),
             RegionalClearance {
                 selected_region: Some("priority".into()),
                 clearance_um: Some(750),
@@ -400,7 +415,7 @@ mod regional_tests {
         );
         board.rule_regions.get_mut("priority").unwrap().precedence = 10;
         assert_eq!(
-            regional_clearance(&board, [7_000, 7_000], None, None),
+            regional_clearance(&board, [7_000, 7_000], None, None, None),
             RegionalClearance {
                 selected_region: None,
                 clearance_um: None,
