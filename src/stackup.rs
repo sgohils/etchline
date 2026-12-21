@@ -52,6 +52,25 @@ pub(crate) struct DielectricMaterial {
     pub(crate) source: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) measurements: Vec<MaterialMeasurement>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MaterialMeasurement {
+    pub(crate) frequency_hz: u64,
+    pub(crate) relative_permittivity_milli: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) loss_tangent_ppm: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaterialMeasurementInput {
+    frequency_hz: u64,
+    relative_permittivity: f64,
+    loss_tangent: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,6 +80,8 @@ pub struct DielectricMaterialInput {
     name: String,
     source: String,
     source_revision: Option<String>,
+    #[serde(default)]
+    measurements: Vec<MaterialMeasurementInput>,
 }
 
 pub(crate) fn set_material(board: &mut Board, input: DielectricMaterialInput) -> Result<()> {
@@ -81,12 +102,30 @@ pub(crate) fn set_material(board: &mut Board, input: DielectricMaterialInput) ->
         .physical_stackup
         .as_mut()
         .ok_or("define copper thicknesses before dielectric materials")?;
+    let mut frequencies = std::collections::BTreeSet::new();
+    let measurements = input
+        .measurements
+        .into_iter()
+        .map(|measurement| {
+            if !(1..=100_000_000_000).contains(&measurement.frequency_hz)
+                || !frequencies.insert(measurement.frequency_hz)
+            {
+                return Err("dielectric material measurement frequencies must be unique and between 1 Hz and 100 GHz".into());
+            }
+            Ok(MaterialMeasurement {
+                frequency_hz: measurement.frequency_hz,
+                relative_permittivity_milli: permittivity_milli(measurement.relative_permittivity)?,
+                loss_tangent_ppm: measurement.loss_tangent.map(loss_tangent_ppm).transpose()?,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     stackup.materials.insert(
         input.id,
         DielectricMaterial {
             name: input.name,
             source: input.source,
             source_revision: input.source_revision,
+            measurements,
         },
     );
     Ok(())

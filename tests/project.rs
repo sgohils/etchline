@@ -790,6 +790,59 @@ fn dielectric_loss_tangent_round_trips_as_parts_per_million_and_is_bounded() {
 }
 
 #[test]
+fn dielectric_material_measurements_keep_distinct_frequency_contexts() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let path = workspace.join("material-frequency.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_copper_thicknesses","layers":[
+            {"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}
+        ]},
+        {"op":"set_dielectric_material","id":"FR4","name":"FR-4","source":"Material test sheet",
+            "measurements":[
+                {"frequency_hz":1000000,"relative_permittivity":4.5,"loss_tangent":0.02},
+                {"frequency_hz":1000000000,"relative_permittivity":4.1,"loss_tangent":0.025}
+            ]}
+    ]})).unwrap();
+    let report = engine
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    let report: Value = report;
+    let measurements = report["physical_stackup"]["materials"]["FR4"]["measurements"]
+        .as_array()
+        .unwrap();
+    assert_eq!(measurements[0]["frequency_hz"], 1000000);
+    assert_eq!(measurements[0]["relative_permittivity_milli"], 4500);
+    assert_eq!(measurements[1]["frequency_hz"], 1000000000);
+    assert_eq!(measurements[1]["relative_permittivity_milli"], 4100);
+    assert_ne!(
+        measurements[0]["frequency_hz"],
+        measurements[1]["frequency_hz"]
+    );
+    let before = std::fs::read(&path).unwrap();
+    let duplicate = engine.call(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"set_dielectric_material","id":"FR4","name":"FR-4","source":"Material test sheet",
+                "measurements":[
+                    {"frequency_hz":1000000,"relative_permittivity":4.5},
+                    {"frequency_hz":1000000,"relative_permittivity":4.1}
+                ]}
+        ]}),
+    );
+    assert!(
+        duplicate
+            .unwrap_err()
+            .to_string()
+            .contains("frequencies must be unique")
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

@@ -310,13 +310,19 @@ fn build_full_tools() -> Value {
         "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128}
         ,"loss_tangent":{"type":"number","minimum":0,"maximum":0.1}
     }), &["upper","lower","thickness_mm"])});
+    let material_measurements = json!({"type":"array","items":object(json!({
+        "frequency_hz":{"type":"integer","minimum":1,"maximum":100000000000_i64},
+        "relative_permittivity":{"type":"number","exclusiveMinimum":1,"maximum":128},
+        "loss_tangent":{"type":"number","minimum":0,"maximum":0.1}
+    }), &["frequency_hz","relative_permittivity"])});
     #[rustfmt::skip]
     let edit_shapes = vec![
         edit("outline",json!({"min":point,"max":point}), &["min","max"]),
         edit("set_copper_layers",json!({"inner":{"type":"array","items":name,"uniqueItems":true}}), &["inner"]),
         edit("set_copper_thicknesses",json!({"layers":copper_thicknesses}), &["layers"]),
         edit("set_dielectrics",json!({"intervals":dielectric_intervals}), &["intervals"]),
-        edit("set_dielectric_material",json!({"id":name,"name":text,"source":text,"source_revision":text}), &["id","name","source"]),
+        edit("set_dielectric_material",json!({"id":name,"name":text,"source":text,"source_revision":text,
+            "measurements":material_measurements}), &["id","name","source"]),
         edit("remove_dielectric_material",json!({"id":name}), &["id"]),
         edit("set_reference_planes",json!({"references":{"type":"array","items":object(json!({
             "signal_layer":name,"pour":name,"net":name
@@ -324,7 +330,8 @@ fn build_full_tools() -> Value {
         edit("set_physical_stackup",json!({
             "inner":{"type":"array","items":name,"uniqueItems":true},"copper":copper_thicknesses,
             "dielectrics":dielectric_intervals,
-            "materials":{"type":"object","additionalProperties":object(json!({"name":text,"source":text,"source_revision":text}), &["name","source"])},
+            "materials":{"type":"object","additionalProperties":object(json!({"name":text,"source":text,"source_revision":text,
+                "measurements":material_measurements}), &["name","source"])},
             "thickness_mm":{"type":"number","minimum":0.1,"maximum":10}
         }), &["inner","copper","dielectrics"]),
         edit("clear_physical_stackup",json!({}), &[]),
