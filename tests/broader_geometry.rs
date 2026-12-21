@@ -1295,3 +1295,59 @@ fn fabrication_edge_fixture_cross_checks_independent_readers() {
     let slots = readers::slots(files["non-plated.drl"].as_bytes(), &board, false);
     assert_eq!(slots.get(&[[6800, 17000], [9200, 17000]]), Some(&600));
 }
+
+#[test]
+fn independent_gerber_and_drill_readers_reconcile_a_two_by_three_panel() {
+    let dir = Workspace::new();
+    let project = dir.path.join("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",serde_json::json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[10,8]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"board_slot","id":"mount","slot":{"center":[7,5],"length":2,"width":0.6,"rotation":0}}
+    ]})).unwrap();
+    let output = engine
+        .call(
+            "export",
+            serde_json::json!({"format":"panel","stencil":true,"panel":{
+                "rows":2,"columns":3,"gap_mm":[2,2],"rail_mm":2,"route_width_mm":1
+            }}),
+        )
+        .unwrap();
+    let files = readers::zip(&artifact(&output, "zip"));
+    let manifest: Value = serde_json::from_slice(&files["manifest.json"]).unwrap();
+    let bounds = manifest["panel_size_um"].as_array().unwrap();
+    let mut panel = Board::default();
+    let extent = |index: usize| bounds[index].as_i64().unwrap() as f64 / 1000.0;
+    etchline::model::edit(
+        &mut panel,
+        serde_json::from_value(serde_json::json!({
+            "op":"outline","min":[0,-extent(1)],"max":[extent(0),0]
+        }))
+        .unwrap(),
+        etchline::parts::get,
+    )
+    .unwrap();
+    let gerber =
+        gerber_parser::parse(std::io::BufReader::new(files["copper-top.gbr"].as_slice())).unwrap();
+    assert!(gerber.errors().is_empty(), "{:?}", gerber.errors());
+    use gerber_parser::gerber_types::{Command, DCode, FunctionCode, Operation};
+    let flashes = gerber
+        .commands()
+        .iter()
+        .filter(|command| {
+            matches!(
+                command,
+                Command::FunctionCode(FunctionCode::DCode(DCode::Operation(Operation::Flash(
+                    Some(_)
+                ))))
+            )
+        })
+        .count();
+    assert_eq!(flashes, 12);
+    let slots = readers::slots(&files["non-plated.drl"], &panel, false);
+    assert_eq!(slots.len(), 6);
+    let csv = String::from_utf8_lossy(&files["panel-placement.csv"]);
+    assert_eq!(csv.lines().skip(1).count(), 6);
+    assert!(csv.contains("R02C03/R,R02C03,R"));
+}
