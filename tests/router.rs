@@ -37,6 +37,29 @@ fn both_fixtures_route_cleanly_and_repeat_exactly() {
     }
 }
 
+#[test]
+fn route_search_uses_regional_minimum_trace_width() {
+    let mut fixture: serde_json::Value = serde_json::from_str(CONCAVE_ROUTE).unwrap();
+    fixture.as_array_mut().unwrap().push(serde_json::json!({
+        "op":"rule_region","id":"wide-signal",
+        "polygon":[[7,3],[13,3],[13,7],[7,7]],
+        "net":"SIGNAL","minimum_trace_width_mm":1.0
+    }));
+    let mut board = board(&fixture.to_string());
+    assert!(
+        router::route(&mut board, "route SIGNAL")
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        board
+            .tracks
+            .values()
+            .filter(|track| track.net == "SIGNAL")
+            .all(|track| track.width >= 1000)
+    );
+}
+
 const CONCAVE_ROUTE: &str = r#"[
       {"op":"outline","min":[0,0],"max":[20,12]},
       {"op":"footprint","id":"POLY","revision":1,"description":"Concave polygon land","source":"test",

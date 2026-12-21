@@ -1073,7 +1073,7 @@ fn add_path(board: &mut Board, net: &str, mut path: Path, transitions: &ViaTrans
 }
 
 fn append_path_geometry(board: &mut Board, net: &str, path: &[Node], transitions: &ViaTransitions) {
-    let width = board.net_rules(net).trace_width;
+    let width = crate::rules::route_trace_width(board, net);
     let [diameter, drill] = board.routing_via(net);
     let (mut track_id, mut via_id) = (board.tracks.len() + 1, board.vias.len() + 1);
     for pair in path.windows(2) {
@@ -1149,7 +1149,7 @@ fn route_net(
     let identity = board.resolved_net_names().get(net).cloned();
     let dense = budget.dense && pads.len() <= 8;
     let inner_count = board.inner_copper_layers.len();
-    let trace_width = board.net_rules(net).trace_width;
+    let trace_width = crate::rules::route_trace_width(board, net);
     // This net invocation only changes tracks and vias. The next invocation
     // starts fresh so component poses, copper stacks and routing rules can change.
     let mut pad_candidates = BTreeMap::new();

@@ -422,7 +422,7 @@ fn build_full_tools() -> Value {
             "layers":{"type":"array","items":name,"uniqueItems":true},"net_class":name,"net":name,
             "precedence":{"type":"integer","default":0},"clearance_mm":dimension,
             "minimum_via_diameter_mm":dimension,"minimum_via_drill_mm":dimension,
-            "forbid_via_capture":boolean}),
+            "minimum_trace_width_mm":dimension,"forbid_via_capture":boolean}),
             &["id","polygon"]),
         edit("assign_net_class",json!({"net":name,"class":name}), &["net","class"]),
         edit("differential_pair",json!({"id":name,

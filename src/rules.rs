@@ -20,6 +20,8 @@ pub struct RuleRegion {
     pub minimum_via_diameter_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minimum_via_drill_um: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_trace_width_um: Option<i32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forbid_via_capture: bool,
     #[serde(default)]
@@ -52,6 +54,12 @@ impl RuleRegion {
         }) {
             return Err("regional via drill minimum must be below its diameter minimum".into());
         }
+        if self
+            .minimum_trace_width_um
+            .is_some_and(|width| width < TRACK)
+        {
+            return Err("regional trace width minimum is below the supported track width".into());
+        }
         if let Some(net) = &self.net {
             id(net)?;
         }
@@ -70,6 +78,7 @@ pub struct RegionEdit {
     net: Option<String>,
     minimum_via_diameter_mm: Option<f64>,
     minimum_via_drill_mm: Option<f64>,
+    minimum_trace_width_mm: Option<f64>,
     #[serde(default)]
     forbid_via_capture: bool,
     #[serde(default)]
@@ -92,6 +101,7 @@ impl RegionEdit {
             net: self.net,
             minimum_via_diameter_um: self.minimum_via_diameter_mm.map(size).transpose()?,
             minimum_via_drill_um: self.minimum_via_drill_mm.map(size).transpose()?,
+            minimum_trace_width_um: self.minimum_trace_width_mm.map(size).transpose()?,
             forbid_via_capture: self.forbid_via_capture,
             precedence: self.precedence,
             clearance_um: self.clearance_mm.map(size).transpose()?,
@@ -103,6 +113,12 @@ impl RegionEdit {
                 .is_none_or(|diameter| drill >= diameter)
         }) {
             return Err("regional via drill minimum must be below its diameter minimum".into());
+        }
+        if region
+            .minimum_trace_width_um
+            .is_some_and(|width| width < TRACK)
+        {
+            return Err("regional trace width minimum is below the supported track width".into());
         }
         if region.layers.iter().any(|layer| {
             layer != "top" && layer != "bottom" && !board.inner_copper_layers.contains(layer)
@@ -119,6 +135,24 @@ impl RegionEdit {
         board.rule_regions.insert(self.id, region);
         Ok(())
     }
+}
+
+pub(crate) fn route_trace_width(board: &Board, net: &str) -> i32 {
+    let rules = board.net_rules(net);
+    let class = board.class_name(net);
+    board
+        .rule_regions
+        .values()
+        .filter(|region| {
+            region.minimum_trace_width_um.is_some()
+                && region
+                    .net_class
+                    .as_deref()
+                    .is_none_or(|required| required == class)
+                && region.net.as_deref().is_none_or(|required| required == net)
+        })
+        .filter_map(|region| region.minimum_trace_width_um)
+        .fold(rules.trace_width, i32::max)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -679,6 +713,7 @@ mod regional_tests {
                 net: None,
                 minimum_via_diameter_um: None,
                 minimum_via_drill_um: None,
+                minimum_trace_width_um: None,
                 forbid_via_capture: false,
                 precedence: 10,
                 clearance_um: Some(400),
@@ -693,6 +728,7 @@ mod regional_tests {
                 net: None,
                 minimum_via_diameter_um: None,
                 minimum_via_drill_um: None,
+                minimum_trace_width_um: None,
                 forbid_via_capture: false,
                 precedence: 20,
                 clearance_um: Some(750),
