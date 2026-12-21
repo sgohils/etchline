@@ -1,7 +1,9 @@
 use crate::engine::Engine;
 use crate::model::Result;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::{BufRead, Write};
+use std::sync::OnceLock;
 
 const PROTOCOL: &str = "2025-11-25";
 
@@ -19,7 +21,33 @@ fn edit(op: &str, properties: Value, required: &[&str]) -> Value {
     schema
 }
 
-fn full_tools() -> Value {
+fn full_tools() -> &'static Value {
+    static DISCOVERY: OnceLock<Value> = OnceLock::new();
+    DISCOVERY.get_or_init(build_full_tools)
+}
+
+fn edit_name(schema: &Value) -> &str {
+    schema["properties"]["op"]["const"]
+        .as_str()
+        .expect("documented edit name")
+}
+
+fn edit_schema(op: &str) -> Option<&'static Value> {
+    full_tools()["tools"].as_array()?.iter().find(|tool|tool["name"]=="apply")?
+        ["inputSchema"]["properties"]["edits"]["items"]["oneOf"]
+        .as_array()?.iter().find(|schema|edit_name(schema)==op)
+}
+
+fn edit_registry(shapes: Vec<Value>) -> Value {
+    let mut names = BTreeSet::new();
+    for shape in &shapes {
+        let name = edit_name(shape);
+        assert!(names.insert(name), "duplicate edit operation {name}");
+    }
+    json!({"type":"array","items":{"oneOf":shapes}})
+}
+
+fn build_full_tools() -> Value {
     let point = json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2});
     let sheet_point = json!({"type":"array","items":{"type":"integer","minimum":-1000000,
         "maximum":1000000},"minItems":2,"maxItems":2,"description":"Schematic SVG units"});
@@ -488,7 +516,7 @@ fn full_tools() -> Value {
             "span":object(json!({"from":name,"to":name}), &["from", "to"])}),
             &["id","net","at","diameter","drill"])
     ];
-    let edits = json!({"type":"array","items":{"oneOf":edit_shapes}});
+    let edits = edit_registry(edit_shapes);
     let panel = object(
         json!({"preview":boolean,"rows":{"type":"integer","minimum":1,"maximum":32},
         "columns":{"type":"integer","minimum":1,"maximum":32},"gap_mm":point,"maximum_size_mm":point,"silk_labels":boolean,"rail_mm":{"type":"number","minimum":0},"route_width_mm":dimension,
@@ -601,7 +629,7 @@ fn full_tools() -> Value {
 }
 
 fn tools(full_schema: bool, has_catalogs: bool) -> Value {
-    let mut discovery = full_tools();
+    let mut discovery = full_tools().clone();
     if !has_catalogs && !full_schema {
         discovery["tools"]
             .as_array_mut()
@@ -731,7 +759,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
             "units":"PCB coordinates use mm and clockwise rotations; schematic coordinates use SVG units.",
-            "operations":operations.iter().map(|edit| &edit["properties"]["op"]["const"]).collect::<Vec<_>>(),
+            "operations":operations.iter().map(edit_name).collect::<Vec<_>>(),
             "lookup":{"topic":"edit:place"}
         }),
         "route" => json!({
@@ -942,10 +970,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         }
         _ => {
             let selected = if let Some(op) = topic.strip_prefix("edit:") {
-                operations
-                    .iter()
-                    .find(|edit| edit["properties"]["op"]["const"] == op)
-                    .cloned()
+                edit_schema(op).cloned()
             } else if let Some(format) = topic.strip_prefix("import:") {
                 imports
                     .iter()
@@ -1052,4 +1077,16 @@ pub fn serve_with_schema(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "duplicate edit operation outline")]
+    fn registry_rejects_duplicate_edit_names() {
+        let outline = edit_schema("outline").unwrap();
+        edit_registry(vec![outline.clone(), outline.clone()]);
+    }
 }
