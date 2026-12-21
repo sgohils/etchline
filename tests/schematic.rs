@@ -3144,6 +3144,51 @@ fn schematic_history_diff_separates_port_reassignments_from_template_renames() {
 }
 
 #[test]
+fn schematic_diff_reports_multi_unit_gate_substitutions_separately_from_nets_and_layout() {
+    let run = Run::new("multi-unit-diff", false);
+    let project = run.root.join("multi-unit-diff.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-GATES","revision":1,"description":"two gate symbol","source":"test",
+             "pads":{"P1":{"at":[0,0],"diameter":1},"P2":{"at":[2,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-GATES","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Two gates","pins":[
+                {"number":"A/1","pad":"P1","label":"gate A","at":[-100,0],"kind":"passive"},
+                {"number":"B/1","pad":"P2","label":"gate B","at":[100,0],"kind":"passive"}
+            ]}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"define_symbol","id":"U1","name":"Two gates","pins":[
+            {"number":"A/1","pad":"P2","label":"gate A","at":[-100,0],"kind":"passive"},
+            {"number":"B/1","pad":"P1","label":"gate B","at":[100,0],"kind":"passive"}
+        ]}]),
+    );
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"compare","revision":2,"against":1,"schematic_diff":true}),
+        )
+        .unwrap();
+    let data = report(&result);
+    assert_eq!(
+        data["schematic_diff"]["unit_substitutions"],
+        json!([
+            {"reference":"U1","unit":"A","before_pins":[["1","P1"]],"after_pins":[["1","P2"]]},
+            {"reference":"U1","unit":"B","before_pins":[["1","P2"]],"after_pins":[["1","P1"]]}
+        ])
+    );
+    assert_eq!(data["schematic_diff"]["nets"]["added"], json!([]));
+    assert_eq!(data["schematic_diff"]["nets"]["removed"], json!([]));
+    assert_eq!(data["schematic_diff"]["nets"]["modified"], json!([]));
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

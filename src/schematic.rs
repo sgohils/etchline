@@ -1363,6 +1363,55 @@ pub(crate) fn diff(
             "nets":{"added":added_nets,"removed":removed_nets,"modified":modified_nets},
             "schematic_layout_changed":before.schematic != after.schematic
     });
+    let references: BTreeSet<_> = before
+        .components
+        .keys()
+        .chain(after.components.keys())
+        .chain(before.unplaced.keys())
+        .chain(after.unplaced.keys())
+        .collect();
+    let mut unit_substitutions = Vec::new();
+    for reference in references {
+        let (Ok(old), Ok(new)) = (
+            symbols::get(before, reference),
+            symbols::get(after, reference),
+        ) else {
+            continue;
+        };
+        let units = |symbol: &Symbol<'_>| {
+            let mut result: BTreeMap<String, Vec<(String, Option<String>)>> = BTreeMap::new();
+            for pin in &symbol.definition.pins {
+                result
+                    .entry(pin.unit().to_owned())
+                    .or_default()
+                    .push((pin.pin_number().to_owned(), pin.pad.clone()));
+            }
+            for pins in result.values_mut() {
+                pins.sort();
+            }
+            result
+        };
+        let old_units = units(&old);
+        let new_units = units(&new);
+        for unit in old_units
+            .keys()
+            .chain(new_units.keys())
+            .collect::<BTreeSet<_>>()
+        {
+            let old_pins = old_units.get(unit);
+            let new_pins = new_units.get(unit);
+            if old_pins == new_pins || old_pins.is_none() || new_pins.is_none() {
+                continue;
+            }
+            unit_substitutions.push(serde_json::json!({
+                "reference":reference,
+                "unit":unit,
+                "before_pins":old_pins,
+                "after_pins":new_pins
+            }));
+        }
+    }
+    report["unit_substitutions"] = serde_json::Value::Array(unit_substitutions);
     if before.schematic.has_template_instances() || after.schematic.has_template_instances() {
         report["instances"] = templates::instance_connectivity_diff(before, after)?;
     }
