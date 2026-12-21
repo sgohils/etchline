@@ -543,12 +543,29 @@ pub(super) fn report(
         bias_roles,
         unit_coverage,
     } = collect(board, sheet);
+    let mut waived = Vec::new();
+    let mut visible = Vec::new();
+    for mut finding in issues {
+        let key = format!(
+            "{}\0{}",
+            finding["code"].as_str().unwrap_or_default(),
+            finding["endpoint"].as_str().unwrap_or_default()
+        );
+        if let Some(reason) = board.schematic.erc_waivers.get(&key) {
+            finding["waiver_reason"] = json!(reason);
+            waived.push(finding);
+        } else {
+            visible.push(finding);
+        }
+    }
+    let issues = visible;
     let mut result = json!({
         "revision":revision,"issues":issues,"coverage":{
             "missing_pin_types":unknown,"complete":unknown.is_empty()
         },"pins":pins,"unit_coverage":unit_coverage,"net_groups":board.resolved_nets(),
         "power_roles":power_roles,"bias_roles":bias_roles
     });
+    result["waived_findings"] = json!(waived);
     if view == "schematic" {
         result["symbols"] = json!(sheet.symbols);
         result["layout"] = json!(sheet.layout);

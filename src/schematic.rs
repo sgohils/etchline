@@ -44,6 +44,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     power_flags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    erc_waivers: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     level_shifters: BTreeMap<String, LevelShifter>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     templates: BTreeMap<String, templates::SheetTemplate>,
@@ -1052,6 +1054,23 @@ pub(crate) fn no_connect(board: &mut Board, pin: String, marked: bool) -> Result
     } else {
         board.schematic.no_connects.remove(&pin);
     }
+    Ok(())
+}
+
+pub(crate) fn waive_erc_finding(
+    board: &mut Board,
+    code: String,
+    endpoint: String,
+    reason: String,
+) -> Result<()> {
+    if code.is_empty() || endpoint.is_empty() || reason.trim().is_empty() {
+        return Err("ERC waiver requires a code, endpoint, and non-empty reason".into());
+    }
+    let key = format!("{code}\0{endpoint}");
+    board
+        .schematic
+        .erc_waivers
+        .insert(key, reason.trim().to_owned());
     Ok(())
 }
 

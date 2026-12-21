@@ -3230,6 +3230,48 @@ fn schematic_diff_classifies_electrical_findings_by_stable_pin_path() {
 }
 
 #[test]
+fn erc_waiver_suppresses_one_finding_and_keeps_its_reason_visible() {
+    let run = Run::new("erc-waiver", false);
+    let project = run.root.join("erc-waiver.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-WAIVER","revision":1,"description":"waiver input","source":"test",
+             "pads":{"IN":{"at":[0,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-WAIVER","library_revision":1},
+            {"op":"add_component","id":"U2","part":"ERC-WAIVER","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"Input one","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[-100,0],"kind":"input","required":true}
+            ]},
+            {"op":"define_symbol","id":"U2","name":"Input two","pins":[
+                {"number":"1","pad":"IN","label":"IN","at":[-100,0],"kind":"input","required":true}
+            ]}
+        ]),
+    );
+    apply(
+        &engine,
+        1,
+        json!([{"op":"waive_erc_finding","code":"floating_input","endpoint":"U1.1","reason":"Driven by the external harness during service mode."}]),
+    );
+    let result = engine
+        .call("inspect", json!({"revision":2,"view":"erc"}))
+        .unwrap();
+    let data = report(&result);
+    assert_eq!(
+        data["issues"],
+        json!([{"code":"floating_input","endpoint":"U2.1"}])
+    );
+    assert_eq!(
+        data["waived_findings"],
+        json!([
+            {"code":"floating_input","endpoint":"U1.1","waiver_reason":"Driven by the external harness during service mode."}
+        ])
+    );
+}
+
+#[test]
 fn schematic_archive_flags_export_the_linked_and_printable_workflows() {
     let run = Run::new("schematic-archive-cli", false);
     let project = run.root.join("cli.etch");

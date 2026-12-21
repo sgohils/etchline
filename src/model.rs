@@ -1539,6 +1539,11 @@ pub enum Edit {
         pin: String,
         marked: bool,
     },
+    WaiveErcFinding {
+        code: String,
+        endpoint: String,
+        reason: String,
+    },
     ConnectPins {
         net: String,
         pins: Vec<String>,
@@ -2029,6 +2034,11 @@ pub(crate) fn edit_with_report(
         }
         Edit::MoveLabel { pin, at } => crate::schematic::move_label(board, pin, at)?,
         Edit::NoConnect { pin, marked } => crate::schematic::no_connect(board, pin, marked)?,
+        Edit::WaiveErcFinding {
+            code,
+            endpoint,
+            reason,
+        } => crate::schematic::waive_erc_finding(board, code, endpoint, reason)?,
         Edit::ConnectPins { net, pins } => {
             let pads = crate::schematic::pad_endpoints(board, pins)?;
             return edit_with_report(board, Edit::Connect { net, pads }, catalog);
