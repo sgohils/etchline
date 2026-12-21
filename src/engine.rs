@@ -106,6 +106,7 @@ struct NativeImport {
 #[serde(deny_unknown_fields)]
 struct Selected {
     revision: Option<u64>,
+    other_bundle: Option<PathBuf>,
     bundle: Option<PathBuf>,
     view: Option<InspectView>,
     variant: Option<String>,
@@ -482,6 +483,7 @@ impl Engine {
             "inspect" => {
                 let Selected {
                     revision,
+                    other_bundle,
                     bundle,
                     view,
                     variant,
@@ -509,6 +511,12 @@ impl Engine {
                     let path = bundle
                         .as_deref()
                         .ok_or("fabrication bundle inspection requires a ZIP path")?;
+                    if let Some(other) = other_bundle.as_deref() {
+                        if revision.is_some() {
+                            return Err("compare a fabrication bundle to another bundle or a project revision".into());
+                        }
+                        return crate::fab::assurance::compare_bundles(path, other);
+                    }
                     if let Some(revision) = revision {
                         return with_project(&self.project, false, |project| {
                             crate::fab::assurance::inspect_against(
@@ -519,7 +527,7 @@ impl Engine {
                     }
                     return crate::fab::assurance::inspect(path);
                 }
-                if bundle.is_some() {
+                if bundle.is_some() || other_bundle.is_some() {
                     return Err("bundle path requires fabrication_bundle inspection".into());
                 }
                 if variant.is_some()

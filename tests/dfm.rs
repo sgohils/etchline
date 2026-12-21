@@ -2190,3 +2190,37 @@ fn fabrication_provenance_distinguishes_different_boards_with_equal_revision_num
         false
     );
 }
+
+#[test]
+fn fabrication_comparison_ignores_zip_order_and_gerber_member_renames() {
+    use std::io::Write;
+    let dir = Workspace::new();
+    let original = dir.path("left.zip");
+    let renamed = dir.path("right.zip");
+    let archive = |path: &std::path::Path, name: &str, reversed: bool| {
+        let manifest = json!({"files":["manifest.json",name]});
+        let mut entries = [
+            ("manifest.json", manifest.to_string()),
+            (name, "%TF.FileFunction,Copper,L1,Top*%\n".into()),
+        ];
+        if reversed {
+            entries.reverse();
+        }
+        let mut writer = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for (name, text) in entries {
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(text.as_bytes()).unwrap();
+        }
+        writer.finish().unwrap();
+    };
+    archive(&original, "copper-top.gbr", false);
+    archive(&renamed, "top-renamed.gbr", true);
+    let report = cli(&[
+        "fab-compare",
+        original.to_str().unwrap(),
+        renamed.to_str().unwrap(),
+    ]);
+    assert_eq!(report["matches"], true);
+}

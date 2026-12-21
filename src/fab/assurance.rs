@@ -505,3 +505,60 @@ fn compare_stencil_population(
     }
     Ok(json!({"matches":issues.is_empty(),"issues":issues}))
 }
+
+type Roles<'a> = BTreeMap<String, Vec<(&'a str, &'a [u8])>>;
+
+fn roles(bundle: &BundleContents) -> Result<Roles<'_>> {
+    let mut roles: Roles<'_> = BTreeMap::new();
+    for (name, bytes) in &bundle.entries {
+        if name == MANIFEST {
+            continue;
+        }
+        let role = if name.ends_with(".gbr") {
+            file_function(std::str::from_utf8(bytes)?).map(|role| format!("gerber/{role}"))
+        } else if name.ends_with(".drl") {
+            std::str::from_utf8(bytes)?
+                .lines()
+                .find_map(|line| line.strip_prefix("; #@! TF.FileFunction,"))
+                .map(|role| format!("drill/{role}"))
+        } else {
+            None
+        };
+        roles
+            .entry(role.unwrap_or_else(|| name.clone()))
+            .or_default()
+            .push((name, bytes));
+    }
+    Ok(roles)
+}
+
+pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
+    let left = BundleContents::read(left)?;
+    let right = BundleContents::read(right)?;
+    let a = roles(&left)?;
+    let b = roles(&right)?;
+    let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    let mut differences = Vec::new();
+    for key in keys {
+        let from = a.get(key).map_or(&[][..], Vec::as_slice);
+        let to = b.get(key).map_or(&[][..], Vec::as_slice);
+        let content = |members: &[(&str, &[u8])]| {
+            let mut digests: Vec<_> = members
+                .iter()
+                .map(|(_, bytes)| member_digest(bytes))
+                .collect();
+            digests.sort_unstable();
+            digests
+        };
+        if content(from) != content(to) {
+            let files = |members: &[(&str, &[u8])]| {
+                members
+                    .iter()
+                    .map(|(name, _)| (*name).to_owned())
+                    .collect::<Vec<_>>()
+            };
+            differences.push(json!({"role":key,"left":files(from),"right":files(to)}));
+        }
+    }
+    Ok(json!({"matches":differences.is_empty(),"differences":differences}))
+}

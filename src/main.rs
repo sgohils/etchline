@@ -16,6 +16,7 @@ const USAGE: &str = "etchline [--catalog CATALOG.json]... <command> PROJECT\n\
     route PROJECT REVISION [NET [through X,Y]] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     route PROJECT REVISION pair ID [--coupled] [--search-nodes N] [--search-stats] [--dry-run]\n\
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
+    fab-compare LEFT_BUNDLE RIGHT_BUNDLE\n\
     fab-inspect BUNDLE\n\
     inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
@@ -418,6 +419,12 @@ fn run() -> Result<()> {
             *path,
             tail.first().map(PathBuf::from),
             json!({"view":"compare","revision":revision(rev)?,"against":revision(against)?,"schematic_diff":true}),
+        ),
+        ["fab-compare", left, right] => (
+            "inspect",
+            *left,
+            None,
+            json!({"view":"fabrication_bundle","bundle":left,"other_bundle":right}),
         ),
         ["fab-inspect", path] => (
             "inspect",
