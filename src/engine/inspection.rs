@@ -16,6 +16,7 @@ pub(super) struct Request {
     fields: Option<Vec<String>>,
     #[serde(default)]
     estimate_bytes: bool,
+    inline_bytes: Option<usize>,
     #[serde(default)]
     page: Page,
 }
@@ -103,10 +104,35 @@ impl Window {
 }
 
 impl Request {
-    fn response(&self, window: &Window, rows: Vec<Value>) -> Result<Value> {
+    fn response(&self, engine: &Engine, window: &Window, rows: Vec<Value>) -> Result<Value> {
         let mut result = window.response(&self.view, self.project_rows(rows)?);
-        if self.estimate_bytes {
-            result["serialized_bytes"] = json!(serialized_bytes(&result)?);
+        if self.estimate_bytes || self.inline_bytes.is_some() {
+            let bytes = serialized_bytes(&result)?;
+            if let Some(limit) = self.inline_bytes {
+                if !(256..=1_048_576).contains(&limit) {
+                    return Err(CallError::new(
+                        "invalid_arguments",
+                        "Inline budget must be in 256..=1048576 bytes",
+                    )
+                    .at("inline_bytes")
+                    .into());
+                }
+                if bytes > limit {
+                    let payload = serde_json::to_vec(&result)?;
+                    let report = engine.write_report(
+                        &format!("{}-page", self.view),
+                        window.revision,
+                        &payload,
+                    )?;
+                    return Ok(
+                        json!({"revision":window.revision,"view":self.view,"total":window.total,
+                        "serialized_bytes":bytes,"report":report,"next_cursor":result["next_cursor"]}),
+                    );
+                }
+            }
+            if self.estimate_bytes {
+                result["serialized_bytes"] = json!(bytes);
+            }
         }
         Ok(result)
     }
@@ -172,7 +198,7 @@ impl Engine {
                     .iter()
                     .map(serde_json::to_value)
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                return request.response(&window, rows);
+                return request.response(self, &window, rows);
             }
             let window = request
                 .page
@@ -181,7 +207,7 @@ impl Engine {
                 .map(|(reference,component)|json!({"reference":reference,"part":component.part,
                     "library_revision":component.library_revision,"at_um":component.at,
                     "side":component.side,"rotation_mdeg":component.rotation_mdeg.unwrap_or(i32::from(component.rotation)*1000)})).collect();
-            request.response(&window, rows)
+            request.response(self, &window, rows)
         })
     }
 }
