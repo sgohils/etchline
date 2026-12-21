@@ -2944,3 +2944,42 @@ fn placement_per_net_costs_reconcile_to_the_reported_total() {
     assert_eq!(costs["nets"]["two"]["cost_um"], 6000);
     assert_eq!(costs["total_um"], 12000);
 }
+
+#[test]
+fn placement_groups_reject_unknown_and_multiply_owned_references() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, value| {
+        edit(
+            board,
+            serde_json::from_value(value).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    for (component, x) in [("A", 4), ("B", 8), ("C", 12)] {
+        apply(&mut board,json!({"op":"place","id":component,"part":"R-0805","library_revision":1,"at":[x,5],"rotation":0,"side":"top"})).unwrap();
+    }
+    assert!(
+        apply(
+            &mut board,
+            json!({"op":"set_placement_group","id":"one","members":["A","unknown"]})
+        )
+        .is_err()
+    );
+    apply(
+        &mut board,
+        json!({"op":"set_placement_group","id":"one","members":["A","B"]}),
+    )
+    .unwrap();
+    assert!(
+        apply(
+            &mut board,
+            json!({"op":"set_placement_group","id":"two","members":["B","C"]})
+        )
+        .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(&board).unwrap()["placement_groups"],
+        json!({"one":["A","B"]})
+    );
+}

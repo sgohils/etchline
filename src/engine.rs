@@ -1434,6 +1434,9 @@ impl Engine {
         let Some(movement) = movement else {
             let courtyards = placement::courtyards(board);
             let mut details = json!({"revision":revision,"courtyards":courtyards});
+            if !board.placement_groups.is_empty() {
+                details["groups"] = json!(board.placement_groups);
+            }
             details["edge_distances"] = placement::edge_distances(board, &courtyards);
             let nets = crate::ratsnest::Ratsnest::new(board);
             details["placement_cost"] = placement::cost_by_net(&nets.nets());

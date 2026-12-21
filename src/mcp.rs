@@ -317,6 +317,8 @@ fn full_tools() -> Value {
             &["id","part","library_revision","at","rotation","side"]),
         edit("add_component",json!({"id":name,"part":part,"library_revision":library_rev}), &["id","part","library_revision"]),
         edit("place_component",json!({"id":name,"at":point,"rotation":component_rotation,"side":side}), &["id","at","rotation","side"]),
+        edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,
+            "maxItems":128,"items":name}}), &["id","members"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),
         edit("set_component_lock",json!({"id":name,"locked":boolean}), &["id","locked"]),
         edit("connect",json!({"net":name,"pads":pads}), &["net","pads"]),

@@ -954,6 +954,8 @@ pub struct Board {
     pub(crate) stencil_grids: BTreeMap<String, crate::apertures::stencil_grid::Grid>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) paste_exclusions: BTreeMap<String, Vec<crate::apertures::stencil_grid::Exclusion>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) placement_groups: BTreeMap<String, BTreeSet<String>>,
     pub components: BTreeMap<String, Component>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub locked_components: BTreeSet<String>,
@@ -1311,6 +1313,10 @@ pub enum Edit {
         at: [f64; 2],
         rotation: f64,
         side: Side,
+    },
+    SetPlacementGroup {
+        id: String,
+        members: BTreeSet<String>,
     },
     MoveComponent(crate::placement::Move),
     SetComponentLock {
@@ -2291,6 +2297,9 @@ pub(crate) fn edit_with_report(
             }
             component.metadata = metadata;
             component.metadata_cleared = clear;
+        }
+        Edit::SetPlacementGroup { id, members } => {
+            crate::placement::groups::set(board, id, members)?
         }
         Edit::MoveComponent(movement) => crate::placement::apply(board, &movement)?,
         Edit::SetComponentLock { id, locked } => {

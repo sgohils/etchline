@@ -7,6 +7,7 @@ use crate::model::{
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod groups;
 mod metrics;
 pub(crate) use metrics::{cost_by_net, edge_distances};
 
