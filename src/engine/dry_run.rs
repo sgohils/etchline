@@ -96,6 +96,48 @@ impl Engine {
         if let Some(summary) = placement_summary {
             report["initial_placement"] = summary;
         }
+        let before_profiles = crate::rules::trace_profile_measurements(before);
+        let after_profiles = crate::rules::trace_profile_measurements(&after);
+        if before_profiles != after_profiles {
+            let before_by_track: BTreeMap<_, _> = before_profiles
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|measurement| {
+                    Some((
+                        measurement["track_id"].as_str()?.to_owned(),
+                        measurement.clone(),
+                    ))
+                })
+                .collect();
+            let after_by_track: BTreeMap<_, _> = after_profiles
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|measurement| {
+                    Some((
+                        measurement["track_id"].as_str()?.to_owned(),
+                        measurement.clone(),
+                    ))
+                })
+                .collect();
+            let tracks = before_by_track
+                .keys()
+                .chain(after_by_track.keys())
+                .collect::<BTreeSet<_>>();
+            let affected_tracks = tracks
+                .into_iter()
+                .filter_map(|track| {
+                    let before = before_by_track.get(track);
+                    let after = after_by_track.get(track);
+                    (before != after)
+                        .then(|| json!({"track_id":track,"before":before,"after":after}))
+                })
+                .collect::<Vec<_>>();
+            report["trace_profile_preview"] = json!({
+                "before":before_profiles,"after":after_profiles,"affected_tracks":affected_tracks
+            });
+        }
         if before
             .physical_stackup
             .as_ref()

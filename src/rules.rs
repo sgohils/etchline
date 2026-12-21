@@ -194,7 +194,7 @@ pub(crate) fn route_trace_width_on_layer(
         .fold(width, i32::max)
 }
 
-fn trace_profile_measurements(board: &Board) -> Value {
+pub(crate) fn trace_profile_measurements(board: &Board) -> Value {
     let measurements: Vec<_> = board
         .tracks
         .iter()

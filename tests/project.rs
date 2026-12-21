@@ -388,6 +388,47 @@ fn trace_profile_tolerance_accepts_equality_and_reports_exact_violating_segments
 }
 
 #[test]
+fn trace_profile_dry_run_lists_existing_tracks_and_rejects_invalid_profiles_atomically() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("trace-profile-preview.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+        {"op":"track","id":"existing","net":"SIGNAL","side":"top","from":[2,8],"to":[10,8],"width":0.3}
+    ]})).unwrap();
+    let before = std::fs::read(&project).unwrap();
+    let class_edit = |width| {
+        json!({"revision":1,"dry_run":true,"edits":[
+            {"op":"net_class","name":"fast","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+                "trace_profile":{"revision":1,"layer":"top","trace_width_mm":width,"tolerance_mm":0.05,"permissible_layers":["top"]}},
+            {"op":"assign_net_class","net":"SIGNAL","class":"fast"}
+        ]})
+    };
+    assert!(engine.call("apply", class_edit(0.01)).is_err());
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    let preview = engine.call("apply", class_edit(0.5)).unwrap();
+    assert_eq!(preview["dry_run"], true);
+    assert_eq!(
+        preview["trace_profile_preview"]["affected_tracks"][0]["track_id"],
+        "existing"
+    );
+    assert!(preview["trace_profile_preview"]["affected_tracks"][0]["before"].is_null());
+    assert_eq!(
+        preview["trace_profile_preview"]["affected_tracks"][0]["after"]["within_tolerance"],
+        false
+    );
+    assert_eq!(
+        preview["trace_profile_preview"]["affected_tracks"][0]["after"]["endpoint_widths_um"],
+        json!([300, 300])
+    );
+    assert_eq!(std::fs::read(&project).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();
