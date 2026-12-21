@@ -1039,6 +1039,57 @@ fn older_project_format_is_independent_of_the_tool_response_version() {
 }
 
 #[test]
+fn operation_reference_matches_discovery_and_engine_aliases() {
+    let dir = temporary("operation-reference");
+    let mut client = mcp::Session::spawn_with_args(
+        BIN,
+        &dir.join("board.etch"),
+        &dir.join("artifacts"),
+        None,
+        &["--full-schema"],
+    );
+    let (listed, _) = client.request("tools/list", json!({}));
+    let (reference, _) = client.tool("inspect", json!({"topic":"operations"}));
+    let operations = reference["help"]["operations"].as_array().unwrap();
+    let listed = listed["tools"].as_array().unwrap();
+    assert_eq!(operations.len(), listed.len());
+    for (operation, listed) in operations.iter().zip(listed) {
+        let name = operation["name"].as_str().unwrap();
+        assert_eq!(operation["name"], listed["name"]);
+        let (help, _) = client.tool("inspect", json!({"topic":format!("tool:{name}")}));
+        assert_eq!(operation["inputSchema"], help["help"]["schema"]);
+        if name != "library" {
+            assert_eq!(operation["inputSchema"], listed["inputSchema"]);
+        }
+    }
+    let operation = |name| operations.iter().find(|op| op["name"] == name).unwrap();
+    assert_eq!(
+        operation("apply")["inputSchema"]["required"],
+        json!(["revision"])
+    );
+    assert_eq!(
+        operation("import")["inputSchema"]["oneOf"][1]["required"],
+        json!(["revision", "format", "path"])
+    );
+    let aliases = operation("export")["aliases"]["format"]
+        .as_object()
+        .unwrap();
+    assert_eq!(aliases.len(), 1);
+    client.tool(
+        "apply",
+        json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[20,15]}]}),
+    );
+    for (alias, canonical) in aliases {
+        let (canonical_response, _) =
+            client.tool("export", json!({"revision":1,"format":canonical}));
+        let (alias_response, _) = client.tool("export", json!({"revision":1,"format":alias}));
+        assert_eq!(alias_response, canonical_response);
+    }
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn invalid_edit_identifies_the_nested_contour_coordinate() {
     let dir = temporary("edit-path");
     let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);

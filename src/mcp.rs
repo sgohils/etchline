@@ -823,12 +823,23 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
         );
     }
     let details = match topic {
+        "operations" => {
+            let mut operations = discovery["tools"].clone();
+            for operation in operations.as_array_mut().expect("tools array") {
+                operation["aliases"] = if operation["name"] == "export" {
+                    json!({"format":{"kicad":"kicad_pcb"}})
+                } else {
+                    json!({})
+                };
+            }
+            json!({"tool_response_version":TOOL_RESPONSE_VERSION,"operations":operations})
+        }
         "tx" => json!({"schema":schema("tx")}),
         "quickstart" => json!({
             "start":"A missing project is revision 0. Use tx status for an existing project.",
             "example":{"tool":"apply","arguments":{"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[38,27]}]}},
             "next":"Add parts and connect nets with apply, then route, inspect and export.",
-            "topics":["capabilities","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
+            "topics":["capabilities","operations","tool:<name>","edits","edit:<op>","import","import:<format>","route","keepout","silkscreen","net_classes","differential_pairs","copper_pour","ratsnest","placement","compare","locked_copper","assembly","stackup","dfm","schematics","rendering","viewer","library"]
         }),
         "edits" => json!({
             "dry_run":"Set dry_run to true for inline ERC, DRC, placement and ratsnest deltas without saving files.",
