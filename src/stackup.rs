@@ -1,5 +1,6 @@
 use crate::model::{Board, Result, size};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -24,6 +25,25 @@ pub(crate) struct Stackup {
     pub(crate) dielectrics: Vec<Dielectric>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) reference_planes: Vec<ReferencePlane>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reference_acknowledgments: Vec<ReferenceAcknowledgment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReferenceAcknowledgment {
+    pub(crate) track_id: String,
+    pub(crate) pour: String,
+    pub(crate) fingerprint: String,
+    pub(crate) reason: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcknowledgeReferenceInput {
+    track_id: String,
+    pour: String,
+    reason: String,
 }
 
 fn is_zero(value: &i32) -> bool {
@@ -84,6 +104,7 @@ pub(crate) fn set_copper(board: &mut Board, layers: Vec<CopperInput>) -> Result<
         materials: BTreeMap::new(),
         dielectrics: Vec::new(),
         reference_planes: Vec::new(),
+        reference_acknowledgments: Vec::new(),
     });
     (next.copper_um, next.foil_um) = native_copper(layers)?;
     next.validate(board)?;
@@ -784,6 +805,61 @@ pub(crate) fn set_reference_planes(
     Ok(())
 }
 
+pub(crate) fn acknowledge_reference(
+    board: &mut Board,
+    input: AcknowledgeReferenceInput,
+) -> Result<()> {
+    if input.reason.trim().is_empty()
+        || input.reason.len() > 512
+        || input.reason.chars().any(char::is_control)
+    {
+        return Err(
+            "reference acknowledgment reason must be printable text up to 512 bytes".into(),
+        );
+    }
+    let items = crate::geometry::items(board);
+    let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+    let review =
+        reference_review(board, Some(&fills)).ok_or("reference planes are not configured")?;
+    let plane = review
+        .get(input.track_id.as_str())
+        .into_iter()
+        .flatten()
+        .find(|plane| plane.pour == input.pour)
+        .ok_or("track has no evidence for the selected reference pour")?;
+    let fingerprint = reference_fingerprint(plane);
+    let stack = board
+        .physical_stackup
+        .as_mut()
+        .ok_or("physical stackup is not configured")?;
+    stack
+        .reference_acknowledgments
+        .retain(|ack| ack.track_id != input.track_id || ack.pour != input.pour);
+    stack
+        .reference_acknowledgments
+        .push(ReferenceAcknowledgment {
+            track_id: input.track_id,
+            pour: input.pour,
+            fingerprint,
+            reason: input.reason,
+        });
+    stack
+        .reference_acknowledgments
+        .sort_by(|left, right| (&left.track_id, &left.pour).cmp(&(&right.track_id, &right.pour)));
+    Ok(())
+}
+
+fn reference_fingerprint(plane: &PlaneEvidence<'_>) -> String {
+    let facts = serde_json::json!({"track_id":plane.track_id,"pour":plane.pour,"net":plane.net,
+        "layer":plane.layer,"reference_islands":plane.reference_islands,
+        "unsupported_intervals":plane.unsupported_intervals,"route_length_um":plane.route_length_um,
+        "supported_length_um":plane.supported_length_um});
+    format!(
+        "{:x}",
+        sha2::Sha256::digest(serde_json::to_vec(&facts).expect("reference facts serialize"))
+    )
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct PlaneEvidence<'a> {
     pub(crate) track_id: &'a str,
@@ -802,6 +878,8 @@ pub(crate) struct PlaneEvidence<'a> {
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) split_annotation: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) acknowledgment: Option<serde_json::Value>,
 }
 
 pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
@@ -1063,7 +1141,7 @@ pub(crate) fn reference_review<'a>(
                                         .clamp(0.0, 1_000_000.0)
                                         as u32
                                 });
-                        PlaneEvidence {
+                        let mut plane = PlaneEvidence {
                             track_id: id,
                             pour: &reference.pour,
                             net: &reference.net,
@@ -1078,13 +1156,26 @@ pub(crate) fn reference_review<'a>(
                                 "missing_reference_copper"
                             },
                             split_annotation: reference.split_annotation.as_deref(),
+                            acknowledgment: None,
                             reference_islands,
                             unsupported_intervals,
                             route_length_um,
                             supported_length_um,
                             unsupported_length_um,
                             coverage_ppm,
+                        };
+                        if let Some(ack) = stack
+                            .reference_acknowledgments
+                            .iter()
+                            .find(|ack| ack.track_id == *id && ack.pour == reference.pour)
+                        {
+                            let current = ack.fingerprint == reference_fingerprint(&plane);
+                            plane.acknowledgment = Some(serde_json::json!({
+                                "state": if current { "current" } else { "stale" },
+                                "reason": ack.reason,
+                            }));
                         }
+                        plane
                     })
                     .collect();
                 (id.as_str(), evidence)

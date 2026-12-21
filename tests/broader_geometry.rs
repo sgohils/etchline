@@ -1327,6 +1327,37 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
         }),
         "{compared}"
     );
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":3,"edits":[
+                {"op":"acknowledge_reference","track_id":"SPLIT-TRACE","pour":"split-return","reason":"Reviewed return path for this geometry"}
+            ]}),
+        )
+        .unwrap();
+    let acknowledged = engine
+        .call("inspect", serde_json::json!({"revision":4,"view":"dfm"}))
+        .unwrap();
+    assert_eq!(
+        acknowledged["reference_planes"]["SPLIT-TRACE"][0]["acknowledgment"]["state"],
+        "current"
+    );
+    engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":4,"edits":[
+                {"op":"delete_copper_pour","id":"split-return"},
+                {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"cutouts":[[[9.5,1.5],[10.5,1.5],[10.5,9.5],[9.5,9.5]]],"connection":"solid"}
+            ]}),
+        )
+        .unwrap();
+    let stale = engine
+        .call("inspect", serde_json::json!({"revision":5,"view":"dfm"}))
+        .unwrap();
+    assert_eq!(
+        stale["reference_planes"]["SPLIT-TRACE"][0]["acknowledgment"]["state"],
+        "stale"
+    );
 }
 
 #[test]

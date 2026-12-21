@@ -1309,6 +1309,7 @@ pub enum Edit {
     SetReferencePlanes {
         references: Vec<crate::stackup::ReferencePlane>,
     },
+    AcknowledgeReference(crate::stackup::AcknowledgeReferenceInput),
     ClearPhysicalStackup,
     SetPhysicalStackup(crate::stackup::Replacement),
     SetCopperThicknesses {
@@ -2173,6 +2174,7 @@ pub(crate) fn edit_with_report(
         Edit::SetReferencePlanes { references } => {
             crate::stackup::set_reference_planes(board, references)?
         }
+        Edit::AcknowledgeReference(input) => crate::stackup::acknowledge_reference(board, input)?,
         Edit::ClearPhysicalStackup => board.physical_stackup = None,
         Edit::SetPhysicalStackup(replacement) => replacement.put(board, catalog)?,
         Edit::SetCopperLayers { inner } => {
