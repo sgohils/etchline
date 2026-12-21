@@ -1043,6 +1043,122 @@ fn historical_artifact_group_restores_fresh_without_changing_current_outputs() {
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn workspace_snapshot_copies_declared_inputs_and_reopens_with_equal_preview() {
+    use serde_json::{Value, json};
+    use std::path::Path;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let source = workspace.join("source");
+    let snapshot = workspace.join("detached");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("workspace.json"), json!({
+        "version":1,"project":"my-board.etch","catalogs":[{"name":"verified","path":"catalog.json"}],
+        "inputs":[{"role":"fixture","path":"shape.svg"},
+            {"role":"optional","path":"preview.png","required":false}]
+    }).to_string()).unwrap();
+    std::fs::write(
+        source.join("catalog.json"),
+        json!({"version":1,"catalog":{"parts":[],"models":{}}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        source.join("shape.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#,
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("edits.json"),
+        json!([{"op":"outline","min":[0,0],"max":[20,15]}]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.join("trial.json"),
+        json!([{"op":"set_board_thickness","thickness_mm":2.0}]).to_string(),
+    )
+    .unwrap();
+    let run = |cwd: &Path, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(
+        &source,
+        &[
+            "apply",
+            "--workspace",
+            "workspace.json",
+            "0",
+            "../edits.json",
+        ],
+    );
+    let before = run(
+        &source,
+        &[
+            "apply",
+            "--workspace",
+            "workspace.json",
+            "1",
+            "../trial.json",
+            "--dry-run",
+        ],
+    );
+    let copied = run(
+        &source,
+        &[
+            "tx",
+            "--workspace",
+            "workspace.json",
+            "workspace-snapshot",
+            "../detached",
+        ],
+    );
+    assert!(Path::new(copied["descriptor"].as_str().unwrap()).is_file());
+    assert!(snapshot.join("board.etch").is_file());
+    assert_eq!(
+        std::fs::read(source.join("catalog.json")).unwrap(),
+        std::fs::read(snapshot.join("catalogs/0-verified.json")).unwrap()
+    );
+    assert_eq!(
+        std::fs::read(source.join("shape.svg")).unwrap(),
+        std::fs::read(snapshot.join("inputs/0-fixture/shape.svg")).unwrap()
+    );
+    std::fs::rename(&source, workspace.join("source-away")).unwrap();
+    let after = run(
+        &snapshot,
+        &[
+            "apply",
+            "--workspace",
+            "workspace.json",
+            "1",
+            "../trial.json",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(after, before);
+    let ready = run(
+        &snapshot,
+        &[
+            "inspect",
+            "--workspace",
+            "workspace.json",
+            "--workspace-check",
+        ],
+    );
+    assert_eq!(ready["ready"], true);
+    assert_eq!(ready["unresolved"][0]["role"], "optional");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

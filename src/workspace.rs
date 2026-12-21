@@ -1,4 +1,5 @@
 pub(crate) mod publication;
+mod snapshot;
 
 use crate::error::CallError;
 use crate::model::{Result, id};
@@ -172,6 +173,10 @@ impl Descriptor {
             artifact_roles: document.artifact_roles,
             active_publications: document.active_publications,
         })
+    }
+
+    pub fn write_snapshot(&self, directory: &Path) -> Result<serde_json::Value> {
+        snapshot::write(self, directory)
     }
 
     pub fn source(&self) -> &Path {

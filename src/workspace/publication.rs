@@ -14,9 +14,9 @@ static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 pub(super) const MANIFEST_NAME: &str = "publication-manifest.json";
 
 #[derive(Deserialize, Eq, PartialEq, Serialize)]
-struct Member {
-    bytes: u64,
-    sha256: String,
+pub(super) struct Member {
+    pub(super) bytes: u64,
+    pub(super) sha256: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -40,7 +40,7 @@ pub(crate) fn board_digest(board: &crate::model::Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn member(path: &Path) -> Result<Member> {
+pub(super) fn member(path: &Path) -> Result<Member> {
     let mut digest = Sha256::new();
     let bytes = io::copy(&mut File::open(path)?, &mut digest)?;
     Ok(Member {
@@ -209,12 +209,7 @@ impl Drop for Stage {
     }
 }
 
-pub(crate) fn publish(
-    destination: &Path,
-    requested: &[String],
-    replace: bool,
-    write: impl FnOnce(&Path) -> Result<Value>,
-) -> Result<Value> {
+fn lock_destination(destination: &Path) -> Result<File> {
     let lock = lock_path(destination)?;
     let parent = destination
         .parent()
@@ -233,6 +228,41 @@ pub(crate) fn publish(
         }
         Err(TryLockError::Error(error)) => return Err(error.into()),
     }
+    Ok(lock)
+}
+
+pub(super) fn publish_fresh_directory(
+    destination: &Path,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<()> {
+    let parent = destination
+        .parent()
+        .ok_or("Publication needs a parent directory")?;
+    let _lock = lock_destination(destination)?;
+    match destination.symlink_metadata() {
+        Ok(_) => return Err(conflict(destination, "already exists").into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let stage = Stage::create(parent)?;
+    let root = stage.0.as_deref().expect("active staging directory");
+    let working = root.join("next");
+    fs::create_dir(&working)?;
+    write(&working)?;
+    fs::rename(working, destination)?;
+    Ok(())
+}
+
+pub(crate) fn publish(
+    destination: &Path,
+    requested: &[String],
+    replace: bool,
+    write: impl FnOnce(&Path) -> Result<Value>,
+) -> Result<Value> {
+    let parent = destination
+        .parent()
+        .ok_or("Publication needs a parent directory")?;
+    let _lock = lock_destination(destination)?;
     let previous = match destination.symlink_metadata() {
         Ok(metadata) if replace && metadata.is_dir() => {
             verify_manifest(destination)?;

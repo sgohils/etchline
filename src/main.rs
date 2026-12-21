@@ -68,7 +68,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | history | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | history | audit | pending | storage | prune-preview | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -208,7 +208,7 @@ fn artifact_argument(args: &[&str]) -> Option<usize> {
             _,
             _,
         ] => Some(4),
-        ["tx", _, "backup" | "compact", _] => Some(3),
+        ["tx", _, "backup" | "compact" | "workspace-snapshot", _] => Some(3),
         _ => None,
     }
 }
@@ -499,6 +499,18 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 .iter()
                 .map(|catalog| catalog.path.clone()),
         );
+    }
+    if let ["tx", _, "workspace-snapshot", _] = args {
+        let descriptor = workspace.as_ref().ok_or_else(|| {
+            CallError::new(
+                "invalid_arguments",
+                "Workspace snapshots require --workspace.",
+            )
+            .at("workspace")
+        })?;
+        let report = descriptor.write_snapshot(std::path::Path::new(&native[3]))?;
+        writeln!(output, "{report}")?;
+        return Ok(());
     }
     if let ["tx", _, "restore-publication", _, _] = args {
         let engine = Engine::new(&native[1], None).with_catalogs(catalogs)?;
