@@ -105,3 +105,42 @@ pub(super) fn hits(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
         )?)
     })
 }
+
+pub(super) fn drill_snap(engine: &Engine, raw: &str) -> Result<Vec<u8>> {
+    let query = Query::parse(raw, &["revision", "layer", "x", "y", "radius_um"])?;
+    let revision = query.get("revision").parse()?;
+    let point = query.point("x", "y")?;
+    let radius: i32 = query.get("radius_um").parse()?;
+    if !(0..=5000).contains(&radius) {
+        return Err("drill snap radius must be in 0..=5000 micrometers".into());
+    }
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let layer = layer(board, query.get("layer"))?;
+        let items = items(board);
+        let plated = items.iter().filter_map(|item| {
+            let bore = item.bore()?;
+            bore.layers.includes(layer).then(|| {
+                let center = item.slot.map_or(bore.a, |slot| slot.center);
+                (item.id.clone(), center)
+            })
+        });
+        let unplated = board
+            .holes
+            .iter()
+            .map(|(id, hole)| (format!("hole/{id}"), hole.center()));
+        let selected = plated
+            .chain(unplated)
+            .filter_map(|(id, center)| {
+                let distance = (0..2)
+                    .map(|axis| i64::from(center[axis] - point[axis]).pow(2))
+                    .sum::<i64>();
+                (distance <= i64::from(radius).pow(2)).then_some((distance, id, center))
+            })
+            .min();
+        let snap = selected.map(|(_, id, center)| json!({"id":id,"center_um":center}));
+        Ok(serde_json::to_vec(
+            &json!({"revision":revision,"snap":snap}),
+        )?)
+    })
+}

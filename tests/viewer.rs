@@ -792,3 +792,33 @@ for (const mirrored of [false,true]) {{
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+fn ruler_drill_snap_resolves_offsets_and_ties() {
+    let work = Workspace::new();
+    let engine = Engine::new(work.project(), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,16]},
+                {"op":"hole","id":"left","at":[3,5],"diameter":0.5,"drill_offset":[1,0]},
+                {"op":"hole","id":"right","at":[6,5],"diameter":0.5}
+            ]}),
+        )
+        .unwrap();
+    let reply = engine.call("viewer", json!({"action":"start"})).unwrap();
+    let url = reply["url"].as_str().unwrap();
+    let snap = viewer_json(
+        url,
+        "/drill-snap.json?revision=1&layer=top&x=5000&y=5000&radius_um=1000",
+    );
+    assert_eq!(snap["snap"]["id"], "hole/left");
+    assert_eq!(snap["snap"]["center_um"], json!([4000, 5000]));
+    let miss = viewer_json(
+        url,
+        "/drill-snap.json?revision=1&layer=bottom&x=5000&y=5000&radius_um=999",
+    );
+    assert!(miss["snap"].is_null());
+    engine.call("viewer", json!({"action":"stop"})).unwrap();
+}

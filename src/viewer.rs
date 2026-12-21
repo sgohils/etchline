@@ -229,6 +229,11 @@ fn serve(engine: &Engine, mut stream: TcpStream, port: u16, pinned_revision: u64
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some(query) = path.strip_prefix("/drill-snap.json?") {
+        match review::drill_snap(engine, query) {
+            Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
+            Err(_) => respond(&mut stream, 400, "text/plain", b"invalid drill snap query"),
+        }
     } else if let Some(query) = path.strip_prefix("/board-hits.json?") {
         match review::hits(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),

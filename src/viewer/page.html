@@ -64,6 +64,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <button type="button" id="fit-sheet">Fit</button>
     <span id="measure-controls" hidden>
       <button id="measure" type="button" aria-pressed="false">Measure distance</button>
+      <label><input id="snap-drill" type="checkbox"> Snap to drill</label>
       <output id="distance" aria-live="polite"></output>
     </span>
     <button id="cycle-hit" type="button" disabled>Next object</button>
@@ -339,7 +340,11 @@ let hitRequest = 0;
 const measureControls = document.getElementById("measure-controls");
 const measureToggle = document.getElementById("measure");
 const distanceOutput = document.getElementById("distance");
+const snapDrill = document.getElementById("snap-drill");
 let rulerStart = null;
+let rulerStartRevision = null;
+let rulerContext = 0;
+let rulerQueue = Promise.resolve();
 
 function rulerEnabled() {
   return measureToggle.getAttribute("aria-pressed") === "true";
@@ -362,11 +367,31 @@ function measurePoint(point) {
     rulerStart = null;
   } else {
     rulerStart = point;
+    rulerStartRevision = selectedRevision;
     distanceOutput.textContent = "Select the second point";
   }
 }
 
+function rulerClick(point) {
+  const context = rulerContext;
+  const revision = selectedRevision;
+  const target = layer.value;
+  const snap = snapDrill.checked;
+  const radius = clamp(Math.round(10 / boardScale()), 1, 5000);
+  rulerQueue = rulerQueue.then(async () => {
+    if (context !== rulerContext || revision !== selectedRevision || !rulerEnabled()) return;
+    let snapped = point;
+    if (snap) {
+      const query = new URLSearchParams({revision, layer:target, x:point[0], y:point[1], radius_um:radius});
+      const response = await fetch("/drill-snap.json?" + query);
+      if (response.ok) snapped = (await response.json()).snap?.center_um ?? point;
+    }
+    if (context === rulerContext && revision === selectedRevision) measurePoint(snapped);
+  }).catch(() => {});
+}
+
 measureToggle.addEventListener("click", () => {
+  rulerContext++;
   measureToggle.setAttribute("aria-pressed", String(!rulerEnabled()));
   rulerStart = null;
   distanceOutput.textContent = rulerEnabled() ? "Select the first point" : "";
@@ -498,7 +523,7 @@ viewport.addEventListener("pointerup", event => {
   if (drag?.id !== event.pointerId || drag.moved || !boardActive()) return;
   const point = pointerBoardPoint(event);
   if (!point) return;
-  if (rulerEnabled()) measurePoint(point);
+  if (rulerEnabled()) rulerClick(point);
   else inspectPoint(point).catch(() => {});
 });
 viewport.addEventListener("lostpointercapture", () => { drag = null; });
@@ -664,6 +689,11 @@ async function showTemplateDiff(first,last) {
 
 function render() {
   measureControls.hidden = !boardActive();
+  if (measureControls.hidden || (rulerStart && rulerStartRevision !== selectedRevision)) {
+    rulerContext++;
+    rulerStart = null;
+    distanceOutput.textContent = "";
+  }
   hitRequest++;
   boardHits = [];
   hitOutput.textContent = "";
