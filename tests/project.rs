@@ -1,3 +1,4 @@
+use etchline::engine::Engine;
 use etchline::model::{Edit, edit};
 use etchline::project::with_project;
 
@@ -2270,4 +2271,84 @@ fn cli_backup_verify_restore_round_trip_and_refuses_locked_occupied_destination(
     drop(lock_file);
     assert_eq!(fs::read(&occupied).unwrap(), b"preserve me");
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn footprint_contact_labels_and_mechanical_ids_survive_backup_restore() {
+    use serde_json::json;
+    use std::process::Command;
+
+    let dir = cli_path_workspace();
+    let source = dir.join("pin-identity.etch");
+    let restored = dir.join("pin-identity-restored.etch");
+    let artifacts = dir.join("backup-artifacts");
+    Engine::new(&source, None).call("apply", json!({"revision":0,"edits":[
+        {"op":"footprint","id":"stable-contacts","revision":1,"description":"Identity fixture","source":"test",
+            "pad_numbers":{"1":"VIN","2":"GND","MP1":"MOUNT"},
+            "logical_pins":{"SUPPLY":["1","2"]},"mechanical_pads":["MP1"],
+            "pads":{"1":{"at":[-1,0],"diameter":1},"2":{"at":[1,0],"diameter":1},"MP1":{"at":[0,2],"diameter":1}}}
+    ]})).unwrap();
+    with_project(&source, true, |project| {
+        project.checkpoint(project.head(), "pin-identity".into())
+    })
+    .unwrap();
+    let cli = env!("CARGO_BIN_EXE_etchline");
+    let backup = Command::new(cli)
+        .args(["tx"])
+        .arg(&source)
+        .arg("backup")
+        .arg(&artifacts)
+        .output()
+        .unwrap();
+    assert!(
+        backup.status.success(),
+        "{}",
+        String::from_utf8_lossy(&backup.stderr)
+    );
+    let archive = artifacts.join("backup-r1.zip");
+    let verify = Command::new(cli)
+        .args(["tx"])
+        .arg(&source)
+        .arg("verify-backup")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        verify.status.success(),
+        "{}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    let restore = Command::new(cli)
+        .args(["tx"])
+        .arg(&restored)
+        .arg("restore-backup")
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        restore.status.success(),
+        "{}",
+        String::from_utf8_lossy(&restore.stderr)
+    );
+    with_project(&source, false, |original| {
+        with_project(&restored, false, |copy| {
+            let original = &original.board(original.head())?.custom["stable-contacts"][&1];
+            let copy = &copy.board(copy.head())?.custom["stable-contacts"][&1];
+            assert_eq!(copy.geometry.pad_numbers, original.geometry.pad_numbers);
+            assert_eq!(
+                copy.geometry.logical_pin_contacts,
+                original.geometry.logical_pin_contacts
+            );
+            assert_eq!(
+                copy.geometry.mechanical_pads,
+                original.geometry.mechanical_pads
+            );
+            assert_eq!(copy.geometry.pad_numbers["1"], "VIN");
+            assert_eq!(copy.geometry.logical_pin_contacts["SUPPLY"], vec!["1", "2"]);
+            assert!(copy.geometry.mechanical_pads.contains("MP1"));
+            Ok(())
+        })
+    })
+    .unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

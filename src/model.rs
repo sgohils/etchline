@@ -1340,6 +1340,8 @@ pub enum Edit {
         #[serde(default)]
         pad_numbers: BTreeMap<String, String>,
         #[serde(default)]
+        mechanical_pads: BTreeSet<String>,
+        #[serde(default)]
         logical_pins: BTreeMap<String, Vec<String>>,
         #[serde(default)]
         internal_shorts: Vec<Vec<String>>,
@@ -1357,7 +1359,7 @@ pub enum Edit {
         #[serde(default)]
         mechanical_datum: Option<[f64; 2]>,
         #[serde(default)]
-        certificate_evidence: BTreeMap<String, String>,
+        certificate_evidence: Box<BTreeMap<String, String>>,
     },
     AssemblyMetadata {
         id: String,
@@ -2369,6 +2371,7 @@ pub(crate) fn edit_with_report(
             source,
             pads,
             pad_numbers,
+            mechanical_pads,
             logical_pins,
             internal_shorts,
             testability,
@@ -2448,7 +2451,7 @@ pub(crate) fn edit_with_report(
                 })
                 .collect::<Result<BTreeMap<_, _>>>()?;
             let mechanical_datum = mechanical_datum.map(point).transpose()?;
-            for (certificate, reference) in &certificate_evidence {
+            for (certificate, reference) in certificate_evidence.iter() {
                 id(certificate)?;
                 let lower = reference.to_ascii_lowercase();
                 if reference.trim().is_empty()
@@ -2487,6 +2490,15 @@ pub(crate) fn edit_with_report(
                     return Err(
                         format!("invalid printed terminal label on physical pad {pin}").into(),
                     );
+                }
+            }
+            for pad in &mechanical_pads {
+                id(pad)?;
+                if !pads.contains_key(pad) {
+                    return Err(format!(
+                        "mechanical contact references unknown physical pad {pad}"
+                    )
+                    .into());
                 }
             }
             for contact in testability.keys() {
@@ -2565,6 +2577,7 @@ pub(crate) fn edit_with_report(
                     .unwrap_or_default(),
                 geometry: FootprintGeometry {
                     pad_numbers,
+                    mechanical_pads,
                     logical_pin_contacts: logical_pins,
                     internal_short_groups: internal_shorts,
                     contact_testability: testability,
@@ -2573,7 +2586,7 @@ pub(crate) fn edit_with_report(
                     pin_one_marker,
                     review_dimensions,
                     mechanical_datum,
-                    certificate_evidence,
+                    certificate_evidence: *certificate_evidence,
                     ..FootprintGeometry::default()
                 },
             };
