@@ -193,6 +193,51 @@ pub(crate) fn route_trace_width_on_layer(
         .fold(width, i32::max)
 }
 
+fn trace_profile_measurements(board: &Board) -> Value {
+    let measurements: Vec<_> = board
+        .tracks
+        .iter()
+        .filter_map(|(id, track)| {
+            let profile = board.net_rules(&track.net).trace_profile?;
+            let layer = match &track.layer {
+                crate::model::TrackLayer::Outer { side: crate::model::Side::Top } => {
+                    crate::geometry::CopperLayer::Top
+                }
+                crate::model::TrackLayer::Outer { side: crate::model::Side::Bottom } => {
+                    crate::geometry::CopperLayer::Bottom
+                }
+                crate::model::TrackLayer::Inner { layer } => {
+                    crate::geometry::CopperLayer::Inner(
+                        board.inner_copper_layers.iter().position(|name| name == layer)?,
+                    )
+                }
+            };
+            if layer != profile.layer {
+                return None;
+            }
+            let endpoint_widths = [track.width, track.taper_end_width_um.unwrap_or(track.width)];
+            let within_tolerance = endpoint_widths.iter().all(|width| {
+                (*width - profile.trace_width_um).abs() <= profile.tolerance_um
+            });
+            Some(json!({
+                "track_id":id,
+                "net":track.net,
+                "class":board.class_name(&track.net),
+                "profile_revision":profile.revision,
+                "layer":match layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
+                "from_um":track.a,
+                "mid_um":track.arc.as_ref().map(|arc| arc.mid),
+                "to_um":track.b,
+                "target_width_um":profile.trace_width_um,
+                "tolerance_um":profile.tolerance_um,
+                "endpoint_widths_um":endpoint_widths,
+                "within_tolerance":within_tolerance,
+            }))
+        })
+        .collect();
+    json!(measurements)
+}
+
 pub(crate) fn validate_regional_clearances(
     board: &Board,
     previous: Option<&std::collections::BTreeMap<String, crate::model::Track>>,
@@ -613,6 +658,8 @@ pub struct TraceProfile {
     pub revision: u32,
     pub layer: crate::geometry::CopperLayer,
     pub trace_width_um: i32,
+    #[serde(default)]
+    pub tolerance_um: i32,
     #[serde(default, with = "trace_profile_layers")]
     pub permissible_layers: u64,
 }
@@ -677,6 +724,8 @@ pub struct TraceProfileEdit {
     layer: String,
     trace_width_mm: f64,
     #[serde(default)]
+    tolerance_mm: f64,
+    #[serde(default)]
     permissible_layers: Vec<String>,
 }
 
@@ -725,6 +774,7 @@ fn portable_rule_table(board: &Board) -> Value {
                     "revision":profile.revision,
                     "layer":match profile.layer { crate::geometry::CopperLayer::Top => "top", crate::geometry::CopperLayer::Bottom => "bottom", crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str() },
                     "trace_width_um":profile.trace_width_um,
+                    "tolerance_um":profile.tolerance_um,
                     "permissible_layers":board.copper_layer_names().enumerate().filter_map(|(index,name)| {
                         let layer = crate::geometry::CopperLayer::at(index, board.inner_copper_layers.len() + 2);
                         trace_profile_allows(profile, layer, board.inner_copper_layers.len()).then_some(name)
@@ -805,6 +855,11 @@ impl ClassEdit {
                     );
                 }
                 let trace_width_um = size(profile.trace_width_mm)?;
+                let tolerance_um = if profile.tolerance_mm == 0.0 {
+                    0
+                } else {
+                    size(profile.tolerance_mm)?
+                };
                 if profile.revision == 0 || trace_width_um < TRACK {
                     return Err(
                         "trace profile requires a positive revision and supported trace width"
@@ -815,6 +870,7 @@ impl ClassEdit {
                     revision: profile.revision,
                     layer,
                     trace_width_um,
+                    tolerance_um,
                     permissible_layers,
                 })
             })
@@ -1013,7 +1069,17 @@ pub(crate) fn report(
     let mut value = json!({"revision":revision,"nets":nets,
         "classes_um":board.net_classes,"default_um":DEFAULT_CLASS,"issues":issues,
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
-        "regional_clearance_violations":regional_clearance_violations(board)});
+        "regional_clearance_violations":regional_clearance_violations(board),
+        "trace_profile_measurements":trace_profile_measurements(board)});
+    value["trace_profile_violations"] = json!(
+        value["trace_profile_measurements"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|measurement| measurement["within_tolerance"] == false)
+            .cloned()
+            .collect::<Vec<_>>()
+    );
     if let Some((previous, previous_revision)) = baseline {
         let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
             .into_iter()

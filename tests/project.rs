@@ -341,6 +341,53 @@ fn trace_profile_layer_target_keeps_its_identity_when_layer_is_renamed() {
 }
 
 #[test]
+fn trace_profile_tolerance_accepts_equality_and_reports_exact_violating_segments() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let project = workspace.join("trace-profile-tolerance.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+            {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+            {"op":"net_class","name":"fast","revision":1,"trace_width":0.2,"clearance":0.25,"via_land":0.6,"via_drill":0.3,
+                "trace_profile":{"revision":4,"layer":"top","trace_width_mm":0.5,"tolerance_mm":0.1,"permissible_layers":["top"]}},
+            {"op":"assign_net_class","net":"SIGNAL","class":"fast"},
+            {"op":"track","id":"at-boundary","net":"SIGNAL","side":"top","from":[2,8],"to":[5,8],"width":0.6},
+            {"op":"track","id":"outside-boundary","net":"SIGNAL","side":"top","from":[8,8],"to":[11,8],"width":0.601}
+        ]})).unwrap();
+    let inspection = engine
+        .call("inspect", json!({"revision":1,"view":"rules"}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let measurements = report["trace_profile_measurements"].as_array().unwrap();
+    let at_boundary = measurements
+        .iter()
+        .find(|row| row["track_id"] == "at-boundary")
+        .unwrap();
+    assert_eq!(at_boundary["within_tolerance"], true);
+    assert_eq!(at_boundary["endpoint_widths_um"], json!([600, 600]));
+    let outside = measurements
+        .iter()
+        .find(|row| row["track_id"] == "outside-boundary")
+        .unwrap();
+    assert_eq!(outside["within_tolerance"], false);
+    assert_eq!(outside["from_um"], json!([8000, 8000]));
+    assert_eq!(outside["to_um"], json!([11000, 8000]));
+    assert_eq!(
+        report["trace_profile_violations"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(
+        report["trace_profile_violations"][0]["track_id"],
+        "outside-boundary"
+    );
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();

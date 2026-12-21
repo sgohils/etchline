@@ -435,7 +435,7 @@ fn build_full_tools() -> Value {
         edit("delete_copper",json!({"id":copper_ids["items"]}), &["id"]),
         edit("net_class",json!({"name":name,"revision":library_rev,"trace_width":dimension,
             "clearance":dimension,"via_land":dimension,"via_drill":dimension,
-            "trace_profile":object(json!({"revision":library_rev,"layer":name,"trace_width_mm":dimension,
+            "trace_profile":object(json!({"revision":library_rev,"layer":name,"trace_width_mm":dimension,"tolerance_mm":dimension,
                 "permissible_layers":{"type":"array","uniqueItems":true,"items":name}}), &["revision","layer","trace_width_mm"]),
             "requested_impedance_ohm":{"type":"number","minimum":1,"maximum":1000,"multipleOf":0.001,
                 "description":"A stored design target in ohms. It is not a measured board property."}}),
