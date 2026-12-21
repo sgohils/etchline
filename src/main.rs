@@ -48,8 +48,9 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     reroute PROJECT REVISION NET [NET ...] [--search-stats] [--trace-bytes N] [--dry-run]\n\
     fab-compare LEFT_BUNDLE RIGHT_BUNDLE\n\
     fab-inspect BUNDLE\n\
-    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
+    inspect PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--erc|--silkscreen|--rules|--pour|--ratsnest|--placement|--copper|--pads|--assembly|--stencil|--stencil-compare|--stackup|--plane-continuity|--dfm|--dfm-compare|--mechanical] [--sheet ID]\n\
     inspect PROJECT --request REQUEST.json [ARTIFACT_DIR]\n\
+    inspect PROJECT --plane-continuity REQUEST.json [ARTIFACT_DIR]\n\
     inspect PROJECT REV --copper-diff AGAINST LAYER [ARTIFACT_DIR]\n\
     inspect PROJECT REV --silk-diff AGAINST SIDE [ARTIFACT_DIR]\n\
     inspect PROJECT REV --schematic-diff AGAINST [ARTIFACT_DIR]\n\
@@ -977,6 +978,11 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
             json!({"view":"fabrication_bundle","bundle":path}),
         ),
         ["inspect", _, "--help-topic", topic] => ("inspect", None, json!({"topic":topic})),
+        ["inspect", _, "--plane-continuity", _, tail @ ..] if tail.len() <= 1 => {
+            let mut input = read_input_json(&native[3])?;
+            input["view"] = json!("plane_continuity");
+            ("inspect", tail.first().map(PathBuf::from), input)
+        }
         ["inspect", _, "--request", _, tail @ ..] if tail.len() <= 1 => (
             "inspect",
             tail.first().map(PathBuf::from),

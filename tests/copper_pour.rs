@@ -162,6 +162,33 @@ fn plane_continuity_groups_selected_terminals_and_reports_isolated_returns() {
     assert_eq!(split["continuous"], false, "{split}");
     assert_eq!(split["unattached_terminals"][0], "via/floating");
     assert_eq!(split["isolated_islands"][0]["id"], "pour/ground/island/1");
+    let query_path = run.dir.join("plane-query.json");
+    fs::write(
+        &query_path,
+        json!({"revision":1,"plane_continuity":{
+            "pour":"ground","layer":"bottom","net":"GND","terminals":["G1.1","G2.1"]
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("inspect")
+        .arg(&project_path)
+        .arg("--plane-continuity")
+        .arg(&query_path)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_report: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_report["continuous"], connected["continuous"]);
+    assert_eq!(
+        cli_report["terminal_islands"],
+        connected["terminal_islands"]
+    );
 }
 
 impl Drop for Run {
