@@ -1041,6 +1041,45 @@ fn fabrication_profile_enforces_via_drill_and_pad_ranges() {
 }
 
 #[test]
+fn alternate_fabrication_profile_preview_does_not_replace_saved_stackup() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("stackup-alternative-profile.etch");
+    let engine = Engine::new(&path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_physical_stackup","inner":[],
+            "copper":[{"layer":"top","thickness_mm":0.035},{"layer":"bottom","thickness_mm":0.035}],
+            "materials":{"CUSTOM":{"name":"Project laminate","source":"Local specification"}},
+            "dielectrics":[{"id":"core","upper":"top","lower":"bottom","thickness_mm":1.53,"material_id":"CUSTOM"}],
+            "thickness_mm":1.6}
+    ]})).unwrap();
+    let preview = engine
+        .call(
+            "inspect",
+            json!({"view":"stackup","revision":1,"alternative_profile":"prototype"}),
+        )
+        .unwrap();
+    assert_eq!(
+        preview["alternative_profile_preview"]["thickness_tolerance_um"],
+        5
+    );
+    assert_eq!(
+        preview["alternative_profile_preview"]["saved_materials_unchanged"]["CUSTOM"]["name"],
+        "Project laminate"
+    );
+    let saved = Engine::new(&path, None)
+        .call("inspect", json!({"view":"stackup","revision":1}))
+        .unwrap();
+    assert!(saved["physical_stackup"]["fabrication_profile"].is_null());
+    assert_eq!(
+        saved["physical_stackup"]["materials"]["CUSTOM"]["name"],
+        "Project laminate"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_artifacts_are_project_relative_across_working_directories() {
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};

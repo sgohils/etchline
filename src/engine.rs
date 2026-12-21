@@ -115,6 +115,7 @@ struct Selected {
     panel: Option<crate::fab::panel::Input>,
     placement_trials: Option<crate::placement::trials::Options>,
     view: Option<InspectView>,
+    alternative_profile: Option<String>,
     variant: Option<String>,
     sheet: Option<String>,
     harness: Option<String>,
@@ -835,6 +836,7 @@ impl Engine {
                     panel,
                     placement_trials,
                     view,
+                    alternative_profile,
                     variant,
                     sheet,
                     harness,
@@ -1254,6 +1256,21 @@ impl Engine {
                                     "conductors":physical.conductors(board),
                                     "reference_planes":physical.reference_planes,
                                 });
+                                if let Some(name) = alternative_profile.as_deref() {
+                                    if name != "prototype" {
+                                        return Err(
+                                            format!("unknown fabrication profile {name}").into()
+                                        );
+                                    }
+                                    stackup["alternative_profile_preview"] = json!({
+                                        "profile": name,
+                                        "profile_version": 1,
+                                        "thickness_tolerance_um": 5,
+                                        "via_capability_um": {"drill_min_um":200,"drill_max_um":500,"pad_min_um":400,"pad_max_um":1200},
+                                        "saved_materials_unchanged": physical.materials,
+                                        "saved_dielectrics_unchanged": physical.dielectrics,
+                                    });
+                                }
                             }
                             if !board.vias.is_empty() {
                                 let depths: std::collections::BTreeMap<_, _> = board
