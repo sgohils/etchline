@@ -2983,3 +2983,41 @@ fn placement_groups_reject_unknown_and_multiply_owned_references() {
         json!({"one":["A","B"]})
     );
 }
+
+#[test]
+fn a_locked_group_member_rolls_back_the_entire_translation() {
+    use etchline::model::{Board, edit};
+    let mut board = Board::default();
+    let apply = |board: &mut Board, value| {
+        edit(
+            board,
+            serde_json::from_value(value).unwrap(),
+            etchline::parts::get,
+        )
+    };
+    for (id, x) in [("A", 4), ("B", 8)] {
+        apply(&mut board,json!({"op":"place","id":id,"part":"R-0805","library_revision":1,"at":[x,5],"rotation":0,"side":"top"})).unwrap();
+    }
+    apply(
+        &mut board,
+        json!({"op":"set_placement_group","id":"channel","members":["A","B"]}),
+    )
+    .unwrap();
+    apply(
+        &mut board,
+        json!({"op":"set_component_lock","id":"B","locked":true}),
+    )
+    .unwrap();
+    let before = board.clone();
+    let motion = json!({"op":"translate_placement_group","id":"channel","delta":[1,2]});
+    assert!(apply(&mut board, motion.clone()).is_err());
+    assert_eq!(board, before);
+    apply(
+        &mut board,
+        json!({"op":"set_component_lock","id":"B","locked":false}),
+    )
+    .unwrap();
+    apply(&mut board, motion).unwrap();
+    assert_eq!(board.components["A"].at, [5000, 7000]);
+    assert_eq!(board.components["B"].at, [9000, 7000]);
+}

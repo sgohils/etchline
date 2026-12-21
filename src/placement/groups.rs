@@ -35,3 +35,55 @@ pub(crate) fn validate(board: &Board) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) fn members<'a>(board: &'a Board, id: &str) -> Result<&'a BTreeSet<String>> {
+    board
+        .placement_groups
+        .get(id)
+        .ok_or_else(|| format!("unknown placement group {id}").into())
+}
+
+pub(super) fn native_move(
+    id: &str,
+    component: &crate::model::Component,
+    at: crate::model::Point,
+) -> super::Move {
+    super::Move {
+        id: id.into(),
+        at: at.map(|value| f64::from(value) / 1000.0),
+        rotation: f64::from(component.pose_rotation_mdeg()) / 1000.0,
+        side: component.side,
+    }
+}
+
+pub(super) fn apply_moves(board: &mut Board, movements: &[super::Move]) -> Result<()> {
+    let mut revised = board.clone();
+    for movement in movements {
+        (revised, _, _) = super::candidate(&revised, movement)?;
+    }
+    let detached = crate::copper_lock::detached(board, &revised);
+    if !detached.is_empty() {
+        return Err(super::LockedMove(detached).into());
+    }
+    for movement in movements {
+        super::validate_keepout_placement(&revised, &movement.id)?;
+    }
+    *board = revised;
+    Ok(())
+}
+
+pub(crate) fn translate(board: &mut Board, id: &str, delta: [f64; 2]) -> Result<()> {
+    let delta = crate::model::point(delta)?;
+    let movements: Vec<_> = members(board, id)?
+        .iter()
+        .map(|reference| {
+            let component = &board.components[reference];
+            native_move(
+                reference,
+                component,
+                std::array::from_fn(|i| component.at[i] + delta[i]),
+            )
+        })
+        .collect();
+    apply_moves(board, &movements)
+}

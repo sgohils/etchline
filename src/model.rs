@@ -1314,6 +1314,10 @@ pub enum Edit {
         rotation: f64,
         side: Side,
     },
+    TranslatePlacementGroup {
+        id: String,
+        delta: [f64; 2],
+    },
     SetPlacementGroup {
         id: String,
         members: BTreeSet<String>,
@@ -2297,6 +2301,9 @@ pub(crate) fn edit_with_report(
             }
             component.metadata = metadata;
             component.metadata_cleared = clear;
+        }
+        Edit::TranslatePlacementGroup { id, delta } => {
+            crate::placement::groups::translate(board, &id, delta)?
         }
         Edit::SetPlacementGroup { id, members } => {
             crate::placement::groups::set(board, id, members)?
