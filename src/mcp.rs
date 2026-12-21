@@ -147,6 +147,7 @@ fn build_full_tools() -> Value {
         "internal_shorts":{"type":"array","items":{"type":"array","minItems":2,"uniqueItems":true,"items":name}},
         "testability":{"type":"object","additionalProperties":{"enum":["probeable","inaccessible"]}},
         "courtyard_review_note":{"type":"string","minLength":1,"maxLength":512},
+        "pin_one_marker":point,
         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
         "metadata":assembly_metadata.clone(),"courtyard":rectangle}),
         &["id", "revision", "description", "source", "pads"],

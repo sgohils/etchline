@@ -1471,6 +1471,25 @@ fn courtyard_review_note_is_metadata_and_never_changes_the_clearance_geometry() 
 }
 
 #[test]
+fn footprint_pin_one_marker_inside_a_solderable_contact_is_rejected() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("pin-one-marker.etch"), None);
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},
+                {"op":"footprint","id":"marker-fixture","revision":1,
+                    "description":"Marker fixture","source":"test","assembly":"smd",
+                    "pin_one_marker":[0,0],"pads":{"1":{"at":[0,0],"diameter":1}}}
+            ]}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("pin-one marker is inside solderable area of contact 1"));
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

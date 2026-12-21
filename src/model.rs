@@ -538,6 +538,8 @@ pub struct FootprintGeometry {
     pub courtyard: Option<Rect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub courtyard_review_note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_one_marker: Option<Point>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub courtyards: BTreeMap<Side, Vec<Vec<Point>>>,
 }
@@ -557,6 +559,7 @@ impl FootprintGeometry {
             && self.body.is_none()
             && self.courtyard.is_none()
             && self.courtyard_review_note.is_none()
+            && self.pin_one_marker.is_none()
             && self.courtyards.is_empty()
     }
 }
@@ -1323,6 +1326,8 @@ pub enum Edit {
         courtyard: Option<RectInput>,
         #[serde(default)]
         courtyard_review_note: Option<String>,
+        #[serde(default)]
+        pin_one_marker: Option<[f64; 2]>,
     },
     AssemblyMetadata {
         id: String,
@@ -2341,6 +2346,7 @@ pub(crate) fn edit_with_report(
             metadata,
             courtyard,
             courtyard_review_note,
+            pin_one_marker,
         } => {
             let pads: BTreeMap<String, PadSpec> = pads
                 .into_iter()
@@ -2387,6 +2393,20 @@ pub(crate) fn edit_with_report(
                     Ok((pin, spec))
                 })
                 .collect::<Result<_>>()?;
+            let pin_one_marker = pin_one_marker.map(point).transpose()?;
+            if let Some(marker) = pin_one_marker {
+                for (contact, pad) in &pads {
+                    let half = pad.diameter / 2;
+                    let min = [pad.a[0].min(pad.b[0]) - half, pad.a[1].min(pad.b[1]) - half];
+                    let max = [pad.a[0].max(pad.b[0]) + half, pad.a[1].max(pad.b[1]) + half];
+                    if (0..2).all(|axis| (min[axis]..=max[axis]).contains(&marker[axis])) {
+                        return Err(format!(
+                            "pin-one marker is inside solderable area of contact {contact}"
+                        )
+                        .into());
+                    }
+                }
+            }
             for (pin, printed) in &pad_numbers {
                 if !pads.contains_key(pin) {
                     return Err(format!(
@@ -2481,6 +2501,7 @@ pub(crate) fn edit_with_report(
                     contact_testability: testability,
                     courtyard: courtyard.map(RectInput::resolve).transpose()?,
                     courtyard_review_note,
+                    pin_one_marker,
                     ..FootprintGeometry::default()
                 },
             };
