@@ -136,6 +136,7 @@ struct Selected {
     mating_connector_preview: Option<MatingConnectorPreview>,
     footprint_upgrade_preview: Option<FootprintUpgradePreview>,
     footprint_paint_comparison: Option<FootprintPaintComparison>,
+    pin_remap_preview: Option<PinRemapPreview>,
     #[serde(default)]
     trial_route: bool,
     search_nodes: Option<usize>,
@@ -177,6 +178,14 @@ struct FootprintPaintComparison {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinRemapPreview {
+    reference: String,
+    candidate_revision: u32,
+    pad_remap: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum InspectView {
     Board,
@@ -203,6 +212,8 @@ enum InspectView {
     FootprintUpgrade,
     #[serde(rename = "footprint_paint_compare")]
     FootprintPaintCompare,
+    #[serde(rename = "pin_remap")]
+    PinRemap,
     #[serde(rename = "auto_place")]
     AutoPlace,
     Compare,
@@ -828,6 +839,7 @@ impl Engine {
                     mating_connector_preview,
                     footprint_upgrade_preview,
                     footprint_paint_comparison,
+                    pin_remap_preview,
                     trial_route,
                     search_nodes,
                     max_placements,
@@ -933,6 +945,7 @@ impl Engine {
                         && !matches!(view, Some(InspectView::FootprintUpgrade)))
                     || (footprint_paint_comparison.is_some()
                         && !matches!(view, Some(InspectView::FootprintPaintCompare)))
+                    || (pin_remap_preview.is_some() && !matches!(view, Some(InspectView::PinRemap)))
                     || (sheet.is_some()
                         && !matches!(
                             view,
@@ -982,6 +995,9 @@ impl Engine {
                     if let Some(comparison) = footprint_paint_comparison {
                         return compare_footprint_paint(board, revision, &comparison);
                     }
+                    if let Some(preview) = pin_remap_preview {
+                        return preview_pin_remap(board, revision, &preview);
+                    }
                     if matches!(view, Some(InspectView::FootprintUpgrade)) {
                         return Err(
                             "footprint_upgrade inspection requires footprint_upgrade_preview"
@@ -990,6 +1006,9 @@ impl Engine {
                     }
                     if matches!(view, Some(InspectView::FootprintPaintCompare)) {
                         return Err("footprint_paint_compare inspection requires footprint_paint_comparison".into());
+                    }
+                    if matches!(view, Some(InspectView::PinRemap)) {
+                        return Err("pin_remap inspection requires pin_remap_preview".into());
                     }
                     let view = match view {
                         Some(InspectView::Schematic) => Some("schematic"),
@@ -1282,7 +1301,8 @@ impl Engine {
                         | Some(
                             InspectView::Board
                             | InspectView::FootprintUpgrade
-                            | InspectView::FootprintPaintCompare,
+                            | InspectView::FootprintPaintCompare
+                            | InspectView::PinRemap,
                         ) => None,
                     };
                     if let Some(view) = view {
@@ -2629,6 +2649,59 @@ fn trial_summary(before: &Value, after: &Value) -> Value {
         "physical_drc_count":trial["physical_drc_count"]})
     };
     json!({"before":side(before),"after":side(after)})
+}
+
+fn preview_pin_remap(board: &Board, revision: u64, request: &PinRemapPreview) -> Result<Value> {
+    let component = board
+        .components
+        .get(&request.reference)
+        .ok_or_else(|| format!("unknown placed component {}", request.reference))?;
+    if request.pad_remap.is_empty() {
+        return Err("pin remap requires at least one contact mapping".into());
+    }
+    let candidate = board
+        .local_footprint(&component.part, request.candidate_revision)
+        .ok_or_else(|| {
+            format!(
+                "unknown candidate footprint {}@{}",
+                component.part, request.candidate_revision
+            )
+        })?;
+    let mut target_nets: std::collections::BTreeMap<&str, std::collections::BTreeSet<&str>> =
+        std::collections::BTreeMap::new();
+    let mut mappings = Vec::new();
+    for (old, new) in &request.pad_remap {
+        if !component.pads.contains_key(old) {
+            return Err(format!("pin remap references unknown current contact {old}").into());
+        }
+        if !candidate.pads.contains_key(new) {
+            return Err(format!("pin remap references unknown candidate contact {new}").into());
+        }
+        let old_endpoint = format!("{}.{}", request.reference, old);
+        let nets: Vec<_> = board
+            .nets
+            .iter()
+            .filter_map(|(net, endpoints)| {
+                endpoints.contains(&old_endpoint).then_some(net.as_str())
+            })
+            .collect();
+        for net in &nets {
+            target_nets.entry(new).or_default().insert(net);
+        }
+        mappings.push(json!({"current_contact":old,"candidate_contact":new,"nets":nets}));
+    }
+    if let Some((contact, nets)) = target_nets.iter().find(|(_, nets)| nets.len() > 1) {
+        return Err(format!(
+            "candidate contact {contact} would combine distinct nets: {}",
+            nets.iter().copied().collect::<Vec<_>>().join(", ")
+        )
+        .into());
+    }
+    Ok(
+        json!({"revision":revision,"reference":request.reference,"part":component.part,
+        "current_revision":component.library_revision,"candidate_revision":request.candidate_revision,
+        "mappings":mappings,"preserved_net_assignments":true,"project_modified":false}),
+    )
 }
 
 fn compare_footprint_paint(

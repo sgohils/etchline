@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 pub mod apertures;
 mod copper_lock;
 pub mod dfm;

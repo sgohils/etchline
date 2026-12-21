@@ -1551,6 +1551,42 @@ fn footprint_paint_comparison_uses_stable_contact_ids_for_layer_changes() {
 }
 
 #[test]
+fn footprint_pin_remap_preview_preserves_distinct_nets_and_rejects_shorting_them() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("pin-remap.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[16,12]},
+        {"op":"footprint","id":"pin-remap","revision":1,"description":"Base","source":"test",
+            "pads":{"1":{"at":[-1,0],"diameter":1},"2":{"at":[1,0],"diameter":1}}},
+        {"op":"footprint","id":"pin-remap","revision":2,"description":"Candidate","source":"test",
+            "pads":{"A":{"at":[-1,0],"diameter":1},"B":{"at":[1,0],"diameter":1},"X":{"at":[0,0],"diameter":1}}},
+        {"op":"place","id":"U1","part":"pin-remap","library_revision":1,"at":[6,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"VCC","pads":["U1.1"]},
+        {"op":"connect","net":"GND","pads":["U1.2"]}
+    ]})).unwrap();
+    let valid = engine
+        .call(
+            "inspect",
+            json!({"view":"pin_remap","pin_remap_preview":{
+        "reference":"U1","candidate_revision":2,"pad_remap":{"1":"A","2":"B"}}}),
+        )
+        .unwrap();
+    assert_eq!(valid["preserved_net_assignments"], true);
+    assert_eq!(valid["project_modified"], false);
+    assert_eq!(valid["mappings"][0]["nets"], json!(["VCC"]));
+    assert_eq!(valid["mappings"][1]["nets"], json!(["GND"]));
+    let error = engine
+        .call(
+            "inspect",
+            json!({"view":"pin_remap","pin_remap_preview":{
+        "reference":"U1","candidate_revision":2,"pad_remap":{"1":"X","2":"X"}}}),
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("would combine distinct nets"));
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
