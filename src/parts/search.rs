@@ -149,6 +149,7 @@ impl Entry<'_> {
             super::evidence::add_to(&mut reply, &self.footprint, self.part);
             if let Some(part) = self.part {
                 reply["metadata"] = json!(part.metadata);
+                reply["qualification_findings"] = json!(part.qualification_findings());
             }
         }
         if legacy {

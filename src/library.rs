@@ -160,6 +160,14 @@ pub struct Part {
     pub model: Option<Model>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct QualificationFinding {
+    pub code: String,
+    pub status: String,
+    pub message: String,
+    pub action: String,
+}
+
 impl Part {
     /// Returns whether an exact manufacturer ordering code or explicitly approved alias matches.
     pub fn matches_manufacturer_part_number(&self, query: &str) -> bool {
@@ -171,6 +179,34 @@ impl Part {
                 .iter()
                 .chain(&self.metadata.manufacturer_aliases)
                 .any(|code| normalize_ordering_code(code) == query)
+    }
+
+    /// Reports absent qualification evidence separately from proven incompatibilities.
+    pub fn qualification_findings(&self) -> Vec<QualificationFinding> {
+        let mut findings = Vec::new();
+        if self.metadata.qualification.is_none() {
+            findings.push(QualificationFinding {
+                code: "missing_drawing".into(),
+                status: "missing_evidence".into(),
+                message: "no qualification drawing is attached to this part revision".into(),
+                action: "attach and review the manufacturer drawing for this footprint revision"
+                    .into(),
+            });
+        }
+        for replacement in &self.metadata.replacements {
+            if replacement.pin_compatible == Some(false) {
+                findings.push(QualificationFinding {
+                    code: "pin_incompatibility".into(),
+                    status: "failed_rule".into(),
+                    message: format!(
+                        "replacement {} is explicitly marked pin-incompatible",
+                        replacement.key
+                    ),
+                    action: "do not substitute this part without an approved pin remap".into(),
+                });
+            }
+        }
+        findings
     }
 }
 

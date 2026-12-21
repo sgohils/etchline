@@ -1285,6 +1285,47 @@ fn candidate_search_filters_minimum_rating_and_package_from_offline_metadata() {
 }
 
 #[test]
+fn qualification_search_distinguishes_missing_drawing_from_pin_failure() {
+    let root = Workspace::new(None);
+    let catalog = root.path("qualification-findings.json");
+    let project = root.path("qualification-findings.etch");
+    let design = engine(&project, &[&catalog]);
+    seed(&design);
+    let mut request = publish();
+    request["metadata"]["verification"] = json!("unverified");
+    request["metadata"]["sources"] = json!([]);
+    request["metadata"]["replacements"] = json!([{
+        "key":{"namespace":"etchline-ref","part":"UART-ALT-3","revision":1},
+        "reason":"captured qualification fixture","package_compatible":true,"pin_compatible":false
+    }]);
+    design.call("library", request).unwrap();
+    let found = design
+        .call(
+            "find",
+            json!({"queries":["UART-TEST-3"],"exact":true,"source":true}),
+        )
+        .unwrap();
+    let part = found["results"][0]["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["part"] == PART)
+        .unwrap();
+    let findings = &part["qualification_findings"];
+    assert_eq!(findings[0]["code"], "missing_drawing");
+    assert_eq!(findings[0]["status"], "missing_evidence");
+    assert_eq!(findings[1]["code"], "pin_incompatibility");
+    assert_eq!(findings[1]["status"], "failed_rule");
+    assert!(findings[0]["action"].as_str().unwrap().contains("drawing"));
+    assert!(
+        findings[1]["action"]
+            .as_str()
+            .unwrap()
+            .contains("pin remap")
+    );
+}
+
+#[test]
 fn malformed_packs_leave_existing_catalog_untouched() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");
