@@ -96,6 +96,26 @@ impl Engine {
         if let Some(summary) = placement_summary {
             report["initial_placement"] = summary;
         }
+        if before
+            .physical_stackup
+            .as_ref()
+            .is_some_and(|stack| !stack.reference_planes.is_empty())
+            || after
+                .physical_stackup
+                .as_ref()
+                .is_some_and(|stack| !stack.reference_planes.is_empty())
+        {
+            let before_items = crate::geometry::items(before);
+            let after_items = crate::geometry::items(&after);
+            let before_fills = crate::pour::FillSnapshot::evaluate(before, &before_items);
+            let after_fills = crate::pour::FillSnapshot::evaluate(&after, &after_items);
+            report["reference_plane_changes"] = crate::stackup::reference_review_delta(
+                before,
+                Some(&before_fills),
+                &after,
+                Some(&after_fills),
+            );
+        }
         Ok(report)
     }
 }

@@ -1253,6 +1253,27 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
         annotated["unsupported_intervals"],
         evidence["unsupported_intervals"]
     );
+    let preview = engine
+        .call(
+            "apply",
+            serde_json::json!({"revision":2,"dry_run":true,"edits":[
+                {"op":"delete_copper_pour","id":"split-return"},
+                {"op":"copper_pour","id":"split-return","net":"RETURN","layer":"bottom","min":[1,1],"max":[18,10],"connection":"solid"}
+            ]}),
+        )
+        .unwrap();
+    let changes = preview["reference_plane_changes"]["changes"]
+        .as_array()
+        .unwrap();
+    assert!(
+        changes.iter().any(|change| {
+            change["track_id"] == "SPLIT-TRACE"
+                && change["cleared_gaps"]
+                    .as_array()
+                    .is_some_and(|gaps| !gaps.is_empty())
+        }),
+        "{preview}"
+    );
 }
 
 #[test]

@@ -874,6 +874,48 @@ pub(crate) fn reference_pair_conditions(
         .collect()
 }
 
+pub(crate) fn reference_review_delta(
+    before: &Board,
+    before_fills: Option<&crate::pour::FillSnapshot>,
+    after: &Board,
+    after_fills: Option<&crate::pour::FillSnapshot>,
+) -> serde_json::Value {
+    let before_review = reference_review(before, before_fills);
+    let after_review = reference_review(after, after_fills);
+    let mut changes = Vec::new();
+    if let (Some(before_review), Some(after_review)) = (before_review, after_review) {
+        for (track_id, after_evidence) in &after_review {
+            for after_plane in after_evidence {
+                let before_spans = before_review
+                    .get(track_id)
+                    .into_iter()
+                    .flatten()
+                    .find(|plane| plane.pour == after_plane.pour)
+                    .map(|plane| &plane.unsupported_intervals);
+                let before_spans = before_spans.cloned().unwrap_or_default();
+                let added: Vec<_> = after_plane
+                    .unsupported_intervals
+                    .iter()
+                    .filter(|span| !before_spans.contains(span))
+                    .cloned()
+                    .collect();
+                let cleared: Vec<_> = before_spans
+                    .iter()
+                    .filter(|span| !after_plane.unsupported_intervals.contains(span))
+                    .cloned()
+                    .collect();
+                if !added.is_empty() || !cleared.is_empty() {
+                    changes.push(
+                        serde_json::json!({"track_id":track_id,"pour":after_plane.pour,
+                        "added_gaps":added,"cleared_gaps":cleared}),
+                    );
+                }
+            }
+        }
+    }
+    serde_json::json!({"changes":changes})
+}
+
 pub(crate) fn microstrip_interval(
     board: &Board,
     track: &crate::model::Track,
