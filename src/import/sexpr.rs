@@ -72,7 +72,13 @@ pub(super) fn render_error(input: &str, offset: usize, message: &str) -> String 
     format!("{message} at line {line}, column {column}")
 }
 
+const MAX_NESTING: usize = 63;
+
 pub(super) fn parse(input: &str) -> Result<Expr> {
+    parse_with_limit(input, MAX_NESTING)
+}
+
+fn parse_with_limit(input: &str, maximum_depth: usize) -> Result<Expr> {
     let trimmed = input.trim_start_matches('\u{feff}');
     let prefix_bytes = input.len() - trimmed.len();
     let mut chars = trimmed.char_indices().peekable();
@@ -81,7 +87,7 @@ pub(super) fn parse(input: &str) -> Result<Expr> {
         let start = prefix_bytes + relative;
         let value = match ch {
             '(' => {
-                if stack.len() == 64 {
+                if stack.len() > maximum_depth {
                     return Err(render_error(
                         input,
                         start,
@@ -202,4 +208,15 @@ mod tests {
             assert!(parse(invalid).is_err());
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn nesting_limit_is_checked_at_the_offending_open_parenthesis() {
+    assert!(parse_with_limit("(a (b))", 2).is_ok());
+    let error = parse_with_limit("(a\n (b (c)))", 2)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("nesting limit"));
+    assert!(error.contains("line 2, column 5"), "{error}");
 }
