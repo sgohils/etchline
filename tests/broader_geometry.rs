@@ -1200,6 +1200,7 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
         .unwrap();
     let evidence = &report["reference_planes"]["SPLIT-TRACE"][0];
     assert_eq!(evidence["covered"], false);
+    assert_eq!(evidence["status"], "missing_reference_copper");
     assert_eq!(evidence["reference_islands"].as_array().unwrap().len(), 1);
     let spans = evidence["unsupported_intervals"].as_array().unwrap();
     assert_eq!(spans.len(), 1, "{spans:?}");
@@ -1207,6 +1208,22 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
     assert_eq!(spans[0]["to_um"][1], 7000.0);
     assert!((spans[0]["from_um"][0].as_f64().unwrap() - 9500.0).abs() < 1.0);
     assert!((spans[0]["to_um"][0].as_f64().unwrap() - 10500.0).abs() < 1.0);
+    engine.call("apply",serde_json::json!({"revision":1,"edits":[
+        {"op":"set_reference_planes","references":[{"signal_layer":"top","pour":"split-return","net":"RETURN","split_annotation":"Intentional split for power island isolation"}]}
+    ]})).unwrap();
+    let reviewed = engine
+        .call("inspect", serde_json::json!({"view":"dfm","revision":2}))
+        .unwrap();
+    let annotated = &reviewed["reference_planes"]["SPLIT-TRACE"][0];
+    assert_eq!(annotated["status"], "intentional_split");
+    assert_eq!(
+        annotated["split_annotation"],
+        "Intentional split for power island isolation"
+    );
+    assert_eq!(
+        annotated["unsupported_intervals"],
+        evidence["unsupported_intervals"]
+    );
 }
 
 #[test]

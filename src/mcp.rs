@@ -326,7 +326,7 @@ fn build_full_tools() -> Value {
             "measurements":material_measurements}), &["id","name","source"]),
         edit("remove_dielectric_material",json!({"id":name}), &["id"]),
         edit("set_reference_planes",json!({"references":{"type":"array","items":object(json!({
-            "signal_layer":name,"pour":name,"net":name,"net_class":name
+            "signal_layer":name,"pour":name,"net":name,"net_class":name,"split_annotation":{"type":"string","minLength":1,"maxLength":512}
         }), &["signal_layer","pour","net"])}}), &["references"]),
         edit("set_physical_stackup",json!({
             "inner":{"type":"array","items":name,"uniqueItems":true},"copper":copper_thicknesses,

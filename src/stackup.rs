@@ -731,6 +731,8 @@ pub struct ReferencePlane {
     net: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     net_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    split_annotation: Option<String>,
 }
 
 fn pour_conductor(pour: &crate::pour::Pour) -> Option<&str> {
@@ -770,6 +772,11 @@ pub(crate) fn set_reference_planes(
         {
             return Err("reference plane names an unknown routed net class".into());
         }
+        if reference.split_annotation.as_ref().is_some_and(|note| {
+            note.trim().is_empty() || note.len() > 512 || note.chars().any(char::is_control)
+        }) {
+            return Err("reference split annotation must be printable text up to 512 bytes".into());
+        }
     }
     next.reference_planes = references;
     next.validate(board)?;
@@ -788,6 +795,9 @@ pub(crate) struct PlaneEvidence<'a> {
     pub(crate) covered: bool,
     pub(crate) reference_islands: Vec<String>,
     pub(crate) unsupported_intervals: Vec<serde_json::Value>,
+    pub(crate) status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) split_annotation: Option<&'a str>,
 }
 
 pub(crate) type ReferenceReview<'a> = BTreeMap<&'a str, Vec<PlaneEvidence<'a>>>;
@@ -916,6 +926,14 @@ pub(crate) fn reference_review<'a>(
                             net_class: reference.net_class.as_deref(),
                             layer,
                             covered: track.arc.is_none() && unsupported_intervals.is_empty(),
+                            status: if track.arc.is_none() && unsupported_intervals.is_empty() {
+                                "covered"
+                            } else if reference.split_annotation.is_some() {
+                                "intentional_split"
+                            } else {
+                                "missing_reference_copper"
+                            },
+                            split_annotation: reference.split_annotation.as_deref(),
                             reference_islands,
                             unsupported_intervals,
                         }
