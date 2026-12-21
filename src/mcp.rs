@@ -572,7 +572,7 @@ fn build_full_tools() -> Value {
     );
     let selected = object(
         json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","dfm","dfm_compare","mechanical","operations","capability_diff"]},
-            "sheet":name,
+            "sheet":name,"harness":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,
             "preview_symbol_role":object(json!({"reference":name,"pin":name,"role":{"enum":["unknown","passive","input","output","bidirectional","open_drain","tri_state","tri_state_disabled","level_shift_input","level_shift_output","pull_up","pull_down","enable_input","power_in","power_out","no_connect"]}}), &["reference","pin","role"]),

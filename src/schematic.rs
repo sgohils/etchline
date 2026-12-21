@@ -8,7 +8,7 @@ mod templates;
 pub(crate) use templates::{
     ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, harness_variant_evidence,
     preview_mating_connector_map, preview_template_changes, project_templates,
-    template_definition_changes, template_report,
+    select_harness_report, template_definition_changes, template_report,
 };
 pub use templates::{
     DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,

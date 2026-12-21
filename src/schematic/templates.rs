@@ -1925,6 +1925,69 @@ pub(crate) fn harness_variant_evidence(
     Ok(serde_json::json!({"revision":revision,"variant":variant,"harnesses":harnesses}))
 }
 
+pub(crate) fn select_harness_report(
+    mut report: serde_json::Value,
+    harness: &str,
+    variant: Option<&str>,
+) -> Result<serde_json::Value> {
+    id(harness)?;
+    let schedule = report["wiring_schedules"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["id"] == harness))
+        .cloned()
+        .ok_or_else(|| format!("unknown harness {harness}"))?;
+    let definition = report["harnesses"][harness].clone();
+    let endpoints = std::iter::once(
+        definition["source_instance"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+    )
+    .chain(
+        definition["destination_instances"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .map(str::to_owned),
+    )
+    .collect::<BTreeSet<_>>();
+    let roles = report["interfaces"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| {
+            entry["instance"]
+                .as_str()
+                .is_some_and(|path| endpoints.contains(path))
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let wiring = report["wiring_list"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["harness"] == harness)
+        .cloned()
+        .collect::<Vec<_>>();
+    let variant_evidence = variant
+        .map(|name| {
+            report["harness_variants"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|entry| entry["harness"] == harness && entry["variant"] == name)
+                .cloned()
+                .ok_or_else(|| format!("harness {harness} has no wiring variant {name}"))
+        })
+        .transpose()?;
+    report["selected_harness"] = serde_json::json!({
+        "id":harness,"roles":roles,"schedule":schedule,"wiring":wiring,
+        "variant":variant_evidence
+    });
+    Ok(report)
+}
+
 pub(crate) fn preview_mating_connector_map(
     board: &Board,
     source_path: &str,

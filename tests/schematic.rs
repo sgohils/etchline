@@ -3897,6 +3897,24 @@ fn harness_definition_exports_deterministic_explicit_conductor_endpoints() {
         assembly["harness_wiring_evidence"]["harnesses"][0]["assignments"]["VCC"],
         "PWR"
     );
+    let selected = engine
+        .call(
+            "inspect",
+            json!({"revision":4,"view":"sheet_templates","harness":"H1","variant":"standard"}),
+        )
+        .unwrap();
+    let cli_view = report(&selected)["selected_harness"].clone();
+    let mut mcp = mcp::Session::spawn(BIN, &project, &run.root.join("mcp-artifacts"), None);
+    let (mcp_selected, _) = mcp.tool(
+        "inspect",
+        json!({
+            "revision":4,"view":"sheet_templates","harness":"H1","variant":"standard"
+        }),
+    );
+    let mcp_view = report(&mcp_selected)["selected_harness"].clone();
+    assert_eq!(cli_view["roles"], mcp_view["roles"]);
+    assert_eq!(cli_view["wiring"], mcp_view["wiring"]);
+    assert_eq!(cli_view["variant"], mcp_view["variant"]);
 }
 
 #[test]

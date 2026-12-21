@@ -117,6 +117,7 @@ struct Selected {
     view: Option<InspectView>,
     variant: Option<String>,
     sheet: Option<String>,
+    harness: Option<String>,
     topic: Option<String>,
     net: Option<String>,
     minimum_region_area_um2: Option<u64>,
@@ -788,6 +789,7 @@ impl Engine {
                     view,
                     variant,
                     sheet,
+                    harness,
                     topic,
                     net,
                     minimum_region_area_um2,
@@ -837,6 +839,7 @@ impl Engine {
                 }
                 if variant.is_some()
                     && !matches!(view, Some(InspectView::Stencil | InspectView::Assembly))
+                    && !(harness.is_some() && matches!(view, Some(InspectView::SheetTemplates)))
                 {
                     return Err(
                         "the variant selector requires stencil or assembly inspection".into(),
@@ -957,11 +960,22 @@ impl Engine {
                             );
                         }
                         Some(InspectView::SheetTemplates) => {
-                            let detail = crate::schematic::template_report(
+                            let mut detail = crate::schematic::template_report(
                                 board,
                                 revision,
                                 sheet.as_deref(),
                             )?;
+                            if let Some(harness_id) = harness.as_deref() {
+                                detail = crate::schematic::select_harness_report(
+                                    detail,
+                                    harness_id,
+                                    variant.as_deref(),
+                                )?;
+                            } else if variant.is_some() {
+                                return Err(
+                                    "harness variant selection requires a harness id".into()
+                                );
+                            }
                             let report = self.write_report(
                                 "sheet-templates",
                                 revision,
