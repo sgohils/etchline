@@ -335,6 +335,9 @@ fn full_tools() -> Value {
             "maximum_overhang_mm":{"type":"number","minimum":0}}),
             &["component","segment","facing","maximum_setback_mm","maximum_overhang_mm"]),
         edit("seed_template_placement",json!({"source":text,"target":text,"delta":point}), &["source","target","delta"]),
+        edit("apply_placement_trial",json!({"source_revision":revision,"options":object(json!({
+            "group":name,"step_mm":dimension,"radius_steps":{"type":"integer","minimum":1,"maximum":4}
+        }), &["group","step_mm","radius_steps"]),"delta_um":point,"plan_id":text}), &["source_revision","options","delta_um","plan_id"]),
         edit("set_placement_group",json!({"id":name,"members":{"type":"array","uniqueItems":true,
             "maxItems":128,"items":name}}), &["id","members"]),
         edit("move_component",movement.clone(), &["id","at","rotation","side"]),

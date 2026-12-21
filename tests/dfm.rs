@@ -3357,3 +3357,44 @@ fn placement_trials_translate_a_rigid_group_as_one_search_unit() {
     assert_eq!(report["candidate_limit"], 25);
     assert_eq!(report["trials"][0]["delta_um"], json!([2000, 0]));
 }
+
+#[test]
+fn placement_trial_apply_checks_both_request_revision_and_trial_identity() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply",json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"A","part":"R-0805","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"B","part":"R-0805","library_revision":1,"at":[8,6],"rotation":0,"side":"top"},
+        {"op":"place","id":"C","part":"R-0805","library_revision":1,"at":[15,6],"rotation":0,"side":"top"},
+        {"op":"connect","net":"bus","pads":["A.1","B.1","C.1"]},
+        {"op":"set_placement_group","id":"ports","members":["A","B"]}
+    ]})).unwrap();
+    let options = json!({"group":"ports","step_mm":1,"radius_steps":2});
+    let report = engine
+        .call(
+            "inspect",
+            json!({"view":"placement_trials","placement_trials":options}),
+        )
+        .unwrap();
+    let chosen = &report["trials"][0];
+    let mut edit = json!({"op":"apply_placement_trial","source_revision":1,"options":options,
+        "plan_id":chosen["plan_id"],"delta_um":chosen["delta_um"]});
+    let mut changed = edit.clone();
+    changed["options"]["step_mm"] = json!(2);
+    assert!(
+        engine
+            .call("apply", json!({"revision":1,"edits":[changed]}))
+            .is_err()
+    );
+    engine
+        .call("apply", json!({"revision":1,"edits":[edit.clone()]}))
+        .unwrap();
+    edit["source_revision"] = json!(2);
+    assert!(
+        engine
+            .call("apply", json!({"revision":2,"edits":[edit]}))
+            .is_err()
+    );
+}

@@ -1790,6 +1790,14 @@ impl Engine {
                 args(change)
                     .and_then(|request| self.use_part(board, request))
                     .map(|()| Default::default())
+            } else if change["op"] == "apply_placement_trial" {
+                let mut payload = change;
+                if let Some(object) = payload.as_object_mut() {
+                    object.remove("op");
+                }
+                args::<crate::placement::trials::Selection>(payload)
+                    .and_then(|selection| selection.apply(board, revision))
+                    .map(|()| Default::default())
             } else if change["op"] == "upgrade_parts" {
                 args(change)
                     .and_then(|request| self.upgrade_parts(board, request))

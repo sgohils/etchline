@@ -85,14 +85,57 @@ pub(crate) fn preview(board: &Board, revision: u64, options: &Options) -> Result
                 .any(|(other, trial)| other != index && dominates(trial, &candidates[index]))
         })
         .collect();
-    let records: Vec<_> = frontier
+    let records = frontier
         .iter()
         .take(16)
-        .map(|&index| &candidates[index])
-        .collect();
+        .map(|&index| {
+            let trial = &candidates[index];
+            let mut result = serde_json::to_value(trial)?;
+            result["plan_id"] = json!(plan_id(board, revision, options, trial.delta_um)?);
+            Ok(result)
+        })
+        .collect::<Result<Vec<_>>>()?;
     Ok(
-        json!({"revision":revision,"group":options.group,"candidate_limit":(2*radius+1).pow(2),"frontier_count":frontier.len(),"trials":records}),
+        json!({"revision":revision,"group":options.group,"candidate_limit":(2*radius+1).pow(2),
+        "frontier_count":frontier.len(),"trials":records}),
     )
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Selection {
+    source_revision: u64,
+    options: Options,
+    delta_um: Point,
+    plan_id: String,
+}
+
+fn plan_id(board: &Board, revision: u64, options: &Options, delta: Point) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let identity = serde_json::to_vec(&(revision, board, options, delta))?;
+    Ok(format!("{:x}", Sha256::digest(identity)))
+}
+
+impl Selection {
+    pub(crate) fn apply(self, board: &mut Board, revision: u64) -> Result<()> {
+        if self.source_revision != revision
+            || plan_id(board, revision, &self.options, self.delta_um)? != self.plan_id
+        {
+            return Err("placement trial has a different source revision or board state".into());
+        }
+        let report = preview(board, revision, &self.options)?;
+        let accepted = report["trials"]
+            .as_array()
+            .is_some_and(|trials| trials.iter().any(|trial| trial["plan_id"] == self.plan_id));
+        if !accepted {
+            return Err("placement trial is not one of the current accepted alternatives".into());
+        }
+        super::groups::translate(
+            board,
+            &self.options.group,
+            self.delta_um.map(|axis| f64::from(axis) / 1000.0),
+        )
+    }
 }
 
 fn dominates(a: &Trial, b: &Trial) -> bool {
