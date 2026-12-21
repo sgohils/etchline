@@ -7,6 +7,8 @@ use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
+mod cli_completion;
+
 const COMMANDS: &[&str] = &[
     "apply",
     "export",
@@ -30,7 +32,7 @@ fn takes_project(command: &str) -> bool {
     COMMANDS.contains(&command) && !matches!(command, "fab-compare" | "fab-inspect" | "help")
 }
 
-const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT | etchline --commands\n\
+const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--artifact-dir DIRECTORY] <command> [--] PROJECT | etchline --commands | etchline --completion bash|zsh\n\
     help [COMMAND]\n\
     find PROJECT [QUERY] | find PROJECT --batch REQUEST.json\n\
     library PROJECT REQUEST.json\n\
@@ -222,6 +224,15 @@ fn request_file_argument(args: &[&str]) -> Option<usize> {
 }
 
 fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
+    match arguments {
+        [flag, shell] if flag == "--completion" => {
+            return cli_completion::write_script(text_argument(1, shell)?, output);
+        }
+        [flag, prefix, words @ ..] if flag == "--complete" => {
+            return cli_completion::write_candidates(prefix, words, output);
+        }
+        _ => {}
+    }
     let mut native = arguments;
     let mut catalogs = Vec::new();
     let mut named_artifacts = None;
