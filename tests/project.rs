@@ -954,6 +954,95 @@ fn workspace_cleanup_preview_keeps_current_linked_and_checkpointed_publications(
     std::fs::remove_dir_all(workspace).unwrap();
 }
 
+#[test]
+fn historical_artifact_group_restores_fresh_without_changing_current_outputs() {
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let bin = env!("CARGO_BIN_EXE_etchline");
+    let run = |args: &[&str]| {
+        let output = Command::new(bin)
+            .current_dir(&workspace)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    for (revision, group, edit) in [
+        (
+            1,
+            "historical",
+            json!({"op":"outline","min":[0,0],"max":[20,15]}),
+        ),
+        (
+            2,
+            "current",
+            json!({"op":"set_board_thickness","thickness_mm":2.0}),
+        ),
+    ] {
+        std::fs::write(workspace.join("edits.json"), json!([edit]).to_string()).unwrap();
+        run(&[
+            "apply",
+            "board.etch",
+            &(revision - 1).to_string(),
+            "edits.json",
+        ]);
+        run(&[
+            "--publish-dir",
+            group,
+            "export",
+            "board.etch",
+            &revision.to_string(),
+            "--svg",
+        ]);
+    }
+    let checked = |group: &str| {
+        let path = workspace.join(group);
+        let manifest = std::fs::read(path.join("publication-manifest.json")).unwrap();
+        let decoded: Value = serde_json::from_slice(&manifest).unwrap();
+        let payloads: Vec<_> = decoded["members"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(|name| (name.clone(), std::fs::read(path.join(name)).unwrap()))
+            .collect();
+        (manifest, payloads)
+    };
+    let original = checked("historical");
+    let current = checked("current");
+    let restored = run(&[
+        "tx",
+        "board.etch",
+        "restore-publication",
+        "historical",
+        "fresh",
+    ]);
+    assert_eq!(restored["revision"], 1);
+    assert_eq!(checked("fresh"), original);
+    assert_eq!(checked("current"), current);
+    assert_eq!(checked("historical"), original);
+    let refused = Command::new(bin)
+        .current_dir(&workspace)
+        .args([
+            "tx",
+            "board.etch",
+            "restore-publication",
+            "historical",
+            "current",
+        ])
+        .output()
+        .unwrap();
+    assert!(!refused.status.success());
+    assert_eq!(checked("current"), current);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_reports_a_non_utf8_revision_argument_before_writing() {

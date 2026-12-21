@@ -278,6 +278,39 @@ pub(crate) fn publish(
     Ok(response)
 }
 
+pub(crate) fn restore(source: &Path, destination: &Path) -> Result<Value> {
+    let source = source.canonicalize()?;
+    let manifest = verify_manifest(&source)?;
+    let filenames: Vec<_> = manifest.members.keys().cloned().collect();
+    publish(destination, &filenames, false, |stage| {
+        for (name, expected) in &manifest.members {
+            let input = source.join(name);
+            if !input.symlink_metadata()?.is_file() {
+                return Err(CallError::new(
+                    tool_codes::PUBLICATION_VERIFICATION,
+                    format!("Unexpected historical member {name:?}"),
+                )
+                .at("source")
+                .into());
+            }
+            let output = stage.join(name);
+            fs::copy(input, &output)?;
+            if &member(&output)? != expected {
+                return Err(CallError::new(
+                    tool_codes::PUBLICATION_VERIFICATION,
+                    format!("Historical member {name:?} changed while restoring."),
+                )
+                .at("source")
+                .into());
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":manifest.source_revision,"publication_board_sha256":manifest.board_sha256,
+            "restored_from":crate::native_path::encode(&source)
+        }))
+    })
+}
+
 fn install(stage: &mut Stage, working: &Path, destination: &Path, previous: bool) -> Result<()> {
     verify_manifest(working)?;
     if !previous {

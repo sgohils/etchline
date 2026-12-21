@@ -255,18 +255,40 @@ enum Transaction {
     History,
     Audit,
     Storage,
-    Snapshot { revision: u64 },
-    Lineage { name: String },
+    Snapshot {
+        revision: u64,
+    },
+    Lineage {
+        name: String,
+    },
     PrunePreview,
     Compact,
     Backup,
     Pending,
-    RecoverPending { candidate: String },
-    VerifyBackup { path: PathBuf },
-    RestoreBackup { path: PathBuf },
-    Checkpoint { revision: u64, name: String },
-    Restore { revision: u64, name: String },
-    Undo { revision: u64 },
+    RecoverPending {
+        candidate: String,
+    },
+    VerifyBackup {
+        path: PathBuf,
+    },
+    RestoreBackup {
+        path: PathBuf,
+    },
+    RestorePublication {
+        source: PathBuf,
+        destination: PathBuf,
+    },
+    Checkpoint {
+        revision: u64,
+        name: String,
+    },
+    Restore {
+        revision: u64,
+        name: String,
+    },
+    Undo {
+        revision: u64,
+    },
 }
 
 #[cfg(test)]
@@ -471,6 +493,23 @@ impl Engine {
             .map(args::<Vec<String>>)
             .transpose()?
             .unwrap_or_default();
+        let destination = self.publication_destination(directory)?;
+        crate::workspace::publication::publish(&destination, &members, replace, |stage| {
+            let mut engine = self.clone();
+            engine.artifacts = stage.to_owned();
+            let mut output = engine.call("export", input)?;
+            if let Some(revision) = output["revision"].as_u64()
+                && let Ok(snapshot) = read_snapshot(&engine.project)
+                && let Ok(board) = snapshot.board(revision)
+            {
+                output["publication_board_sha256"] =
+                    json!(crate::workspace::publication::board_digest(board)?);
+            }
+            Ok(output)
+        })
+    }
+
+    fn publication_destination(&self, directory: &Path) -> Result<PathBuf> {
         let destination = resolve_destination(&std::path::absolute(directory)?)?;
         let publication_lock =
             resolve_destination(&crate::workspace::publication::lock_path(&destination)?)?;
@@ -487,19 +526,11 @@ impl Engine {
                 "Publication destination overlaps the project or a configured catalog".into(),
             );
         }
-        crate::workspace::publication::publish(&destination, &members, replace, |stage| {
-            let mut engine = self.clone();
-            engine.artifacts = stage.to_owned();
-            let mut output = engine.call("export", input)?;
-            if let Some(revision) = output["revision"].as_u64()
-                && let Ok(snapshot) = read_snapshot(&engine.project)
-                && let Ok(board) = snapshot.board(revision)
-            {
-                output["publication_board_sha256"] =
-                    json!(crate::workspace::publication::board_digest(board)?);
-            }
-            Ok(output)
-        })
+        Ok(destination)
+    }
+
+    pub fn restore_publication(&self, source: &Path, destination: &Path) -> Result<Value> {
+        crate::workspace::publication::restore(source, &self.publication_destination(destination)?)
     }
 
     pub fn call(&self, name: &str, input: Value) -> Result<Value> {
@@ -1091,6 +1122,13 @@ impl Engine {
                         crate::project::backup::read_bundle(std::io::BufReader::new(file))?;
                     return Ok(json!({"verified": true, "revision": backup.head()}));
                 }
+                if let Transaction::RestorePublication {
+                    source,
+                    destination,
+                } = &transaction
+                {
+                    return self.restore_publication(source, destination);
+                }
                 if let Transaction::RestoreBackup { path } = &transaction {
                     let file = std::fs::File::open(path)?;
                     let revision = crate::project::backup::restore_bundle(
@@ -1186,8 +1224,11 @@ impl Engine {
                                 );
                             }
                             Transaction::VerifyBackup { .. }
-                            | Transaction::RestoreBackup { .. } => {
-                                unreachable!("backup verification reads the bundle directly")
+                            | Transaction::RestoreBackup { .. }
+                            | Transaction::RestorePublication { .. } => {
+                                unreachable!(
+                                    "artifact transactions are handled without opening the project"
+                                )
                             }
                             Transaction::Audit
                             | Transaction::Pending
