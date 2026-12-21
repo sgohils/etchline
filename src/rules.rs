@@ -563,6 +563,8 @@ pub struct NetClass {
     pub clearance: i32,
     pub via_land: i32,
     pub via_drill: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_impedance_mohm: Option<u32>,
 }
 
 pub const DEFAULT_CLASS: NetClass = NetClass {
@@ -571,6 +573,7 @@ pub const DEFAULT_CLASS: NetClass = NetClass {
     clearance: CLEARANCE as i32,
     via_land: MIN_DRILL + 2 * ANNULUS,
     via_drill: MIN_DRILL,
+    requested_impedance_mohm: None,
 };
 
 fn portable_rule_table(board: &Board) -> Value {
@@ -586,7 +589,8 @@ fn portable_rule_table(board: &Board) -> Value {
             .map(move |(name, rules)| json!({
                 "id":id,"polygon_um":region.polygon,"layers":region.layers,
                 "net_class":region.net_class,"net":region.net,"precedence":region.precedence,
-                "class":name,"effective_trace_width_um":rules.trace_width.max(region.minimum_trace_width_um.unwrap_or(0)),
+                "class":name,"requested_impedance_mohm":rules.requested_impedance_mohm,
+                "effective_trace_width_um":rules.trace_width.max(region.minimum_trace_width_um.unwrap_or(0)),
                 "effective_clearance_um":rules.clearance.max(region.clearance_um.unwrap_or(0)),
                 "width_source":if region.minimum_trace_width_um.is_some() {"region"} else {"class"},
                 "clearance_source":if region.clearance_um.is_some() {"region"} else {"class"}
@@ -605,6 +609,7 @@ pub struct ClassEdit {
     clearance: f64,
     via_land: f64,
     via_drill: f64,
+    requested_impedance_ohm: Option<f64>,
 }
 
 impl ClassEdit {
@@ -625,7 +630,20 @@ impl ClassEdit {
             clearance: size(self.clearance)?,
             via_land: size(self.via_land)?,
             via_drill: size(self.via_drill)?,
+            requested_impedance_mohm: self
+                .requested_impedance_ohm
+                .map(|ohms| (ohms * 1000.0).round() as u32),
         };
+        if self.requested_impedance_ohm.is_some_and(|ohms| {
+            !ohms.is_finite()
+                || !(1.0..=1000.0).contains(&ohms)
+                || (ohms * 1000.0 - (ohms * 1000.0).round()).abs() > 1e-7
+        }) {
+            return Err(
+                "requested impedance must be between 1 and 1000 ohms with milliohm precision"
+                    .into(),
+            );
+        }
         if class.trace_width < TRACK
             || class.clearance < CLEARANCE as i32
             || class.via_drill < MIN_DRILL

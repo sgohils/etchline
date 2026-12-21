@@ -84,7 +84,7 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
             json!({"revision":0,"edits":[
                 {"op":"outline","min":[0,0],"max":[20,15]},
                 {"op":"set_copper_layers","inner":["L2"]},
-                {"op":"net_class","name":"fast","revision":1,"trace_width":0.25,"clearance":0.3,"via_land":0.6,"via_drill":0.3},
+                {"op":"net_class","name":"fast","revision":1,"trace_width":0.25,"clearance":0.3,"via_land":0.6,"via_drill":0.3,"requested_impedance_ohm":90.5},
                 {"op":"rule_region","id":"quiet-zone","polygon":[[2,2],[12,2],[12,10],[2,10]],"precedence":10,"clearance_mm":0.4},
                 {"op":"rule_region","id":"priority-zone","polygon":[[8,5],[16,5],[16,12],[8,12]],"precedence":20,"clearance_mm":0.75},
                 {"op":"rule_region","id":"inner-only","polygon":[[8,5],[16,5],[16,12],[8,12]],"layers":["L2"],"precedence":30,"clearance_mm":1.0},
@@ -101,6 +101,15 @@ fn named_polygonal_rule_regions_persist_and_reject_self_intersection_atomically(
     let report: Value =
         serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
             .unwrap();
+    assert_eq!(
+        report["classes_um"]["fast"]["requested_impedance_mohm"],
+        90500
+    );
+    assert!(
+        report["classes_um"]["fast"]
+            .get("measured_impedance_mohm")
+            .is_none()
+    );
     assert_eq!(
         report["rule_regions"]["quiet-zone"]["polygon"],
         json!([[2000, 2000], [12000, 2000], [12000, 10000], [2000, 10000]])

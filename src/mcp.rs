@@ -434,7 +434,9 @@ fn build_full_tools() -> Value {
         edit("unlock_copper",json!({"objects":copper_ids}), &["objects"]),
         edit("delete_copper",json!({"id":copper_ids["items"]}), &["id"]),
         edit("net_class",json!({"name":name,"revision":library_rev,"trace_width":dimension,
-            "clearance":dimension,"via_land":dimension,"via_drill":dimension}),
+            "clearance":dimension,"via_land":dimension,"via_drill":dimension,
+            "requested_impedance_ohm":{"type":"number","minimum":1,"maximum":1000,"multipleOf":0.001,
+                "description":"A stored design target in ohms. It is not a measured board property."}}),
             &["name","revision","trace_width","clearance","via_land","via_drill"]),
         edit("rule_region",json!({"id":name,"polygon":{"type":"array","minItems":3,"items":point},
             "layers":{"type":"array","items":name,"uniqueItems":true},"net_class":name,"net":name,
@@ -1120,7 +1122,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
             "topics":["edit:differential_pair","edit:delete_differential_pair"]
         }),
         "net_classes" => json!({
-            "units":"Edit dimensions are in mm. The rules report is in micrometers.",
+            "units":"Edit dimensions are in mm. The rules report is in micrometers. requested_impedance_ohm is a separate design target and is not a measurement.",
             "review":{"view":"rules"},
             "example":{"revision":2,"edits":[
                 {"op":"net_class","name":"power","revision":1,"trace_width":0.5,
