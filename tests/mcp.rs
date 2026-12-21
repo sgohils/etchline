@@ -1158,3 +1158,29 @@ fn drc_page_cursor_stays_attached_to_its_revision() {
     assert_eq!(pinned, next);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn component_inspection_returns_only_requested_fields() {
+    let dir = temporary("inspection-fields");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+    let result = engine
+        .call(
+            "inspect",
+            json!({"view":"components","fields":["reference","side"]}),
+        )
+        .unwrap();
+    assert_eq!(result["rows"][0], json!({"reference":"C1","side":"top"}));
+    let error = engine
+        .call(
+            "inspect",
+            json!({"view":"components","fields":["source_file"]}),
+        )
+        .unwrap_err();
+    let error: Value = serde_json::from_str(&error.to_string()).unwrap();
+    assert_eq!(error["field"], "fields");
+    std::fs::remove_dir_all(dir).unwrap();
+}

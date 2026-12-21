@@ -13,6 +13,7 @@ const DEFAULT_PAGE: usize = 50;
 pub(super) struct Request {
     view: String,
     revision: Option<u64>,
+    fields: Option<Vec<String>>,
     #[serde(default)]
     page: Page,
 }
@@ -79,6 +80,55 @@ impl Window {
     }
 }
 
+impl Request {
+    fn project_rows(&self, mut rows: Vec<Value>) -> Result<Vec<Value>> {
+        let Some(fields) = &self.fields else {
+            return Ok(rows);
+        };
+        let supported: &[&str] = match self.view.as_str() {
+            "components" => &[
+                "reference",
+                "part",
+                "library_revision",
+                "at_um",
+                "side",
+                "rotation_mdeg",
+            ],
+            "drc_findings" => &[
+                "code",
+                "net",
+                "items",
+                "at_um",
+                "side",
+                "layer",
+                "reason",
+                "actual_um",
+                "limit_um",
+            ],
+            _ => &[],
+        };
+        if fields.is_empty()
+            || fields.len() > supported.len()
+            || fields
+                .iter()
+                .any(|field| !supported.contains(&field.as_str()))
+        {
+            return Err(CallError::new(
+                "invalid_arguments",
+                "Unknown or empty inspection field selection",
+            )
+            .at("fields")
+            .into());
+        }
+        for row in &mut rows {
+            if let Some(record) = row.as_object_mut() {
+                record.retain(|key, _| fields.contains(key));
+            }
+        }
+        Ok(rows)
+    }
+}
+
 impl Engine {
     pub(super) fn inspect_page(&self, request: Request) -> Result<Value> {
         with_project(&self.project, false, |project| {
@@ -92,7 +142,7 @@ impl Engine {
                     .iter()
                     .map(serde_json::to_value)
                     .collect::<std::result::Result<Vec<_>, _>>()?;
-                return Ok(window.response(view, rows));
+                return Ok(window.response(view, request.project_rows(rows)?));
             }
             let window = request
                 .page
@@ -101,7 +151,7 @@ impl Engine {
                 .map(|(reference,component)|json!({"reference":reference,"part":component.part,
                     "library_revision":component.library_revision,"at_um":component.at,
                     "side":component.side,"rotation_mdeg":component.rotation_mdeg.unwrap_or(i32::from(component.rotation)*1000)})).collect();
-            Ok(window.response(view, rows))
+            Ok(window.response(view, request.project_rows(rows)?))
         })
     }
 }
