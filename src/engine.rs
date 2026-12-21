@@ -249,6 +249,8 @@ enum InspectView {
     Pads,
     Profile,
     Stackup,
+    #[serde(rename = "reference_overlay")]
+    ReferenceOverlay,
     #[serde(rename = "plane_continuity")]
     PlaneContinuity,
     Mechanical,
@@ -1407,6 +1409,41 @@ impl Engine {
                                 &query.layer,
                                 &query.net,
                                 &query.terminals,
+                            );
+                        }
+                        Some(InspectView::ReferenceOverlay) => {
+                            let items = crate::geometry::items(board);
+                            let fills = crate::pour::FillSnapshot::evaluate(board, &items);
+                            let review = crate::stackup::reference_review(board, Some(&fills))
+                                .ok_or("reference_overlay requires configured reference planes")?;
+                            let findings: Vec<_> = review
+                                .iter()
+                                .flat_map(|(track_id, evidence)| {
+                                    evidence.iter().filter_map(move |plane| {
+                                        let track = board.tracks.get(*track_id)?;
+                                        Some(json!({
+                                            "track_id": track_id,
+                                            "signal_layer": track.layer.conductor_name(),
+                                            "reference_layer": plane.layer,
+                                            "pour": plane.pour,
+                                            "net": plane.net,
+                                            "path_um": {"from": track.a, "mid": track.arc.as_ref().map(|arc| arc.mid), "to": track.b},
+                                            "reference_islands": plane.reference_islands,
+                                            "unsupported_intervals": plane.unsupported_intervals,
+                                            "status": plane.status,
+                                        }))
+                                    })
+                                })
+                                .collect();
+                            let overlay =
+                                json!({"revision":revision,"schema_version":1,"findings":findings});
+                            let path = self.write_report(
+                                "reference-overlay",
+                                revision,
+                                &serde_json::to_vec_pretty(&overlay)?,
+                            )?;
+                            return Ok(
+                                json!({"revision":revision,"overlay":crate::native_path::encode(&path),"finding_count":overlay["findings"].as_array().map_or(0,Vec::len)}),
                             );
                         }
                         Some(InspectView::Mechanical) => {

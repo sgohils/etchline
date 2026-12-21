@@ -1216,6 +1216,30 @@ fn reference_review_reports_the_exact_unsupported_span_across_a_plane_split() {
     assert_eq!(evidence["unsupported_length_um"], 1000.0);
     assert_eq!(evidence["supported_length_um"], 6000.0);
     assert_eq!(evidence["coverage_ppm"], 857143);
+    let overlay_result = engine
+        .call(
+            "inspect",
+            serde_json::json!({"revision":1,"view":"reference_overlay"}),
+        )
+        .unwrap();
+    assert_eq!(overlay_result["finding_count"], 4);
+    let overlay_path = std::path::PathBuf::from(overlay_result["overlay"].as_str().unwrap());
+    let overlay: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(overlay_path).unwrap()).unwrap();
+    let arc_overlay = overlay["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["track_id"] == "ARC-SPLIT")
+        .unwrap();
+    assert_eq!(arc_overlay["reference_layer"], "bottom");
+    assert_eq!(arc_overlay["pour"], "split-return");
+    assert!(
+        !arc_overlay["unsupported_intervals"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let arc_evidence = &report["reference_planes"]["ARC-SPLIT"][0];
     assert_eq!(arc_evidence["covered"], false);
     let arc_spans = arc_evidence["unsupported_intervals"].as_array().unwrap();
