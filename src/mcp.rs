@@ -468,6 +468,8 @@ fn build_full_tools() -> Value {
         edit("assign_symbol_sheet",json!({"id":name,"sheet":name}), &["id","sheet"]),
         edit("schematic_port",json!({"sheet":name,"name":name,"net":name,
             "direction":{"enum":["input","output","bidirectional"]},"voltage_domain":name}), &["sheet","name","net","direction"]),
+        edit("declare_level_shifter",json!({"id":name,"input_pin":name,"output_pin":name,
+            "from_domain":name,"to_domain":name}), &["id","input_pin","output_pin","from_domain","to_domain"]),
         edit("bind_schematic_port",json!({"child_sheet":name,"port_name":name}), &["child_sheet","port_name"]),
         edit("unbind_schematic_port",json!({"child_sheet":name,"port_name":name}), &["child_sheet","port_name"]),
         edit("delete_schematic_port",json!({"sheet":name,"name":name}), &["sheet","name"]),
@@ -952,7 +954,7 @@ pub(crate) fn help(topic: &str) -> Result<Value> {
                 {"op":"schematic_port","sheet":"power","name":"SUPPLY","net":"VBUS","direction":"input"},
                 {"op":"schematic_power_flag","net":"VBUS","enabled":true}
             ],
-            "details":"Sheet IDs, parent relationships, symbol ownership, typed ports, named voltage domains, explicit port bindings, and power flags are revisioned. Named sheets form a checked tree under root. Parent and child ports must share a name and have compatible directions; different declared voltage domains report the exact parent and child port path. Local net labels stay local; bind_schematic_port joins adjacent parent/child port nets into deterministic electrical net_groups, and unbind_schematic_port separates them. Unbound different net labels retain the sheet_port_net_mismatch ERC warning. A power flag asserts an external power source for ERC. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet."
+            "details":"Sheet IDs, parent relationships, symbol ownership, typed ports, named voltage domains, directional level-shifter boundaries, explicit port bindings, and power flags are revisioned. Named sheets form a checked tree under root. Parent and child ports must share a name and have compatible directions; different declared voltage domains report the exact parent and child port path. Declare a level shifter with explicit input/output pins and source/target domains; ERC checks the actual pin-net domains and reports a reversed declaration. Local net labels stay local; bind_schematic_port joins adjacent parent/child port nets into deterministic electrical net_groups, and unbind_schematic_port separates them. Unbound different net labels retain the sheet_port_net_mismatch ERC warning. A power flag asserts an external power source for ERC. Select a saved sheet with inspect view schematic or erc plus sheet, or export format schematic plus sheet."
         }),
         "assembly" => json!({
             "variant":{"op":"assembly_variant","name":"partial","populate":{"C2":false}},

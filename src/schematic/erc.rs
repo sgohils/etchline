@@ -73,7 +73,7 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 continue;
             };
             let nets = sheet.nets_for(symbol.reference, pad);
-            if pin.kind == Kind::Input
+            if matches!(pin.kind, Kind::Input | Kind::LevelShiftInput)
                 && pin.required
                 && !marked
                 && !nets.iter().any(|net| connected(net))
@@ -109,7 +109,11 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                 }
                 if matches!(
                     pin.kind,
-                    Kind::Output | Kind::Bidirectional | Kind::OpenDrain | Kind::PowerOut
+                    Kind::Output
+                        | Kind::Bidirectional
+                        | Kind::OpenDrain
+                        | Kind::PowerOut
+                        | Kind::LevelShiftOutput
                 ) || pin.kind == Kind::TriState
                 {
                     for net in nets {
@@ -306,6 +310,60 @@ pub(super) fn collect(board: &Board, sheet: &Sheet<'_>) -> Checks {
                     "direction":port.direction}),
                 );
             }
+        }
+    }
+    for (reference, boundary) in &sheet.data.level_shifters {
+        let Some(symbol) = sheet
+            .symbols
+            .iter()
+            .find(|symbol| symbol.reference == reference)
+        else {
+            continue;
+        };
+        let domain_for = |pin_number: &str| {
+            let pin = symbol
+                .definition
+                .pins
+                .iter()
+                .find(|pin| pin.number == pin_number)?;
+            let pad = symbol.mapped_pad(pin)?;
+            let nets = sheet.nets_for(reference, pad);
+            let roots: BTreeSet<_> = nets
+                .iter()
+                .map(|net| resolved_names.get(*net).map_or(*net, String::as_str))
+                .collect();
+            let domains: BTreeSet<_> = sheet
+                .data
+                .ports
+                .values()
+                .flat_map(BTreeMap::values)
+                .filter(|port| {
+                    let root = resolved_names
+                        .get(&port.net)
+                        .map_or(port.net.as_str(), String::as_str);
+                    roots.contains(root)
+                })
+                .filter_map(|port| port.voltage_domain.as_deref())
+                .collect();
+            (domains.len() == 1).then(|| *domains.first().unwrap())
+        };
+        let actual_from = domain_for(&boundary.input_pin);
+        let actual_to = domain_for(&boundary.output_pin);
+        let expected_matches = actual_from == Some(boundary.from_domain.as_str())
+            && actual_to == Some(boundary.to_domain.as_str());
+        if !expected_matches {
+            let reversed = actual_from == Some(boundary.to_domain.as_str())
+                && actual_to == Some(boundary.from_domain.as_str());
+            issues.push(json!({
+                "code":if reversed {"reversed_level_shifter"} else {"level_shifter_domain_mismatch"},
+                "instance":reference,
+                "input_pin":format!("{reference}.{}",boundary.input_pin),
+                "output_pin":format!("{reference}.{}",boundary.output_pin),
+                "declared_from":boundary.from_domain,
+                "declared_to":boundary.to_domain,
+                "actual_from":actual_from,
+                "actual_to":actual_to
+            }));
         }
     }
     if sheet.id == "all" && sheet.data.has_template_instances() {

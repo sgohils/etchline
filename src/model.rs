@@ -1498,6 +1498,13 @@ pub enum Edit {
         #[serde(default)]
         voltage_domain: Option<String>,
     },
+    DeclareLevelShifter {
+        id: String,
+        input_pin: String,
+        output_pin: String,
+        from_domain: String,
+        to_domain: String,
+    },
     BindSchematicPort {
         child_sheet: String,
         port_name: String,
@@ -1988,6 +1995,20 @@ pub(crate) fn edit_with_report(
             direction,
             voltage_domain,
         } => crate::schematic::put_port(board, sheet, name, net, direction, voltage_domain)?,
+        Edit::DeclareLevelShifter {
+            id,
+            input_pin,
+            output_pin,
+            from_domain,
+            to_domain,
+        } => crate::schematic::declare_level_shifter(
+            board,
+            id,
+            input_pin,
+            output_pin,
+            from_domain,
+            to_domain,
+        )?,
         Edit::BindSchematicPort {
             child_sheet,
             port_name,

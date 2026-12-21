@@ -44,6 +44,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     power_flags: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    level_shifters: BTreeMap<String, LevelShifter>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     templates: BTreeMap<String, templates::SheetTemplate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
@@ -68,6 +70,15 @@ struct Port {
     direction: PortDirection,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     voltage_domain: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LevelShifter {
+    input_pin: String,
+    output_pin: String,
+    from_domain: String,
+    to_domain: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
@@ -108,6 +119,8 @@ pub(crate) enum Kind {
     OpenDrain,
     TriState,
     TriStateDisabled,
+    LevelShiftInput,
+    LevelShiftOutput,
     PowerIn,
     PowerOut,
     NoConnect,
@@ -302,6 +315,30 @@ impl Schematic {
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        for (reference, boundary) in &self.level_shifters {
+            let symbol = symbols::get(board, reference)?;
+            let input = symbol
+                .definition
+                .pins
+                .iter()
+                .find(|pin| pin.number == boundary.input_pin);
+            let output = symbol
+                .definition
+                .pins
+                .iter()
+                .find(|pin| pin.number == boundary.output_pin);
+            if input.is_none_or(|pin| pin.kind != Kind::LevelShiftInput)
+                || output.is_none_or(|pin| pin.kind != Kind::LevelShiftOutput)
+                || boundary.from_domain == boundary.to_domain
+            {
+                return Err(format!(
+                    "invalid directional level-shifter declaration on {reference}"
+                )
+                .into());
+            }
+            id(&boundary.from_domain)?;
+            id(&boundary.to_domain)?;
+        }
         for (id, template) in &self.templates {
             template.validate(id)?;
             template.validate_symbols(board)?;
@@ -585,6 +622,49 @@ pub(crate) fn put_port(
         },
     );
     invalidate_changed_routes(board, before);
+    Ok(())
+}
+
+pub(crate) fn declare_level_shifter(
+    board: &mut Board,
+    reference: String,
+    input_pin: String,
+    output_pin: String,
+    from_domain: String,
+    to_domain: String,
+) -> Result<()> {
+    id(&input_pin)?;
+    id(&output_pin)?;
+    id(&from_domain)?;
+    id(&to_domain)?;
+    if from_domain == to_domain {
+        return Err("a level shifter must cross two different voltage domains".into());
+    }
+    let symbol = symbols::get(board, &reference)?;
+    let input = symbol
+        .definition
+        .pins
+        .iter()
+        .find(|pin| pin.number == input_pin)
+        .ok_or_else(|| format!("unknown level-shifter input pin {reference}.{input_pin}"))?;
+    let output = symbol
+        .definition
+        .pins
+        .iter()
+        .find(|pin| pin.number == output_pin)
+        .ok_or_else(|| format!("unknown level-shifter output pin {reference}.{output_pin}"))?;
+    if input.kind != Kind::LevelShiftInput || output.kind != Kind::LevelShiftOutput {
+        return Err("level-shifter declarations must point from a level_shift_input pin to a level_shift_output pin".into());
+    }
+    board.schematic.level_shifters.insert(
+        reference,
+        LevelShifter {
+            input_pin,
+            output_pin,
+            from_domain,
+            to_domain,
+        },
+    );
     Ok(())
 }
 

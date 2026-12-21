@@ -3387,3 +3387,73 @@ fn schematic_ports_report_exact_incompatible_voltage_domain_paths() {
             .any(|issue| { issue["code"] == "voltage_domain_mismatch" })
     );
 }
+
+#[test]
+fn level_shifter_checks_domain_direction_and_rejects_swapped_signal_pins() {
+    let run = Run::new("level-shifter-erc", false);
+    let project = run.root.join("level-shifter.etch");
+    let engine = Engine::new(&project, None);
+    apply(
+        &engine,
+        0,
+        json!([
+            {"op":"footprint","id":"ERC-LS","revision":1,"description":"level shifter","source":"test",
+              "pads":{"IN":{"at":[0,0],"diameter":1},"OUT":{"at":[2,0],"diameter":1}}},
+            {"op":"add_component","id":"U1","part":"ERC-LS","library_revision":1},
+            {"op":"define_symbol","id":"U1","name":"1V8 to 3V3 level shifter","pins":[
+                {"number":"1","pad":"IN","label":"A","at":[-100,0],"kind":"level_shift_input"},
+                {"number":"2","pad":"OUT","label":"B","at":[100,0],"kind":"level_shift_output"}
+            ]},
+            {"op":"connect_pins","net":"LOW_SIDE","pins":["U1.1"]},
+            {"op":"connect_pins","net":"HIGH_SIDE","pins":["U1.2"]},
+            {"op":"schematic_port","sheet":"root","name":"LOW_SIDE","net":"LOW_SIDE","direction":"input","voltage_domain":"1V8"},
+            {"op":"schematic_port","sheet":"root","name":"HIGH_SIDE","net":"HIGH_SIDE","direction":"output","voltage_domain":"3V3"},
+            {"op":"declare_level_shifter","id":"U1","input_pin":"1","output_pin":"2","from_domain":"1V8","to_domain":"3V3"}
+        ]),
+    );
+    let inspect = |revision| {
+        report(
+            &engine
+                .call("inspect", json!({"revision":revision,"view":"erc"}))
+                .unwrap(),
+        )
+    };
+    let valid = inspect(1);
+    assert!(!valid["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "reversed_level_shifter"
+            || issue["code"] == "level_shifter_domain_mismatch"
+    }));
+    let reversed = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"declare_level_shifter","id":"U1",
+                "input_pin":"1","output_pin":"2","from_domain":"3V3","to_domain":"1V8"}]}),
+        )
+        .unwrap();
+    let reversed_revision = reversed["revision"].as_u64().unwrap();
+    assert!(
+        inspect(reversed_revision)["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|issue| {
+                issue["code"] == "reversed_level_shifter"
+                    && issue["input_pin"] == "U1.1"
+                    && issue["output_pin"] == "U1.2"
+            })
+    );
+    let before = fs::read(&project).unwrap();
+    let error = engine
+        .call(
+            "apply",
+            json!({"revision":reversed_revision,"edits":[{"op":"declare_level_shifter","id":"U1",
+                "input_pin":"2","output_pin":"1","from_domain":"1V8","to_domain":"3V3"}]}),
+        )
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("must point from a level_shift_input")
+    );
+    assert_eq!(fs::read(&project).unwrap(), before);
+}
