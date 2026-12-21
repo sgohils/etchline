@@ -799,6 +799,24 @@ impl Stencil {
                         "unsupported solder-paste aperture for pad {id}; disable paste explicitly"
                     ));
                 } else {
+                    let face_layer = if pad.side == Side::Top {
+                        "top"
+                    } else {
+                        "bottom"
+                    };
+                    let supporting_land = crate::pad_geometry::resolve_pad_layer(
+                        board,
+                        pad,
+                        face_layer,
+                        &pad.layer_overrides,
+                    )?
+                    .land;
+                    let Some(supporting_land) = supporting_land else {
+                        errors.push(format!(
+                            "paste window for pad {reference}.{pin} has no supporting copper on {face_layer}"
+                        ));
+                        continue;
+                    };
                     let face = face_pad(pad, pad.side);
                     let aperture = if face.shape.as_ref().is_some_and(|shape| {
                         shape.trapezoid_delta.is_some() || shape.polygon.is_some()
@@ -825,6 +843,37 @@ impl Stencil {
                                 |land| land.rotation_mdeg,
                             );
                             aperture.window_regions = Some(grid.clip(&aperture.shape, rotation)?);
+                            let support =
+                                crate::geometry::Copper {
+                                    land: supporting_land.shape.clone(),
+                                    a: supporting_land.a,
+                                    b: supporting_land.b,
+                                    radius: supporting_land.shape.as_ref().map_or(
+                                        f64::from(supporting_land.diameter) / 2.0,
+                                        |shape| f64::from(shape.corner_radius),
+                                    ),
+                                    layers: crate::geometry::LayerSet::Single(
+                                        if pad.side == Side::Top {
+                                            crate::geometry::CopperLayer::Top
+                                        } else {
+                                            crate::geometry::CopperLayer::Bottom
+                                        },
+                                    ),
+                                };
+                            let support_outline = support.polygon_path();
+                            let windows = aperture.paste_regions();
+                            let unsupported = crate::pour::polygon::boolean(
+                                windows.iter().flatten(),
+                                [&support_outline],
+                                i_overlay::core::overlay_rule::OverlayRule::Difference,
+                            );
+                            if !unsupported.is_empty() {
+                                errors.push(format!(
+                                    "paste window for pad {reference}.{pin} extends beyond supporting copper on {face_layer} in {} region(s)",
+                                    unsupported.len()
+                                ));
+                                continue;
+                            }
                         }
                         if let Some(exclusions) = board.paste_exclusions.get(&aperture.id) {
                             let voids =

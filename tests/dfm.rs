@@ -1355,6 +1355,44 @@ fn stencil_window_grid_clips_each_pane_to_a_concave_land() {
 }
 
 #[test]
+fn stencil_windows_reject_a_pad_without_supporting_outer_copper() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("unsupported-stencil.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[16,12]},
+                {"op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[5,5],"rotation":0,"side":"top"}
+            ]}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_pad_stack","pad":"R1.1","overrides":[
+                    {"layer":"top","land":{"mode":"replace","geometry":
+                        {"a":[4.05,5.0],"b":[4.05,5.0],"diameter":0.4}}}
+                ]},
+                {"op":"pad_apertures","pad":"R1.1","settings":{"paste_expansion":0.2}},
+                {"op":"set_paste_window_grid","pad":"R1.1","grid":{"rows":2,"columns":2,"web_mm":0.1}}
+            ]}),
+        )
+        .unwrap();
+    let error = engine
+        .call("inspect", json!({"revision":2,"view":"stencil"}))
+        .unwrap_err();
+    assert!(error.to_string().contains("R1.1"));
+    assert!(
+        error
+            .to_string()
+            .contains("extends beyond supporting copper on top")
+    );
+}
+
+#[test]
 fn circular_paste_exclusions_are_bounded_by_the_selected_pad_and_subtract_area() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
