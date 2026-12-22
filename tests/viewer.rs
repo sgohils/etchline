@@ -360,6 +360,8 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("sessionStorage.getItem(key)"));
     assert!(page.contains("restoreViewport(selectedRevision,path)"));
     assert!(page.contains("aria-label=\"Zoom in\""));
+    assert!(page.contains("etchline-review-high-contrast"));
+    assert!(page.contains("reviewContrast.setAttribute(\"aria-pressed\", String(enabled))"));
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));

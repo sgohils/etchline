@@ -28,6 +28,13 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #finding-results caption { text-align:left; font-weight:600; padding:.4rem 0 }
 #finding-results th, #finding-results td { border:1px solid #b8c5cf; padding:.35rem .55rem; vertical-align:top }
 #finding-results tbody tr:nth-child(even) { background:#f2f6f8 }
+html[data-review-contrast="high"] body { color:#000; background:#fff }
+html[data-review-contrast="high"] header { color:#fff; background:#000 }
+html[data-review-contrast="high"] button, html[data-review-contrast="high"] select,
+html[data-review-contrast="high"] input { color:#000; background:#fff; border:2px solid #000 }
+html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #finding-results {
+  outline:2px solid #000; outline-offset:2px
+}
 </style>
 <header>
   <strong>Etchline</strong>
@@ -74,6 +81,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
       <option value="">All</option><option value="error">Error</option><option value="warning">Warning</option>
     </select></label>
     <label><input id="finding-current-layer" type="checkbox"> Current layer</label>
+    <button id="review-contrast" type="button" aria-pressed="false">High contrast: off</button>
     <output id="finding-count" aria-live="polite"></output>
     <table id="finding-results">
       <caption>Board findings, locations, and rule references</caption>
@@ -833,6 +841,22 @@ const findingCurrentLayer = document.getElementById("finding-current-layer");
 const findingCount = document.getElementById("finding-count");
 const findingResults = document.getElementById("finding-results");
 let findingsRequest = 0;
+
+const reviewContrast = document.getElementById("review-contrast");
+function setReviewContrast(enabled, persist = true) {
+  document.documentElement.dataset.reviewContrast = enabled ? "high" : "normal";
+  reviewContrast.setAttribute("aria-pressed", String(enabled));
+  reviewContrast.textContent = "High contrast: " + (enabled ? "on" : "off");
+  if (persist) {
+    try { localStorage.setItem("etchline-review-high-contrast", enabled ? "1" : "0"); }
+    catch { /* The current session still supports the selected contrast mode. */ }
+  }
+}
+try { setReviewContrast(localStorage.getItem("etchline-review-high-contrast") === "1", false); }
+catch { setReviewContrast(false, false); }
+reviewContrast.addEventListener("click", () => {
+  setReviewContrast(reviewContrast.getAttribute("aria-pressed") !== "true");
+});
 
 async function loadFindings() {
   const serial = ++findingsRequest;
