@@ -9944,6 +9944,28 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_reset_release_window_is_rejected_without_a_new_revision() {
+        let mut project = reset_release_fixture();
+        let before = project.reset_release_report(2, "boot", "rst-n").unwrap();
+        let err = project.apply(2, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_reset_release","sequence_id":"boot","reset":"rst-n","release":{"rail":"core"},
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap_err();
+        assert!(
+            err.to_string().contains("missing field `release_us`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(project.reset_release_report(3, "boot", "rst-n").is_err());
+        assert_eq!(
+            project.reset_release_report(2, "boot", "rst-n").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn reset_release_window_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-reset-window-{}.etch", std::process::id()));
