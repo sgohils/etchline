@@ -8409,6 +8409,34 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_bus_concatenation_leaves_no_report() {
+        use serde_json::json;
+        let mut project = bus_concatenation_fixture();
+        let before = project.bus_concatenation_report(1, "word").unwrap();
+        let err = project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"define_bus_concatenation","id":"incomplete",
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("missing field `sources`"), "{err}");
+        assert_eq!(project.head(), 1);
+        assert!(
+            project
+                .bus_concatenation_report(project.head(), "incomplete")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .bus_concatenation_report(project.head(), "word")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn bus_concatenation_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-bus-concat-{}.etch", std::process::id()));
