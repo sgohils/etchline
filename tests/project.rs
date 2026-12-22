@@ -5175,3 +5175,70 @@ fn cli_reviewer_assignments_are_scoped_to_each_project() {
     assert_eq!(inspect_reviewers(&controller, "1"), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_rejection_finding_points_to_the_original_reason() {
+    use etchline::model::{RejectionVote, ReviewerAssignment};
+    use serde_json::Value;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("review.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.reviewer_assignments.push(ReviewerAssignment {
+                package_id: "pilot".into(),
+                reviewer_id: "jo".into(),
+                disciplines: ["electrical".into()].into(),
+            });
+            Ok(())
+        })?;
+        project.record_rejection(
+            1,
+            RejectionVote {
+                package_id: "pilot".into(),
+                event_id: "reset-check".into(),
+                reviewer_id: "jo".into(),
+                discipline: "electrical".into(),
+                vote_number: 0,
+                reason: "Check the reset polarity.".into(),
+            },
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["approval-rejections", "2", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("rejections.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    assert_eq!(finding["code"], "review_rejected");
+    assert_eq!(finding["explanation"], "Check the reset polarity.");
+    with_project(&path, false, |project| {
+        let votes = project.rejection_history(
+            report["revision"].as_u64().unwrap(),
+            finding["record"]["package_id"].as_str().unwrap(),
+        )?;
+        let record = votes
+            .into_iter()
+            .find(|vote| vote.event_id == finding["record"]["event_id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(finding["explanation"], record.reason);
+        assert_eq!(finding["vote_number"], record.vote_number);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

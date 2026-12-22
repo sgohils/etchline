@@ -2370,6 +2370,29 @@ impl Project {
         Ok(self.head())
     }
 
+    /// Build an offline rejection report with stable links to the recorded votes.
+    pub fn rejection_review_report(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<serde_json::Value> {
+        let findings: Vec<_> = self
+            .rejection_history(revision, package_id)?
+            .into_iter()
+            .map(|vote| {
+                serde_json::json!({
+                    "code":"review_rejected",
+                    "record":{"package_id":vote.package_id,"event_id":vote.event_id},
+                    "reviewer_id":vote.reviewer_id,
+                    "discipline":vote.discipline,
+                    "vote_number":vote.vote_number,
+                    "explanation":vote.reason,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({"revision":revision,"package_id":package_id,"findings":findings}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
