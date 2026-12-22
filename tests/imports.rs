@@ -4951,6 +4951,74 @@ fn mechanical_review_findings_match_across_cli_and_mcp_clients() {
 }
 
 #[test]
+fn mechanical_enclosure_fixture_replays_population_and_height_changes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"set_assembly_datum","name":"case","at":[0,0]},
+            {"op":"set_enclosure_envelope","id":"shell","datum":"case","min":[0,0,0],"max":[20,15,8]},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"set_height_region","id":"lid","side":"top","min":[0,0],"max":[20,15],"max_height_mm":0.1},
+            {"op":"assembly_variant","name":"populated","populate":{}},
+            {"op":"assembly_variant","name":"service","populate":{"R2":false}}
+        ]}))
+        .unwrap();
+    let populated = report::read(
+        engine
+            .call(
+                "inspect",
+                json!({
+                    "revision":1,"view":"mechanical","variant":"populated"
+                }),
+            )
+            .unwrap(),
+    );
+    let service = report::read(
+        engine
+            .call(
+                "inspect",
+                json!({
+                    "revision":1,"view":"mechanical","variant":"service"
+                }),
+            )
+            .unwrap(),
+    );
+    assert_eq!(populated["body_interferences"].as_array().unwrap().len(), 1);
+    assert_eq!(service["body_interferences"], json!([]));
+    assert_eq!(populated["height_regions"]["lid"]["max_height_um"], 100);
+    assert_eq!(populated["assembly_datums"][0]["name"], "case");
+
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_height_region","id":"lid","side":"top","min":[0,0],"max":[20,15],"max_height_mm":5}
+    ]})).unwrap();
+    let alternate_height = report::read(
+        engine
+            .call(
+                "inspect",
+                json!({
+                    "revision":2,"view":"mechanical","variant":"populated"
+                }),
+            )
+            .unwrap(),
+    );
+    assert_eq!(
+        alternate_height["body_interferences"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        alternate_height["height_regions"]["lid"]["max_height_um"],
+        5000
+    );
+    assert_eq!(alternate_height["issues"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn mounting_fastener_clearance_names_the_nearest_package_body() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);
