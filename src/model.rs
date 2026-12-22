@@ -1287,6 +1287,16 @@ pub struct ApprovalQuorum {
     pub approvals: BTreeSet<DisciplineApproval>,
 }
 
+/// A package approval valid for the recorded base assembly BOM.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionalApproval {
+    pub package_id: String,
+    pub reviewer_id: String,
+    pub discipline: String,
+    pub approved_bom_sha256: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1333,6 +1343,8 @@ pub struct Board {
     pub reviewer_assignments: Vec<ReviewerAssignment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval_quorums: Vec<ApprovalQuorum>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditional_approvals: Vec<ConditionalApproval>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

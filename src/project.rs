@@ -86,6 +86,7 @@ const OUTLINE_BOUNDARY_MATCH_FORMAT: u32 = 64;
 const LAYOUT_LOCK_MATCH_FORMAT: u32 = 65;
 const REVIEWER_ASSIGNMENT_FORMAT: u32 = 66;
 const APPROVAL_QUORUM_FORMAT: u32 = 67;
+const CONDITIONAL_APPROVAL_FORMAT: u32 = 68;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -208,6 +209,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | LAYOUT_LOCK_MATCH_FORMAT
             | REVIEWER_ASSIGNMENT_FORMAT
             | APPROVAL_QUORUM_FORMAT
+            | CONDITIONAL_APPROVAL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -230,7 +232,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 65] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 66] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -414,6 +416,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 65] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CONDITIONAL_APPROVAL_FORMAT,
+            "conditional_approvals",
+            !board.conditional_approvals.is_empty(),
         ),
         (
             APPROVAL_QUORUM_FORMAT,
@@ -2565,6 +2572,7 @@ impl Project {
                 | LAYOUT_LOCK_MATCH_FORMAT
                 | REVIEWER_ASSIGNMENT_FORMAT
                 | APPROVAL_QUORUM_FORMAT
+                | CONDITIONAL_APPROVAL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2856,6 +2864,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CONDITIONAL_APPROVAL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.conditional_approvals.is_empty())
+        {
+            return Err("conditional approvals require Etchline project format 68".into());
         }
         if project.format < APPROVAL_QUORUM_FORMAT
             && project
@@ -6186,6 +6202,58 @@ mod tests {
         assert_eq!(reopened.format, APPROVAL_QUORUM_FORMAT);
         assert!(reopened.board(0).unwrap().approval_quorums.is_empty());
         assert_eq!(reopened.board(1).unwrap().approval_quorums, [policy]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn conditional_approval_fixture() -> (Project, crate::model::ConditionalApproval) {
+        use crate::model::{
+            ApprovalQuorum, ConditionalApproval, DisciplineApproval, ReviewerAssignment,
+        };
+        use sha2::{Digest, Sha256};
+
+        let mut project = Project::default();
+        let source = project.board(0).unwrap();
+        let bom = crate::fab::assembly::tables(source, crate::fab::Frame::new(source.outline)).bom;
+        let record = ConditionalApproval {
+            package_id: "pilot".into(),
+            reviewer_id: "jo".into(),
+            discipline: "purchasing".into(),
+            approved_bom_sha256: format!("{:x}", Sha256::digest(bom.as_bytes())),
+        };
+        project
+            .apply(0, |board| {
+                board.reviewer_assignments.push(ReviewerAssignment {
+                    package_id: "pilot".into(),
+                    reviewer_id: "jo".into(),
+                    disciplines: BTreeSet::from(["purchasing".into()]),
+                });
+                board.approval_quorums.push(ApprovalQuorum {
+                    package_id: "pilot".into(),
+                    required: BTreeMap::from([("purchasing".into(), 1)]),
+                    approvals: BTreeSet::from([DisciplineApproval {
+                        reviewer_id: "jo".into(),
+                        discipline: "purchasing".into(),
+                    }]),
+                });
+                board.conditional_approvals.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn conditional_approval_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-conditional-approval-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = conditional_approval_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CONDITIONAL_APPROVAL_FORMAT);
+        assert!(reopened.board(0).unwrap().conditional_approvals.is_empty());
+        assert_eq!(reopened.board(1).unwrap().conditional_approvals, [record]);
         fs::remove_file(path).unwrap();
     }
 
