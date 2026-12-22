@@ -5948,3 +5948,48 @@ fn bus_alias_evidence_reopens_with_source_identity_and_resolution() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_pin_bank_fixture(path: &std::path::Path, supply_mv: u16) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let operation = serde_json::from_value(serde_json::json!({
+                "op":"set_pin_bank_voltage","device":"FPGA1","bank":"BANK0",
+                "voltage":{"supply_mv":supply_mv,"requests_mv":{"A3":3300}},
+            }))?;
+            edit(board, operation, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_pin_bank(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["pin-bank-voltage", "1", "FPGA1", "BANK0"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_pin_bank_report_identifies_the_bank_and_voltage_mismatch() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("pins.etch");
+    write_pin_bank_fixture(&path, 1800);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_pin_bank(&path),
+        serde_json::json!({
+            "revision":1,"device":"FPGA1","bank":"BANK0","supply_mv":1800,"outcome":"voltage_mismatch",
+            "pins":[{"pin":"A3","requested_mv":3300,"outcome":"voltage_mismatch"}],
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
