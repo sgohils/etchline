@@ -13,6 +13,7 @@ use super::diagnostics::{Unresolved, unresolved};
 pub(crate) struct Options {
     pub nodes: usize,
     pub corridor_probes: usize,
+    pub checkpoint: bool,
     pub retry: bool,
     pub manual: bool,
     pub trace_bytes: Option<usize>,
@@ -24,6 +25,7 @@ impl Default for Options {
         Self {
             nodes: SEARCH_LIMIT,
             corridor_probes: SEARCH_LIMIT,
+            checkpoint: false,
             retry: true,
             manual: false,
             trace_bytes: None,
@@ -41,6 +43,7 @@ impl Options {
             match word {
                 "--no-retry" => options.retry = false,
                 "--search-stats" => options.search_stats = true,
+                "--checkpoint" => options.checkpoint = true,
                 "--allow-manual" => options.manual = true,
                 "--trace-bytes" => {
                     let limit = words.next().ok_or("expected --trace-bytes N")?.parse()?;
@@ -114,6 +117,8 @@ pub(crate) struct RetryStats {
     pub(crate) coupled: Option<serde_json::Value>,
     #[serde(skip)]
     terminations: BTreeMap<String, &'static str>,
+    #[serde(skip)]
+    checkpoint: bool,
 }
 
 impl RetryStats {
@@ -154,6 +159,7 @@ impl RetryStats {
         }).collect();
         serde_json::json!({
             "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
+            "checkpoint":self.checkpoint,
             "by_net":by_net
         })
     }
@@ -176,6 +182,22 @@ type Run = (
 );
 
 pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<Run> {
+    if options.checkpoint {
+        let mut candidate = board.clone();
+        let mut route_options = options;
+        route_options.checkpoint = false;
+        route_options.search_stats = true;
+        let (failures, cleared, mut stats) = run_inner(&mut candidate, command, route_options)?;
+        if failures.is_empty() {
+            *board = candidate;
+        }
+        stats.checkpoint = true;
+        return Ok((failures, cleared, stats));
+    }
+    run_inner(board, command, options)
+}
+
+fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> {
     let outline = board.outline.ok_or("routing requires an outline")?;
     let mut words = command.split_whitespace();
     let rerouting = words.next() == Some("reroute");
@@ -738,6 +760,31 @@ mod tests {
         assert_eq!(
             report["by_net"]["WALL"]["termination"],
             serde_json::json!({"class":"geometry","reason":"no_path"})
+        );
+    }
+
+    #[test]
+    fn checkpoint_reports_search_progress_without_committing_incomplete_copper() {
+        let mut board = Board::default();
+        let changes: Vec<crate::model::Edit> =
+            serde_json::from_str(include_str!("../../fixtures/congested-routing.json")).unwrap();
+        for change in changes {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        let before = board.clone();
+        let (command, options) =
+            Options::parse("route --checkpoint --search-stats --search-nodes 100 --no-retry")
+                .unwrap();
+        let (failures, _, stats) = run(&mut board, &command, options).unwrap();
+        assert!(!failures.is_empty());
+        assert_eq!(board, before);
+        let report = stats.search_stats();
+        assert_eq!(report["checkpoint"], true);
+        assert!(
+            report["by_net"]
+                .as_object()
+                .is_some_and(|nets| { nets.values().any(|net| net.get("frontier").is_some()) }),
+            "{report}"
         );
     }
 }
