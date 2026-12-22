@@ -177,6 +177,40 @@ fn fabrication_verification_report_is_included_only_when_requested() {
     );
 }
 
+#[test]
+fn package_comparison_separates_formatting_from_physical_changes() {
+    let trace = etchline::fab::ArtworkTrace {
+        layer: "F.Cu".into(),
+        from_um: [0, 0],
+        to_um: [1000, 0],
+        width_um: 200,
+    };
+    let flashes = std::collections::BTreeMap::from([([500, 500], 600)]);
+    let formatting = etchline::fab::compare_artwork_packages(
+        b"D01*",
+        b"D01*\n",
+        std::slice::from_ref(&trace),
+        std::slice::from_ref(&trace),
+        &flashes,
+        &flashes,
+    );
+    assert!(formatting.formatting_only);
+    let moved = etchline::fab::ArtworkTrace {
+        to_um: [1200, 0],
+        ..trace.clone()
+    };
+    let geometry = etchline::fab::compare_artwork_packages(
+        b"D01*",
+        b"D01*\n",
+        &[trace],
+        &[moved],
+        &flashes,
+        &flashes,
+    );
+    assert!(geometry.physical_geometry_changed);
+    assert_eq!(geometry.trace_changes, 2);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

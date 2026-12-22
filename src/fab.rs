@@ -200,6 +200,36 @@ pub fn artwork_layer_bounds(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtworkPackageComparison {
+    pub artifact_bytes_changed: bool,
+    pub physical_geometry_changed: bool,
+    pub formatting_only: bool,
+    pub trace_changes: usize,
+    pub flash_changes: usize,
+}
+
+pub fn compare_artwork_packages(
+    first_bytes: &[u8],
+    second_bytes: &[u8],
+    first_traces: &[ArtworkTrace],
+    second_traces: &[ArtworkTrace],
+    first_flashes: &BTreeMap<[i32; 2], i32>,
+    second_flashes: &BTreeMap<[i32; 2], i32>,
+) -> ArtworkPackageComparison {
+    let trace_changes = compare_drawn_traces(first_traces, second_traces).len();
+    let flash_changes = compare_pad_flashes(first_flashes, second_flashes).len();
+    let physical_geometry_changed = trace_changes != 0 || flash_changes != 0;
+    let artifact_bytes_changed = first_bytes != second_bytes;
+    ArtworkPackageComparison {
+        artifact_bytes_changed,
+        physical_geometry_changed,
+        formatting_only: artifact_bytes_changed && !physical_geometry_changed,
+        trace_changes,
+        flash_changes,
+    }
+}
+
 fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
     let mut inventory = GerberFeatureInventory {
         file: file.into(),
