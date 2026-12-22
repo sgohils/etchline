@@ -793,6 +793,54 @@ impl Project {
         Ok(report)
     }
 
+    /// Store the base assembly BOM from one source revision in a new revision.
+    pub fn freeze_assembly_snapshot(
+        &mut self,
+        expected_head: u64,
+        source_revision: u64,
+        baseline_id: &str,
+    ) -> Result<u64> {
+        self.check_head(expected_head)?;
+        id(baseline_id)?;
+        if self
+            .frozen_assembly_snapshot(expected_head, baseline_id)?
+            .is_some()
+        {
+            return Err(format!("assembly baseline {baseline_id:?} already exists").into());
+        }
+        let source = self.board(source_revision)?;
+        let recorded = crate::model::FrozenAssemblySnapshot {
+            baseline_id: baseline_id.into(),
+            source_revision,
+            source_snapshot_sha256: snapshot_digest(source)?,
+            bom_csv: crate::fab::assembly::tables(source, crate::fab::Frame::new(source.outline))
+                .bom,
+        };
+        self.apply(expected_head, |board| {
+            board.frozen_assembly_snapshots.push(recorded);
+            Ok(())
+        })?;
+        Ok(self.head())
+    }
+
+    /// Read the stored baseline without rendering a new BOM.
+    pub fn frozen_assembly_snapshot(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+    ) -> Result<Option<&crate::model::FrozenAssemblySnapshot>> {
+        let mut snapshots = self
+            .board(revision)?
+            .frozen_assembly_snapshots
+            .iter()
+            .filter(|snapshot| snapshot.baseline_id == baseline_id);
+        let found = snapshots.next();
+        if snapshots.next().is_some() {
+            return Err(format!("duplicate assembly baseline {baseline_id:?}").into());
+        }
+        Ok(found)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2895,6 +2943,51 @@ mod tests {
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn later_component_edit_does_not_change_frozen_assembly_bom() {
+        let mut project = Project::default();
+        let place = |board: &mut Board, reference: &str, x: i32| {
+            let operation = serde_json::from_value(serde_json::json!({
+                "op":"place", "id":reference, "part":"R-0805", "library_revision":1,
+                "at":[x, 2], "rotation":0, "side":"top",
+            }))?;
+            crate::model::edit(board, operation, crate::parts::get)
+        };
+        project.apply(0, |board| place(board, "R1", 2)).unwrap();
+        let frozen_revision = project.freeze_assembly_snapshot(1, 1, "pilot").unwrap();
+        let frozen = project
+            .frozen_assembly_snapshot(frozen_revision, "pilot")
+            .unwrap()
+            .unwrap()
+            .clone();
+        assert!(frozen.bom_csv.contains("R1"));
+        assert_eq!(frozen.source_revision, 1);
+        assert_eq!(
+            frozen.source_snapshot_sha256,
+            snapshot_digest(project.board(1).unwrap()).unwrap()
+        );
+        assert!(
+            project
+                .freeze_assembly_snapshot(frozen_revision, 1, "pilot")
+                .is_err()
+        );
+        project
+            .apply(frozen_revision, |board| place(board, "R2", 10))
+            .unwrap();
+
+        let edited = project.board(project.head()).unwrap();
+        let live_bom =
+            crate::fab::assembly::tables(edited, crate::fab::Frame::new(edited.outline)).bom;
+        assert!(live_bom.contains("R2"));
+        assert!(!frozen.bom_csv.contains("R2"));
+        assert_eq!(
+            project
+                .frozen_assembly_snapshot(project.head(), "pilot")
+                .unwrap(),
+            Some(&frozen)
+        );
     }
 
     #[test]
