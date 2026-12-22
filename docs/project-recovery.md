@@ -523,3 +523,40 @@ with ZipFile("pinplan.zip") as evidence:
     assert json.loads(evidence.read("pinplan-outcome.json")) == report
 PYTHON
 ```
+
+## Review a moved firmware interrupt
+
+Record the GPIO map before and after moving the interrupt. Use a named
+comparison to identify both input revisions and export the review.
+
+```sh etchline-verify
+cat > old.json <<'JSON'
+[{"op":"set_firmware_gpio_map","id":"control",
+  "map":{"device":"MCU1","signals":{"irq":"A1","standby":"C7"}}}]
+JSON
+cat > new.json <<'JSON'
+[{"op":"set_firmware_gpio_map","id":"control",
+  "map":{"device":"MCU1","signals":{"irq":"B2","standby":"C7"}}}]
+JSON
+cat > review.json <<'JSON'
+[{"op":"set_firmware_map_comparison","id":"interrupt-review",
+  "comparison":{"map_id":"control","from_revision":1,"to_revision":2}}]
+JSON
+etchline apply firmware-demo.etch 0 old.json
+etchline apply firmware-demo.etch 1 new.json
+etchline apply firmware-demo.etch 2 review.json
+etchline tx firmware-demo.etch firmware-map-comparison 3 interrupt-review firmware.zip > comparison.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("comparison.json").read_text())
+assert report["outcome"] == "changed"
+assert report["changes"] == [{"signal": "irq", "old_pin": "A1", "new_pin": "B2"}]
+with ZipFile("firmware.zip") as evidence:
+    inputs = json.loads(evidence.read("firmware-inputs.json"))
+    assert (inputs["from"]["revision"], inputs["to"]["revision"]) == (1, 2)
+    assert json.loads(evidence.read("firmware-outcome.json")) == report
+PYTHON
+```
