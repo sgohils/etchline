@@ -377,6 +377,10 @@ enum Transaction {
         revision: u64,
         package_id: String,
     },
+    BlockParameters {
+        revision: u64,
+        template_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1736,6 +1740,7 @@ impl Engine {
                             | Transaction::PinReconnect { .. }
                             | Transaction::TraceReplacement { .. }
                             | Transaction::ApprovalQuorum { .. }
+                            | Transaction::BlockParameters { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1789,6 +1794,12 @@ impl Engine {
                                 package_id,
                             } => {
                                 return p.approval_quorum_report(revision, &package_id);
+                            }
+                            Transaction::BlockParameters {
+                                revision,
+                                template_id,
+                            } => {
+                                return p.block_parameter_report(revision, &template_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {

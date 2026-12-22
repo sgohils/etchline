@@ -2707,3 +2707,40 @@ fn mcp_quorum_reports_expose_each_revision_policy() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_block_parameter_report_follows_the_selected_revision() {
+    let dir = temporary("block-parameters");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let parameter = |default| {
+        json!({"op":"set_sheet_template_parameters","id":"divider",
+        "parameters":{"resistance":{"unit":"ohm","default":default}}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"define_sheet_template","id":"divider","name":"Divider"}, parameter(10000),
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[parameter(22000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, default) in [(1, 10000), (2, 22000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"block_parameters","revision":revision,"template_id":"divider",
+            }),
+        );
+        assert_eq!(
+            report,
+            json!({
+                "revision":revision,"template_id":"divider",
+                "parameters":{"resistance":{"unit":"ohm","default":default}},
+            })
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
