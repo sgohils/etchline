@@ -954,6 +954,34 @@ impl Project {
         Ok(self.head())
     }
 
+    /// Compare label bindings between two revisions of this project.
+    pub fn compare_baseline_labels(&self, from: u64, to: u64) -> Result<serde_json::Value> {
+        let collect = |revision| -> Result<BTreeMap<&str, &str>> {
+            let labels = &self.board(revision)?.baseline_labels;
+            let mut bindings = BTreeMap::new();
+            for label in labels {
+                let baseline = self
+                    .resolve_baseline_label(revision, &label.label)?
+                    .ok_or("baseline label is missing")?;
+                bindings.insert(label.label.as_str(), baseline.baseline_id.as_str());
+            }
+            Ok(bindings)
+        };
+        let old = collect(from)?;
+        let new = collect(to)?;
+        let names: BTreeSet<_> = old.keys().chain(new.keys()).copied().collect();
+        let changes: Vec<_> = names
+            .into_iter()
+            .filter_map(|label| {
+                let before = old.get(label).copied();
+                let after = new.get(label).copied();
+                (before != after)
+                    .then(|| serde_json::json!({"label":label,"old":before,"new":after}))
+            })
+            .collect();
+        Ok(serde_json::json!({"from_revision":from,"to_revision":to,"changes":changes}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3295,6 +3323,42 @@ mod tests {
             project
                 .assign_baseline_label(labeled, "missing", "unknown")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn baseline_label_comparison_is_reversible() {
+        let mut project = Project::default();
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .freeze_assembly_snapshot(1, 1, "production")
+            .unwrap();
+        let first = project
+            .assign_baseline_label(2, "unchanged", "pilot")
+            .unwrap();
+        let second = project
+            .assign_baseline_label(first, "ready", "production")
+            .unwrap();
+        assert_eq!(
+            project.board(first).unwrap().frozen_assembly_snapshots,
+            project.board(second).unwrap().frozen_assembly_snapshots
+        );
+
+        let forward = project.compare_baseline_labels(first, second).unwrap();
+        let reverse = project.compare_baseline_labels(second, first).unwrap();
+        assert_eq!(
+            forward["changes"],
+            serde_json::json!([{"label":"ready","old":null,"new":"production"}])
+        );
+        assert_eq!(
+            reverse["changes"],
+            serde_json::json!([{"label":"ready","old":"production","new":null}])
+        );
+        assert_eq!(forward["from_revision"], reverse["to_revision"]);
+        assert_eq!(forward["to_revision"], reverse["from_revision"]);
+        assert_eq!(
+            project.compare_baseline_labels(second, second).unwrap()["changes"],
+            serde_json::json!([])
         );
     }
 
