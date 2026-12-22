@@ -5544,3 +5544,72 @@ fn block_version_archive_reopens_with_captured_definitions() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_block_migration_fixture(path: &std::path::Path, target_port: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"host","name":"Host","ports":[{"name":"FEED","net":"power","direction":"input"}]}),
+                json!({"op":"define_sheet_template","id":"cell-v1","name":"Cell v1","ports":[{"name":"VIN","net":"old-input","direction":"input"}]}),
+                json!({"op":"define_sheet_template","id":"cell-v2","name":"Cell v2","ports":[{"name":target_port,"net":"new-input","direction":"input"}]}),
+                json!({"op":"set_sheet_template_children","id":"host","children":[{"name":"stage","template":"cell-v1"}]}),
+                json!({"op":"set_sheet_template_bindings","id":"host","bindings":[{"child":"stage","port":"VIN","parent_net":"power"}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/assembly","template":"host"}),
+                json!({"op":"set_block_port_migration","id":"power-upgrade","migration":{
+                    "parent_template":"host","child":"stage","source_template":"cell-v1","target_template":"cell-v2",
+                    "port_map":{"VIN":target_port}
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({"op":"apply_block_port_migration","id":"power-upgrade"}))?;
+            edit(board, input, etchline::parts::get)
+        })
+    }).unwrap();
+}
+
+fn inspect_block_migration(path: &std::path::Path, revision: &str) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["block-port-migration", revision, "power-upgrade"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_block_port_migration_reports_the_retained_parent_net() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("upgrade.etch");
+    write_block_migration_fixture(&path, "VCC");
+    let before = std::fs::read(&path).unwrap();
+    let source = inspect_block_migration(&path, "1");
+    let target = inspect_block_migration(&path, "2");
+    assert_eq!(source["revision"], 1);
+    assert_eq!(source["outcome"], "source_selected");
+    assert_eq!(
+        source["current_bindings"],
+        serde_json::json!({"VIN":"power"})
+    );
+    assert_eq!(target["revision"], 2);
+    assert_eq!(target["migration_id"], "power-upgrade");
+    assert_eq!(target["migration"]["source_template"], "cell-v1");
+    assert_eq!(target["migration"]["target_template"], "cell-v2");
+    assert_eq!(target["outcome"], "target_selected");
+    assert_eq!(
+        target["current_bindings"],
+        serde_json::json!({"VCC":"power"})
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
