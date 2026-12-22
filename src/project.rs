@@ -7628,6 +7628,45 @@ mod tests {
     }
 
     #[test]
+    fn parameter_migration_inputs_follow_undo_and_checkpoint_redo() {
+        let mut project = parameter_migration_fixture();
+        let before = project
+            .block_parameter_migration_report(1, "param-upgrade")
+            .unwrap();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_block_parameter_migration","id":"param-upgrade","migration":{
+                        "source_template":"cell-v1","target_template":"cell-v2",
+                        "renames":{"resistance":"input_resistance"},"overrides":{"resistance":18000}
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let after = project
+            .block_parameter_migration_report(2, "param-upgrade")
+            .unwrap();
+        assert_eq!(before["ready"], false);
+        assert_eq!(after["ready"], true);
+        project.checkpoint(2, "reviewed-overrides".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .block_parameter_migration_report(project.head(), "param-upgrade")
+            .unwrap();
+        assert_eq!(undone["findings"], before["findings"]);
+        assert_eq!(undone["proposed_overrides"], before["proposed_overrides"]);
+        project
+            .restore(project.head(), "reviewed-overrides")
+            .unwrap();
+        let redone = project
+            .block_parameter_migration_report(project.head(), "param-upgrade")
+            .unwrap();
+        assert_eq!(redone["findings"], after["findings"]);
+        assert_eq!(redone["proposed_overrides"], after["proposed_overrides"]);
+    }
+
+    #[test]
     fn block_parameter_migration_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-parameter-migration-{}.etch",
