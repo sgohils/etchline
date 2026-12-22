@@ -890,6 +890,63 @@ fn corridor_pressure_ranks_fixed_obstacles_with_stable_ties() {
 }
 
 #[test]
+fn equal_corridor_occupancy_exposes_route_and_placement_pressure_separately() {
+    use serde_json::{Value, json};
+    let inspect = |suffix: &str, add_trace: bool| {
+        let dir = std::env::temp_dir().join(format!(
+            "etchline-pressure-source-{suffix}-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("board.etch");
+        let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+        let mut edits = vec![
+            json!({"op":"outline","min":[0,0],"max":[20,20]}),
+            json!({"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"N","pads":["P.POS"]}),
+        ];
+        if add_trace {
+            edits.push(json!({"op":"track","id":"route","net":"N","side":"top","from":[10,10],"to":[12,10],"width":0.3}));
+        } else {
+            edits.push(json!({"op":"keepout","id":"k","min":[10,10],"max":[12,12]}));
+        }
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        let response = engine
+            .call(
+                "inspect",
+                json!({"view":"rules","revision":1,
+            "router_grid":{"origin_mm":[0,0],"tile_mm":20,"columns":1,"rows":1}}),
+            )
+            .unwrap();
+        let report: Value =
+            serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+                .unwrap();
+        let top = report["router_occupancy"]["occupied_cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|layer| layer["layer"] == "top")
+            .unwrap();
+        let totals =
+            json!({"totals":top["attribution_totals"],"objects":top["cells"][0]["objects"]});
+        std::fs::remove_dir_all(dir).unwrap();
+        totals
+    };
+    let route_heavy = inspect("route", true);
+    let placement_heavy = inspect("placement", false);
+    assert_eq!(route_heavy["totals"]["existing_copper"], 1, "{route_heavy}");
+    assert_eq!(route_heavy["totals"]["placement_obstacles"], 2);
+    assert_eq!(placement_heavy["totals"]["existing_copper"], 0);
+    assert_eq!(placement_heavy["totals"]["placement_obstacles"], 3);
+    assert_eq!(
+        route_heavy["objects"].as_array().unwrap().len(),
+        placement_heavy["objects"].as_array().unwrap().len()
+    );
+}
+
+#[test]
 fn split_circular_track_preserves_the_ordered_sweep_and_length() {
     use serde_json::json;
 

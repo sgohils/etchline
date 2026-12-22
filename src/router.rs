@@ -126,15 +126,28 @@ pub(crate) fn tile_occupancy(
                 .filter(|((_, cell_row), _)| *cell_row == row)
                 .flat_map(|(_, objects)| objects.iter().cloned())
                 .collect();
-            serde_json::json!({"row":row,"pressure":objects.len(),"objects":objects})
+            let existing_copper = objects.iter().filter(|id| id.starts_with("track/") || id.starts_with("via/")).count();
+            serde_json::json!({"row":row,"pressure":objects.len(),"existing_copper":existing_copper,
+                "placement_obstacles":objects.len()-existing_copper,"objects":objects})
         }).collect::<Vec<_>>();
         corridors.sort_by_key(|corridor| (
             corridor["pressure"].as_u64().unwrap_or(0),
             corridor["row"].as_u64().unwrap_or(0),
         ));
         corridor_pressure.push(serde_json::json!({"layer":layer,"ranked_rows":corridors}));
-        let cells: Vec<_> = cells.into_iter().map(|((column, row), objects)| serde_json::json!({"column":column,"row":row,"objects":objects})).collect();
-        serde_json::json!({"layer":layer,"occupied_cell_count":cells.len(),"cells":cells})
+        let mut existing = BTreeSet::new();
+        let mut placement = BTreeSet::new();
+        let cells: Vec<_> = cells.into_iter().map(|((column, row), objects)| {
+            for id in &objects {
+                if id.starts_with("track/") || id.starts_with("via/") { existing.insert(id.clone()); }
+                else { placement.insert(id.clone()); }
+            }
+            let existing_copper = objects.iter().filter(|id| id.starts_with("track/") || id.starts_with("via/")).count();
+            serde_json::json!({"column":column,"row":row,"existing_copper":existing_copper,
+                "placement_obstacles":objects.len()-existing_copper,"objects":objects})
+        }).collect();
+        serde_json::json!({"layer":layer,"occupied_cell_count":cells.len(),
+            "attribution_totals":{"existing_copper":existing.len(),"placement_obstacles":placement.len()},"cells":cells})
     }).collect::<Vec<_>>();
     Ok(
         serde_json::json!({"coordinate_unit":"um","origin_um":origin,"tile_um":tile_um,
