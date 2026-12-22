@@ -1,5 +1,37 @@
 use etchline::engine::Engine;
 use serde_json::{Value, json};
+
+#[test]
+fn rounded_profile_persists_four_explicit_corner_arcs() {
+    let profile = etchline::profile::Profile::rounded_rectangle(
+        etchline::model::Rect {
+            min: [0, 0],
+            max: [10_000, 8_000],
+        },
+        1000,
+    )
+    .unwrap();
+    let restored: etchline::profile::Profile =
+        serde_json::from_value(serde_json::to_value(&profile).unwrap()).unwrap();
+    let segments = restored.outer_segments.unwrap();
+    assert_eq!(
+        segments
+            .iter()
+            .filter(|segment| matches!(segment, etchline::profile::Segment::Arc { .. }))
+            .count(),
+        4
+    );
+    assert!(
+        etchline::profile::Profile::rounded_rectangle(
+            etchline::model::Rect {
+                min: [0, 0],
+                max: [10_000, 8_000]
+            },
+            4000,
+        )
+        .is_err()
+    );
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

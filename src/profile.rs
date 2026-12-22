@@ -77,6 +77,58 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// Construct a rectangular contour with four explicit native-radius arcs.
+    pub fn rounded_rectangle(bounds: Rect, radius_um: i32) -> Result<Self> {
+        let width = i64::from(bounds.max[0]) - i64::from(bounds.min[0]);
+        let height = i64::from(bounds.max[1]) - i64::from(bounds.min[1]);
+        if radius_um <= 0 || i64::from(radius_um) * 2 >= width.min(height) {
+            return Err("rounded corner radius must be positive and fit adjacent edges".into());
+        }
+        let r = radius_um;
+        let [x0, y0] = bounds.min;
+        let [x1, y1] = bounds.max;
+        let diagonal = (f64::from(r) / std::f64::consts::SQRT_2).round() as i32;
+        let segments = vec![
+            Segment::Line {
+                start: [x0 + r, y0],
+                end: [x1 - r, y0],
+            },
+            Segment::Arc {
+                start: [x1 - r, y0],
+                mid: [x1 - r + diagonal, y0 + r - diagonal],
+                end: [x1, y0 + r],
+            },
+            Segment::Line {
+                start: [x1, y0 + r],
+                end: [x1, y1 - r],
+            },
+            Segment::Arc {
+                start: [x1, y1 - r],
+                mid: [x1 - r + diagonal, y1 - r + diagonal],
+                end: [x1 - r, y1],
+            },
+            Segment::Line {
+                start: [x1 - r, y1],
+                end: [x0 + r, y1],
+            },
+            Segment::Arc {
+                start: [x0 + r, y1],
+                mid: [x0 + r - diagonal, y1 - r + diagonal],
+                end: [x0, y1 - r],
+            },
+            Segment::Line {
+                start: [x0, y1 - r],
+                end: [x0, y0 + r],
+            },
+            Segment::Arc {
+                start: [x0, y0 + r],
+                mid: [x0 + r - diagonal, y0 + r - diagonal],
+                end: [x0 + r, y0],
+            },
+        ];
+        Self::from_segments(segments, Vec::new())
+    }
+
     pub(crate) fn check_saved(&self, bounds: Option<Rect>) -> Result<()> {
         let close = |points: &[Point]| points.iter().chain(points.first()).copied().collect();
         let outside = |coord: i32| !(-LIMIT..=LIMIT).contains(&coord);
