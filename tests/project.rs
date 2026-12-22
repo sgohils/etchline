@@ -6567,3 +6567,52 @@ fn cli_power_budget_modes_are_scoped_to_the_open_project() {
     assert_eq!(inspect_power_budget(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_power_load_review_links_the_exclusive_peak_to_its_group() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("budget.etch");
+    write_power_budget_fixture(&path, 20000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_power_load_group","budget_id":"main","id":"peak",
+                "group":{"simultaneous_modes":[],"exclusive_modes":["sleep","transmit"]},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["power-load-review", "2", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("load-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let group = &report["groups"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["group_id"], group["group_id"]);
+    assert_eq!(finding["code"], "exclusive_loads_use_maximum");
+    assert_eq!(
+        finding["selected_mode"],
+        group["peak"]["selected_exclusive_mode"]
+    );
+    assert_eq!(
+        finding["explanation"],
+        "Only the largest mutually exclusive load contributes to the simultaneous peak."
+    );
+    assert_eq!(group["peak"]["peak_ua"], 20000);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

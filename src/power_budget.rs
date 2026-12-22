@@ -270,6 +270,32 @@ impl PowerBudgets {
         }))
     }
 
+    pub(crate) fn load_group_review(
+        &self,
+        revision: u64,
+        budget: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let definitions = self
+            .load_groups
+            .get(budget)
+            .ok_or_else(|| format!("budget {budget:?} has no load groups"))?;
+        let mut groups = Vec::new();
+        let mut findings = Vec::new();
+        for (id, definition) in definitions {
+            let peak = self.load_group_peak(budget, id)?;
+            if definition.exclusive_modes.len() > 1 {
+                findings.push(json!({
+                    "group_id":id,"code":"exclusive_loads_use_maximum",
+                    "selected_mode":peak.selected_exclusive_mode,
+                    "explanation":"Only the largest mutually exclusive load contributes to the simultaneous peak.",
+                }));
+            }
+            groups.push(json!({"group_id":id,"group":definition,"peak":peak}));
+        }
+        Ok(json!({"revision":revision,"budget_id":budget,"groups":groups,"findings":findings}))
+    }
+
     pub(crate) fn has_load_groups(&self) -> bool {
         !self.load_groups.is_empty()
     }

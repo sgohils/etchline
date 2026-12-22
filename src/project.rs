@@ -3406,6 +3406,17 @@ impl Project {
             .load_group_report(revision, budget, group)
     }
 
+    /// Export a review of each load group's peak and exclusive mode selection.
+    pub fn power_load_group_review(
+        &self,
+        revision: u64,
+        budget: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .load_group_review(revision, budget)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
