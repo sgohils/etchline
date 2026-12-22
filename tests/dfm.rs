@@ -3439,6 +3439,47 @@ fn rotated_panel_package_links_fiducials_drills_and_assembly_placement() {
 }
 
 #[test]
+fn rejected_panel_recipes_preserve_project_and_previous_publication_bytes() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let published = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{"rows":1,"columns":1,"rail_mm":2}}),
+        )
+        .unwrap();
+    let project_before = fs::read(&project).unwrap();
+    let archive_path = PathBuf::from(published["zip"].as_str().unwrap());
+    let archive_before = fs::read(&archive_path).unwrap();
+
+    let oversized = engine.call(
+        "export",
+        json!({"format":"panel","panel":{
+            "rows":2,"columns":2,"maximum_size_mm":[12,10]
+        }}),
+    );
+    assert!(oversized.is_err());
+    let fixture_conflict = engine.call(
+        "export",
+        json!({"format":"panel","panel":{
+            "rows":1,"columns":1,"rail_mm":2,
+            "tooling_holes":[{"at_mm":[1,1],"diameter_mm":1}],
+            "fixture_envelopes":[{"name":"clamp","min_mm":[0.5,0.5],"max_mm":[1.5,1.5]}]
+        }}),
+    );
+    assert!(fixture_conflict.is_err());
+    assert_eq!(fs::read(&project).unwrap(), project_before);
+    assert_eq!(fs::read(&archive_path).unwrap(), archive_before);
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
