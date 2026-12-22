@@ -2841,6 +2841,57 @@ fn fabrication_bundle_diff_reports_drill_diameter_substitutions() {
 }
 
 #[test]
+fn candidate_comparison_separates_physical_geometry_from_manifest_checksums() {
+    use std::io::Write;
+
+    let dir = Workspace::new();
+    let bundle = |filename: &str, candidate: &str| {
+        let path = dir.path(filename);
+        let mut archive = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+        archive
+            .start_file("manifest.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        write!(
+            archive,
+            "{{\"candidate\":\"{candidate}\",\"files\":[\"manifest.json\",\"copper-top.gbr\"]}}"
+        )
+        .unwrap();
+        archive
+            .start_file("copper-top.gbr", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive
+            .write_all(b"%TF.FileFunction,Copper,L1,Top*%\n%ADD10C,0.900*%\nD10*\nX5000Y5000D03*\n")
+            .unwrap();
+        archive.finish().unwrap();
+        path
+    };
+    let first = bundle("candidate-a.zip", "candidate-a");
+    let second = bundle("candidate-b.zip", "candidate-b");
+    let comparison = cli(&[
+        "fab-compare",
+        first.to_str().unwrap(),
+        second.to_str().unwrap(),
+    ]);
+    assert_eq!(comparison["physical_matches"], true);
+    assert_eq!(comparison["copper_geometry"], json!([]));
+    assert_eq!(comparison["manifest_checksums"]["changed"], true);
+    assert!(
+        comparison["member_checksums"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["member"] == "manifest.json" && entry["changed"] == true)
+    );
+    assert!(
+        comparison["member_checksums"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["member"] == "copper-top.gbr" && entry["changed"] == false)
+    );
+}
+
+#[test]
 fn fabrication_draft_issue_ledger_groups_blocking_codes_with_object_identifiers() {
     let dir = Workspace::new();
     let project = dir.path("board.etch");

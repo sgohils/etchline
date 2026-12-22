@@ -583,6 +583,22 @@ fn roles(bundle: &BundleContents) -> Result<Roles<'_>> {
 pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
     let left = BundleContents::read(left)?;
     let right = BundleContents::read(right)?;
+    let member_names: BTreeSet<_> = left.entries.keys().chain(right.entries.keys()).collect();
+    let member_checksums: Vec<_> = member_names
+        .into_iter()
+        .map(|name| {
+            let before = left.entries.get(name).map(|bytes| member_digest(bytes));
+            let after = right.entries.get(name).map(|bytes| member_digest(bytes));
+            let changed = before != after;
+            json!({"member":name,"left":before,"right":after,"changed":changed})
+        })
+        .collect();
+    let manifest_left = left.entries.get(MANIFEST).map(|bytes| member_digest(bytes));
+    let manifest_right = right
+        .entries
+        .get(MANIFEST)
+        .map(|bytes| member_digest(bytes));
+    let manifest_changed = manifest_left != manifest_right;
     let a = roles(&left)?;
     let b = roles(&right)?;
     let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
@@ -639,9 +655,16 @@ pub(crate) fn compare_bundles(left: &Path, right: &Path) -> Result<Value> {
             differences.push(json!({"role":key,"left":files(from),"right":files(to)}));
         }
     }
-    Ok(
-        json!({"matches":differences.is_empty(),"differences":differences,"copper_geometry":copper,"drill_tools":drill_tools}),
-    )
+    let physical_matches = copper.is_empty() && drill_tools.is_empty();
+    Ok(json!({
+        "matches":differences.is_empty(),
+        "differences":differences,
+        "copper_geometry":copper,
+        "drill_tools":drill_tools,
+        "physical_matches":physical_matches,
+        "manifest_checksums":{"left":manifest_left,"right":manifest_right,"changed":manifest_changed},
+        "member_checksums":member_checksums
+    }))
 }
 
 fn copper_operations(members: &[(&str, &[u8])]) -> Result<BTreeSet<String>> {
