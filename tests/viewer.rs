@@ -383,6 +383,9 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("function escapeReportText(value)"));
     assert!(page.contains("Ordered review entries"));
     assert!(page.contains("entry.note || \"\""));
+    assert!(page.contains("Saved revision unavailable: r"));
+    assert!(page.contains("Saved layer unavailable: \" + entry.layer"));
+    assert!(page.contains("Saved object unavailable: \" + entry.target"));
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));

@@ -1120,7 +1120,7 @@ function renderReviewQueue() {
     const open = document.createElement("button");
     open.type = "button";
     open.textContent = "r" + entry.revision + " · " + entry.target;
-    open.addEventListener("click", () => restoreBookmark(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
+    open.addEventListener("click", () => openQueuedBoardEntry(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
     item.append(open);
     if (entry.association) {
       const symbol = document.createElement("button");
@@ -1178,6 +1178,36 @@ async function resolveReviewAssociation(revision, target) {
       pin:pin.pin,board_pad:endpoint};
   }
   return null;
+}
+
+async function openQueuedBoardEntry(entry) {
+  const requestedRevision = String(entry.revision);
+  if (!Array.from(revisionSelect.options).some(option => option.value === requestedRevision)) {
+    reviewQueueStatus.textContent = "Saved revision unavailable: r" + requestedRevision;
+    return;
+  }
+  revisionSelect.value = requestedRevision;
+  selectedRevision = entry.revision;
+  indicateNewerRevision();
+  await loadLayers(entry.revision);
+  if (!boardActive()) {
+    reviewQueueStatus.textContent = "Saved revision unavailable: r" + requestedRevision;
+    return;
+  }
+  if (!Array.from(layer.options).some(option => option.value === entry.layer)) {
+    reviewQueueStatus.textContent = "Saved layer unavailable: " + entry.layer + " at r" + requestedRevision;
+    return;
+  }
+  layer.value = entry.layer;
+  const query = new URLSearchParams({revision:entry.revision,layer:entry.layer,id:entry.target});
+  const response = await fetch("/review-target.json?" + query);
+  const target = response.ok ? (await response.json()).target : null;
+  if (!target) {
+    reviewQueueStatus.textContent = "Saved object unavailable: " + entry.target + " at r" + requestedRevision;
+    return;
+  }
+  await restoreBookmark(entry);
+  reviewQueueStatus.textContent = "Review item restored: r" + requestedRevision + " · " + entry.target;
 }
 
 async function openQueuedSymbolPin(entry) {
