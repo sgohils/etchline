@@ -235,6 +235,22 @@ fn archive_verification_attributes_corruption_to_the_exact_member() {
     );
 }
 
+#[test]
+fn artwork_alignment_checks_origin_and_known_drill_witnesses() {
+    let native = [[0, 0], [5000, 3000], [8000, 7000]];
+    assert_eq!(
+        etchline::fab::verify_artwork_alignment(&native, &native).unwrap(),
+        [0, 0]
+    );
+    let shifted = [[100, 0], [5100, 3000], [8100, 7000]];
+    assert_eq!(
+        etchline::fab::verify_artwork_alignment(&native, &shifted).unwrap(),
+        [-100, 0]
+    );
+    let mismatched_drill = [[100, 0], [5100, 3000], [8100, 6900]];
+    assert!(etchline::fab::verify_artwork_alignment(&native, &mismatched_drill).is_err());
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

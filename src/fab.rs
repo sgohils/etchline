@@ -242,6 +242,32 @@ pub fn compare_archive_members(
         .collect()
 }
 
+pub fn verify_artwork_alignment(
+    native_points_um: &[Point],
+    artwork_points_um: &[Point],
+) -> Result<[i32; 2]> {
+    if native_points_um.is_empty() || native_points_um.len() != artwork_points_um.len() {
+        return Err("artwork alignment requires matching nonempty native witness points".into());
+    }
+    let offset = [
+        i32::try_from(i64::from(native_points_um[0][0]) - i64::from(artwork_points_um[0][0]))
+            .map_err(|_| "artwork alignment offset exceeds native range")?,
+        i32::try_from(i64::from(native_points_um[0][1]) - i64::from(artwork_points_um[0][1]))
+            .map_err(|_| "artwork alignment offset exceeds native range")?,
+    ];
+    if native_points_um
+        .iter()
+        .zip(artwork_points_um)
+        .any(|(native, artwork)| {
+            i64::from(native[0]) - i64::from(artwork[0]) != i64::from(offset[0])
+                || i64::from(native[1]) - i64::from(artwork[1]) != i64::from(offset[1])
+        })
+    {
+        return Err("artwork alignment differs between design origin and drill witnesses".into());
+    }
+    Ok(offset)
+}
+
 pub fn compare_artwork_packages(
     first_bytes: &[u8],
     second_bytes: &[u8],
