@@ -55,6 +55,65 @@ pub fn validate_coordinate_format(source: &str) -> Result<()> {
     Ok(())
 }
 
+/// Reconstruct the swept bounds of a Gerber circular interpolation from its
+/// current start, encoded endpoint, I/J center offset, and direction.
+pub fn reconstruct_arc_bounds(
+    start_um: Point,
+    end_um: Point,
+    center_offset_um: Point,
+    clockwise: bool,
+) -> Result<Rect> {
+    use std::f64::consts::TAU;
+    let center = [
+        f64::from(start_um[0]) + f64::from(center_offset_um[0]),
+        f64::from(start_um[1]) + f64::from(center_offset_um[1]),
+    ];
+    let start_angle =
+        (f64::from(start_um[1]) - center[1]).atan2(f64::from(start_um[0]) - center[0]);
+    let end_angle = (f64::from(end_um[1]) - center[1]).atan2(f64::from(end_um[0]) - center[0]);
+    let radius =
+        (f64::from(center_offset_um[0]).powi(2) + f64::from(center_offset_um[1]).powi(2)).sqrt();
+    if radius == 0.0 {
+        return Err("Gerber arc center cannot equal its start point".into());
+    }
+    let sweep = if start_um == end_um {
+        TAU
+    } else if clockwise {
+        (start_angle - end_angle).rem_euclid(TAU)
+    } else {
+        (end_angle - start_angle).rem_euclid(TAU)
+    };
+    let mut points = vec![start_um, end_um];
+    for angle in [
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+        3.0 * std::f64::consts::FRAC_PI_2,
+    ] {
+        let traveled = if clockwise {
+            (start_angle - angle).rem_euclid(TAU)
+        } else {
+            (angle - start_angle).rem_euclid(TAU)
+        };
+        if traveled <= sweep + 1e-10 {
+            points.push([
+                (center[0] + radius * angle.cos()).round() as i32,
+                (center[1] + radius * angle.sin()).round() as i32,
+            ]);
+        }
+    }
+    Ok(Rect {
+        min: [
+            points.iter().map(|p| p[0]).min().unwrap(),
+            points.iter().map(|p| p[1]).min().unwrap(),
+        ],
+        max: [
+            points.iter().map(|p| p[0]).max().unwrap(),
+            points.iter().map(|p| p[1]).max().unwrap(),
+        ],
+    })
+}
+
 #[derive(Clone, Copy)]
 struct Stroke {
     a: Point,

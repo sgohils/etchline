@@ -17,6 +17,15 @@ fn gerber_verifier_accepts_supported_header_and_rejects_truncated_format() {
     assert!(etchline::fab::gerber::validate_coordinate_format(truncated).is_err());
 }
 
+#[test]
+fn gerber_arc_bounds_include_axis_crossing_extrema() {
+    let bounds =
+        etchline::fab::gerber::reconstruct_arc_bounds([-1000, 0], [1000, 0], [1000, 0], false)
+            .unwrap();
+    assert_eq!(bounds.min, [-1000, -1000]);
+    assert_eq!(bounds.max, [1000, 0]);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
