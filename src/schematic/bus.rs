@@ -49,6 +49,33 @@ impl DefineBusRange {
 }
 
 impl super::Schematic {
+    pub(crate) fn bus_range_report(
+        &self,
+        revision: u64,
+        bus_id: &str,
+    ) -> Result<serde_json::Value> {
+        let range = self
+            .bus_ranges
+            .get(bus_id)
+            .ok_or_else(|| format!("unknown bus range {bus_id:?}"))?;
+        range.validate()?;
+        let descending = range.first > range.last;
+        let mut indices: Vec<_> =
+            (range.first.min(range.last)..=range.first.max(range.last)).collect();
+        if descending {
+            indices.reverse();
+        }
+        let members: Vec<_> = indices
+            .iter()
+            .map(|index| format!("{}{index}", range.prefix))
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"bus_id":bus_id,"range":range,
+            "direction":if descending { "descending" } else { "ascending" },
+            "indices":indices,"members":members,
+        }))
+    }
+
     pub(crate) fn has_bus_ranges(&self) -> bool {
         !self.bus_ranges.is_empty()
     }

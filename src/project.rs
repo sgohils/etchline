@@ -2756,6 +2756,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Expand a declared bus range in its stored direction.
+    pub fn bus_range_report(&self, revision: u64, bus_id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .bus_range_report(revision, bus_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8145,6 +8152,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn descending_bus_range_keeps_d7_through_d0_in_order() {
+        use serde_json::json;
+        let mut project = bus_range_fixture();
+        let report = project.bus_range_report(1, "data").unwrap();
+        assert_eq!(report["direction"], "descending");
+        assert_eq!(report["indices"], json!([7, 6, 5, 4, 3, 2, 1, 0]));
+        assert_eq!(
+            report["members"],
+            json!(["D7", "D6", "D5", "D4", "D3", "D2", "D1", "D0"])
+        );
+
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(json!({"op":"define_bus_range","id":"data","prefix":"D","first":65534,"last":65535}))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let edge = project.bus_range_report(2, "data").unwrap();
+        assert_eq!(edge["direction"], "ascending");
+        assert_eq!(edge["members"], json!(["D65534", "D65535"]));
     }
 
     #[test]
