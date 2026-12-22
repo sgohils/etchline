@@ -1472,6 +1472,21 @@ impl Project {
         }))
     }
 
+    /// Produce a standalone review report for all property matches in a revision.
+    pub fn parallel_property_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let match_ids: BTreeSet<_> = self
+            .board(revision)?
+            .parallel_property_matches
+            .iter()
+            .map(|record| record.match_id.as_str())
+            .collect();
+        let matches = match_ids
+            .into_iter()
+            .map(|match_id| self.parallel_property_report(revision, match_id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"matches":matches}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

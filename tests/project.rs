@@ -4711,3 +4711,63 @@ fn cli_symbol_merge_reports_are_scoped_to_each_project() {
     assert_eq!(inspect_symbol_merge(&controller), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_property_review_names_the_input_record_and_explains_the_merge() {
+    use etchline::model::ParallelPropertyMatch;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("project.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.parallel_property_matches.push(ParallelPropertyMatch {
+                match_id: "capacitor".into(),
+                symbol_reference: "C1".into(),
+                ancestor: [("voltage".into(), "16 V".into())].into(),
+                left: [("voltage".into(), "25 V".into())].into(),
+                right: [("voltage".into(), "16 V".into())].into(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["merge-properties", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("property-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let result = &report["matches"][0];
+    let finding = &result["findings"][0];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(result["symbol_reference"], "C1");
+    assert_eq!(
+        finding["explanation"],
+        "Only the left branch changed this property."
+    );
+    with_project(&path, false, |project| {
+        let id = result["match_id"].as_str().unwrap();
+        let field = finding["property"].as_str().unwrap();
+        let record = project
+            .board(1)?
+            .parallel_property_matches
+            .iter()
+            .find(|record| record.match_id == id)
+            .unwrap();
+        assert_eq!(finding["value"], record.left[field]);
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
