@@ -5,19 +5,19 @@ mod svg;
 mod symbols;
 mod templates;
 
+pub use templates::{
+    ApplyBlockPortMigration, DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance,
+    DetachSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion,
+    RenameSheetTemplate, SetBlockIsolation, SetBlockPortMigration, SetHarnessTermination,
+    SetHarnessVariant, SetNestedBlockSelection, SetSheetTemplateBindings, SetSheetTemplateChildren,
+    SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
+    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
+    TemplateSymbolIdentity,
+};
 pub(crate) use templates::{
     ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, harness_variant_evidence,
     preview_mating_connector_map, preview_template_changes, project_templates,
     select_harness_report, template_definition_changes, template_report,
-};
-pub use templates::{
-    DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,
-    ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion, RenameSheetTemplate,
-    SetBlockIsolation, SetBlockPortMigration, SetHarnessTermination, SetHarnessVariant,
-    SetNestedBlockSelection, SetSheetTemplateBindings, SetSheetTemplateChildren,
-    SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
-    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
-    TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};

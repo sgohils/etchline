@@ -2623,6 +2623,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Inspect a port migration's source, target, and selected connections.
+    pub fn block_port_migration_report(
+        &self,
+        revision: u64,
+        migration_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_port_migration_report(revision, migration_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7489,6 +7500,36 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn renamed_block_input_keeps_the_existing_parent_connection() {
+        use serde_json::json;
+        let mut project = block_port_migration_fixture();
+        let old = project.block_port_report(1, "root/assembly/stage").unwrap();
+        assert_eq!(old["ports"][0]["port"], "VIN");
+        assert_eq!(old["ports"][0]["parent_net"], "power");
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(
+                    json!({"op":"apply_block_port_migration","id":"power-upgrade"}),
+                )?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let new = project.block_port_report(2, "root/assembly/stage").unwrap();
+        assert_eq!(new["ports"][0]["port"], "VCC");
+        assert_eq!(new["ports"][0]["parent_net"], old["ports"][0]["parent_net"]);
+        assert_eq!(
+            new["ports"][0]["resolved_net"],
+            old["ports"][0]["resolved_net"]
+        );
+        assert_eq!(
+            project
+                .block_port_migration_report(2, "power-upgrade")
+                .unwrap()["outcome"],
+            "target_selected"
+        );
     }
 
     #[test]

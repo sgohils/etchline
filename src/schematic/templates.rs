@@ -602,6 +602,85 @@ impl SetBlockPortMigration {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApplyBlockPortMigration {
+    id: String,
+}
+
+impl ApplyBlockPortMigration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let migration = board
+            .schematic
+            .block_port_migrations
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown block port migration {:?}", self.id))?;
+        let templates = &board.schematic.templates;
+        let parent = templates
+            .get(&migration.parent_template)
+            .ok_or("unknown migration parent template")?;
+        if parent.children.get(&migration.child) != Some(&migration.source_template) {
+            return Err("migration child no longer uses the recorded source template".into());
+        }
+        let source = templates
+            .get(&migration.source_template)
+            .ok_or("unknown migration source template")?;
+        let target = templates
+            .get(&migration.target_template)
+            .ok_or("unknown migration target template")?;
+        let mut migrated = BTreeMap::new();
+        for (old_name, net) in parent
+            .child_port_bindings
+            .get(&migration.child)
+            .into_iter()
+            .flatten()
+        {
+            let new_name = migration.port_map.get(old_name).unwrap_or(old_name);
+            let old = source
+                .ports
+                .get(old_name)
+                .ok_or_else(|| format!("missing bound source port {old_name:?}"))?;
+            let new = target
+                .ports
+                .get(new_name)
+                .ok_or_else(|| format!("migration would drop the connection of {old_name:?}"))?;
+            if old.direction != new.direction {
+                return Err(
+                    format!("migration changes direction of bound port {old_name:?}").into(),
+                );
+            }
+            if migrated.insert(new_name.clone(), net.clone()).is_some() {
+                return Err(
+                    format!("migration collapses multiple connections on {new_name:?}").into(),
+                );
+            }
+        }
+        let mut candidate = board.clone();
+        let parent = candidate
+            .schematic
+            .templates
+            .get_mut(&migration.parent_template)
+            .expect("validated parent template");
+        parent
+            .children
+            .insert(migration.child.clone(), migration.target_template.clone());
+        if migrated.is_empty() {
+            parent.child_port_bindings.remove(&migration.child);
+        } else {
+            parent
+                .child_port_bindings
+                .insert(migration.child.clone(), migrated);
+        }
+        candidate.schematic.validate_template_dependencies()?;
+        candidate.schematic.validate_template_bindings()?;
+        candidate.schematic.validate_template_directions()?;
+        refresh_template_references(&mut candidate)?;
+        candidate.schematic.validate(&candidate)?;
+        *board = candidate;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
     path: QualifiedSheetPath,
     template: String,
@@ -1363,6 +1442,34 @@ impl super::Schematic {
         let captured = self.block_template_graph(&pin.captured_template)?;
         Ok(serde_json::json!({
             "revision":revision,"pin_id":pin_id,"pin":pin,"captured_templates":captured,
+        }))
+    }
+
+    pub(crate) fn block_port_migration_report(
+        &self,
+        revision: u64,
+        migration_id: &str,
+    ) -> Result<serde_json::Value> {
+        let migration = self
+            .block_port_migrations
+            .get(migration_id)
+            .ok_or_else(|| format!("unknown block port migration {migration_id:?}"))?;
+        let parent = self
+            .templates
+            .get(&migration.parent_template)
+            .ok_or("unknown migration parent template")?;
+        let current = parent.children.get(&migration.child);
+        let outcome = if current == Some(&migration.source_template) {
+            "source_selected"
+        } else if current == Some(&migration.target_template) {
+            "target_selected"
+        } else {
+            "child_changed"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"migration_id":migration_id,"migration":migration,
+            "current_template":current,"outcome":outcome,
+            "current_bindings":parent.child_port_bindings.get(&migration.child).cloned().unwrap_or_default(),
         }))
     }
 
