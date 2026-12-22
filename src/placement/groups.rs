@@ -31,6 +31,58 @@ pub struct PlacementDatum {
     pub at_um: crate::model::Point,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementBoundsPreview {
+    pub moved_bounds: std::collections::BTreeMap<String, crate::model::Rect>,
+    pub outside_region: Vec<String>,
+}
+
+pub fn preview_group_bounds(
+    body_bounds: &std::collections::BTreeMap<String, crate::model::Rect>,
+    delta_um: crate::model::Point,
+    allowed_region: crate::model::Rect,
+) -> Result<PlacementBoundsPreview> {
+    if body_bounds.is_empty() {
+        return Err("placement bounds preview requires at least one body".into());
+    }
+    let moved_bounds = body_bounds
+        .iter()
+        .map(|(id, bounds)| {
+            let shift = |point: crate::model::Point| -> Result<crate::model::Point> {
+                Ok([
+                    point[0]
+                        .checked_add(delta_um[0])
+                        .ok_or("placement exceeds native range")?,
+                    point[1]
+                        .checked_add(delta_um[1])
+                        .ok_or("placement exceeds native range")?,
+                ])
+            };
+            Ok((
+                id.clone(),
+                crate::model::Rect {
+                    min: shift(bounds.min)?,
+                    max: shift(bounds.max)?,
+                },
+            ))
+        })
+        .collect::<Result<std::collections::BTreeMap<_, _>>>()?;
+    let outside_region = moved_bounds
+        .iter()
+        .filter(|(_, bounds)| {
+            bounds.min[0] < allowed_region.min[0]
+                || bounds.min[1] < allowed_region.min[1]
+                || bounds.max[0] > allowed_region.max[0]
+                || bounds.max[1] > allowed_region.max[1]
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    Ok(PlacementBoundsPreview {
+        moved_bounds,
+        outside_region,
+    })
+}
+
 pub fn resolve_datum(board: &Board, key: &str) -> Result<PlacementDatum> {
     let at_um = if let Some(edge) = key.strip_prefix("edge:") {
         let bounds = board
@@ -489,6 +541,35 @@ mod tests {
         let mapping = repeat_identifier_mapping(&references, 3, &existing).unwrap();
         assert_eq!(mapping["J1"], "J1-3");
         assert_eq!(mapping["R4"], "R4-3");
+    }
+
+    #[test]
+    fn placement_bounds_preview_distinguishes_outside_and_inside_bodies() {
+        let bodies = [(
+            "U1".into(),
+            crate::model::Rect {
+                min: [100, 100],
+                max: [900, 900],
+            },
+        )]
+        .into_iter()
+        .collect();
+        let allowed = crate::model::Rect {
+            min: [0, 0],
+            max: [1000, 1000],
+        };
+        assert!(
+            preview_group_bounds(&bodies, [50, 0], allowed)
+                .unwrap()
+                .outside_region
+                .is_empty()
+        );
+        assert_eq!(
+            preview_group_bounds(&bodies, [200, 0], allowed)
+                .unwrap()
+                .outside_region,
+            ["U1"]
+        );
     }
 }
 
