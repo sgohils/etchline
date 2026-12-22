@@ -1612,6 +1612,80 @@ impl Project {
         Ok(report)
     }
 
+    /// Reconcile footprint poses per reference without changing the board.
+    pub fn footprint_move_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .footprint_move_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown footprint move match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate footprint move match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("footprint move match no longer has the recorded common ancestor".into());
+        }
+
+        let ancestor = self.board(record.ancestor_revision)?;
+        let left = self.board(record.left_revision)?;
+        let right = self.board(record.right_revision)?;
+        let mut moves = Vec::new();
+        let mut conflicts = Vec::new();
+        let pose = |component: &crate::model::Component| {
+            (component.at, component.pose_rotation_mdeg(), component.side)
+        };
+        let fields = |(at_um, rotation_mdeg, side)| serde_json::json!({"at_um":at_um,"rotation_mdeg":rotation_mdeg,"side":side});
+        for reference in &record.references {
+            let (Some(base), Some(a), Some(b)) = (
+                ancestor.components.get(reference),
+                left.components.get(reference),
+                right.components.get(reference),
+            ) else {
+                conflicts
+                    .push(serde_json::json!({"reference":reference,"reason":"footprint_missing"}));
+                continue;
+            };
+            if [a, b].into_iter().any(|part| {
+                part.part != base.part || part.library_revision != base.library_revision
+            }) {
+                conflicts.push(serde_json::json!({"reference":reference,"reason":"footprint_identity_changed"}));
+                continue;
+            }
+            let (base, a, b) = (pose(base), pose(a), pose(b));
+            let (branch, target) = if a == b {
+                if a == base {
+                    continue;
+                }
+                ("both", a)
+            } else if a == base {
+                ("right", b)
+            } else if b == base {
+                ("left", a)
+            } else {
+                conflicts.push(serde_json::json!({
+                    "reference":reference,"reason":"different_poses",
+                    "ancestor":fields(base),"left":fields(a),"right":fields(b),
+                }));
+                continue;
+            };
+            moves.push(serde_json::json!({
+                "reference":reference,"from":fields(base),"to":fields(target),"branch":branch,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"match":record,"proposed_moves":moves,"conflicts":conflicts,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4877,6 +4951,25 @@ mod tests {
             })
             .unwrap();
         (project, inputs)
+    }
+
+    #[test]
+    fn disjoint_footprint_moves_survive_both_branches() {
+        let (project, record) = footprint_move_fixture();
+        let report = project.footprint_move_report(4, "placement").unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["conflicts"], serde_json::json!([]));
+        assert_eq!(
+            report["proposed_moves"],
+            serde_json::json!([
+                {"reference":"R1","branch":"left","from":{"at_um":[10000,10000],"rotation_mdeg":0,"side":"top"},"to":{"at_um":[17000,10000],"rotation_mdeg":0,"side":"top"}},
+                {"reference":"R2","branch":"right","from":{"at_um":[70000,10000],"rotation_mdeg":0,"side":"top"},"to":{"at_um":[77000,10000],"rotation_mdeg":0,"side":"top"}},
+            ])
+        );
+        assert_eq!(
+            project.board(1).unwrap().components["R1"].at,
+            [10000, 10000]
+        );
     }
 
     #[test]
