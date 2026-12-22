@@ -1855,6 +1855,114 @@ impl Project {
         }))
     }
 
+    /// Compare matched outline corners and flag overlapping edits for review.
+    pub fn outline_boundary_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .outline_boundary_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown outline boundary match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate outline boundary match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("outline boundary match no longer has the recorded common ancestor".into());
+        }
+        let vertices = |revision| -> Result<Vec<crate::model::Point>> {
+            let board = self.board(revision)?;
+            if let Some(profile) = &board.profile {
+                return Ok(profile
+                    .segments()
+                    .into_iter()
+                    .map(crate::profile::Segment::start)
+                    .collect());
+            }
+            let rect = board.outline.ok_or("outer outline is missing")?;
+            Ok(vec![
+                rect.min,
+                [rect.max[0], rect.min[1]],
+                rect.max,
+                [rect.min[0], rect.max[1]],
+            ])
+        };
+        let ancestor = vertices(record.ancestor_revision)?;
+        let left = vertices(record.left_revision)?;
+        let right = vertices(record.right_revision)?;
+        let corner = |vertices: &[crate::model::Point], index: usize| {
+            vertices
+                .get(index)
+                .copied()
+                .ok_or("outline corner index is out of bounds")
+        };
+        let mut findings = Vec::new();
+        let mut seen = [BTreeSet::new(), BTreeSet::new(), BTreeSet::new()];
+        for (id, indices) in &record.corners {
+            for (slot, index) in seen.iter_mut().zip([
+                indices.ancestor_index,
+                indices.left_index,
+                indices.right_index,
+            ]) {
+                if !slot.insert(index) {
+                    return Err(
+                        "an outline corner is matched more than once on one revision".into(),
+                    );
+                }
+            }
+            let base = corner(&ancestor, indices.ancestor_index)?;
+            let a = corner(&left, indices.left_index)?;
+            let b = corner(&right, indices.right_index)?;
+            let (outcome, proposal, explanation) = if a == b {
+                if a == base {
+                    ("unchanged", Some(base), "Neither branch moved this corner.")
+                } else {
+                    (
+                        "moved_together",
+                        Some(a),
+                        "Both branches moved this corner to the same point.",
+                    )
+                }
+            } else if a == base {
+                (
+                    "moved_right",
+                    Some(b),
+                    "Only the right branch moved this corner.",
+                )
+            } else if b == base {
+                (
+                    "moved_left",
+                    Some(a),
+                    "Only the left branch moved this corner.",
+                )
+            } else {
+                (
+                    "requires_review",
+                    None,
+                    "Both branches moved this corner to different points.",
+                )
+            };
+            findings.push(serde_json::json!({
+                "corner_id":id,
+                "indices":indices,
+                "ancestor_at_um":base,
+                "left_at_um":a,
+                "right_at_um":b,
+                "outcome":outcome,
+                "proposed_at_um":proposal,
+                "explanation":explanation,
+            }));
+        }
+        Ok(serde_json::json!({"revision":revision,"match":record,"findings":findings}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5488,6 +5596,20 @@ mod tests {
             })
             .unwrap();
         (project, match_record)
+    }
+
+    #[test]
+    fn overlapping_outline_corner_edits_require_review() {
+        let (project, record) = outline_boundary_fixture();
+        let report = project.outline_boundary_report(4, "outer").unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        let finding = &report["findings"][0];
+        assert_eq!(finding["corner_id"], "far-corner");
+        assert_eq!(finding["ancestor_at_um"], serde_json::json!([20000, 20000]));
+        assert_eq!(finding["left_at_um"], serde_json::json!([30000, 20000]));
+        assert_eq!(finding["right_at_um"], serde_json::json!([20000, 31000]));
+        assert_eq!(finding["outcome"], "requires_review");
+        assert!(finding["proposed_at_um"].is_null());
     }
 
     #[test]
