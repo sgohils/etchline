@@ -5,6 +5,41 @@ use std::fmt::Write;
 
 type Hits = BTreeMap<i32, BTreeSet<[Point; 2]>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct DrillHitExtent {
+    pub ends_um: [Point; 2],
+    pub diameter_um: i32,
+    pub bounds_um: crate::model::Rect,
+}
+
+pub fn reconstruct_hit_extent(
+    ends_um: [Point; 2],
+    diameter_um: i32,
+) -> crate::model::Result<DrillHitExtent> {
+    if diameter_um <= 0 {
+        return Err("drill diameter must be positive".into());
+    }
+    let radius = diameter_um / 2;
+    let outer_radius = diameter_um - radius;
+    let min_x = i64::from(ends_um[0][0].min(ends_um[1][0])) - i64::from(radius);
+    let min_y = i64::from(ends_um[0][1].min(ends_um[1][1])) - i64::from(radius);
+    let max_x = i64::from(ends_um[0][0].max(ends_um[1][0])) + i64::from(outer_radius);
+    let max_y = i64::from(ends_um[0][1].max(ends_um[1][1])) + i64::from(outer_radius);
+    let min_x = i32::try_from(min_x).map_err(|_| "drill extent exceeds native range")?;
+    let min_y = i32::try_from(min_y).map_err(|_| "drill extent exceeds native range")?;
+    let max_x = i32::try_from(max_x).map_err(|_| "drill extent exceeds native range")?;
+    let max_y = i32::try_from(max_y).map_err(|_| "drill extent exceeds native range")?;
+    let bounds_um = crate::model::Rect {
+        min: [min_x, min_y],
+        max: [max_x, max_y],
+    };
+    Ok(DrillHitExtent {
+        ends_um,
+        diameter_um,
+        bounds_um,
+    })
+}
+
 pub(super) struct PartialProgram {
     pub layers: [usize; 2],
     pub kind: &'static str,

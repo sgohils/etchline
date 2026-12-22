@@ -54,6 +54,14 @@ fn drawn_trace_comparison_ignores_code_direction_and_formatting() {
     assert!(etchline::fab::compare_drawn_traces(&[source], &[reconstructed]).is_empty());
 }
 
+#[test]
+fn rotated_drill_slot_extent_includes_tool_radius_on_both_axes() {
+    let hit =
+        etchline::fab::drill::reconstruct_hit_extent([[1000, 2000], [4000, 5000]], 600).unwrap();
+    assert_eq!(hit.bounds_um.min, [700, 1700]);
+    assert_eq!(hit.bounds_um.max, [4300, 5300]);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
