@@ -3198,6 +3198,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the enable order and identify an actual dependency cycle, if present.
+    pub fn rail_enable_dependency_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_sequencing
+            .enable_dependency_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9725,6 +9736,34 @@ mod tests {
             crate::model::edit(board, edit, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn rail_enable_cycle_names_both_rails_and_excludes_its_consumer() {
+        use serde_json::json;
+        let mut project = rail_enable_dependency_fixture();
+        let cycle = project.rail_enable_dependency_report(1, "boot").unwrap();
+        assert_eq!(cycle["outcome"], "enable_cycle");
+        assert_eq!(cycle["cycle_rails"], json!(["core", "io"]));
+        assert_eq!(cycle["blocked_rails"], json!(["core", "io", "memory"]));
+        assert_eq!(cycle["enable_order"], json!(["standby"]));
+
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_rail_enable_dependencies","id":"boot",
+                    "enable_dependencies":{"core":[],"io":["core"],"memory":["io"],"standby":[]},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let ordered = project.rail_enable_dependency_report(2, "boot").unwrap();
+        assert_eq!(ordered["outcome"], "ordered");
+        assert_eq!(
+            ordered["enable_order"],
+            json!(["core", "io", "memory", "standby"])
+        );
+        assert_eq!(ordered["cycle_rails"], json!([]));
     }
 
     #[test]

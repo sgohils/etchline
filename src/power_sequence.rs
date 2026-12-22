@@ -36,7 +36,91 @@ impl RailSequence {
     }
 }
 
+struct EnableOrder<'a> {
+    ready_order: Vec<&'a str>,
+    blocked: BTreeSet<&'a str>,
+    cycle: Vec<&'a str>,
+}
+
+impl RailSequence {
+    fn enable_order(&self) -> Result<EnableOrder<'_>> {
+        let mut counts = BTreeMap::new();
+        let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (rail, prerequisites) in &self.enable_dependencies {
+            counts.insert(rail.as_str(), prerequisites.len());
+            for prerequisite in prerequisites {
+                dependents.entry(prerequisite).or_default().push(rail);
+            }
+        }
+        let mut ready: BTreeSet<_> = counts
+            .iter()
+            .filter_map(|(&rail, &count)| (count == 0).then_some(rail))
+            .collect();
+        let mut ready_order = Vec::new();
+        while let Some(rail) = ready.pop_first() {
+            ready_order.push(rail);
+            for dependent in dependents.get(rail).into_iter().flatten() {
+                let count = counts
+                    .get_mut(dependent)
+                    .expect("dependent came from the graph");
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(dependent);
+                }
+            }
+        }
+
+        let blocked: BTreeSet<_> = counts
+            .into_iter()
+            .filter_map(|(rail, count)| (count != 0).then_some(rail))
+            .collect();
+        let mut cycle = Vec::new();
+        if let Some(&start) = blocked.first() {
+            let mut rail = start;
+            let mut path = Vec::new();
+            let mut positions = BTreeMap::new();
+            loop {
+                if let Some(&index) = positions.get(rail) {
+                    cycle.extend_from_slice(&path[index..]);
+                    break;
+                }
+                positions.insert(rail, path.len());
+                path.push(rail);
+                rail = self.enable_dependencies[rail]
+                    .iter()
+                    .find(|prerequisite| blocked.contains(prerequisite.as_str()))
+                    .ok_or("blocked rail has no blocked prerequisite")?;
+            }
+        }
+        Ok(EnableOrder {
+            ready_order,
+            blocked,
+            cycle,
+        })
+    }
+}
+
 impl PowerSequencing {
+    fn sequence(&self, id: &str) -> Result<&RailSequence> {
+        self.rail_sequences
+            .get(id)
+            .ok_or_else(|| format!("unknown rail sequence {id:?}").into())
+    }
+
+    pub(crate) fn enable_dependency_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let sequence = self.sequence(id)?;
+        let order = sequence.enable_order()?;
+        Ok(serde_json::json!({
+            "revision":revision,"sequence_id":id,"enable_dependencies":sequence.enable_dependencies,
+            "outcome":if order.cycle.is_empty() {"ordered"} else {"enable_cycle"},
+            "enable_order":order.ready_order,"blocked_rails":order.blocked,"cycle_rails":order.cycle,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.rail_sequences.is_empty()
     }
