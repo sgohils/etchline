@@ -1172,6 +1172,17 @@ pub struct SheetDeletionMatch {
     pub right_revision: u64,
 }
 
+/// Property values supplied from the three snapshots of a reconciliation.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParallelPropertyMatch {
+    pub match_id: String,
+    pub symbol_reference: String,
+    pub ancestor: BTreeMap<String, String>,
+    pub left: BTreeMap<String, String>,
+    pub right: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1200,6 +1211,8 @@ pub struct Board {
     pub pin_reconnect_matches: Vec<PinReconnectMatch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sheet_deletion_matches: Vec<SheetDeletionMatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parallel_property_matches: Vec<ParallelPropertyMatch>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

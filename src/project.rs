@@ -77,6 +77,7 @@ const BASELINE_RETIREMENT_FORMAT: u32 = 55;
 const SYMBOL_RENAME_MATCH_FORMAT: u32 = 56;
 const PIN_RECONNECT_MATCH_FORMAT: u32 = 57;
 const SHEET_DELETION_MATCH_FORMAT: u32 = 58;
+const PARALLEL_PROPERTY_MATCH_FORMAT: u32 = 59;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -190,6 +191,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SYMBOL_RENAME_MATCH_FORMAT
             | PIN_RECONNECT_MATCH_FORMAT
             | SHEET_DELETION_MATCH_FORMAT
+            | PARALLEL_PROPERTY_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -212,7 +214,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 56] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 57] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -396,6 +398,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 56] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PARALLEL_PROPERTY_MATCH_FORMAT,
+            "parallel_property_matches",
+            !board.parallel_property_matches.is_empty(),
         ),
         (
             SHEET_DELETION_MATCH_FORMAT,
@@ -1765,6 +1772,7 @@ impl Project {
                 | SYMBOL_RENAME_MATCH_FORMAT
                 | PIN_RECONNECT_MATCH_FORMAT
                 | SHEET_DELETION_MATCH_FORMAT
+                | PARALLEL_PROPERTY_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2056,6 +2064,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PARALLEL_PROPERTY_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.parallel_property_matches.is_empty())
+        {
+            return Err("parallel property matches require Etchline project format 59".into());
         }
         if project.format < SHEET_DELETION_MATCH_FORMAT
             && project
@@ -4397,6 +4413,55 @@ mod tests {
         assert_eq!(reopened.format, SHEET_DELETION_MATCH_FORMAT);
         assert!(reopened.board(3).unwrap().sheet_deletion_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().sheet_deletion_matches, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn parallel_property_fixture() -> crate::model::ParallelPropertyMatch {
+        let ancestor = BTreeMap::from([
+            ("voltage".into(), "16 V".into()),
+            ("tolerance".into(), "5%".into()),
+        ]);
+        let mut left = ancestor.clone();
+        let mut right = ancestor.clone();
+        left.insert("voltage".into(), "25 V".into());
+        right.insert("tolerance".into(), "1%".into());
+        crate::model::ParallelPropertyMatch {
+            match_id: "capacitor".into(),
+            symbol_reference: "C1".into(),
+            ancestor,
+            left,
+            right,
+        }
+    }
+
+    #[test]
+    fn parallel_property_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-parallel-properties-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let inputs = parallel_property_fixture();
+        project
+            .apply(0, |board| {
+                board.parallel_property_matches.push(inputs.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PARALLEL_PROPERTY_MATCH_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .parallel_property_matches
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().parallel_property_matches,
+            [inputs]
+        );
         fs::remove_file(path).unwrap();
     }
 
