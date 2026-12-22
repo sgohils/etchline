@@ -524,6 +524,21 @@ mod tests {
                 .as_nanos()
         ));
         let mut board = Board::default();
+        board.rule_regions.insert(
+            "quiet-zone".into(),
+            crate::rules::RuleRegion {
+                polygon: vec![[1000, 1000], [5000, 1000], [5000, 5000], [1000, 5000]],
+                layers: ["top".into()].into_iter().collect(),
+                net_class: None,
+                net: None,
+                minimum_via_diameter_um: None,
+                minimum_via_drill_um: None,
+                minimum_trace_width_um: None,
+                forbid_via_capture: false,
+                precedence: 0,
+                clearance_um: Some(400),
+            },
+        );
         for value in [
             json!({"op":"outline","min":[0,0],"max":[20,12]}),
             json!({"op":"set_physical_stackup","inner":[],
@@ -553,6 +568,7 @@ mod tests {
                 .as_deref(),
             Some("core")
         );
+        assert_eq!(imported.rule_regions, board.rule_regions);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("etchline-stackup.json"));
     }

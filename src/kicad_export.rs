@@ -674,12 +674,27 @@ pub(crate) fn board(
     } else {
         None
     };
+    let rule_regions_sidecar = if board.rule_regions.is_empty() {
+        None
+    } else {
+        let path = path.with_extension("etchline-rules.json");
+        let data = serde_json::to_vec_pretty(&json!({
+            "format": 1,
+            "rule_regions": board.rule_regions,
+        }))?;
+        publish_atomic(&path, |writer| {
+            writer.write_all(&data)?;
+            writer.write_all(b"\n")?;
+            Ok(())
+        })?;
+        Some(crate::native_path::encode(&path))
+    };
     if !board.locked_components.is_empty() {
         omissions
             .push("Etchline component placement locks are absent from the KiCad board.".to_owned());
     }
     Ok(
-        json!({"revision":revision,"kicad_pcb":crate::native_path::encode(path),"stackup_sidecar":sidecar,"omissions":omissions}),
+        json!({"revision":revision,"kicad_pcb":crate::native_path::encode(path),"stackup_sidecar":sidecar,"rule_regions_sidecar":rule_regions_sidecar,"omissions":omissions}),
     )
 }
 
