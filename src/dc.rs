@@ -2,13 +2,18 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DcNetworks {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     copper_branches: BTreeMap<String, BTreeMap<String, CopperBranch>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    parallel_groups: BTreeMap<String, BTreeMap<String, ParallelGroup>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -42,6 +47,22 @@ impl CopperBranch {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParallelGroup {
+    branches: BTreeSet<String>,
+}
+
+impl CopperBranch {
+    fn nodes(&self) -> (&str, &str) {
+        if self.from < self.to {
+            (&self.from, &self.to)
+        } else {
+            (&self.to, &self.from)
+        }
+    }
+}
+
 impl DcNetworks {
     fn copper_branch(&self, network: &str, branch_id: &str) -> Result<&CopperBranch> {
         self.copper_branches
@@ -69,12 +90,39 @@ impl DcNetworks {
         self.copper_branches.is_empty()
     }
 
+    pub(crate) fn has_parallel_groups(&self) -> bool {
+        !self.parallel_groups.is_empty()
+    }
+
+    fn validate_parallel_group(&self, network: &str, group: &ParallelGroup) -> Result<()> {
+        let mut branches = group.branches.iter();
+        let first = branches
+            .next()
+            .filter(|_| group.branches.len() >= 2)
+            .ok_or("parallel group requires at least two copper branches")?;
+        let nodes = self.copper_branch(network, first)?.nodes();
+        for branch in branches {
+            if self.copper_branch(network, branch)?.nodes() != nodes {
+                return Err(
+                    format!("parallel branch {branch:?} has different terminal nodes").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
             for (branch_id, branch) in branches {
                 id(branch_id)?;
                 branch.validate()?;
+            }
+        }
+        for (network, groups) in &self.parallel_groups {
+            for (group_id, group) in groups {
+                id(group_id)?;
+                self.validate_parallel_group(network, group)?;
             }
         }
         Ok(())
@@ -101,6 +149,29 @@ impl SetDcCopperBranch {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.branch);
+        Ok(())
+    }
+}
+
+/// Group copper branches that connect the same pair of terminal nodes.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcParallelGroup {
+    network_id: String,
+    id: String,
+    group: ParallelGroup,
+}
+
+impl SetDcParallelGroup {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_parallel_group(&self.network_id, &self.group)?;
+        networks
+            .parallel_groups
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.group);
         Ok(())
     }
 }

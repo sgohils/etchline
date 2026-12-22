@@ -130,6 +130,7 @@ const BATTERY_MISSION_FORMAT: u32 = 108;
 const BATTERY_RESERVE_FORMAT: u32 = 109;
 const BATTERY_RUNTIME_SCENARIO_FORMAT: u32 = 110;
 const DC_COPPER_BRANCH_FORMAT: u32 = 111;
+const DC_PARALLEL_GROUP_FORMAT: u32 = 112;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -296,6 +297,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BATTERY_RESERVE_FORMAT
             | BATTERY_RUNTIME_SCENARIO_FORMAT
             | DC_COPPER_BRANCH_FORMAT
+            | DC_PARALLEL_GROUP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -318,7 +320,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 109] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 110] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -502,6 +504,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 109] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_PARALLEL_GROUP_FORMAT,
+            "dc_parallel_groups",
+            board.dc_networks.has_parallel_groups(),
         ),
         (
             DC_COPPER_BRANCH_FORMAT,
@@ -4049,6 +4056,7 @@ impl Project {
                 | BATTERY_RESERVE_FORMAT
                 | BATTERY_RUNTIME_SCENARIO_FORMAT
                 | DC_COPPER_BRANCH_FORMAT
+                | DC_PARALLEL_GROUP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4340,6 +4348,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_PARALLEL_GROUP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_parallel_groups())
+        {
+            return Err("DC parallel groups require Etchline project format 112".into());
         }
         if project.format < DC_COPPER_BRANCH_FORMAT
             && project
@@ -11184,6 +11200,43 @@ mod tests {
             .unwrap();
         assert_eq!(before["resistance_nano_ohms"], 10000000);
         assert_eq!(after["resistance_nano_ohms"], 20000000);
+    }
+
+    fn dc_parallel_group_fixture() -> Project {
+        use serde_json::json;
+        let mut project = copper_branch_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_dc_copper_branch","network_id":"source","id":"return-feed","branch":{
+                    "from":"load","to":"supply","length_um":10000,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20,
+                }}),
+                json!({"op":"set_dc_parallel_group","network_id":"source","id":"shared",
+                    "group":{"branches":["feed","return-feed"]}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_parallel_conductor_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-parallel-{}.etch", std::process::id()));
+        let project = dc_parallel_group_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_PARALLEL_GROUP_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["parallel_groups"],
+            serde_json::json!({
+                "source":{"shared":{"branches":["feed","return-feed"]}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

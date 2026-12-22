@@ -655,6 +655,12 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_parallel_group",json!({
+            "network_id":name,"id":name,"group":{"type":"object","additionalProperties":false,
+                "required":["branches"],"properties":{"branches":{
+                    "type":"array","minItems":2,"items":name,"uniqueItems":true
+                }}}
+        }), &["network_id","id","group"]),
         edit("set_dc_copper_branch",json!({
             "network_id":name,"id":name,"branch":{"type":"object","additionalProperties":false,
                 "required":["from","to","length_um","width_um","thickness_um","resistivity_nano_ohm_m"],
