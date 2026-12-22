@@ -201,6 +201,34 @@ impl FirmwareInterface {
         !self.startup_modes.is_empty()
     }
 
+    pub(crate) fn mux_table_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let table = self
+            .mux_tables
+            .get(id)
+            .ok_or_else(|| format!("unknown peripheral mux table {id:?}"))?;
+        let mut pads: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (function, pad) in &table.functions {
+            pads.entry(pad).or_default().push(function);
+        }
+        let mut bindings = Vec::new();
+        let mut findings = Vec::new();
+        for (pad, functions) in pads {
+            match functions.as_slice() {
+                [function] => bindings.push(json!({"pad":pad,"function":function})),
+                _ => findings.push(json!({
+                    "table_id":id,"pad":pad,"functions":functions,"code":"pad_contention",
+                    "explanation":format!("Pad {pad} is assigned to more than one peripheral function."),
+                })),
+            }
+        }
+        Ok(json!({
+            "revision":revision,"table_id":id,"device":table.device,"table":table,
+            "outcome":if findings.is_empty() {"resolved"} else {"pad_contention"},
+            "bindings":bindings,"findings":findings,
+        }))
+    }
+
     pub(crate) fn has_mux_tables(&self) -> bool {
         !self.mux_tables.is_empty()
     }

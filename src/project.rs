@@ -3089,6 +3089,13 @@ impl Project {
         }))
     }
 
+    /// Resolve proposed peripheral functions and flag pads with multiple claimants.
+    pub fn firmware_mux_table_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .firmware_interface
+            .mux_table_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9490,6 +9497,24 @@ mod tests {
             crate::model::edit(board, edit, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn peripheral_mux_flags_two_functions_competing_for_one_pad() {
+        use serde_json::json;
+        let project = firmware_mux_fixture();
+        let report = project.firmware_mux_table_report(1, "io").unwrap();
+        assert_eq!(report["outcome"], "pad_contention");
+        assert_eq!(
+            report["bindings"],
+            json!([{"pad":"B7","function":"spi-data"}])
+        );
+        assert_eq!(report["findings"][0]["pad"], "A3");
+        assert_eq!(
+            report["findings"][0]["functions"],
+            json!(["spi-clock", "uart-tx"])
+        );
+        assert_eq!(report["findings"][0]["code"], "pad_contention");
     }
 
     #[test]
