@@ -1963,6 +1963,21 @@ impl Project {
         Ok(serde_json::json!({"revision":revision,"match":record,"findings":findings}))
     }
 
+    /// Collect outer-boundary findings in a portable review report.
+    pub fn outline_boundary_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let ids: BTreeSet<_> = self
+            .board(revision)?
+            .outline_boundary_matches
+            .iter()
+            .map(|record| record.match_id.as_str())
+            .collect();
+        let boundaries = ids
+            .into_iter()
+            .map(|id| self.outline_boundary_report(revision, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"boundaries":boundaries}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

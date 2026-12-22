@@ -4961,3 +4961,77 @@ fn cli_layout_move_proposals_are_scoped_to_the_open_project() {
     assert_eq!(inspect_layout_moves(&controller), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn outline_review_links_an_overlap_to_its_corner_record() {
+    use etchline::model::{OutlineBoundaryMatch, OutlineCornerMatch, Rect};
+    use serde_json::{Value, json};
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("outline.etch");
+    with_project(&path, true, |project| {
+        let outline = |max| Some(Rect { min: [0, 0], max });
+        project.apply(0, |board| {
+            board.outline = outline([20000, 20000]);
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            board.outline = outline([30000, 20000]);
+            Ok(())
+        })?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            board.outline = outline([20000, 31000]);
+            board.outline_boundary_matches.push(OutlineBoundaryMatch {
+                match_id: "outer".into(),
+                ancestor_revision: 1,
+                left_revision: 2,
+                right_revision: 4,
+                corners: [(
+                    "far-corner".into(),
+                    OutlineCornerMatch {
+                        ancestor_index: 2,
+                        left_index: 2,
+                        right_index: 2,
+                    },
+                )]
+                .into(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+    let mut fixture: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    fixture["revisions"][3]["parent"] = json!(1);
+    std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["layout-outline", "4"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("outline-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let boundary = &report["boundaries"][0];
+    let finding = &boundary["findings"][0];
+    assert_eq!(report["revision"], 4);
+    assert_eq!(finding["outcome"], "requires_review");
+    assert_eq!(
+        finding["explanation"],
+        "Both branches moved this corner to different points."
+    );
+    let record: OutlineBoundaryMatch = serde_json::from_value(boundary["match"].clone()).unwrap();
+    assert_eq!(record.match_id, "outer");
+    let corner = &record.corners[finding["corner_id"].as_str().unwrap()];
+    assert_eq!(finding["indices"], json!(corner));
+    assert_eq!(finding["right_at_um"], json!([20000, 31000]));
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
