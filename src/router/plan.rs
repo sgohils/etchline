@@ -112,6 +112,8 @@ pub(crate) struct RetryStats {
     pub(crate) show_search_stats: bool,
     #[serde(skip)]
     pub(crate) coupled: Option<serde_json::Value>,
+    #[serde(skip)]
+    terminations: BTreeMap<String, &'static str>,
 }
 
 impl RetryStats {
@@ -141,6 +143,12 @@ impl RetryStats {
                 }
                 if let Some(frontier) = self.frontiers.get(net) {
                     entry["frontier"] = serde_json::json!(frontier);
+                }
+                if let Some(reason) = self.terminations.get(net) {
+                    entry["termination"] = serde_json::json!({
+                        "class": if *reason == "search_limit" { "budget" } else { "geometry" },
+                        "reason": reason
+                    });
                 }
                 (net, entry)
         }).collect();
@@ -378,6 +386,10 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     stats
         .frontiers
         .retain(|net, _| failures.iter().any(|failure| failure.net == *net));
+    stats.terminations = failures
+        .iter()
+        .map(|failure| (failure.net.clone(), failure.reason))
+        .collect();
     Ok((failures, cleared, stats))
 }
 
@@ -704,5 +716,28 @@ mod tests {
         assert!(Options::parse("route --corridor-probes 0").is_err());
         let (_, bounded) = pressure_order(&fixture(), &nets, 7);
         assert_eq!(bounded, 7);
+    }
+
+    #[test]
+    fn search_stats_distinguish_budget_exhaustion_from_geometric_blocking() {
+        let stats = RetryStats {
+            initial_expansions: BTreeMap::from([("BUDGET".into(), 8), ("WALL".into(), 8)]),
+            terminations: BTreeMap::from([
+                ("BUDGET".into(), "search_limit"),
+                ("WALL".into(), "no_path"),
+            ]),
+            ..RetryStats::default()
+        };
+        let report = stats.search_stats();
+        assert_eq!(report["by_net"]["BUDGET"]["expanded_states"], 8);
+        assert_eq!(report["by_net"]["WALL"]["expanded_states"], 8);
+        assert_eq!(
+            report["by_net"]["BUDGET"]["termination"],
+            serde_json::json!({"class":"budget","reason":"search_limit"})
+        );
+        assert_eq!(
+            report["by_net"]["WALL"]["termination"],
+            serde_json::json!({"class":"geometry","reason":"no_path"})
+        );
     }
 }
