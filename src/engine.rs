@@ -369,6 +369,10 @@ enum Transaction {
         revision: u64,
         match_id: String,
     },
+    TraceReplacement {
+        revision: u64,
+        match_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1726,6 +1730,7 @@ impl Engine {
                             | Transaction::ChangeRequestAffectedObjects { .. }
                             | Transaction::BranchOrigins { .. }
                             | Transaction::PinReconnect { .. }
+                            | Transaction::TraceReplacement { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1770,6 +1775,9 @@ impl Engine {
                             }
                             Transaction::PinReconnect { revision, match_id } => {
                                 return p.pin_reconnect_report(revision, &match_id);
+                            }
+                            Transaction::TraceReplacement { revision, match_id } => {
+                                return p.trace_replacement_report(revision, &match_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {

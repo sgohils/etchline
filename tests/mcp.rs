@@ -2571,3 +2571,85 @@ fn mcp_pin_reconnect_reports_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_trace_replacement_reports_follow_the_requested_revision() {
+    use etchline::model::{Board, Side, TraceReplacementMatch, Track, TrackLayer};
+    use etchline::project::with_project;
+
+    let dir = temporary("trace-replacement");
+    let path = dir.join("board.etch");
+    let replace_track = |board: &mut Board, id: &str, end| {
+        let mut track = board.tracks.remove("original").unwrap();
+        track.b = end;
+        board.tracks.insert(id.into(), track);
+    };
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.nets.insert("SIGNAL".into(), Default::default());
+            board.tracks.insert(
+                "original".into(),
+                Track {
+                    a: [1000, 1000],
+                    b: [6000, 1000],
+                    arc: None,
+                    taper_end_width_um: None,
+                    layer: TrackLayer::Outer { side: Side::Top },
+                    width: 200,
+                    net: "SIGNAL".into(),
+                },
+            );
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            replace_track(board, "left", [6000, 1200]);
+            Ok(())
+        })?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            replace_track(board, "right", [6000, 800]);
+            board.trace_replacement_matches.push(TraceReplacementMatch {
+                match_id: "signal-edit".into(),
+                ancestor_revision: 1,
+                left_revision: 2,
+                right_revision: 4,
+                ancestor_segment: "original".into(),
+                left_segment: Some("left".into()),
+                right_segment: Some("right".into()),
+            });
+            Ok(())
+        })?;
+        project.apply(4, |board| {
+            let record = &mut board.trace_replacement_matches[0];
+            record.right_revision = 3;
+            record.right_segment = Some("original".into());
+            Ok(())
+        })
+    })
+    .unwrap();
+    let mut fixture: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    fixture["revisions"][3]["parent"] = json!(1);
+    std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let report = |session: &mut mcp::Session, revision| {
+        session
+            .tool(
+                "tx",
+                json!({"action":"trace_replacement","revision":revision,"match_id":"signal-edit"}),
+            )
+            .0
+    };
+    let conflict = report(&mut session, 4);
+    let proposal = report(&mut session, 5);
+    assert_eq!(conflict["revision"], 4);
+    assert_eq!(conflict["outcome"], "conflicting_replacements");
+    assert_eq!(conflict["right_track"]["b"], json!([6000, 800]));
+    assert_eq!(proposal["revision"], 5);
+    assert_eq!(proposal["outcome"], "replace_from_left");
+    assert_eq!(proposal["proposed_track"]["b"], json!([6000, 1200]));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
