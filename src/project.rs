@@ -3264,6 +3264,13 @@ impl Project {
         }))
     }
 
+    /// Resolve shutdown order using reverse enable dependencies and explicit constraints.
+    pub fn rail_shutdown_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_sequencing
+            .shutdown_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9996,6 +10003,18 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn shutdown_order_keeps_the_storage_rail_on_until_last() {
+        let project = shutdown_sequence_fixture();
+        let report = project.rail_shutdown_report(1, "boot").unwrap();
+        assert_eq!(report["outcome"], "ordered");
+        assert_eq!(
+            report["shutdown_order"],
+            serde_json::json!(["io", "cpu", "storage"])
+        );
+        assert_eq!(report["cycle_rails"], serde_json::json!([]));
     }
 
     #[test]

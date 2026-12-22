@@ -105,67 +105,96 @@ impl RailSequence {
     }
 }
 
-struct EnableOrder<'a> {
+struct DependencyOrder<'a> {
     ready_order: Vec<&'a str>,
     blocked: BTreeSet<&'a str>,
     cycle: Vec<&'a str>,
 }
 
-impl RailSequence {
-    fn enable_order(&self) -> Result<EnableOrder<'_>> {
-        let mut counts = BTreeMap::new();
-        let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (rail, prerequisites) in &self.enable_dependencies {
-            counts.insert(rail.as_str(), prerequisites.len());
-            for prerequisite in prerequisites {
-                dependents.entry(prerequisite).or_default().push(rail);
+fn dependency_order(
+    dependencies: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<DependencyOrder<'_>> {
+    let mut counts = BTreeMap::new();
+    let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (rail, prerequisites) in dependencies {
+        counts.insert(rail.as_str(), prerequisites.len());
+        for prerequisite in prerequisites {
+            dependents.entry(prerequisite).or_default().push(rail);
+        }
+    }
+    let mut ready: BTreeSet<_> = counts
+        .iter()
+        .filter_map(|(&rail, &count)| (count == 0).then_some(rail))
+        .collect();
+    let mut ready_order = Vec::new();
+    while let Some(rail) = ready.pop_first() {
+        ready_order.push(rail);
+        for dependent in dependents.get(rail).into_iter().flatten() {
+            let count = counts
+                .get_mut(dependent)
+                .expect("dependent came from the graph");
+            *count -= 1;
+            if *count == 0 {
+                ready.insert(dependent);
             }
         }
-        let mut ready: BTreeSet<_> = counts
-            .iter()
-            .filter_map(|(&rail, &count)| (count == 0).then_some(rail))
-            .collect();
-        let mut ready_order = Vec::new();
-        while let Some(rail) = ready.pop_first() {
-            ready_order.push(rail);
-            for dependent in dependents.get(rail).into_iter().flatten() {
-                let count = counts
-                    .get_mut(dependent)
-                    .expect("dependent came from the graph");
-                *count -= 1;
-                if *count == 0 {
-                    ready.insert(dependent);
-                }
-            }
-        }
+    }
 
-        let blocked: BTreeSet<_> = counts
-            .into_iter()
-            .filter_map(|(rail, count)| (count != 0).then_some(rail))
+    let blocked: BTreeSet<_> = counts
+        .into_iter()
+        .filter_map(|(rail, count)| (count != 0).then_some(rail))
+        .collect();
+    let mut cycle = Vec::new();
+    if let Some(&start) = blocked.first() {
+        let mut rail = start;
+        let mut path = Vec::new();
+        let mut positions = BTreeMap::new();
+        loop {
+            if let Some(&index) = positions.get(rail) {
+                cycle.extend_from_slice(&path[index..]);
+                break;
+            }
+            positions.insert(rail, path.len());
+            path.push(rail);
+            rail = dependencies[rail]
+                .iter()
+                .find(|prerequisite| blocked.contains(prerequisite.as_str()))
+                .ok_or("blocked rail has no blocked prerequisite")?;
+        }
+    }
+    Ok(DependencyOrder {
+        ready_order,
+        blocked,
+        cycle,
+    })
+}
+
+impl RailSequence {
+    fn enable_order(&self) -> Result<DependencyOrder<'_>> {
+        dependency_order(&self.enable_dependencies)
+    }
+
+    fn shutdown_dependencies(&self) -> BTreeMap<String, BTreeSet<String>> {
+        let mut shutdown: BTreeMap<_, BTreeSet<_>> = self
+            .enable_dependencies
+            .keys()
+            .map(|rail| (rail.clone(), BTreeSet::new()))
             .collect();
-        let mut cycle = Vec::new();
-        if let Some(&start) = blocked.first() {
-            let mut rail = start;
-            let mut path = Vec::new();
-            let mut positions = BTreeMap::new();
-            loop {
-                if let Some(&index) = positions.get(rail) {
-                    cycle.extend_from_slice(&path[index..]);
-                    break;
-                }
-                positions.insert(rail, path.len());
-                path.push(rail);
-                rail = self.enable_dependencies[rail]
-                    .iter()
-                    .find(|prerequisite| blocked.contains(prerequisite.as_str()))
-                    .ok_or("blocked rail has no blocked prerequisite")?;
+        for (rail, prerequisites) in &self.enable_dependencies {
+            for prerequisite in prerequisites {
+                shutdown
+                    .get_mut(prerequisite)
+                    .expect("prerequisite is a known rail")
+                    .insert(rail.clone());
             }
         }
-        Ok(EnableOrder {
-            ready_order,
-            blocked,
-            cycle,
-        })
+        for (rail, constraint) in &self.shutdown_constraints {
+            shutdown
+                .get_mut(rail)
+                .expect("shutdown owner is a known rail")
+                .extend(constraint.after.iter().cloned());
+        }
+        shutdown
     }
 }
 
@@ -270,6 +299,17 @@ impl PowerSequencing {
         self.rail_sequences
             .values()
             .any(|sequence| !sequence.reset_releases.is_empty())
+    }
+
+    pub(crate) fn shutdown_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        let sequence = self.sequence(id)?;
+        let dependencies = sequence.shutdown_dependencies();
+        let order = dependency_order(&dependencies)?;
+        Ok(serde_json::json!({
+            "revision":revision,"sequence_id":id,"constraints":sequence.shutdown_constraints,
+            "outcome":if order.cycle.is_empty() {"ordered"} else {"shutdown_cycle"},
+            "shutdown_order":order.ready_order,"blocked_rails":order.blocked,"cycle_rails":order.cycle,
+        }))
     }
 
     pub(crate) fn has_shutdown_constraints(&self) -> bool {
