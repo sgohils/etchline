@@ -200,6 +200,20 @@ fn manufacturing_review_manifest_summarizes_bundle_revision_and_outputs() {
 }
 
 #[test]
+fn review_policies_distinguish_bare_board_and_assembly_outputs() {
+    use etchline::fab::signoff::Workflow;
+    let bare = Workflow::BareBoard.review_policy();
+    let assembly = Workflow::AssembledBoard.review_policy();
+    assert_eq!(bare.workflow, Workflow::BareBoard);
+    assert_eq!(assembly.workflow, Workflow::AssembledBoard);
+    assert_eq!(bare.required_outputs, &assembly.required_outputs[..7]);
+    assert!(!bare.required_outputs.contains(&"bom.csv"));
+    assert!(!bare.required_outputs.contains(&"placement.csv"));
+    assert!(assembly.required_outputs.contains(&"bom.csv"));
+    assert!(assembly.required_outputs.contains(&"placement.csv"));
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
