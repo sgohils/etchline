@@ -25,6 +25,61 @@ pub struct PlacementGroupPreview {
     pub detached_pads: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MirrorConsent {
+    NotGranted,
+    Approved,
+}
+
+pub fn preview_flip(
+    board: &Board,
+    group_id: &str,
+    pivot_x_mm: f64,
+    consent: MirrorConsent,
+) -> Result<PlacementGroupPreview> {
+    if consent != MirrorConsent::Approved {
+        return Err("mirroring a placement group requires explicit consent".into());
+    }
+    let group = members(board, group_id)?;
+    let positions_before_um = group
+        .iter()
+        .map(|id| (id.clone(), board.components[id].at))
+        .collect();
+    let boundary_before = external_connections(board, group_id)?;
+    let mut candidate = board.clone();
+    flip(&mut candidate, group_id, pivot_x_mm)?;
+    let positions_after_um = group
+        .iter()
+        .map(|id| (id.clone(), candidate.components[id].at))
+        .collect();
+    let boundary_after = external_connections(&candidate, group_id)?;
+    let detached_pads = crate::copper_lock::detached(board, &candidate)
+        .into_iter()
+        .map(|pad| pad.pad)
+        .collect();
+    Ok(PlacementGroupPreview {
+        id: group_id.into(),
+        positions_before_um,
+        positions_after_um,
+        boundary_before,
+        boundary_after,
+        detached_pads,
+    })
+}
+
+pub fn flip_with_consent(
+    board: &mut Board,
+    group_id: &str,
+    pivot_x_mm: f64,
+    consent: MirrorConsent,
+) -> Result<()> {
+    if consent != MirrorConsent::Approved {
+        return Err("mirroring a placement group requires explicit consent".into());
+    }
+    flip(board, group_id, pivot_x_mm)
+}
+
 pub fn preview_translate(
     board: &Board,
     group_id: &str,
