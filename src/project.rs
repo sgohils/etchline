@@ -2154,6 +2154,12 @@ impl Project {
             );
         }
         let mut votes = BTreeMap::<&str, Vec<&str>>::new();
+        let conditions = self.conditional_approval_inputs(revision, package_id)?;
+        let current_bom = if conditions.is_empty() {
+            None
+        } else {
+            Some(self.base_assembly_bom_digest(revision)?)
+        };
         for approval in &policy.approvals {
             if !policy.required.contains_key(&approval.discipline)
                 || !assignments
@@ -2165,6 +2171,12 @@ impl Project {
                     approval.reviewer_id, approval.discipline
                 )
                 .into());
+            }
+            let key = (approval.discipline.as_str(), approval.reviewer_id.as_str());
+            if conditions.get(&key).is_some_and(|record| {
+                current_bom.as_deref() != Some(record.approved_bom_sha256.as_str())
+            }) {
+                continue;
             }
             votes
                 .entry(&approval.discipline)
@@ -2189,6 +2201,74 @@ impl Project {
             "revision":revision,"package_id":package_id,"satisfied":pending.is_empty(),
             "pending_disciplines":pending,"reviews":reviews,
         }))
+    }
+
+    fn base_assembly_bom_digest(&self, revision: u64) -> Result<String> {
+        use sha2::{Digest, Sha256};
+
+        let board = self.board(revision)?;
+        let bom = crate::fab::assembly::tables(board, crate::fab::Frame::new(board.outline)).bom;
+        Ok(format!("{:x}", Sha256::digest(bom.as_bytes())))
+    }
+
+    fn conditional_approval_inputs(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<BTreeMap<(&str, &str), &crate::model::ConditionalApproval>> {
+        let assignments = self.reviewer_assignments(revision, package_id)?;
+        let mut records = BTreeMap::new();
+        for record in self
+            .board(revision)?
+            .conditional_approvals
+            .iter()
+            .filter(|record| record.package_id == package_id)
+        {
+            if !assignments
+                .get(&record.reviewer_id)
+                .is_some_and(|disciplines| disciplines.contains(&record.discipline))
+            {
+                return Err(format!(
+                    "conditional approval for {:?} has no matching reviewer assignment",
+                    record.discipline
+                )
+                .into());
+            }
+            if record.approved_bom_sha256.len() != 64
+                || !record
+                    .approved_bom_sha256
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            {
+                return Err("conditional approval requires a lowercase BOM SHA-256 digest".into());
+            }
+            let key = (record.discipline.as_str(), record.reviewer_id.as_str());
+            if records.insert(key, record).is_some() {
+                return Err(
+                    "duplicate conditional approval for one reviewer and discipline".into(),
+                );
+            }
+        }
+        Ok(records)
+    }
+
+    /// Evaluate approvals against the current base assembly BOM.
+    pub fn conditional_approval_report(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<serde_json::Value> {
+        let current = self.base_assembly_bom_digest(revision)?;
+        let records = self.conditional_approval_inputs(revision, package_id)?;
+        let checks: Vec<_> = records.into_values().map(|record| serde_json::json!({
+            "reviewer_id":record.reviewer_id,
+            "discipline":record.discipline,
+            "approved_bom_sha256":record.approved_bom_sha256,
+            "outcome":if record.approved_bom_sha256 == current { "still_approved" } else { "reopened_bom_changed" },
+        })).collect();
+        Ok(
+            serde_json::json!({"revision":revision,"package_id":package_id,"current_bom_sha256":current,"checks":checks}),
+        )
     }
 
     fn entry(&self, revision: u64) -> Result<&Revision> {
@@ -6240,6 +6320,38 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn changed_assembly_bom_reopens_purchasing_review_and_quorum() {
+        let (mut project, record) = conditional_approval_fixture();
+        let approved = project.conditional_approval_report(1, "pilot").unwrap();
+        assert_eq!(approved["current_bom_sha256"], record.approved_bom_sha256);
+        assert_eq!(approved["checks"][0]["outcome"], "still_approved");
+        assert_eq!(
+            project.approval_quorum_report(1, "pilot").unwrap()["satisfied"],
+            true
+        );
+
+        project
+            .apply(1, |board| {
+                let operation = serde_json::from_value(serde_json::json!({
+                    "op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[5,5],"rotation":0,"side":"top",
+                }))?;
+                crate::model::edit(board, operation, crate::parts::get)
+            })
+            .unwrap();
+        let reopened = project.conditional_approval_report(2, "pilot").unwrap();
+        assert_eq!(reopened["checks"][0]["discipline"], "purchasing");
+        assert_eq!(reopened["checks"][0]["outcome"], "reopened_bom_changed");
+        assert_ne!(reopened["current_bom_sha256"], record.approved_bom_sha256);
+        let quorum = project.approval_quorum_report(2, "pilot").unwrap();
+        assert_eq!(quorum["satisfied"], false);
+        assert_eq!(
+            quorum["pending_disciplines"],
+            serde_json::json!(["purchasing"])
+        );
     }
 
     #[test]
