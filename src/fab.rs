@@ -3,6 +3,7 @@
 use crate::geometry::{self, Issue};
 use crate::model::{Board, Point, Rect, Result, Side};
 use crate::project::{Project, publish_atomic};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -71,6 +72,30 @@ pub struct Bundle {
     suffix: String,
     issues: Vec<Issue>,
     files: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GerberFeatureInventory {
+    pub file: String,
+    pub strokes: usize,
+    pub flashes: usize,
+    pub regions: usize,
+    pub arcs: usize,
+}
+
+fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
+    let mut inventory = GerberFeatureInventory {
+        file: file.into(),
+        strokes: 0,
+        flashes: 0,
+        regions: 0,
+        arcs: 0,
+    };
+    inventory.strokes = source.matches("D01*").count();
+    inventory.flashes = source.matches("D03*").count();
+    inventory.regions = source.matches("G36*").count();
+    inventory.arcs = source.matches("G02*").count() + source.matches("G03*").count();
+    inventory
 }
 
 impl Bundle {
@@ -391,6 +416,15 @@ impl Bundle {
         &self.files
     }
 
+    /// Count emitted drawing operations for each Gerber member in stable file order.
+    pub fn gerber_feature_inventory(&self) -> Vec<GerberFeatureInventory> {
+        self.files
+            .iter()
+            .filter(|(name, _)| name.ends_with(".gbr"))
+            .map(|(name, contents)| inventory_gerber(name, contents))
+            .collect()
+    }
+
     pub(crate) fn require_ready(&self) -> Result<()> {
         if !self.issues.is_empty() {
             return Err(format!(
@@ -458,6 +492,21 @@ fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gerber_feature_inventory_counts_draws_flashes_regions_and_arcs() {
+        let inventory = inventory_gerber("F_Cu.gbr", "D01*\nD03*\nG36*\nG02*\nG03*\n");
+        assert_eq!(
+            inventory,
+            GerberFeatureInventory {
+                file: "F_Cu.gbr".into(),
+                strokes: 1,
+                flashes: 1,
+                regions: 1,
+                arcs: 2,
+            }
+        );
+    }
 
     #[test]
     fn selects_existing_revision_and_rejects_unknown_revision() {
