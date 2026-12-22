@@ -530,6 +530,28 @@ impl Project {
         Ok(result)
     }
 
+    /// Find the affected object set owned by the request at this revision.
+    pub fn change_request_affected_objects(
+        &self,
+        revision: u64,
+        board_id: &str,
+        request_key: &str,
+    ) -> Result<Option<&BTreeSet<crate::model::ChangeRequestObject>>> {
+        let Some(owner) = self.change_request_identity(revision, board_id, request_key)? else {
+            return Ok(None);
+        };
+        let mut sets = self
+            .board(revision)?
+            .change_request_affected_objects
+            .iter()
+            .filter(|set| &set.owner == owner);
+        let result = sets.next().map(|set| &set.objects);
+        if sets.next().is_some() {
+            return Err("duplicate affected object set for the selected change request".into());
+        }
+        Ok(result)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2004,6 +2026,63 @@ mod tests {
             project
                 .change_request_identity(2, "controller", "R7")
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn resolves_three_nets_for_the_selected_change_request() {
+        use crate::model::{
+            ChangeRequestAffectedObjects, ChangeRequestIdentity, ChangeRequestObject,
+        };
+
+        let controller = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let power = ChangeRequestIdentity {
+            board_id: "power".into(),
+            request_key: "R7".into(),
+        };
+        let objects = BTreeSet::from([
+            ChangeRequestObject::Net("CLK".into()),
+            ChangeRequestObject::Net("RESET".into()),
+            ChangeRequestObject::Net("DATA".into()),
+        ]);
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities = vec![controller.clone(), power.clone()];
+                board.change_request_affected_objects = vec![
+                    ChangeRequestAffectedObjects {
+                        owner: controller,
+                        objects: objects.clone(),
+                    },
+                    ChangeRequestAffectedObjects {
+                        owner: power,
+                        objects: BTreeSet::new(),
+                    },
+                ];
+                Ok(())
+            })
+            .unwrap();
+
+        assert_eq!(
+            project
+                .change_request_affected_objects(1, "controller", "R7")
+                .unwrap(),
+            Some(&objects)
+        );
+        assert_eq!(
+            project
+                .change_request_affected_objects(1, "power", "R7")
+                .unwrap(),
+            Some(&BTreeSet::new())
+        );
+        assert_eq!(
+            project
+                .change_request_affected_objects(0, "controller", "R7")
+                .unwrap(),
+            None
         );
     }
 
