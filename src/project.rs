@@ -80,6 +80,7 @@ const SHEET_DELETION_MATCH_FORMAT: u32 = 58;
 const PARALLEL_PROPERTY_MATCH_FORMAT: u32 = 59;
 const SYMBOL_RESOLUTION_REPLAY_FORMAT: u32 = 60;
 const FOOTPRINT_MOVE_MATCH_FORMAT: u32 = 61;
+const TRACE_REPLACEMENT_MATCH_FORMAT: u32 = 62;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -196,6 +197,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PARALLEL_PROPERTY_MATCH_FORMAT
             | SYMBOL_RESOLUTION_REPLAY_FORMAT
             | FOOTPRINT_MOVE_MATCH_FORMAT
+            | TRACE_REPLACEMENT_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -218,7 +220,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 59] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 60] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -402,6 +404,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 59] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TRACE_REPLACEMENT_MATCH_FORMAT,
+            "trace_replacement_matches",
+            !board.trace_replacement_matches.is_empty(),
         ),
         (
             FOOTPRINT_MOVE_MATCH_FORMAT,
@@ -2061,6 +2068,7 @@ impl Project {
                 | PARALLEL_PROPERTY_MATCH_FORMAT
                 | SYMBOL_RESOLUTION_REPLAY_FORMAT
                 | FOOTPRINT_MOVE_MATCH_FORMAT
+                | TRACE_REPLACEMENT_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2352,6 +2360,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TRACE_REPLACEMENT_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.trace_replacement_matches.is_empty())
+        {
+            return Err("trace replacement matches require Etchline project format 62".into());
         }
         if project.format < FOOTPRINT_MOVE_MATCH_FORMAT
             && project
@@ -4984,6 +5000,79 @@ mod tests {
         assert_eq!(reopened.format, FOOTPRINT_MOVE_MATCH_FORMAT);
         assert!(reopened.board(3).unwrap().footprint_move_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().footprint_move_matches, [inputs]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn trace_replacement_fixture() -> (Project, crate::model::TraceReplacementMatch) {
+        use crate::model::{Side, TraceReplacementMatch, Track, TrackLayer};
+
+        let mut project = Project::default();
+        let trace = Track {
+            a: [1000, 1000],
+            b: [6000, 1000],
+            arc: None,
+            taper_end_width_um: None,
+            layer: TrackLayer::Outer { side: Side::Top },
+            width: 200,
+            net: "SIGNAL".into(),
+        };
+        project
+            .apply(0, |board| {
+                board.nets.insert("SIGNAL".into(), BTreeSet::new());
+                board.tracks.insert("original".into(), trace.clone());
+                Ok(())
+            })
+            .unwrap();
+        for (segment, end) in [
+            ("replacement-left", [6000, 1200]),
+            ("replacement-right", [6000, 800]),
+        ] {
+            let mut board = project.board(1).unwrap().clone();
+            board.tracks.remove("original");
+            let mut changed = trace.clone();
+            changed.b = end;
+            board.tracks.insert(segment.into(), changed);
+            project.append(board, Some(1));
+        }
+        let record = TraceReplacementMatch {
+            match_id: "signal-edit".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+            ancestor_segment: "original".into(),
+            left_segment: Some("replacement-left".into()),
+            right_segment: Some("replacement-right".into()),
+        };
+        project
+            .apply(3, |board| {
+                board.trace_replacement_matches.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn trace_replacement_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-trace-replacement-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = trace_replacement_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TRACE_REPLACEMENT_MATCH_FORMAT);
+        assert!(
+            reopened
+                .board(3)
+                .unwrap()
+                .trace_replacement_matches
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(4).unwrap().trace_replacement_matches,
+            [record]
+        );
         fs::remove_file(path).unwrap();
     }
 
