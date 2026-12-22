@@ -437,6 +437,8 @@ const measureUnit = document.getElementById("measure-unit");
 const snapDrill = document.getElementById("snap-drill");
 let rulerStart = null;
 let rulerStartRevision = null;
+let rulerStartLayer = null;
+let lastMeasurement = null;
 let rulerContext = 0;
 let rulerQueue = Promise.resolve();
 
@@ -455,25 +457,37 @@ function distanceMillimeters(first, last) {
   return Math.hypot(last[0] - first[0], last[1] - first[1]) / 1000;
 }
 
-function renderMeasurement(distanceUm) {
+function renderMeasurement() {
+  if (!lastMeasurement) return;
   const settings = {mm:[1000,3],in:[25400,4],mil:[25.4,1]};
   const [micrometersPerUnit, digits] = settings[measureUnit.value] || settings.mm;
-  distanceOutput.dataset.distanceUm = String(distanceUm);
-  distanceOutput.textContent = (distanceUm / micrometersPerUnit).toFixed(digits) + " " + measureUnit.value;
+  distanceOutput.dataset.distanceUm = String(lastMeasurement.distanceUm);
+  distanceOutput.textContent = (lastMeasurement.distanceUm / micrometersPerUnit).toFixed(digits)
+    + " " + measureUnit.value + " · r" + lastMeasurement.revision + " · " + lastMeasurement.layer
+    + " · from [" + lastMeasurement.first.join(", ") + "] µm to ["
+    + lastMeasurement.last.join(", ") + "] µm";
 }
 
 measureUnit.addEventListener("change", () => {
-  const exact = Number(distanceOutput.dataset.distanceUm);
-  if (Number.isFinite(exact)) renderMeasurement(exact);
+  if (lastMeasurement) renderMeasurement();
 });
 
 function measurePoint(point) {
   if (rulerStart) {
-    renderMeasurement(distanceMillimeters(rulerStart, point) * 1000);
+    if (rulerStartLayer !== layer.value) {
+      rulerStart = null;
+      distanceOutput.textContent = "Layer changed; select the first point again";
+      return;
+    }
+    lastMeasurement = {distanceUm:distanceMillimeters(rulerStart, point) * 1000,
+      first:[...rulerStart],last:[...point],layer:rulerStartLayer,revision:rulerStartRevision};
+    renderMeasurement();
     rulerStart = null;
   } else {
     rulerStart = point;
     rulerStartRevision = selectedRevision;
+    rulerStartLayer = layer.value;
+    lastMeasurement = null;
     delete distanceOutput.dataset.distanceUm;
     distanceOutput.textContent = "Select the second point";
   }
@@ -501,6 +515,7 @@ measureToggle.addEventListener("click", () => {
   rulerContext++;
   measureToggle.setAttribute("aria-pressed", String(!rulerEnabled()));
   rulerStart = null;
+  lastMeasurement = null;
   distanceOutput.textContent = rulerEnabled() ? "Select the first point" : "";
 });
 
@@ -1329,6 +1344,7 @@ function render() {
   if (measureControls.hidden || (rulerStart && rulerStartRevision !== selectedRevision)) {
     rulerContext++;
     rulerStart = null;
+    lastMeasurement = null;
     distanceOutput.textContent = "";
   }
   hitRequest++;

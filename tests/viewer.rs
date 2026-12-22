@@ -378,7 +378,12 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     );
     assert!(page.contains("id=\"measure-unit\""));
     assert!(page.contains("const settings = {mm:[1000,3],in:[25400,4],mil:[25.4,1]}"));
-    assert!(page.contains("distanceOutput.dataset.distanceUm = String(distanceUm)"));
+    assert!(
+        page.contains("distanceOutput.dataset.distanceUm = String(lastMeasurement.distanceUm)")
+    );
+    assert!(page.contains("lastMeasurement.first.join(\", \")"));
+    assert!(page.contains("lastMeasurement.layer"));
+    assert!(page.contains("lastMeasurement.revision"));
     assert!(page.contains("id=\"queue-export\""));
     assert!(page.contains("function escapeReportText(value)"));
     assert!(page.contains("Ordered review entries"));
