@@ -1067,6 +1067,84 @@ pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
     evaluate_snapshot(board, rules, &items, fills.as_ref())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileFindingDelta {
+    pub identity: String,
+    pub reference: Option<Issue>,
+    pub comparison: Option<Issue>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileComparison {
+    pub reference_preset: Preset,
+    pub comparison_preset: Preset,
+    pub geometry_unchanged: bool,
+    pub reference_rule_values: Value,
+    pub comparison_rule_values: Value,
+    pub findings: Vec<ProfileFindingDelta>,
+}
+
+/// Compare two manufacturing rule profiles against the same board snapshot.
+/// Because both evaluations consume the same board, all finding differences
+/// are attributable to rule thresholds rather than geometry changes.
+pub fn compare_profiles(
+    board: &Board,
+    reference_preset: Preset,
+    comparison_preset: Preset,
+) -> ProfileComparison {
+    use std::collections::BTreeMap;
+    let items = geometry::items(board);
+    let fills = board
+        .dfm_rules
+        .minimum_copper_web_um
+        .map(|_| crate::pour::FillSnapshot::evaluate(board, &items));
+    let evaluate_profile = |preset: Preset| {
+        let rules = board.dfm_rules.apply(preset.rules());
+        (
+            rules,
+            evaluate_snapshot(board, rules, &items, fills.as_ref()),
+        )
+    };
+    let (reference_rules, reference) = evaluate_profile(reference_preset);
+    let (comparison_rules, comparison) = evaluate_profile(comparison_preset);
+    let by_identity = |issues: Vec<Issue>| -> BTreeMap<String, Issue> {
+        issues
+            .into_iter()
+            .map(|issue| {
+                let identity = format!("{}:{}", issue.code, issue.items.join("|"));
+                (identity, issue)
+            })
+            .collect()
+    };
+    let reference = by_identity(reference);
+    let comparison = by_identity(comparison);
+    let findings = reference
+        .keys()
+        .chain(comparison.keys())
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|identity| {
+            let left = reference.get(&identity).cloned();
+            let right = comparison.get(&identity).cloned();
+            (left != right).then_some(ProfileFindingDelta {
+                identity,
+                reference: left,
+                comparison: right,
+            })
+        })
+        .collect();
+    ProfileComparison {
+        reference_preset,
+        comparison_preset,
+        geometry_unchanged: true,
+        reference_rule_values: serde_json::to_value(reference_rules).expect("DFM rules serialize"),
+        comparison_rule_values: serde_json::to_value(comparison_rules)
+            .expect("DFM rules serialize"),
+        findings,
+    }
+}
+
 pub(crate) fn compare_presets(revision: u64, board: &Board) -> Value {
     use std::collections::BTreeSet;
     let items = geometry::items(board);
@@ -1966,6 +2044,41 @@ mod tests {
     use super::*;
     use crate::model::{MechanicalHole, Rect, Side, Track, TrackLayer, Via, ViaSpan};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn profile_comparison_attributes_deltas_to_rules_on_one_geometry_snapshot() {
+        let mut board = Board::default();
+        board.tracks.insert(
+            "narrow".into(),
+            Track {
+                a: [0, 0],
+                b: [10_000, 0],
+                arc: None,
+                taper_end_width_um: None,
+                layer: TrackLayer::Outer { side: Side::Top },
+                width: 100,
+                net: "N".into(),
+            },
+        );
+        let comparison = compare_profiles(&board, Preset::Etchline, Preset::JlcpcbStandard);
+        assert!(comparison.geometry_unchanged);
+        assert_ne!(
+            comparison.reference_rule_values,
+            comparison.comparison_rule_values
+        );
+        assert!(
+            comparison
+                .findings
+                .iter()
+                .any(|delta| delta.identity.starts_with("trace_width:"))
+        );
+        assert!(
+            comparison
+                .findings
+                .iter()
+                .all(|delta| delta.reference != delta.comparison)
+        );
+    }
 
     #[test]
     fn drill_aspect_ratio_uses_only_known_restricted_depths() {
