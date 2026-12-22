@@ -1255,7 +1255,20 @@ pub(crate) fn report(
     );
     value["trace_profile_exceptions"] = json!(profile_exceptions);
     if let Some(request) = probe.router_grid {
-        value["router_occupancy"] = crate::router::tile_occupancy(board, request)?;
+        let occupancy = crate::router::tile_occupancy(board, request)?;
+        value["router_occupancy"] = occupancy.clone();
+        let overlay = board
+            .outline
+            .ok_or("router pressure overlay requires a board outline")?;
+        let svg = crate::router::pressure_svg(&occupancy, overlay)?;
+        let overlay_path = path.with_file_name(format!("router-pressure-r{revision}.svg"));
+        crate::project::publish_atomic(&overlay_path, |out| {
+            use std::io::Write;
+            out.write_all(svg.as_bytes())?;
+            Ok(())
+        })?;
+        value["router_pressure_overlay"] =
+            json!({"path":crate::native_path::encode(&overlay_path)});
     }
     if let Some((previous, previous_revision)) = baseline {
         let track_ids: std::collections::BTreeSet<_> =

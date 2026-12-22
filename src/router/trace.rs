@@ -111,6 +111,63 @@ pub(crate) fn density_svg(
     Ok(svg)
 }
 
+pub(crate) fn pressure_svg(
+    report: &serde_json::Value,
+    outline: crate::model::Rect,
+) -> crate::model::Result<String> {
+    use std::fmt::Write;
+    let origin = report["origin_um"]
+        .as_array()
+        .ok_or("router pressure report is missing its origin")?;
+    let origin = [
+        origin[0].as_i64().ok_or("invalid router pressure origin")? as i32,
+        origin[1].as_i64().ok_or("invalid router pressure origin")? as i32,
+    ];
+    let tile = report["tile_um"]
+        .as_i64()
+        .ok_or("router pressure report is missing its tile size")? as f64
+        / 1000.0;
+    let columns = report["columns"]
+        .as_u64()
+        .ok_or("router pressure report is missing its column count")?;
+    let [width, height] =
+        std::array::from_fn(|axis| f64::from(outline.max[axis] - outline.min[axis]) / 1000.0);
+    let x = f64::from(origin[0] - outline.min[0]) / 1000.0;
+    let y = f64::from(origin[1] - outline.min[1]) / 1000.0;
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}mm" height="{height}mm">
+<title>Router corridor pressure overlay</title>
+<defs><clipPath id="board"><rect width="{width}" height="{height}"/></clipPath></defs>
+<g clip-path="url(#board)" fill="#f08a24">
+"##
+    );
+    for layer in report["corridor_pressure"]["layers"]
+        .as_array()
+        .ok_or("router pressure report is missing its layers")?
+    {
+        let name = layer["layer"].as_str().ok_or("invalid pressure layer")?;
+        writeln!(svg, r#"<g data-layer="{name}">"#)?;
+        let rows = layer["ranked_rows"]
+            .as_array()
+            .ok_or("router pressure layer is missing ranked rows")?;
+        for row in rows {
+            let row_index = row["row"].as_u64().ok_or("invalid pressure row")?;
+            let pressure = row["pressure"].as_u64().ok_or("invalid pressure value")?;
+            let skipped = pressure == 0;
+            writeln!(
+                svg,
+                r#"<rect x="{x}" y="{}" width="{}" height="{tile}" opacity="{}" data-layer="{name}" data-row="{row_index}" data-pressure="{pressure}" data-skipped="{skipped}"/>"#,
+                y + row_index as f64 * tile,
+                columns as f64 * tile,
+                if skipped { "0.12" } else { "0.2" }
+            )?;
+        }
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("</g>\n</svg>\n");
+    Ok(svg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

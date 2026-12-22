@@ -1023,6 +1023,21 @@ fn corridor_pressure_ranks_fixed_obstacles_with_stable_ties() {
     let report: Value =
         serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
             .unwrap();
+    let overlay_path = report["router_pressure_overlay"]["path"].as_str().unwrap();
+    let overlay_source = std::fs::read_to_string(overlay_path).unwrap();
+    let overlay = roxmltree::Document::parse(&overlay_source).unwrap();
+    let band = overlay
+        .descendants()
+        .find(|node| {
+            node.has_tag_name("rect")
+                && node.attribute("data-layer") == Some("top")
+                && node.attribute("data-row") == Some("1")
+        })
+        .unwrap();
+    assert_eq!(band.attribute("x"), Some("0"));
+    assert_eq!(band.attribute("y"), Some("2"));
+    assert_eq!(band.attribute("width"), Some("8"));
+    assert_eq!(band.attribute("height"), Some("2"));
     let ranked = &report["router_occupancy"]["corridor_pressure"]["layers"][0]["ranked_rows"];
     assert_eq!(ranked[0]["row"], 1);
     assert_eq!(ranked[0]["pressure"], 1);
