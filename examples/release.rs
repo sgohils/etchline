@@ -251,10 +251,14 @@ fn smoke(path: &Path) -> Result<()> {
     let quick_start = fs::read(install.join("QUICKSTART.md"))?;
     let provenance = fs::read(install.join("BUILD.json"))?;
     let record: Value = serde_json::from_slice(&provenance)?;
-    if record["target"] != target
-        || record["version"] != VERSION
-        || record["rustc"].as_str().is_none_or(str::is_empty)
-    {
+    let rustc = record["rustc"]
+        .as_str()
+        .ok_or("archive is missing rustc identity")?;
+    let host = rustc
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("archive rustc identity is missing its host")?;
+    if record["target"] != target || record["version"] != VERSION || host != target {
         return Err("archive toolchain provenance does not match its target and version".into());
     }
     let dependencies = fs::read(install.join("DEPENDENCIES.json"))?;
@@ -389,7 +393,9 @@ fn smoke(path: &Path) -> Result<()> {
         publish_demo(&binary, &unicode_root, &PathBuf::from(destination))?;
     }
 
-    println!("verified {filename} checksum, archive contents, unpacked CLI and MCP STL export");
+    println!(
+        "verified {filename} on native runner {host}, including checksum, archive contents, unpacked CLI and MCP STL export"
+    );
     Ok(())
 }
 
