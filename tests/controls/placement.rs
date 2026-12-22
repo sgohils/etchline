@@ -254,3 +254,22 @@ fn grouped_transform_preserves_history_and_reopens_without_rewriting_external_tr
     assert_eq!(placement["revision"], 4);
     reopened.close();
 }
+
+#[test]
+fn legacy_placement_group_without_copper_membership_round_trips() {
+    let demo = Demo::new("legacy-placement-group", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"set_placement_group","id":"legacy","members":["P1","P2"]}]),
+    );
+    let original = demo.read().board(2).unwrap().clone();
+    let encoded = serde_json::to_vec(&original).unwrap();
+    let decoded: Board = serde_json::from_slice(&encoded).unwrap();
+    let value: Value = serde_json::from_slice(&encoded).unwrap();
+    assert_eq!(value["placement_groups"]["legacy"], json!(["P1", "P2"]));
+    assert_eq!(decoded.components["P1"].at, original.components["P1"].at);
+    assert!(decoded.tracks.contains_key("feed"));
+    session.close();
+}
