@@ -197,6 +197,11 @@ pub(crate) fn save(
         report_json["mechanical_nodes"] = json!(marked);
         report_json["mechanical_issues"] = review["issues"].clone();
         report_json["assembly_dimensions"] = review["assembly_dimensions"].clone();
+        report_json["assembly_datums"] = json!(board.assembly_datums.iter().map(|(name, origin)| {
+            json!({"name":name,"origin_um":origin,
+                "x_axis_deg":board.assembly_datum_x_axes_deg.get(name).copied().unwrap_or(0),
+                "nodes":[format!("assembly-datum/{name}/origin"),format!("assembly-datum/{name}/x-axis"),format!("assembly-datum/{name}/y-axis")]})
+        }).collect::<Vec<_>>());
     }
     let bytes = scene.encode()?;
     publish(path, &bytes)?;

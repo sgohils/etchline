@@ -199,6 +199,53 @@ pub(super) fn build(
     if board_only {
         return Ok((scene, frame));
     }
+    if !board.assembly_datums.is_empty() {
+        let datum_material = scene.material("Assembly datums", [0.95, 0.62, 0.12, 1.0], 0.18);
+        let half = board_half_m(board);
+        for (name, origin) in &board.assembly_datums {
+            let center = frame.position(*origin).map(metres);
+            let axis = board
+                .assembly_datum_x_axes_deg
+                .get(name)
+                .copied()
+                .unwrap_or(0);
+            let x_axis = match axis {
+                0 => [1.0, 0.0],
+                90 => [0.0, 1.0],
+                180 => [-1.0, 0.0],
+                270 => [0.0, -1.0],
+                _ => unreachable!("saved datum axes are validated"),
+            };
+            let y_axis = [-x_axis[1], x_axis[0]];
+            let origin_mark = rectangle(
+                [center[0] - 0.00025, center[1] - 0.00025],
+                [center[0] + 0.00025, center[1] + 0.00025],
+            );
+            scene.mesh(
+                &format!("assembly-datum/{name}/origin"),
+                datum_material,
+                volume(origin_mark, Vec::new(), half + 0.0001, half + 0.0003)?,
+            );
+            for (axis_name, direction) in [("x-axis", x_axis), ("y-axis", y_axis)] {
+                let end = [
+                    center[0] + direction[0] * 0.0025,
+                    center[1] + direction[1] * 0.0025,
+                ];
+                let perpendicular = [-direction[1] * 0.00012, direction[0] * 0.00012];
+                let mark = vec![
+                    [center[0] + perpendicular[0], center[1] + perpendicular[1]],
+                    [center[0] - perpendicular[0], center[1] - perpendicular[1]],
+                    [end[0] - perpendicular[0], end[1] - perpendicular[1]],
+                    [end[0] + perpendicular[0], end[1] + perpendicular[1]],
+                ];
+                scene.mesh(
+                    &format!("assembly-datum/{name}/{axis_name}"),
+                    datum_material,
+                    volume(mark, Vec::new(), half + 0.0001, half + 0.0003)?,
+                );
+            }
+        }
+    }
     let top = scene.material("Top copper", [0.9, 0.48, 0.13, 1.0], 0.42);
     let bottom = scene.material("Bottom copper", [0.15, 0.44, 0.83, 1.0], 0.42);
     let inner_material = (include_inner_copper && !board.inner_copper_layers.is_empty())

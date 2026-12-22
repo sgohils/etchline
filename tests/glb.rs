@@ -78,6 +78,51 @@ fn legacy_project_exports_two_copper_layers_and_1_6_mm_substrate() {
 }
 
 #[test]
+fn mechanical_glb_renders_named_datum_origin_and_rotated_axes() {
+    let directory = std::env::temp_dir().join(format!("etchline-datum-glb-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let project = directory.join("board.etch");
+    let artifacts = directory.join("artifacts");
+    let mut session =
+        mcp::Session::spawn(env!("CARGO_BIN_EXE_etchline"), &project, &artifacts, None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,12]},
+            {"op":"set_board_thickness","thickness_mm":1.8},
+            {"op":"set_assembly_datum","name":"fixture","at":[5,6],"x_axis_deg":90}
+        ]}),
+    );
+    let (output, _) = session.tool("export", json!({"format":"mechanical_glb","revision":1}));
+    let glb = Glb::open(Path::new(output["glb"].as_str().unwrap()));
+    glb.bounds_mm(
+        "assembly-datum/fixture/origin",
+        [4.75, 1.0, 5.75],
+        [5.25, 1.2, 6.25],
+    );
+    glb.bounds_mm(
+        "assembly-datum/fixture/x-axis",
+        [4.88, 1.0001, 6.0],
+        [5.12, 1.2, 8.5],
+    );
+    glb.bounds_mm(
+        "assembly-datum/fixture/y-axis",
+        [2.5, 1.0001, 5.88],
+        [5.0, 1.2, 6.12],
+    );
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(output["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(report["assembly_datums"][0]["name"], "fixture");
+    assert_eq!(
+        report["assembly_datums"][0]["origin_um"],
+        json!([5000, 6000])
+    );
+    assert_eq!(report["assembly_datums"][0]["x_axis_deg"], 90);
+    session.close();
+}
+
+#[test]
 fn thickness_tracks_revision_and_drives_mechanical_exports() {
     let directory =
         std::env::temp_dir().join(format!("etchline-board-thickness-{}", std::process::id()));
