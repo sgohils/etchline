@@ -37,6 +37,23 @@ fn artwork_flash_comparison_names_the_mismatched_layer_coordinate() {
     assert_eq!(mismatches[0].actual_diameter_um, Some(500));
 }
 
+#[test]
+fn drawn_trace_comparison_ignores_code_direction_and_formatting() {
+    let source = etchline::fab::ArtworkTrace {
+        layer: "F.Cu".into(),
+        from_um: [0, 1000],
+        to_um: [5000, 1000],
+        width_um: 250,
+    };
+    let reconstructed = etchline::fab::ArtworkTrace {
+        layer: "F.Cu".into(),
+        from_um: [5000, 1000],
+        to_um: [0, 1000],
+        width_um: 250,
+    };
+    assert!(etchline::fab::compare_drawn_traces(&[source], &[reconstructed]).is_empty());
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

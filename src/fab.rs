@@ -113,6 +113,38 @@ pub fn compare_pad_flashes(
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ArtworkTrace {
+    pub layer: String,
+    pub from_um: Point,
+    pub to_um: Point,
+    pub width_um: i32,
+}
+
+fn normalized_trace(mut trace: ArtworkTrace) -> ArtworkTrace {
+    if trace.to_um < trace.from_um {
+        std::mem::swap(&mut trace.from_um, &mut trace.to_um);
+    }
+    trace
+}
+
+pub fn compare_drawn_traces(
+    expected: &[ArtworkTrace],
+    actual: &[ArtworkTrace],
+) -> Vec<ArtworkTrace> {
+    let expected = expected
+        .iter()
+        .cloned()
+        .map(normalized_trace)
+        .collect::<std::collections::BTreeSet<_>>();
+    let actual = actual
+        .iter()
+        .cloned()
+        .map(normalized_trace)
+        .collect::<std::collections::BTreeSet<_>>();
+    expected.symmetric_difference(&actual).cloned().collect()
+}
+
 fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
     let mut inventory = GerberFeatureInventory {
         file: file.into(),
