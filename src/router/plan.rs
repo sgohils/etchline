@@ -134,6 +134,8 @@ pub(crate) struct RetryStats {
     terminations: BTreeMap<String, &'static str>,
     #[serde(skip)]
     checkpoint: bool,
+    #[serde(skip)]
+    corridor_choices: Vec<serde_json::Value>,
 }
 
 impl RetryStats {
@@ -175,6 +177,7 @@ impl RetryStats {
         serde_json::json!({
             "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
             "checkpoint":self.checkpoint,
+            "corridor_choices":self.corridor_choices,
             "by_net":by_net
         })
     }
@@ -272,7 +275,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture))
         .with_cleanup_window(options.cleanup_window);
     let obstacle_index = budget.obstacle_index.clone();
-    let (order, _) = pressure_order(board, &nets, options.corridor_probes);
+    let (order, _, corridor_choices) = pressure_order(board, &nets, options.corridor_probes);
     let mut reasons = route_selected(board, outline, order, waypoint, rerouting, &budget);
     let mut cleared = Vec::new();
     if rerouting {
@@ -328,6 +331,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
         chosen_paths: budget.chosen_paths.into_inner(),
         trace: budget.trace,
         show_search_stats: options.search_stats || options.trace_bytes.is_some(),
+        corridor_choices,
         ..RetryStats::default()
     };
     if options.retry && waypoint.is_none() && !failures.is_empty() {
@@ -585,7 +589,7 @@ fn pressure_order<'a>(
     board: &Board,
     nets: &'a BTreeSet<String>,
     max_probes: usize,
-) -> (Vec<&'a String>, usize) {
+) -> (Vec<&'a String>, usize, Vec<serde_json::Value>) {
     let copper = items(board);
     let pads: Vec<_> = copper
         .iter()
@@ -621,7 +625,33 @@ fn pressure_order<'a>(
         };
         (count <= 8, pressure, *net)
     });
-    (order, probes)
+    let corridor_choices = order
+        .iter()
+        .enumerate()
+        .map(|(rank, net)| {
+            let estimated_pressure = access.get(net.as_str()).copied().unwrap_or(1000);
+            let effective_region = board.nets.get(*net).and_then(|pads| {
+                pads.iter().find_map(|pad_id| {
+                    let pad = board.pad(pad_id).ok()?;
+                    crate::rules::regional_clearance(
+                        board,
+                        [(pad.a[0] + pad.b[0]) / 2, (pad.a[1] + pad.b[1]) / 2],
+                        Some("top"),
+                        Some(board.class_name(net)),
+                        Some(net),
+                    )
+                    .selected_region
+                })
+            });
+            serde_json::json!({
+                "net":net,
+                "order":rank,
+                "discarded_pressure_estimate_um":estimated_pressure,
+                "effective_region":effective_region
+            })
+        })
+        .collect();
+    (order, probes, corridor_choices)
 }
 
 fn quality(board: &Board) -> (usize, BTreeSet<String>) {
@@ -741,7 +771,7 @@ mod tests {
     fn pressure_order_is_deterministic_and_keeps_links_within_the_search_budget() {
         let original = fixture();
         let nets: BTreeSet<_> = original.nets.keys().cloned().collect();
-        let (pressure, _) = pressure_order(&original, &nets, SEARCH_LIMIT);
+        let (pressure, _, _) = pressure_order(&original, &nets, SEARCH_LIMIT);
         assert_eq!(pressure, pressure_order(&original, &nets, SEARCH_LIMIT).0);
 
         let mut by_name: Vec<_> = nets.iter().collect();
@@ -774,7 +804,7 @@ mod tests {
         assert!(Options::parse("route --corridor-probes 0").is_err());
         assert!(Options::parse("route --cleanup-window 0 0 1").is_err());
         assert!(Options::parse("route --cleanup-window 2 2 1 1").is_err());
-        let (_, bounded) = pressure_order(&fixture(), &nets, 7);
+        let (_, bounded, _) = pressure_order(&fixture(), &nets, 7);
         assert_eq!(bounded, 7);
     }
 

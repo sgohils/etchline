@@ -85,7 +85,7 @@ impl Engine {
         });
         if let Some((unresolved, retry, budget)) = outcome.unresolved {
             report["unresolved"] = json!(unresolved);
-            if retry.coupled.is_some() && retry.show_search_stats {
+            if retry.show_search_stats {
                 report["search_stats"] = retry.search_stats();
                 report["search_budget"] = budget;
             }

@@ -695,6 +695,36 @@ fn route_trace_names_the_chosen_concave_pad_access() {
 }
 
 #[test]
+fn dry_run_exposes_effective_region_and_discarded_pressure_estimate() {
+    use serde_json::{Value, json};
+
+    let dir = std::env::temp_dir().join(format!("etchline-route-choice-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), Some(dir.join("out")));
+    let mut edits: Value = serde_json::from_str(CONCAVE_ROUTE).unwrap();
+    edits.as_array_mut().unwrap().push(json!({
+        "op":"rule_region","id":"signal-window",
+        "polygon":[[3,4],[5,4],[5,6],[3,6]],"layers":["top"],
+        "net":"SIGNAL","clearance_mm":0.75
+    }));
+    let reply = engine
+        .call(
+            "apply",
+            json!({
+                "revision":0,"edits":edits,
+                "route":"route SIGNAL --search-stats","dry_run":true
+            }),
+        )
+        .unwrap();
+    let choice = &reply["search_stats"]["corridor_choices"][0];
+    assert_eq!(choice["net"], "SIGNAL");
+    assert_eq!(choice["order"], 0);
+    assert_eq!(choice["effective_region"], "signal-window");
+    assert!(choice["discarded_pressure_estimate_um"].as_i64().is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn inspect_route_neighbors_distinguishes_layer_crossings_and_via_junctions() {
     use serde_json::json;
 
