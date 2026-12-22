@@ -3573,6 +3573,32 @@ impl Project {
             .runtime_sensitivity_report(revision, battery, scenario)
     }
 
+    /// Publish runtime scenario evidence with the saved input snapshot identity.
+    pub fn export_battery_runtime_sensitivity(
+        &self,
+        revision: u64,
+        battery: &str,
+        scenario: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.battery_runtime_sensitivity_report(revision, battery, scenario)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "battery-runtime-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "battery-runtime-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

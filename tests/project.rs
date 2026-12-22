@@ -6783,3 +6783,61 @@ fn offline_battery_reserve_finding_links_to_the_capacity_reduction() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn battery_runtime_archive_reopens_with_revision_and_shorter_estimate() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("battery.etch");
+    write_battery_capacity_fixture(&path, 800000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_battery_runtime_scenario","battery_id":"main","id":"idle",
+                "scenario":{"baseline_idle_ua":10000,"comparison_idle_ua":20000},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("runtime.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["battery-runtime", "2", "main", "idle"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("runtime.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("battery-runtime-source.json");
+    let report = read("battery-runtime-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["battery_id"], "main");
+    assert_eq!(report["scenario_id"], "idle");
+    assert_eq!(report["baseline"]["runtime_seconds"], 576000);
+    assert_eq!(report["comparison"]["runtime_seconds"], 288000);
+    assert_eq!(report["outcome"], "shorter");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
