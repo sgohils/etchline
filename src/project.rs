@@ -73,6 +73,7 @@ const FROZEN_ASSEMBLY_SNAPSHOT_FORMAT: u32 = 51;
 const BRANCH_ORIGIN_FORMAT: u32 = 52;
 const BASELINE_LABEL_FORMAT: u32 = 53;
 const BASELINE_EXCLUSION_FORMAT: u32 = 54;
+const BASELINE_RETIREMENT_FORMAT: u32 = 55;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -182,6 +183,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BRANCH_ORIGIN_FORMAT
             | BASELINE_LABEL_FORMAT
             | BASELINE_EXCLUSION_FORMAT
+            | BASELINE_RETIREMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -204,7 +206,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 52] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 53] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -388,6 +390,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 52] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BASELINE_RETIREMENT_FORMAT,
+            "baseline_retirements",
+            !board.baseline_retirements.is_empty(),
         ),
         (
             BASELINE_EXCLUSION_FORMAT,
@@ -1414,6 +1421,7 @@ impl Project {
                 | BRANCH_ORIGIN_FORMAT
                 | BASELINE_LABEL_FORMAT
                 | BASELINE_EXCLUSION_FORMAT
+                | BASELINE_RETIREMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1705,6 +1713,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BASELINE_RETIREMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.baseline_retirements.is_empty())
+        {
+            return Err("baseline retirement requires Etchline project format 55".into());
         }
         if project.format < BASELINE_EXCLUSION_FORMAT
             && project
@@ -3596,6 +3612,42 @@ mod tests {
         assert_eq!(reopened.format, BASELINE_EXCLUSION_FORMAT);
         assert!(reopened.board(1).unwrap().baseline_exclusions.is_empty());
         assert_eq!(reopened.board(2).unwrap().baseline_exclusions, [excluded]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn baseline_retirement_survives_project_round_trip() {
+        use crate::model::{BaselineRetirement, ChangeRequestIdentity};
+
+        let path =
+            std::env::temp_dir().join(format!("etchline-retirement-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        let request = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let retirement = BaselineRetirement {
+            baseline_id: "pilot".into(),
+            reason: "The production assembly baseline is available.".into(),
+            active_requests: BTreeSet::from([request.clone()]),
+        };
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .apply(1, |board| {
+                board.change_request_identities.push(request);
+                board.baseline_retirements.push(retirement.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BASELINE_RETIREMENT_FORMAT);
+        assert!(reopened.board(1).unwrap().baseline_retirements.is_empty());
+        assert_eq!(
+            reopened.board(2).unwrap().baseline_retirements,
+            [retirement]
+        );
         fs::remove_file(path).unwrap();
     }
 
