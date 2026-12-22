@@ -1,35 +1,33 @@
-# Assembly datum tolerance records
+# Assembly datum tolerance reports
 
 Etchline stores the exact native coordinate and axis direction for each named assembly datum. A nominal tolerance is a separate design-review fact: it describes the expected positioning uncertainty around that nominal coordinate. Keep it in a review sidecar instead of changing the board outline, copper rules, or fabrication coordinates.
 
-This example records a fixture datum at the same exact native coordinate as the board's `jig` datum. The `position_tolerance_um` field is a symmetric nominal review allowance, not an Etchline DRC limit or a measured capability claim.
+Use the local report builder to attach explicit, source-attributed nominal tolerances to a fresh Etchline mechanical inspection. It checks that every named component exists in that inspection and retains the observed feature geometry alongside each allowance. `board/stackup` maps to the report's observed board thickness.
 
 ```json
 {
   "format": 1,
   "project_revision": 12,
-  "datum": "jig",
-  "native_origin_um": [4000, 2000],
-  "x_axis_deg": 90,
-  "position_tolerance_um": [100, 150],
-  "source": "synthetic fixture drawing F-12 rev A"
+  "tolerances": [
+    {
+      "feature": "board/stackup",
+      "position_tolerance_um": [100, 150, 50],
+      "source": "synthetic fixture drawing F-12 rev A"
+    },
+    {
+      "feature": "component/R1",
+      "position_tolerance_um": [75, 75, 100],
+      "source": "synthetic package drawing P-08 rev B"
+    }
+  ]
 }
 ```
 
-Round-trip the record with a JSON tool and compare the native datum against `etchline inspect PROJECT --view assembly`. A small Python check can enforce the relationship without editing the project:
+Save the mechanical inspection as `mechanical.json`, save the input above as `tolerances.json`, then build and reopen the portable report:
 
 ```sh
-python3 - <<'PY'
-import json
-from pathlib import Path
-
-record = json.loads(Path("jig-datum-review.json").read_text())
-round_trip = json.loads(json.dumps(record, sort_keys=True))
-assert round_trip == record
-assert round_trip["native_origin_um"] == [4000, 2000]
-assert round_trip["position_tolerance_um"] == [100, 150]
-assert round_trip["x_axis_deg"] == 90
-PY
+python3 scripts/mechanical-tolerance-report.py mechanical.json tolerances.json mechanical-tolerance-report.json
+python3 -c 'import json; r=json.load(open("mechanical-tolerance-report.json")); assert r["tolerances"][1]["observed"] == json.load(open("mechanical.json"))["components"]["R1"]'
 ```
 
-The sidecar is not consumed by Etchline manufacturing exports. Record the project revision beside it so reviewers can tell which board state the nominal allowance accompanies. DRC and Gerber output continue to be derived only from the project; changing or round-tripping this sidecar alone leaves both unchanged. Do not interpret the nominal allowance as a guaranteed range or as evidence that an enclosure, fixture, or assembly process fits.
+The sidecar is not consumed by Etchline manufacturing exports. Record the project revision beside it so reviewers can identify the board state that the nominal allowances describe. DRC and Gerber output continue to be derived only from the project; changing or round-tripping this sidecar alone leaves both unchanged. These allowances are not guaranteed ranges or evidence that an enclosure, fixture, or assembly process fits.
