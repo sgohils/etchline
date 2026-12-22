@@ -559,6 +559,12 @@ fn build_full_tools() -> Value {
                     "device":name,"signals":{"type":"object","propertyNames":name,"additionalProperties":name}
                 }}
         }), &["id","map"]),
+        edit("set_reset_release",json!({
+            "sequence_id":name,"reset":name,"release":{"type":"object","additionalProperties":false,
+                "required":["rail","release_us"],"properties":{
+                    "rail":name,"release_us":{"type":"integer","minimum":0}
+                }}
+        }), &["sequence_id","reset","release"]),
         edit("set_rail_settling_intervals",json!({
             "id":name,"settling_us":{"type":"object","propertyNames":name,
                 "additionalProperties":{"type":"integer","minimum":0}}

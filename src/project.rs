@@ -116,6 +116,7 @@ const FIRMWARE_MUX_TABLE_FORMAT: u32 = 94;
 const FIRMWARE_MAP_COMPARISON_FORMAT: u32 = 95;
 const RAIL_ENABLE_DEPENDENCY_FORMAT: u32 = 96;
 const RAIL_SETTLING_INTERVAL_FORMAT: u32 = 97;
+const RESET_RELEASE_FORMAT: u32 = 98;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -268,6 +269,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIRMWARE_MAP_COMPARISON_FORMAT
             | RAIL_ENABLE_DEPENDENCY_FORMAT
             | RAIL_SETTLING_INTERVAL_FORMAT
+            | RESET_RELEASE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -290,7 +292,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 95] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 96] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -474,6 +476,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 95] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            RESET_RELEASE_FORMAT,
+            "power_reset_releases",
+            board.power_sequencing.has_reset_releases(),
         ),
         (
             RAIL_SETTLING_INTERVAL_FORMAT,
@@ -3637,6 +3644,7 @@ impl Project {
                 | FIRMWARE_MAP_COMPARISON_FORMAT
                 | RAIL_ENABLE_DEPENDENCY_FORMAT
                 | RAIL_SETTLING_INTERVAL_FORMAT
+                | RESET_RELEASE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3928,6 +3936,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < RESET_RELEASE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_sequencing.has_reset_releases())
+        {
+            return Err("reset release records require Etchline project format 98".into());
         }
         if project.format < RAIL_SETTLING_INTERVAL_FORMAT
             && project
@@ -9849,6 +9865,38 @@ mod tests {
             .unwrap();
         assert_eq!(restored["revision"], project.head());
         assert_eq!(restored["rails"], after["rails"]);
+    }
+
+    fn reset_release_fixture() -> Project {
+        let mut project = rail_settling_interval_fixture();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_reset_release","sequence_id":"boot","reset":"rst-n",
+                    "release":{"rail":"core","release_us":4999},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn reset_release_window_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-reset-window-{}.etch", std::process::id()));
+        let project = reset_release_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RESET_RELEASE_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(2).unwrap().power_sequencing).unwrap();
+        assert_eq!(
+            fields["rail_sequences"]["boot"]["reset_releases"],
+            serde_json::json!({
+                "rst-n":{"rail":"core","release_us":4999},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

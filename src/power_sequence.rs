@@ -17,6 +17,15 @@ struct RailSequence {
     enable_dependencies: BTreeMap<String, BTreeSet<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     settling_us: BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    reset_releases: BTreeMap<String, ResetRelease>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ResetRelease {
+    rail: String,
+    release_us: u64,
 }
 
 impl RailSequence {
@@ -25,6 +34,9 @@ impl RailSequence {
             return Err("power sequence needs at least one rail".into());
         }
         self.validate_settling_intervals(&self.settling_us)?;
+        for (reset, release) in &self.reset_releases {
+            self.validate_reset_release(reset, release)?;
+        }
         for (rail, prerequisites) in &self.enable_dependencies {
             id(rail)?;
             for prerequisite in prerequisites {
@@ -40,6 +52,16 @@ impl RailSequence {
 }
 
 impl RailSequence {
+    fn validate_reset_release(&self, reset: &str, release: &ResetRelease) -> Result<()> {
+        id(reset)?;
+        if !self.enable_dependencies.contains_key(&release.rail) {
+            return Err(
+                format!("reset {reset:?} waits for unknown rail {:?}", release.rail).into(),
+            );
+        }
+        Ok(())
+    }
+
     fn validate_settling_intervals(&self, settling_us: &BTreeMap<String, u64>) -> Result<()> {
         for rail in settling_us.keys() {
             if !self.enable_dependencies.contains_key(rail) {
@@ -169,6 +191,12 @@ impl PowerSequencing {
         Ok(json!({"revision":revision,"sequence_id":id,"rails":rails}))
     }
 
+    pub(crate) fn has_reset_releases(&self) -> bool {
+        self.rail_sequences
+            .values()
+            .any(|sequence| !sequence.reset_releases.is_empty())
+    }
+
     pub(crate) fn has_settling_intervals(&self) -> bool {
         self.rail_sequences
             .values()
@@ -199,16 +227,17 @@ pub struct SetRailEnableDependencies {
 impl SetRailEnableDependencies {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
-        let settling_us = board
+        let mut sequence = board
             .power_sequencing
             .rail_sequences
             .get(&self.id)
-            .map(|sequence| sequence.settling_us.clone())
-            .unwrap_or_default();
-        let sequence = RailSequence {
-            enable_dependencies: self.enable_dependencies,
-            settling_us,
-        };
+            .cloned()
+            .unwrap_or_else(|| RailSequence {
+                enable_dependencies: BTreeMap::new(),
+                settling_us: BTreeMap::new(),
+                reset_releases: BTreeMap::new(),
+            });
+        sequence.enable_dependencies = self.enable_dependencies;
         sequence.validate()?;
         board
             .power_sequencing
@@ -235,6 +264,28 @@ impl SetRailSettlingIntervals {
             .ok_or_else(|| format!("unknown rail sequence {:?}", self.id))?;
         sequence.validate_settling_intervals(&self.settling_us)?;
         sequence.settling_us = self.settling_us;
+        Ok(())
+    }
+}
+
+/// Save when reset is proposed to release and which rail must be stable.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetResetRelease {
+    sequence_id: String,
+    reset: String,
+    release: ResetRelease,
+}
+
+impl SetResetRelease {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let sequence = board
+            .power_sequencing
+            .rail_sequences
+            .get_mut(&self.sequence_id)
+            .ok_or_else(|| format!("unknown rail sequence {:?}", self.sequence_id))?;
+        sequence.validate_reset_release(&self.reset, &self.release)?;
+        sequence.reset_releases.insert(self.reset, self.release);
         Ok(())
     }
 }
