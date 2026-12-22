@@ -110,6 +110,7 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
       <label>Open bookmark <input id="open-bookmark" type="file" accept=".json,application/json"></label>
       <output id="bookmark-status" aria-live="polite"></output>
       <button id="queue-add" type="button">Add selected object to review queue</button>
+      <button id="queue-export" type="button">Export offline review report</button>
       <ol id="review-queue" aria-label="Ordered local review queue"></ol>
       <output id="review-queue-status" aria-live="polite"></output>
     </span>
@@ -1128,6 +1129,17 @@ function renderReviewQueue() {
       symbol.addEventListener("click", () => openQueuedSymbolPin(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
       item.append(symbol);
     }
+    const note = document.createElement("textarea");
+    note.rows = 2;
+    note.maxLength = 2000;
+    note.setAttribute("aria-label", "Review note for revision " + entry.revision + " object " + entry.target);
+    note.value = entry.note || "";
+    note.addEventListener("change", () => {
+      entry.note = note.value;
+      localStorage.setItem("etchline-review-queue:" + queueIdentity, JSON.stringify({version:1,entries:queueEntries}));
+      reviewQueueStatus.textContent = "Review note saved";
+    });
+    item.append(note);
     for (const [label,delta] of [["Move up",-1],["Move down",1]]) {
       const button = document.createElement("button");
       button.type = "button";
@@ -1198,6 +1210,7 @@ document.getElementById("queue-add").addEventListener("click", async () => {
     queueIdentity = await reviewProjectIdentity();
     const entry = currentBookmark(queueIdentity);
     entry.association = await resolveReviewAssociation(entry.revision, entry.target);
+    entry.note = "";
     if (!queueEntries.some(item => item.revision === entry.revision && item.target === entry.target)) {
       queueEntries.push(entry);
       persistReviewQueue();
@@ -1205,6 +1218,33 @@ document.getElementById("queue-add").addEventListener("click", async () => {
     reviewQueueStatus.textContent = "Review item saved";
   } catch (error) {
     reviewQueueStatus.textContent = error.message;
+  }
+});
+
+function escapeReportText(value) {
+  return String(value ?? "").replace(/[&<>\"']/g, character => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[character]);
+}
+
+document.getElementById("queue-export").addEventListener("click", async () => {
+  try {
+    const identity = queueIdentity || await reviewProjectIdentity();
+    const rows = queueEntries.map(entry => "<tr><td>r" + entry.revision + "</td><td>"
+      + escapeReportText(entry.target) + "</td><td>" + escapeReportText(entry.layer)
+      + "</td><td>" + escapeReportText(entry.note || "") + "</td><td>"
+      + escapeReportText(entry.association?.qualified_reference || "") + "</td></tr>").join("\n");
+    const html = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Etchline review report</title><style>body{font:16px system-ui;max-width:70rem;margin:2rem auto;padding:0 1rem;color:#152637}table{border-collapse:collapse;width:100%}th,td{border:1px solid #788a98;padding:.5rem;text-align:left;vertical-align:top}td{white-space:pre-wrap}</style><h1>Etchline review report</h1><p>Project identity: "
+      + escapeReportText(identity) + "</p><table><caption>Ordered review entries</caption><thead><tr><th>Revision</th><th>Object</th><th>Layer</th><th>Note</th><th>Schematic reference</th></tr></thead><tbody>"
+      + rows + "</tbody></table></html>";
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));
+    link.download = "etchline-review-report.html";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 0);
+    reviewQueueStatus.textContent = "Offline review report exported";
+  } catch {
+    reviewQueueStatus.textContent = "Offline review report could not be exported";
   }
 });
 
