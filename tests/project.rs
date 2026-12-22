@@ -6172,3 +6172,28 @@ fn cli_firmware_gpio_report_identifies_colliding_signals() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_firmware_gpio_mapping_is_scoped_to_the_open_project() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let a_path = workspace.join("left.etch");
+    let b_path = workspace.join("right.etch");
+    write_firmware_gpio_fixture(&a_path, json!({"irq":"A1"}));
+    write_firmware_gpio_fixture(&b_path, json!({"irq":"B2"}));
+    let a = inspect_firmware_gpio(&a_path);
+    let b = inspect_firmware_gpio(&b_path);
+    for field in ["revision", "map_id", "device", "outcome"] {
+        assert_eq!(a[field], b[field]);
+    }
+    assert_eq!(
+        a["bindings"],
+        json!([{"name":"GPIO_IRQ","signal":"irq","pin":"A1"}])
+    );
+    assert_eq!(
+        b["bindings"],
+        json!([{"name":"GPIO_IRQ","signal":"irq","pin":"B2"}])
+    );
+    assert_eq!(inspect_firmware_gpio(&a_path), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
