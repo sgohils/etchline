@@ -611,6 +611,28 @@ impl Project {
         }))
     }
 
+    /// Read the configured review date for a request. An undated request has no deadline.
+    pub fn change_request_review_deadline(
+        &self,
+        revision: u64,
+        board_id: &str,
+        request_key: &str,
+    ) -> Result<Option<&crate::model::ReviewDate>> {
+        let Some(owner) = self.change_request_identity(revision, board_id, request_key)? else {
+            return Ok(None);
+        };
+        let mut deadlines = self
+            .board(revision)?
+            .change_request_review_deadlines
+            .iter()
+            .filter(|deadline| &deadline.owner == owner);
+        let result = deadlines.next().map(|deadline| &deadline.due_on);
+        if deadlines.next().is_some() {
+            return Err("duplicate review deadline for the selected change request".into());
+        }
+        Ok(result)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2475,6 +2497,46 @@ mod tests {
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn undated_change_request_remains_unscheduled() {
+        use crate::model::{ChangeRequestIdentity, ChangeRequestReviewDeadline, ReviewDate};
+
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let other = ChangeRequestIdentity {
+            board_id: "power".into(),
+            request_key: "R7".into(),
+        };
+        let date = ReviewDate::try_from("2028-08-10".to_owned()).unwrap();
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities = vec![owner, other.clone()];
+                board
+                    .change_request_review_deadlines
+                    .push(ChangeRequestReviewDeadline {
+                        owner: other,
+                        due_on: date.clone(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            project
+                .change_request_review_deadline(1, "controller", "R7")
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            project
+                .change_request_review_deadline(1, "power", "R7")
+                .unwrap(),
+            Some(&date)
+        );
     }
 
     #[test]
