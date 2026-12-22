@@ -9302,6 +9302,42 @@ mod tests {
     }
 
     #[test]
+    fn firmware_gpio_macros_follow_undo_and_checkpoint_redo() {
+        let mut project = firmware_signal_polarity_fixture();
+        let before = project
+            .firmware_signal_polarity_report(1, "control", "reset-n")
+            .unwrap();
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_firmware_signal_polarity","map_id":"control","signal":"reset-n","polarity":"active_high",
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let after = project
+            .firmware_signal_polarity_report(2, "control", "reset-n")
+            .unwrap();
+        assert_eq!(before["assert_level"], 0);
+        assert_eq!(after["assert_level"], 1);
+        project.checkpoint(2, "polarity-reviewed".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .firmware_signal_polarity_report(project.head(), "control", "reset-n")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["macros"], before["macros"]);
+        assert_eq!(undone["polarity"], before["polarity"]);
+        project
+            .restore(project.head(), "polarity-reviewed")
+            .unwrap();
+        let restored = project
+            .firmware_signal_polarity_report(project.head(), "control", "reset-n")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["macros"], after["macros"]);
+        assert_eq!(restored["polarity"], after["polarity"]);
+    }
+
+    #[test]
     fn firmware_signal_polarity_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-firmware-polarity-{}.etch",
