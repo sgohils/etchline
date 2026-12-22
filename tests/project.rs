@@ -4405,3 +4405,63 @@ fn cli_reports_assembly_baseline_source_revision_and_bom() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_assembly_baseline_is_scoped_to_the_selected_project() {
+    use std::process::Command;
+    let workspace = cli_path_workspace();
+    let left = workspace.join("controller.etch");
+    let right = workspace.join("power.etch");
+
+    for (path, reference) in [(&left, "R1"), (&right, "R2")] {
+        with_project(path, true, |project| {
+            project.apply(0, |board| {
+                let operation = serde_json::from_value(serde_json::json!({
+                    "op":"place", "id":reference, "part":"R-0805", "library_revision":1,
+                    "at":[5, 5], "rotation":0, "side":"top",
+                }))?;
+                edit(board, operation, etchline::parts::get)
+            })?;
+            project.freeze_assembly_snapshot(1, 1, "pilot")?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    let read = |path: &std::path::Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(path)
+            .args(["baseline-assembly", "2", "pilot"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let left_before = read(&left);
+    let right_report = read(&right);
+    assert_eq!(left_before["outcome"], "found");
+    assert_eq!(right_report["outcome"], "found");
+    assert_eq!(left_before["baseline_id"], right_report["baseline_id"]);
+    assert_ne!(
+        left_before["assembly"]["source_snapshot_sha256"],
+        right_report["assembly"]["source_snapshot_sha256"]
+    );
+    assert!(
+        left_before["assembly"]["bom_csv"]
+            .as_str()
+            .unwrap()
+            .contains("R1")
+    );
+    assert!(
+        right_report["assembly"]["bom_csv"]
+            .as_str()
+            .unwrap()
+            .contains("R2")
+    );
+    assert_eq!(read(&left), left_before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
