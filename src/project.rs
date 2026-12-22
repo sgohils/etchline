@@ -2670,6 +2670,20 @@ impl Project {
             .block_instance_exception_report(revision, exception_id)
     }
 
+    /// Compare the authored and effective values of a scoped exception.
+    pub fn compare_block_instance_exceptions(
+        &self,
+        from: u64,
+        to: u64,
+        exception_id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,"exception_id":exception_id,
+            "old":self.block_instance_exception_report(from, exception_id)?,
+            "new":self.block_instance_exception_report(to, exception_id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7763,6 +7777,32 @@ mod tests {
             "220 nF"
         );
         assert!(instances["instances"][1]["symbols"][0]["value_override"].is_null());
+    }
+
+    #[test]
+    fn instance_exception_comparison_swaps_the_old_and_new_values() {
+        let mut project = block_instance_exception_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_block_instance_exception","id":"local-cap","exception":{
+                        "instance":"root/assembly/stage","local_ref":"C1","value":"330 nF"
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_block_instance_exceptions(2, 3, "local-cap")
+            .unwrap();
+        let backward = project
+            .compare_block_instance_exceptions(3, 2, "local-cap")
+            .unwrap();
+        assert_eq!(forward["old"]["effective_value"], "220 nF");
+        assert_eq!(forward["new"]["effective_value"], "330 nF");
+        assert_eq!(forward["old"]["reference"], forward["new"]["reference"]);
+        assert_eq!(forward["old"], backward["new"]);
+        assert_eq!(forward["new"], backward["old"]);
     }
 
     #[test]
