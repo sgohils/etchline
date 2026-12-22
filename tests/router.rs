@@ -1,6 +1,6 @@
 use etchline::{
     geometry,
-    model::{Board, Edit, Side, edit},
+    model::{Board, Edit, Side, TrackLayer, edit},
     parts, router,
 };
 
@@ -410,6 +410,37 @@ fn ripup_connects_a_crossing_and_keeps_completed_and_locked_copper() {
     let mut repeat = original;
     assert!(router::route(&mut repeat, "route B").unwrap().is_empty());
     assert_eq!(repeat, trial);
+}
+
+#[test]
+fn accepted_route_obstacles_are_used_by_the_next_net() {
+    let mut board = board(CROSSING);
+
+    assert!(router::route(&mut board, "route").unwrap().is_empty());
+
+    let routed_a: Vec<_> = board
+        .tracks
+        .values()
+        .filter(|track| track.net == "A")
+        .collect();
+    let routed_b: Vec<_> = board
+        .tracks
+        .values()
+        .filter(|track| track.net == "B")
+        .collect();
+    assert!(!routed_a.is_empty());
+    assert!(!routed_b.is_empty());
+    assert!(
+        routed_a
+            .iter()
+            .any(|track| { track.layer == (TrackLayer::Outer { side: Side::Bottom }) })
+    );
+    assert!(
+        routed_b
+            .iter()
+            .all(|track| { track.layer == (TrackLayer::Outer { side: Side::Top }) })
+    );
+    assert!(geometry::check(&board).is_empty());
 }
 
 #[test]
