@@ -5842,6 +5842,33 @@ fn strict_import_rejects_source_changed_after_review_without_project_commit() {
 }
 
 #[test]
+fn damaged_kicad_sources_preserve_source_and_sidecar_bytes_on_rejection() {
+    let dir = Workspace::new();
+    for (index, source_text) in ["(kicad_pcb (version 20241229)", "not a board document"]
+        .into_iter()
+        .enumerate()
+    {
+        let source = dir.asset(&format!("damaged-{index}.kicad_pcb"), source_text);
+        let sidecar = source.with_extension("etchline-nets.json");
+        let original_sidecar = br#"{"format":1,"net_aliases":{"/USB/D-":"USB_D_MINUS"}}"#;
+        fs::write(&sidecar, original_sidecar).unwrap();
+        let project = dir.0.join(format!("rejected-{index}.etch"));
+        let engine = Engine::new(&project, None);
+        if let Ok(preview) = engine.call("import", asset(0, "kicad_pcb", &source, true)) {
+            assert_eq!(preview["ready"], false, "{preview}");
+        }
+        assert!(
+            engine
+                .call("import", asset(0, "kicad_pcb", &source, false))
+                .is_err()
+        );
+        assert_eq!(fs::read(&source).unwrap(), source_text.as_bytes());
+        assert_eq!(fs::read(&sidecar).unwrap(), original_sidecar);
+        assert!(!project.exists());
+    }
+}
+
+#[test]
 fn coordinate_rounding_tolerance_accepts_equality_and_reports_excess() {
     let dir = Workspace::new();
     let source =
