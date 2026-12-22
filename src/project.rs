@@ -583,6 +583,27 @@ impl Project {
         Ok(result)
     }
 
+    /// Compare the authored rationale between two selected project revisions.
+    pub fn compare_change_request_rationale(
+        &self,
+        from: u64,
+        to: u64,
+        board_id: &str,
+        request_key: &str,
+    ) -> Result<serde_json::Value> {
+        let old = self.change_request_rationale(from, board_id, request_key)?;
+        let new = self.change_request_rationale(to, board_id, request_key)?;
+        Ok(serde_json::json!({
+            "from_revision": from,
+            "to_revision": to,
+            "board_id": board_id,
+            "request_key": request_key,
+            "old": old,
+            "new": new,
+            "changed": old != new,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2280,6 +2301,69 @@ mod tests {
                 .unwrap(),
             Some(later.as_slice())
         );
+    }
+
+    #[test]
+    fn rationale_comparison_reverses_old_and_new_revisions() {
+        use crate::model::{ChangeRationaleEntry, ChangeRequestIdentity, ChangeRequestRationale};
+        use serde_json::json;
+
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities.push(owner.clone());
+                board
+                    .change_request_rationales
+                    .push(ChangeRequestRationale {
+                        owner,
+                        entries: vec![ChangeRationaleEntry {
+                            author: "Jo".into(),
+                            reason: "First explanation".into(),
+                        }],
+                    });
+                Ok(())
+            })
+            .unwrap();
+        project
+            .apply(1, |board| {
+                board.change_request_rationales[0]
+                    .entries
+                    .push(ChangeRationaleEntry {
+                        author: "Sam".into(),
+                        reason: "Updated explanation".into(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+
+        let forward = project
+            .compare_change_request_rationale(1, 2, "controller", "R7")
+            .unwrap();
+        let reverse = project
+            .compare_change_request_rationale(2, 1, "controller", "R7")
+            .unwrap();
+        assert_eq!(forward["changed"], true);
+        assert_eq!(reverse["changed"], true);
+        assert_eq!(
+            forward["old"],
+            json!([{"author":"Jo","reason":"First explanation"}])
+        );
+        assert_eq!(
+            forward["new"][1],
+            json!({"author":"Sam","reason":"Updated explanation"})
+        );
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["from_revision"], reverse["to_revision"]);
+        assert_eq!(forward["to_revision"], reverse["from_revision"]);
+        let unchanged = project
+            .compare_change_request_rationale(2, 2, "controller", "R7")
+            .unwrap();
+        assert_eq!(unchanged["changed"], false);
     }
 
     #[test]
