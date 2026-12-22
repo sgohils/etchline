@@ -104,6 +104,7 @@ const SPARSE_BUS_FORMAT: u32 = 82;
 const BUS_CONCATENATION_FORMAT: u32 = 83;
 const BUS_SLICE_CONNECTION_FORMAT: u32 = 84;
 const BUS_BIT_ALIAS_FORMAT: u32 = 85;
+const PIN_BANK_VOLTAGE_FORMAT: u32 = 86;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -244,6 +245,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BUS_CONCATENATION_FORMAT
             | BUS_SLICE_CONNECTION_FORMAT
             | BUS_BIT_ALIAS_FORMAT
+            | PIN_BANK_VOLTAGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -266,7 +268,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 83] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 84] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -450,6 +452,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 83] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PIN_BANK_VOLTAGE_FORMAT,
+            "pin_bank_voltages",
+            !board.pin_plan.is_empty(),
         ),
         (
             BUS_BIT_ALIAS_FORMAT,
@@ -2899,6 +2906,7 @@ impl Project {
         let mut board = self.board(self.head)?.clone();
         let result = change(&mut board)?;
         board.schematic.validate(&board)?;
+        board.pin_plan.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -3268,6 +3276,7 @@ impl Project {
                 | BUS_CONCATENATION_FORMAT
                 | BUS_SLICE_CONNECTION_FORMAT
                 | BUS_BIT_ALIAS_FORMAT
+                | PIN_BANK_VOLTAGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3559,6 +3568,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PIN_BANK_VOLTAGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.pin_plan.is_empty())
+        {
+            return Err("pin bank voltages require Etchline project format 86".into());
         }
         if project.format < BUS_BIT_ALIAS_FORMAT
             && project
@@ -4106,6 +4123,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.placement_constraints.validate(board)?;
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
+    board.pin_plan.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -8640,6 +8658,41 @@ mod tests {
         assert!(sparse["bits"][0]["member"].is_null());
         assert_eq!(sparse["bits"][0]["outcome"], "unpopulated");
         assert_eq!(sparse["bits"][0]["aliases"], report["bits"][0]["aliases"]);
+    }
+
+    fn pin_bank_voltage_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_pin_bank_voltage","device":"FPGA1","bank":"BANK0",
+                    "voltage":{"supply_mv":1800,"requests_mv":{"A3":3300,"B7":1800}},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn pin_bank_voltage_assignment_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-pin-bank-{}.etch", std::process::id()));
+        let project = pin_bank_voltage_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PIN_BANK_VOLTAGE_FORMAT);
+        assert!(reopened.board(0).unwrap().pin_plan.is_empty());
+        let pin_plan = serde_json::to_value(&reopened.board(1).unwrap().pin_plan).unwrap();
+        assert_eq!(
+            pin_plan,
+            serde_json::json!({
+                "voltage_banks":{"FPGA1":{"BANK0":{"supply_mv":1800,"requests_mv":{"A3":3300,"B7":1800}}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

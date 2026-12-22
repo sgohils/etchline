@@ -19,6 +19,7 @@ mod native_path;
 pub mod pad_geometry;
 pub mod pairs;
 pub mod parts;
+pub mod pinplan;
 pub mod placement;
 pub mod pour;
 pub mod profile;

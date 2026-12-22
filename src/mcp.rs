@@ -500,6 +500,15 @@ fn build_full_tools() -> Value {
                     "range":name,"index":{"type":"integer","minimum":0,"maximum":65535}
                 }}
         }), &["id","target"]),
+        edit("set_pin_bank_voltage",json!({
+            "device":name,"bank":name,"voltage":{"type":"object","additionalProperties":false,
+                "required":["supply_mv","requests_mv"],"properties":{
+                    "supply_mv":{"type":"integer","minimum":1,"maximum":65535},
+                    "requests_mv":{"type":"object","propertyNames":name,"additionalProperties":{
+                        "type":"integer","minimum":1,"maximum":65535
+                    }}
+                }}
+        }), &["device","bank","voltage"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

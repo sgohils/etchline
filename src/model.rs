@@ -1371,6 +1371,8 @@ pub struct Board {
     pub rejection_votes: Vec<RejectionVote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approval_transfers: Vec<ApprovalTransfer>,
+    #[serde(default, skip_serializing_if = "crate::pinplan::PinPlan::is_empty")]
+    pub pin_plan: crate::pinplan::PinPlan,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -1987,6 +1989,7 @@ pub enum Edit {
     RelayoutSchematic,
     DefineBusBitAlias(crate::schematic::DefineBusBitAlias),
     DefineBusConcatenation(crate::schematic::DefineBusConcatenation),
+    SetPinBankVoltage(crate::pinplan::SetPinBankVoltage),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2535,6 +2538,7 @@ pub(crate) fn edit_with_report(
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
         Edit::DefineBusConcatenation(concatenation) => concatenation.put(board)?,
         Edit::DefineBusBitAlias(alias) => alias.put(board)?,
+        Edit::SetPinBankVoltage(voltage) => voltage.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
