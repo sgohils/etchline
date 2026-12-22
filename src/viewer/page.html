@@ -93,7 +93,7 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     <button id="ratsnest-next" type="button" hidden>Next disconnected group</button>
     <output id="ratsnest-group" aria-live="polite"></output>
     <button id="cycle-hit" type="button" disabled>Next object</button>
-    <output id="object-hit" aria-live="polite"></output>
+    <output id="object-hit" aria-live="polite" tabindex="-1"></output>
     <label id="via-targets" hidden>Via layers <select id="via-layers"></select></label>
     <button id="isolate-net" type="button" disabled>Isolate net</button>
     <button id="clear-isolation" type="button" hidden>Show all nets</button>
@@ -1337,6 +1337,12 @@ for (const revision of [from,to]) revision.addEventListener("change", () => {
 layer.addEventListener("change", () => {
   if (mode === "comparison") render();
   else { copper(); showOverlay(); }
+  const selectedObject = boardHits[hitIndex];
+  if (selectedObject) {
+    hitOutput.focus({preventScroll:true});
+  } else {
+    layer.focus({preventScroll:true});
+  }
 });
 addEventListener("popstate", () => {
   const address = selectedSheet();
