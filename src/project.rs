@@ -85,6 +85,7 @@ const VIA_DELETION_MATCH_FORMAT: u32 = 63;
 const OUTLINE_BOUNDARY_MATCH_FORMAT: u32 = 64;
 const LAYOUT_LOCK_MATCH_FORMAT: u32 = 65;
 const REVIEWER_ASSIGNMENT_FORMAT: u32 = 66;
+const APPROVAL_QUORUM_FORMAT: u32 = 67;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -206,6 +207,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OUTLINE_BOUNDARY_MATCH_FORMAT
             | LAYOUT_LOCK_MATCH_FORMAT
             | REVIEWER_ASSIGNMENT_FORMAT
+            | APPROVAL_QUORUM_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -228,7 +230,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 64] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 65] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -412,6 +414,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 64] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            APPROVAL_QUORUM_FORMAT,
+            "approval_quorums",
+            !board.approval_quorums.is_empty(),
         ),
         (
             REVIEWER_ASSIGNMENT_FORMAT,
@@ -2495,6 +2502,7 @@ impl Project {
                 | OUTLINE_BOUNDARY_MATCH_FORMAT
                 | LAYOUT_LOCK_MATCH_FORMAT
                 | REVIEWER_ASSIGNMENT_FORMAT
+                | APPROVAL_QUORUM_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2786,6 +2794,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < APPROVAL_QUORUM_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.approval_quorums.is_empty())
+        {
+            return Err("approval quorums require Etchline project format 67".into());
         }
         if project.format < REVIEWER_ASSIGNMENT_FORMAT
             && project
@@ -6005,6 +6021,47 @@ mod tests {
         assert_eq!(reopened.format, REVIEWER_ASSIGNMENT_FORMAT);
         assert!(reopened.board(0).unwrap().reviewer_assignments.is_empty());
         assert_eq!(reopened.board(1).unwrap().reviewer_assignments, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn approval_quorum_fixture() -> (Project, crate::model::ApprovalQuorum) {
+        use crate::model::{ApprovalQuorum, DisciplineApproval, ReviewerAssignment};
+
+        let mut project = Project::default();
+        let policy = ApprovalQuorum {
+            package_id: "pilot".into(),
+            required: BTreeMap::from([("electrical".into(), 1), ("manufacturing".into(), 1)]),
+            approvals: BTreeSet::from([DisciplineApproval {
+                discipline: "electrical".into(),
+                reviewer_id: "jo".into(),
+            }]),
+        };
+        project
+            .apply(0, |board| {
+                board.reviewer_assignments.push(ReviewerAssignment {
+                    package_id: "pilot".into(),
+                    reviewer_id: "jo".into(),
+                    disciplines: BTreeSet::from(["electrical".into(), "manufacturing".into()]),
+                });
+                board.approval_quorums.push(policy.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, policy)
+    }
+
+    #[test]
+    fn approval_quorum_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-approval-quorum-{}.etch",
+            std::process::id()
+        ));
+        let (project, policy) = approval_quorum_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, APPROVAL_QUORUM_FORMAT);
+        assert!(reopened.board(0).unwrap().approval_quorums.is_empty());
+        assert_eq!(reopened.board(1).unwrap().approval_quorums, [policy]);
         fs::remove_file(path).unwrap();
     }
 

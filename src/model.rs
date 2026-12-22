@@ -1270,6 +1270,23 @@ pub struct ReviewerAssignment {
     pub disciplines: BTreeSet<String>,
 }
 
+/// A recorded approval from one reviewer for one discipline.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DisciplineApproval {
+    pub discipline: String,
+    pub reviewer_id: String,
+}
+
+/// The required and recorded approvals in one engineering package.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalQuorum {
+    pub package_id: String,
+    pub required: BTreeMap<String, u16>,
+    pub approvals: BTreeSet<DisciplineApproval>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1314,6 +1331,8 @@ pub struct Board {
     pub layout_lock_matches: Vec<LayoutLockMatch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reviewer_assignments: Vec<ReviewerAssignment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approval_quorums: Vec<ApprovalQuorum>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
