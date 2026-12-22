@@ -476,6 +476,8 @@ pub(crate) fn courtyards(board: &Board) -> Courtyards<'_> {
             .profile
             .clone()
             .unwrap_or_else(|| crate::profile::Profile {
+                outer_id: "outer".into(),
+                cutout_ids: Vec::new(),
                 outer: corners(outline).to_vec(),
                 cutouts: Vec::new(),
                 outer_segments: None,

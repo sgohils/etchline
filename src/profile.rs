@@ -68,6 +68,10 @@ impl SegmentInput {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Profile {
+    #[serde(default = "default_outer_contour_id")]
+    pub outer_id: String,
+    #[serde(default)]
+    pub cutout_ids: Vec<String>,
     pub outer: Vec<Point>,
     pub cutouts: Vec<Vec<Point>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,7 +80,29 @@ pub struct Profile {
     pub cutout_segments: BTreeMap<usize, Vec<Segment>>,
 }
 
+fn default_outer_contour_id() -> String {
+    "outer".into()
+}
+
 impl Profile {
+    pub fn set_contour_ids(&mut self, outer_id: String, cutout_ids: Vec<String>) -> Result<()> {
+        let mut ids = std::collections::BTreeSet::new();
+        if outer_id.trim().is_empty()
+            || !ids.insert(outer_id.clone())
+            || cutout_ids.len() != self.cutouts.len()
+            || cutout_ids
+                .iter()
+                .any(|id| id.trim().is_empty() || !ids.insert(id.clone()))
+        {
+            return Err(
+                "contour identities must be nonempty, unique, and match the cutout count".into(),
+            );
+        }
+        self.outer_id = outer_id;
+        self.cutout_ids = cutout_ids;
+        Ok(())
+    }
+
     /// Construct a rectangular contour with four explicit native-radius arcs.
     pub fn rounded_rectangle(bounds: Rect, radius_um: i32) -> Result<Self> {
         let width = i64::from(bounds.max[0]) - i64::from(bounds.min[0]);
@@ -178,6 +204,9 @@ impl Profile {
         if bounds != Some(rebuilt.bounds()) {
             return Err("saved profile does not match its outline bounds".into());
         }
+        if !self.cutout_ids.is_empty() && self.cutout_ids.len() != self.cutouts.len() {
+            return Err("saved contour identities do not match the cutout count".into());
+        }
         Ok(())
     }
 
@@ -236,6 +265,10 @@ impl Profile {
         }
         cutouts.sort_unstable();
         Ok(Self {
+            outer_id: default_outer_contour_id(),
+            cutout_ids: (0..cutouts.len())
+                .map(|index| format!("cutout-{}", index + 1))
+                .collect(),
             outer,
             cutouts,
             outer_segments: None,

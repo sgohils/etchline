@@ -57,6 +57,39 @@ fn tangent_join_reports_both_edges_when_discontinuous_or_not_smooth() {
         .to_string();
     assert!(error.contains("edge-bottom") && error.contains("corner-br"));
 }
+
+#[test]
+fn contour_ids_keep_manufacturing_associations_when_cutouts_reorder() {
+    let mut profile: etchline::profile::Profile = serde_json::from_value(json!({
+        "outer":[[0,0],[10000,0],[10000,10000],[0,10000],[0,0]],
+        "cutouts":[[[1000,1000],[2000,1000],[2000,2000],[1000,2000],[1000,1000]],
+                   [[7000,7000],[8000,7000],[8000,8000],[7000,8000],[7000,7000]]]
+    }))
+    .unwrap();
+    profile
+        .set_contour_ids(
+            "main-board".into(),
+            vec!["mounting-a".into(), "mounting-b".into()],
+        )
+        .unwrap();
+    let before = profile
+        .cutout_ids
+        .iter()
+        .cloned()
+        .zip(profile.cutouts.iter().cloned())
+        .collect::<std::collections::BTreeMap<_, _>>();
+    profile.cutout_ids.swap(0, 1);
+    profile.cutouts.swap(0, 1);
+    let restored: etchline::profile::Profile =
+        serde_json::from_value(serde_json::to_value(profile).unwrap()).unwrap();
+    let after = restored
+        .cutout_ids
+        .iter()
+        .cloned()
+        .zip(restored.cutouts.iter().cloned())
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(before, after);
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
