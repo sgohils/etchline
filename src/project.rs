@@ -72,6 +72,7 @@ const CHANGE_REQUEST_DEPENDENCIES_FORMAT: u32 = 50;
 const FROZEN_ASSEMBLY_SNAPSHOT_FORMAT: u32 = 51;
 const BRANCH_ORIGIN_FORMAT: u32 = 52;
 const BASELINE_LABEL_FORMAT: u32 = 53;
+const BASELINE_EXCLUSION_FORMAT: u32 = 54;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -180,6 +181,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
             | BRANCH_ORIGIN_FORMAT
             | BASELINE_LABEL_FORMAT
+            | BASELINE_EXCLUSION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -202,7 +204,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 51] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 52] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -386,6 +388,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 51] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BASELINE_EXCLUSION_FORMAT,
+            "baseline_exclusions",
+            !board.baseline_exclusions.is_empty(),
         ),
         (
             BASELINE_LABEL_FORMAT,
@@ -1349,6 +1356,7 @@ impl Project {
                 | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
                 | BRANCH_ORIGIN_FORMAT
                 | BASELINE_LABEL_FORMAT
+                | BASELINE_EXCLUSION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1640,6 +1648,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BASELINE_EXCLUSION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.baseline_exclusions.is_empty())
+        {
+            return Err("baseline exclusions require Etchline project format 54".into());
         }
         if project.format < BASELINE_LABEL_FORMAT
             && project
@@ -3419,6 +3435,36 @@ mod tests {
         assert_eq!(reopened.format, BASELINE_LABEL_FORMAT);
         assert!(reopened.board(1).unwrap().baseline_labels.is_empty());
         assert_eq!(reopened.board(2).unwrap().baseline_labels, [label]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn baseline_exclusions_survive_project_round_trip() {
+        use crate::model::BaselineExclusion;
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-baseline-exclusion-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let excluded = BaselineExclusion {
+            baseline_id: "pilot".into(),
+            artifact_id: "assembly-drawing".into(),
+            reason: "The pilot review does not include mechanical drawings.".into(),
+        };
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .apply(1, |board| {
+                board.baseline_exclusions.push(excluded.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BASELINE_EXCLUSION_FORMAT);
+        assert!(reopened.board(1).unwrap().baseline_exclusions.is_empty());
+        assert_eq!(reopened.board(2).unwrap().baseline_exclusions, [excluded]);
         fs::remove_file(path).unwrap();
     }
 

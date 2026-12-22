@@ -1117,6 +1117,15 @@ pub struct BaselineLabel {
     pub baseline_id: String,
 }
 
+/// An artifact deliberately excluded from a frozen baseline.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaselineExclusion {
+    pub baseline_id: String,
+    pub artifact_id: String,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1135,6 +1144,8 @@ pub struct Board {
     pub branch_origins: Vec<BranchOrigin>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub baseline_labels: Vec<BaselineLabel>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub baseline_exclusions: Vec<BaselineExclusion>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
