@@ -6144,6 +6144,37 @@ mod tests {
     }
 
     #[test]
+    fn approval_quorum_follows_undo_and_checkpoint_redo() {
+        let (mut project, _) = approval_quorum_fixture();
+        let before = project.approval_quorum_report(1, "pilot").unwrap();
+        project
+            .apply(1, |board| {
+                board.approval_quorums[0]
+                    .required
+                    .insert("manufacturing".into(), 2);
+                Ok(())
+            })
+            .unwrap();
+        project.checkpoint(2, "new-quorum".into()).unwrap();
+        let after = project.approval_quorum_report(2, "pilot").unwrap();
+        assert_eq!(before["reviews"][1]["pending"], 1);
+        assert_eq!(after["reviews"][1]["pending"], 2);
+
+        project.undo(2).unwrap();
+        let undone = project
+            .approval_quorum_report(project.head(), "pilot")
+            .unwrap();
+        assert_eq!(undone["reviews"], before["reviews"]);
+        assert_eq!(undone["pending_disciplines"], before["pending_disciplines"]);
+        project.restore(project.head(), "new-quorum").unwrap();
+        let redone = project
+            .approval_quorum_report(project.head(), "pilot")
+            .unwrap();
+        assert_eq!(redone["reviews"], after["reviews"]);
+        assert_eq!(redone["pending_disciplines"], after["pending_disciplines"]);
+    }
+
+    #[test]
     fn approval_quorum_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-approval-quorum-{}.etch",
