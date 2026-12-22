@@ -123,6 +123,7 @@ const POWER_OPERATING_MODE_FORMAT: u32 = 101;
 const POWER_DUTY_PROFILE_FORMAT: u32 = 102;
 const POWER_CONVERTER_STAGE_FORMAT: u32 = 103;
 const POWER_LOAD_GROUP_FORMAT: u32 = 104;
+const POWER_SUPPLY_LIMIT_FORMAT: u32 = 105;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -282,6 +283,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | POWER_DUTY_PROFILE_FORMAT
             | POWER_CONVERTER_STAGE_FORMAT
             | POWER_LOAD_GROUP_FORMAT
+            | POWER_SUPPLY_LIMIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -304,7 +306,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 102] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 103] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -488,6 +490,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 102] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            POWER_SUPPLY_LIMIT_FORMAT,
+            "power_budget_supply_limits",
+            board.power_budgets.has_supply_limits(),
         ),
         (
             POWER_LOAD_GROUP_FORMAT,
@@ -3839,6 +3846,7 @@ impl Project {
                 | POWER_DUTY_PROFILE_FORMAT
                 | POWER_CONVERTER_STAGE_FORMAT
                 | POWER_LOAD_GROUP_FORMAT
+                | POWER_SUPPLY_LIMIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4130,6 +4138,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < POWER_SUPPLY_LIMIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_budgets.has_supply_limits())
+        {
+            return Err("power supply limits require Etchline project format 105".into());
         }
         if project.format < POWER_LOAD_GROUP_FORMAT
             && project
@@ -10544,6 +10560,47 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn power_supply_limit_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"set_power_operating_mode","budget_id":"main","mode_id":"max",
+                    "mode":{"currents_ua":{"load":101000}}}),
+                    json!({"op":"set_power_load_group","budget_id":"main","id":"peak",
+                    "group":{"simultaneous_modes":["max"],"exclusive_modes":[]}}),
+                    json!({"op":"set_power_supply_limit","budget_id":"main","id":"usb",
+                    "supply":{"group_id":"peak","limit_ua":100000}}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn power_supply_headroom_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-power-headroom-{}.etch",
+            std::process::id()
+        ));
+        let project = power_supply_limit_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, POWER_SUPPLY_LIMIT_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().power_budgets).unwrap();
+        assert_eq!(
+            fields["supply_limits"],
+            serde_json::json!({
+                "main":{"usb":{"group_id":"peak","limit_ua":100000}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

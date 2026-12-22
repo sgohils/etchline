@@ -587,6 +587,12 @@ fn build_full_tools() -> Value {
             "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
                 "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
         }), &["id","enable_dependencies"]),
+        edit("set_power_supply_limit",json!({
+            "budget_id":name,"id":name,"supply":{"type":"object","additionalProperties":false,
+                "required":["group_id","limit_ua"],"properties":{
+                    "group_id":name,"limit_ua":{"type":"integer","minimum":1}
+                }}
+        }), &["budget_id","id","supply"]),
         edit("set_power_load_group",json!({
             "budget_id":name,"id":name,"group":{"type":"object","additionalProperties":false,
                 "required":["simultaneous_modes","exclusive_modes"],"properties":{

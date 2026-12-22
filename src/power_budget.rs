@@ -4,7 +4,7 @@ use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    num::NonZeroU32,
+    num::{NonZeroU32, NonZeroU64},
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -18,6 +18,8 @@ pub struct PowerBudgets {
     converter_stages: BTreeMap<String, BTreeMap<String, ConverterStage>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     load_groups: BTreeMap<String, BTreeMap<String, LoadGroup>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    supply_limits: BTreeMap<String, BTreeMap<String, SupplyLimit>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -127,6 +129,13 @@ impl LoadGroup {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SupplyLimit {
+    group_id: String,
+    limit_ua: NonZeroU64,
 }
 
 impl PowerBudgets {
@@ -300,6 +309,17 @@ impl PowerBudgets {
         !self.load_groups.is_empty()
     }
 
+    pub(crate) fn has_supply_limits(&self) -> bool {
+        !self.supply_limits.is_empty()
+    }
+
+    fn require_load_group(&self, budget: &str, group_id: &str) -> Result<&LoadGroup> {
+        self.load_groups
+            .get(budget)
+            .and_then(|groups| groups.get(group_id))
+            .ok_or_else(|| format!("unknown load group {group_id:?} for budget {budget:?}").into())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (budget, modes) in &self.operating_modes {
             id(budget)?;
@@ -327,6 +347,12 @@ impl PowerBudgets {
             for (group_id, group) in groups {
                 id(group_id)?;
                 group.validate(modes)?;
+            }
+        }
+        for (budget, limits) in &self.supply_limits {
+            for (source_id, limit) in limits {
+                id(source_id)?;
+                self.require_load_group(budget, &limit.group_id)?;
             }
         }
         Ok(())
@@ -423,6 +449,29 @@ impl SetPowerLoadGroup {
             .entry(self.budget_id)
             .or_default()
             .insert(self.id, self.group);
+        Ok(())
+    }
+}
+
+/// Record a supply rating against one simultaneous load group.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerSupplyLimit {
+    budget_id: String,
+    id: String,
+    supply: SupplyLimit,
+}
+
+impl SetPowerSupplyLimit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let budgets = &mut board.power_budgets;
+        budgets.require_load_group(&self.budget_id, &self.supply.group_id)?;
+        budgets
+            .supply_limits
+            .entry(self.budget_id)
+            .or_default()
+            .insert(self.id, self.supply);
         Ok(())
     }
 }
