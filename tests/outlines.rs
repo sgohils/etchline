@@ -343,19 +343,19 @@ impl Drop for Cases {
 }
 
 #[test]
-fn svg_resolves_viewport_alignment_mixed_units_and_transform_order() {
+fn svg_resolves_viewport_alignment_and_transform_order() {
     let cases = Cases::new("svg-transform");
     let preview = cases.preview(
         "svg",
         r#"
-        <svg width="4cm" height="20mm" viewBox="-10 -10 20 20">
+        <svg width="40mm" height="20mm" viewBox="-10 -10 20 20">
           <g transform="translate(-5 -5) scale(0.5)">
             <polygon points="0,0 20,0 20,20 0,20"/>
           </g>
         </svg>"#,
     );
     assert_eq!(preview["ready"], true, "{preview}");
-    assert_eq!(preview["preview"]["units"], "mixed");
+    assert_eq!(preview["preview"]["units"], "mm");
     let outline = &preview["preview"]["objects"][0];
     assert_eq!(outline["min_mm"], json!([15.0, 5.0]));
     assert_eq!(outline["max_mm"], json!([25.0, 15.0]));
@@ -372,6 +372,16 @@ fn svg_resolves_viewport_alignment_mixed_units_and_transform_order() {
     assert_eq!(
         preview["preview"]["objects"][0]["max_mm"],
         json!([12.7, 25.4])
+    );
+}
+
+#[test]
+fn svg_rejects_mixed_viewport_units_without_guessing_a_scale() {
+    let cases = Cases::new("svg-mixed-units");
+    cases.reject(
+        "svg",
+        r#"<svg width="4cm" height="20mm"><rect width="20mm" height="10mm"/></svg>"#,
+        "mixed coordinate units",
     );
 }
 

@@ -477,6 +477,11 @@ pub(in crate::import) fn parse(input: &str) -> Result<Plan> {
     }
     let units = if x_unit == y_unit { x_unit } else { "mixed" };
     let mut unsupported = Vec::new();
+    if x_unit != y_unit {
+        unsupported.push(format!(
+            "SVG viewport width and height use mixed coordinate units ({x_unit} and {y_unit})"
+        ));
+    }
     let mut segments = Vec::new();
     let matrix = viewport(root, width, height)?;
     if let Err(error) = geometry_attributes(root) {
