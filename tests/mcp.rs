@@ -2155,11 +2155,15 @@ fn oversized_inspection_references_the_configured_artifact_directory() {
     let reply = engine
         .call("inspect", json!({"view":"components","inline_bytes":256}))
         .unwrap();
+    let inline = engine
+        .call("inspect", json!({"view":"components"}))
+        .unwrap();
     assert!(reply.get("rows").is_none());
     let report = std::path::PathBuf::from(reply["report"].as_str().unwrap());
     assert!(report.starts_with(artifacts.canonicalize().unwrap()));
     let recorded = std::fs::read(report).unwrap();
     assert_eq!(reply["serialized_bytes"], recorded.len());
+    assert_eq!(recorded, serde_json::to_vec(&inline).unwrap());
     let rows: Value = serde_json::from_slice(&recorded).unwrap();
     assert_eq!(rows["rows"].as_array().unwrap().len(), 6);
     std::fs::remove_dir_all(dir).unwrap();
