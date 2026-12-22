@@ -328,6 +328,42 @@ fn previews_are_read_only_and_cli_matches_the_engine() {
 }
 
 #[test]
+fn repeated_failed_import_previews_leave_only_their_input_and_preserve_project() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    let engine = Engine::new(&project, Some(dir.0.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,12]}
+            ]}),
+        )
+        .unwrap();
+    let before = fs::read(&project).unwrap();
+    let malformed = dir.asset("bad.svg", "<svg width=\"100%\"><rect/></svg>");
+    for _ in 0..128 {
+        let response = engine
+            .call(
+                "import",
+                json!({
+                    "revision":1,"format":"svg","path":malformed,"preview":true
+                }),
+            )
+            .unwrap();
+        assert_eq!(response["ready"], false);
+        assert!(response.get("report").is_none());
+    }
+    assert_eq!(fs::read(&project).unwrap(), before);
+    let mut names: Vec<_> = fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["bad.svg", "board.etch", "board.etch.lock"]);
+}
+
+#[test]
 fn kicad_maps_capsules_legend_and_nonplated_drills_through_placement() {
     let dir = Workspace::new();
     let project = dir.project();
