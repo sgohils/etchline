@@ -10520,6 +10520,33 @@ mod tests {
     }
 
     #[test]
+    fn power_load_review_ignores_independent_group_insertion_order() {
+        fn review(ids: [&str; 2]) -> serde_json::Value {
+            use serde_json::json;
+            let mut project = power_operating_mode_fixture();
+            project.apply(1, |board| {
+                for id in ids {
+                    let input = serde_json::from_value(json!({
+                        "op":"set_power_load_group","budget_id":"main","id":id,
+                        "group":{"simultaneous_modes":[],"exclusive_modes":["sleep","transmit"]},
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+            project.power_load_group_review(2, "main").unwrap()
+        }
+        let first = review(["base", "surge"]);
+        let second = review(["surge", "base"]);
+        assert_eq!(first["groups"][0]["group_id"], "base");
+        assert_eq!(first["findings"][1]["group_id"], "surge");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn simultaneous_power_load_groups_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-power-group-{}.etch", std::process::id()));
