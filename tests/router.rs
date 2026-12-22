@@ -850,6 +850,46 @@ fn bounded_router_occupancy_is_reported_per_layer_for_pads_vias_and_keepouts() {
 }
 
 #[test]
+fn corridor_pressure_ranks_fixed_obstacles_with_stable_ties() {
+    use serde_json::{Value, json};
+    let dir =
+        std::env::temp_dir().join(format!("etchline-corridor-pressure-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[8,6]},
+                {"op":"keepout","id":"a","min":[0.2,0.2],"max":[1.2,1.2]},
+                {"op":"keepout","id":"b","min":[2.2,0.2],"max":[3.2,1.2]},
+                {"op":"keepout","id":"c","min":[0.2,2.2],"max":[1.2,3.2]},
+                {"op":"keepout","id":"d","min":[2.2,4.2],"max":[3.2,5.2]}
+            ]}),
+        )
+        .unwrap();
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,
+        "router_grid":{"origin_mm":[0,0],"tile_mm":2,"columns":4,"rows":3}}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let ranked = &report["router_occupancy"]["corridor_pressure"]["layers"][0]["ranked_rows"];
+    assert_eq!(ranked[0]["row"], 1);
+    assert_eq!(ranked[0]["pressure"], 1);
+    assert_eq!(ranked[1]["row"], 2);
+    assert_eq!(ranked[1]["pressure"], 1);
+    assert_eq!(ranked[2]["row"], 0);
+    assert_eq!(ranked[2]["pressure"], 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn split_circular_track_preserves_the_ordered_sweep_and_length() {
     use serde_json::json;
 

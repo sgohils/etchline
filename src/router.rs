@@ -119,13 +119,27 @@ pub(crate) fn tile_occupancy(
             }
         }
     }
+    let mut corridor_pressure = Vec::new();
     let occupied_cells = occupied.into_iter().map(|(layer, cells)| {
+        let mut corridors = (0..request.rows).map(|row| {
+            let objects: BTreeSet<_> = cells.iter()
+                .filter(|((_, cell_row), _)| *cell_row == row)
+                .flat_map(|(_, objects)| objects.iter().cloned())
+                .collect();
+            serde_json::json!({"row":row,"pressure":objects.len(),"objects":objects})
+        }).collect::<Vec<_>>();
+        corridors.sort_by_key(|corridor| (
+            corridor["pressure"].as_u64().unwrap_or(0),
+            corridor["row"].as_u64().unwrap_or(0),
+        ));
+        corridor_pressure.push(serde_json::json!({"layer":layer,"ranked_rows":corridors}));
         let cells: Vec<_> = cells.into_iter().map(|((column, row), objects)| serde_json::json!({"column":column,"row":row,"objects":objects})).collect();
         serde_json::json!({"layer":layer,"occupied_cell_count":cells.len(),"cells":cells})
     }).collect::<Vec<_>>();
     Ok(
         serde_json::json!({"coordinate_unit":"um","origin_um":origin,"tile_um":tile_um,
-        "columns":request.columns,"rows":request.rows,"occupied_cells":occupied_cells}),
+        "columns":request.columns,"rows":request.rows,"occupied_cells":occupied_cells,
+        "corridor_pressure":{"method":"distinct obstacle IDs per grid row","ranking":"ascending pressure, then row index","layers":corridor_pressure}}),
     )
 }
 const DIRECTIONS: [Point; 8] = [
