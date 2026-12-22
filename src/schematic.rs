@@ -9,11 +9,11 @@ pub use templates::{
     ApplyBlockPortMigration, DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance,
     DetachSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion,
     RenameSheetTemplate, SetBlockInstanceException, SetBlockIsolation, SetBlockParameterMigration,
-    SetBlockPortMigration, SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection,
-    SetNestedUpgradePlan, SetSheetTemplateBindings, SetSheetTemplateChildren,
-    SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
-    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
-    TemplateSymbolIdentity,
+    SetBlockPortMigration, SetBlockUpgradeBatch, SetHarnessTermination, SetHarnessVariant,
+    SetNestedBlockSelection, SetNestedUpgradePlan, SetSheetTemplateBindings,
+    SetSheetTemplateChildren, SetSheetTemplateContactKeys, SetSheetTemplateNetClasses,
+    SetSheetTemplateNets, SetSheetTemplateParameters, SetSheetTemplatePins,
+    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 pub(crate) use templates::{
     ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, harness_variant_evidence,
@@ -70,6 +70,8 @@ pub struct Schematic {
     block_instance_exceptions: BTreeMap<String, templates::BlockInstanceException>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     nested_upgrade_plans: BTreeMap<String, templates::NestedUpgradePlan>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    block_upgrade_batches: BTreeMap<String, templates::BlockUpgradeBatch>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

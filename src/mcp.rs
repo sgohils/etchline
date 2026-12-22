@@ -514,6 +514,9 @@ fn build_full_tools() -> Value {
                 "shared_ports":{"type":"array","items":name,"uniqueItems":true}
             }), &["first","second","shared_ports"])
         }), &["id","policy"]),
+        edit("set_block_upgrade_batch",json!({
+            "id":name,"migrations":{"type":"array","minItems":1,"maxItems":512,"uniqueItems":true,"items":name}
+        }), &["id","migrations"]),
         edit("set_nested_upgrade_plan",json!({
             "id":name,"targets":{"type":"object","minProperties":1,"propertyNames":{
                 "type":"string","pattern":"^root(/[A-Za-z0-9_-]{1,64})+$"

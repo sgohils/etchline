@@ -98,6 +98,7 @@ const BLOCK_PORT_MIGRATION_FORMAT: u32 = 76;
 const BLOCK_PARAMETER_MIGRATION_FORMAT: u32 = 77;
 const BLOCK_INSTANCE_EXCEPTION_FORMAT: u32 = 78;
 const NESTED_UPGRADE_PLAN_FORMAT: u32 = 79;
+const BLOCK_UPGRADE_BATCH_FORMAT: u32 = 80;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -232,6 +233,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BLOCK_PARAMETER_MIGRATION_FORMAT
             | BLOCK_INSTANCE_EXCEPTION_FORMAT
             | NESTED_UPGRADE_PLAN_FORMAT
+            | BLOCK_UPGRADE_BATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -254,7 +256,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 77] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 78] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -438,6 +440,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 77] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BLOCK_UPGRADE_BATCH_FORMAT,
+            "block_upgrade_batches",
+            board.schematic.has_block_upgrade_batches(),
         ),
         (
             NESTED_UPGRADE_PLAN_FORMAT,
@@ -3098,6 +3105,7 @@ impl Project {
                 | BLOCK_PARAMETER_MIGRATION_FORMAT
                 | BLOCK_INSTANCE_EXCEPTION_FORMAT
                 | NESTED_UPGRADE_PLAN_FORMAT
+                | BLOCK_UPGRADE_BATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3389,6 +3397,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BLOCK_UPGRADE_BATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_upgrade_batches())
+        {
+            return Err("block upgrade batches require Etchline project format 80".into());
         }
         if project.format < NESTED_UPGRADE_PLAN_FORMAT
             && project
@@ -7968,6 +7984,57 @@ mod tests {
             data["schematic"]["nested_upgrade_plans"]["host-upgrade"],
             serde_json::json!({
                 "targets":{"root/assembly":"host-v2","root/assembly/stage":"cell-v2"},
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn block_upgrade_batch_fixture() -> Project {
+        use serde_json::json;
+        let mut project = block_port_migration_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_sheet_template_children","id":"host","children":[
+                    {"name":"stage","template":"cell-v1"},{"name":"backup","template":"cell-v1"},{"name":"spare","template":"cell-v1"}
+                ]}),
+                json!({"op":"set_sheet_template_bindings","id":"host","bindings":[
+                    {"child":"stage","port":"VIN","parent_net":"power"},
+                    {"child":"backup","port":"VIN","parent_net":"power"},
+                    {"child":"spare","port":"VIN","parent_net":"power"}
+                ]}),
+                json!({"op":"set_block_port_migration","id":"backup-upgrade","migration":{
+                    "parent_template":"host","child":"backup","source_template":"cell-v1","target_template":"cell-v2",
+                    "port_map":{"VIN":"VCC"}
+                }}),
+                json!({"op":"set_block_port_migration","id":"spare-upgrade","migration":{
+                    "parent_template":"host","child":"spare","source_template":"cell-v1","target_template":"cell-v2",
+                    "port_map":{}
+                }}),
+                json!({"op":"set_block_upgrade_batch","id":"upgrade-all",
+                    "migrations":["power-upgrade","backup-upgrade","spare-upgrade"]}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn block_upgrade_batch_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-block-upgrade-batch-{}.etch",
+            std::process::id()
+        ));
+        let project = block_upgrade_batch_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BLOCK_UPGRADE_BATCH_FORMAT);
+        let data = serde_json::to_value(reopened.board(2).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["block_upgrade_batches"]["upgrade-all"],
+            serde_json::json!({
+                "migrations":["power-upgrade","backup-upgrade","spare-upgrade"],
             })
         );
         fs::remove_file(path).unwrap();

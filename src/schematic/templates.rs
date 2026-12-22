@@ -823,6 +823,49 @@ impl SetNestedUpgradePlan {
     }
 }
 
+/// Ordered port migration steps executed as one board change.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockUpgradeBatch {
+    migrations: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBlockUpgradeBatch {
+    id: String,
+    migrations: Vec<String>,
+}
+
+impl SetBlockUpgradeBatch {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.migrations.is_empty() || self.migrations.len() > MAX_EXPANDED_INSTANCES {
+            return Err("block upgrade batch requires between 1 and 512 migrations".into());
+        }
+        let mut seen = BTreeSet::new();
+        for migration in &self.migrations {
+            if !seen.insert(migration) {
+                return Err(format!("duplicate batch migration {migration:?}").into());
+            }
+            if !board
+                .schematic
+                .block_port_migrations
+                .contains_key(migration)
+            {
+                return Err(format!("unknown block port migration {migration:?}").into());
+            }
+        }
+        board.schematic.block_upgrade_batches.insert(
+            self.id,
+            BlockUpgradeBatch {
+                migrations: self.migrations,
+            },
+        );
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1762,6 +1805,10 @@ impl super::Schematic {
             .map(|id| self.nested_upgrade_report(revision, id))
             .collect::<Result<Vec<_>>>()?;
         Ok(serde_json::json!({"revision":revision,"plans":plans}))
+    }
+
+    pub(crate) fn has_block_upgrade_batches(&self) -> bool {
+        !self.block_upgrade_batches.is_empty()
     }
 
     pub(crate) fn has_nested_upgrade_plans(&self) -> bool {
