@@ -1968,6 +1968,35 @@ mod tests {
     }
 
     #[test]
+    fn dense_pair_bundle_preserves_distinct_connector_polarity_mappings() {
+        let mut board = board();
+        for change in [
+            json!({"op":"place","id":"J3","part":"EDGE","library_revision":1,"at":[4,12],"rotation":0,"side":"top"}),
+            json!({"op":"place","id":"J4","part":"EDGE","library_revision":1,"at":[24,12],"rotation":0,"side":"top"}),
+            json!({"op":"connect","net":"CP","pads":["J3.N","J4.N"]}),
+            json!({"op":"connect","net":"CN","pads":["J3.P","J4.P"]}),
+            json!({"op":"differential_pair","id":"AUX","nets":["CP","CN"],"width_mm":0.25,"spacing_mm":0.25,
+                "terminals":{"start":{"positive":"J3.N","negative":"J3.P"},"goal":{"positive":"J4.N","negative":"J4.P"}}}),
+        ] {
+            edit(
+                &mut board,
+                serde_json::from_value(change).unwrap(),
+                crate::parts::get,
+            )
+            .unwrap();
+        }
+        for id in ["BUS", "AUX"] {
+            let plan = plan_coupled_pair(&board, &board.differential_pairs[id])
+                .unwrap()
+                .unwrap();
+            let terminals = board.differential_pairs[id].terminals.as_ref().unwrap();
+            assert_eq!(plan.matched_terminals, *terminals);
+            assert_eq!(plan.paths_um[0][0], plan.start_breakout_um[0][0]);
+        }
+        assert!(board.tracks.is_empty());
+    }
+
+    #[test]
     fn paired_search_reports_one_expansion_at_a_one_node_limit() {
         let board = board();
         let pair = &board.differential_pairs["BUS"];
