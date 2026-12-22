@@ -9,6 +9,14 @@ fn gerber_verifier_separates_dark_copper_from_clear_cutouts() {
     assert_eq!(inventory.clear_operations, 1);
 }
 
+#[test]
+fn gerber_verifier_accepts_supported_header_and_rejects_truncated_format() {
+    let supported = "%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\nX100Y200D01*\n";
+    etchline::fab::gerber::validate_coordinate_format(supported).unwrap();
+    let truncated = "%FSLAX46Y4*%\n%MOMM*%\nX100Y200D01*\n";
+    assert!(etchline::fab::gerber::validate_coordinate_format(truncated).is_err());
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

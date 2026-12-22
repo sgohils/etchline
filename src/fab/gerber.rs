@@ -33,6 +33,28 @@ pub fn polarity_inventory(source: &str) -> Result<GerberPolarityInventory> {
     Ok(inventory)
 }
 
+/// Validate the supported 4.6 X/Y absolute coordinate declaration and metric
+/// units before a local artwork comparison begins.
+pub fn validate_coordinate_format(source: &str) -> Result<()> {
+    let format_count = source.matches("%FSLAX46Y46*%").count();
+    let units_count = source.matches("%MOMM*%").count();
+    if format_count != 1 {
+        return Err(
+            "Gerber must declare exactly one supported 4.6 absolute coordinate format".into(),
+        );
+    }
+    if units_count != 1 {
+        return Err("Gerber must declare exactly one metric unit mode".into());
+    }
+    let format_at = source.find("%FSLAX46Y46*%").unwrap();
+    let units_at = source.find("%MOMM*%").unwrap();
+    let first_operation = source.find("D01*").or_else(|| source.find("D03*"));
+    if format_at > units_at || first_operation.is_some_and(|at| format_at > at || units_at > at) {
+        return Err("Gerber coordinate declarations must precede artwork operations".into());
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 struct Stroke {
     a: Point,
