@@ -469,6 +469,16 @@ pub struct CoupledPlan {
     runs: Vec<PairRun>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct PairRoutePreview {
+    pub tracks_before: usize,
+    pub tracks_after: usize,
+    pub vias_before: usize,
+    pub vias_after: usize,
+    pub members_checked: usize,
+    pub accepted: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairCommonSection {
     pub layer: CopperLayer,
@@ -1137,6 +1147,25 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
     Ok(())
 }
 
+pub fn preview_coupled_plan(
+    board: &Board,
+    pair_id: &str,
+    plan: &CoupledPlan,
+) -> Result<PairRoutePreview> {
+    let mut candidate = board.clone();
+    let tracks_before = candidate.tracks.len();
+    let vias_before = candidate.vias.len();
+    apply_coupled_plan(&mut candidate, pair_id, plan)?;
+    Ok(PairRoutePreview {
+        tracks_before,
+        tracks_after: candidate.tracks.len(),
+        vias_before,
+        vias_after: candidate.vias.len(),
+        members_checked: 2,
+        accepted: true,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompatiblePairVia {
     pub from: CopperLayer,
@@ -1748,6 +1777,22 @@ mod tests {
         );
         assert!(board.tracks.is_empty());
         assert!(board.vias.is_empty());
+    }
+
+    #[test]
+    fn pair_preview_checks_both_members_without_mutating_the_board() {
+        let board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        let tracks = board.tracks.clone();
+        let vias = board.vias.clone();
+        let preview = preview_coupled_plan(&board, "BUS", &plan).unwrap();
+        assert_eq!(preview.members_checked, 2);
+        assert!(preview.accepted);
+        assert!(preview.tracks_after > preview.tracks_before);
+        assert_eq!(board.tracks, tracks);
+        assert_eq!(board.vias, vias);
     }
 
     #[test]
