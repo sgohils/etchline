@@ -1,5 +1,7 @@
 #[path = "support/mcp.rs"]
 mod mcp;
+#[path = "support/report.rs"]
+mod report;
 
 use etchline::engine::Engine;
 use serde_json::{Value, json};
@@ -4363,6 +4365,51 @@ fn removable_enclosure_envelope_can_be_disabled_in_a_later_revision() {
         mounted["enclosure_envelopes"][0]["board_min_um"],
         removed["enclosure_envelopes"][0]["board_min_um"]
     );
+}
+
+#[test]
+fn datum_and_enclosure_reports_survive_workspace_relocation() {
+    let dir = Workspace::new();
+    let original_path = dir.path("board.etch");
+    let engine = Engine::new(&original_path, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_assembly_datum","name":"fixture","at":[4,2],"x_axis_deg":90},
+        {"op":"set_enclosure_envelope","id":"shell","datum":"fixture","min":[1,2,0],"max":[5,6,4]}
+    ]})).unwrap();
+    let assembly_before = engine
+        .call("inspect", json!({"revision":1,"view":"assembly"}))
+        .unwrap();
+    let mechanical_before = report::read(
+        engine
+            .call("inspect", json!({"revision":1,"view":"mechanical"}))
+            .unwrap(),
+    );
+
+    let relocated_path = dir.path("relocated.etch");
+    std::fs::rename(&original_path, &relocated_path).unwrap();
+    let relocated = Engine::new(&relocated_path, None);
+    let assembly_after = relocated
+        .call("inspect", json!({"revision":1,"view":"assembly"}))
+        .unwrap();
+    let mechanical_after = report::read(
+        relocated
+            .call("inspect", json!({"revision":1,"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(
+        assembly_before["assembly_datums"],
+        assembly_after["assembly_datums"]
+    );
+    assert_eq!(
+        assembly_before["enclosure_envelopes"],
+        assembly_after["enclosure_envelopes"]
+    );
+    assert_eq!(
+        assembly_after["enclosure_envelopes"][0]["board_min_um"],
+        json!([-2000, 3000, 0])
+    );
+    assert_eq!(mechanical_before, mechanical_after);
 }
 
 #[test]
