@@ -559,6 +559,10 @@ fn build_full_tools() -> Value {
                     "device":name,"signals":{"type":"object","propertyNames":name,"additionalProperties":name}
                 }}
         }), &["id","map"]),
+        edit("set_rail_enable_dependencies",json!({
+            "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
+                "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
+        }), &["id","enable_dependencies"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

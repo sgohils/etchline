@@ -114,6 +114,7 @@ const FIRMWARE_SIGNAL_POLARITY_FORMAT: u32 = 92;
 const FIRMWARE_STARTUP_MODE_FORMAT: u32 = 93;
 const FIRMWARE_MUX_TABLE_FORMAT: u32 = 94;
 const FIRMWARE_MAP_COMPARISON_FORMAT: u32 = 95;
+const RAIL_ENABLE_DEPENDENCY_FORMAT: u32 = 96;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -264,6 +265,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIRMWARE_STARTUP_MODE_FORMAT
             | FIRMWARE_MUX_TABLE_FORMAT
             | FIRMWARE_MAP_COMPARISON_FORMAT
+            | RAIL_ENABLE_DEPENDENCY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -286,7 +288,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 93] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 94] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -470,6 +472,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 93] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            RAIL_ENABLE_DEPENDENCY_FORMAT,
+            "power_rail_enable_dependencies",
+            !board.power_sequencing.is_empty(),
         ),
         (
             FIRMWARE_MAP_COMPARISON_FORMAT,
@@ -3223,6 +3230,7 @@ impl Project {
         board.schematic.validate(&board)?;
         board.pin_plan.validate()?;
         board.firmware_interface.validate()?;
+        board.power_sequencing.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -3602,6 +3610,7 @@ impl Project {
                 | FIRMWARE_STARTUP_MODE_FORMAT
                 | FIRMWARE_MUX_TABLE_FORMAT
                 | FIRMWARE_MAP_COMPARISON_FORMAT
+                | RAIL_ENABLE_DEPENDENCY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3893,6 +3902,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < RAIL_ENABLE_DEPENDENCY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.power_sequencing.is_empty())
+        {
+            return Err("rail enable dependencies require Etchline project format 96".into());
         }
         if project.format < FIRMWARE_MAP_COMPARISON_FORMAT
             && project
@@ -4522,6 +4539,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.schematic.validate(board)?;
     board.pin_plan.validate()?;
     board.firmware_interface.validate()?;
+    board.power_sequencing.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -9695,6 +9713,36 @@ mod tests {
             json!([{"signal":"irq","old_pin":"A3","new_pin":"B7"}])
         );
         assert!(project.firmware_map_comparison_report(2, "review").is_err());
+    }
+
+    fn rail_enable_dependency_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_rail_enable_dependencies","id":"boot",
+                "enable_dependencies":{"core":["io"],"io":["core"],"memory":["core"],"standby":[]},
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn rail_enable_dependencies_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-rail-graph-{}.etch", std::process::id()));
+        let project = rail_enable_dependency_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RAIL_ENABLE_DEPENDENCY_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().power_sequencing).unwrap();
+        assert_eq!(
+            fields["rail_sequences"],
+            serde_json::json!({
+                "boot":{"enable_dependencies":{"core":["io"],"io":["core"],"memory":["core"],"standby":[]}}
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

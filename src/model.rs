@@ -1378,6 +1378,11 @@ pub struct Board {
         skip_serializing_if = "crate::firmware::FirmwareInterface::is_empty"
     )]
     pub firmware_interface: crate::firmware::FirmwareInterface,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::power_sequence::PowerSequencing::is_empty"
+    )]
+    pub power_sequencing: crate::power_sequence::PowerSequencing,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2004,6 +2009,7 @@ pub enum Edit {
     SetFirmwareStartupMode(crate::firmware::SetFirmwareStartupMode),
     SetFirmwareMuxTable(crate::firmware::SetFirmwareMuxTable),
     SetFirmwareMapComparison(crate::firmware::SetFirmwareMapComparison),
+    SetRailEnableDependencies(crate::power_sequence::SetRailEnableDependencies),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2562,6 +2568,7 @@ pub(crate) fn edit_with_report(
         Edit::SetFirmwareStartupMode(mode) => mode.put(board)?,
         Edit::SetFirmwareMuxTable(table) => table.put(board)?,
         Edit::SetFirmwareMapComparison(comparison) => comparison.put(board)?,
+        Edit::SetRailEnableDependencies(sequence) => sequence.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
