@@ -736,6 +736,34 @@ impl ReviewDisposition {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DispositionReportEntry {
+    pub identity: String,
+    pub disposition: ReviewDisposition,
+    pub finding: Option<Issue>,
+    pub profile_stale: bool,
+}
+
+/// Build a deterministic report of recorded review decisions and the current
+/// measured finding, if it still exists, for each exact identity.
+pub fn disposition_report(board: &Board, preset: Preset) -> Result<Vec<DispositionReportEntry>> {
+    let findings = evaluate(board, preset)
+        .into_iter()
+        .map(|issue| (format!("{}:{}", issue.code, issue.items.join("|")), issue))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let fingerprint = process_profile_fingerprint(board)?;
+    Ok(board
+        .dfm_dispositions
+        .iter()
+        .map(|(identity, disposition)| DispositionReportEntry {
+            identity: identity.clone(),
+            disposition: disposition.clone(),
+            finding: findings.get(identity).cloned(),
+            profile_stale: disposition.profile_fingerprint != fingerprint,
+        })
+        .collect())
+}
+
 pub(crate) fn set_disposition(board: &mut Board, disposition: ReviewDisposition) -> Result<()> {
     if disposition.code.trim().is_empty()
         || disposition.items.is_empty()
@@ -2708,5 +2736,34 @@ mod tests {
             stale_dispositions(&changed).unwrap(),
             ["trace_width:track/T1"]
         );
+    }
+
+    #[test]
+    fn disposition_report_preserves_note_and_marks_changed_profile() {
+        let mut board = Board::default();
+        crate::model::edit(
+            &mut board,
+            crate::model::Edit::DfmDisposition {
+                disposition: ReviewDisposition {
+                    code: "trace_width".into(),
+                    items: vec!["track/T1".into()],
+                    status: DispositionStatus::Acknowledged,
+                    selected_revision: 2,
+                    reviewer_note: "approved sample exception".into(),
+                    profile_fingerprint: String::new(),
+                },
+            },
+            crate::parts::get,
+        )
+        .unwrap();
+        board.dfm_preset = Preset::JlcpcbStandard;
+        let report = disposition_report(&board, board.dfm_preset).unwrap();
+        assert_eq!(report.len(), 1);
+        assert_eq!(
+            report[0].disposition.reviewer_note,
+            "approved sample exception"
+        );
+        assert!(report[0].profile_stale);
+        assert_eq!(report[0].identity, "trace_width:track/T1");
     }
 }
