@@ -85,6 +85,15 @@ struct MissionProfile {
     phases: Vec<MissionPhase>,
 }
 
+const MS_PER_HOUR: u128 = 3_600_000;
+
+fn mission_energy_uwh(charge_ua_ms: u128, voltage_mv: u32) -> Result<u64> {
+    let nano_watt_ms = charge_ua_ms
+        .checked_mul(u128::from(voltage_mv))
+        .ok_or("battery mission energy overflow")?;
+    Ok(u64::try_from(nano_watt_ms.div_ceil(MS_PER_HOUR * 1000))?)
+}
+
 impl MissionProfile {
     fn validate(&self) -> Result<()> {
         if self.phases.is_empty() {
@@ -137,6 +146,38 @@ impl BatteryEstimates {
 
     pub(crate) fn has_standby_loads(&self) -> bool {
         !self.standby_loads.is_empty()
+    }
+
+    pub(crate) fn mission_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let voltage = self.capacity(battery)?.nominal_voltage_mv.get();
+        let mission = self
+            .missions
+            .get(battery)
+            .and_then(|missions| missions.get(id))
+            .ok_or_else(|| format!("unknown battery mission {id:?} for {battery:?}"))?;
+        let mut total_charge_ua_ms = 0u128;
+        let mut rows = Vec::new();
+        for phase in &mission.phases {
+            let charge_ua_ms = u128::from(phase.current_ua) * u128::from(phase.duration_ms.get());
+            total_charge_ua_ms = total_charge_ua_ms
+                .checked_add(charge_ua_ms)
+                .ok_or("battery mission charge overflow")?;
+            rows.push(json!({
+                "phase":phase,"energy_uwh":mission_energy_uwh(charge_ua_ms, voltage)?,
+            }));
+        }
+        Ok(json!({
+            "revision":revision,"battery_id":battery,"mission_id":id,"phases":rows,
+            "total_charge_uah":u64::try_from(total_charge_ua_ms.div_ceil(MS_PER_HOUR))?,
+            "total_energy_uwh":mission_energy_uwh(total_charge_ua_ms, voltage)?,
+        }))
     }
 
     pub(crate) fn has_missions(&self) -> bool {

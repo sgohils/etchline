@@ -3497,6 +3497,18 @@ impl Project {
             .standby_report(revision, id)
     }
 
+    /// Calculate mission consumption, rounding each reported charge or energy up.
+    pub fn battery_mission_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        mission: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .mission_report(revision, battery, mission)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10827,6 +10839,18 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_identical_mission_phases_double_the_energy_draw() {
+        let project = battery_mission_fixture();
+        let report = project.battery_mission_report(2, "main", "sample").unwrap();
+        assert_eq!(report["phases"][0]["phase"]["id"], "before");
+        assert_eq!(report["phases"][1]["phase"]["id"], "after");
+        assert_eq!(report["phases"][0]["energy_uwh"], 74000);
+        assert_eq!(report["phases"][1]["energy_uwh"], 74000);
+        assert_eq!(report["total_energy_uwh"], 148000);
+        assert_eq!(report["total_charge_uah"], 40000);
     }
 
     #[test]
