@@ -22,6 +22,7 @@ pub struct Options<'a> {
     pub stencil: bool,
     pub member_digests: bool,
     pub issue_ledger: bool,
+    pub verification_report: bool,
 }
 
 pub struct Snapshot<'a> {
@@ -506,6 +507,14 @@ impl Bundle {
                     .map(|(name, contents)| (name, assurance::member_digest(contents.as_bytes())))
                     .collect::<BTreeMap<_, _>>()
             );
+        }
+        if options.verification_report {
+            manifest["artwork_verification"] = json!({
+                "layers": files.iter().filter(|(name, _)| name.ends_with(".gbr"))
+                    .map(|(name, contents)| inventory_gerber(name, contents))
+                    .collect::<Vec<_>>(),
+                "status": "inventory_only",
+            });
         }
         files.insert(
             manifest_name.into(),

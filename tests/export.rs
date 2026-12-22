@@ -140,6 +140,43 @@ fn artwork_bounds_report_layer_geometry_outside_the_board_envelope() {
     assert_eq!(finding.bounds_um.min, [-100, 200]);
 }
 
+#[test]
+fn fabrication_verification_report_is_included_only_when_requested() {
+    let mut board = etchline::model::Board::default();
+    board.outline = Some(etchline::model::Rect {
+        min: [0, 0],
+        max: [10_000, 8_000],
+    });
+    let build = |verification_report| {
+        etchline::fab::Bundle::build_with_options(
+            etchline::fab::Snapshot {
+                revision: 1,
+                board: &board,
+            },
+            etchline::fab::Options {
+                verification_report,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let without = build(false);
+    let with = build(true);
+    let without_manifest: Value = serde_json::from_str(&without.files()["manifest.json"]).unwrap();
+    let with_manifest: Value = serde_json::from_str(&with.files()["manifest.json"]).unwrap();
+    assert!(without_manifest.get("artwork_verification").is_none());
+    assert_eq!(
+        with_manifest["artwork_verification"]["status"],
+        "inventory_only"
+    );
+    assert!(
+        !with_manifest["artwork_verification"]["layers"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

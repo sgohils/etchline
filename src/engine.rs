@@ -1933,6 +1933,7 @@ impl Engine {
                             issue_ledger,
                             member_digests,
                             stencil,
+                            verification_report: false,
                         };
                         let bundle = Bundle::build_with_options(
                             Snapshot::select(project, revision)?,
