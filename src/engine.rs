@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    BusSparseMembers {
+        revision: u64,
+        bus_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1746,6 +1750,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::BusSparseMembers { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1811,6 +1816,9 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::BusSparseMembers { revision, bus_id } => {
+                                return p.sparse_bus_report(revision, &bus_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {

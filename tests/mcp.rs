@@ -2781,3 +2781,39 @@ fn mcp_parameter_migration_reports_the_overrides_at_each_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_sparse_bus_reports_holes_for_the_requested_revision() {
+    let dir = temporary("sparse-bus");
+    let path = dir.join("bus.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"define_bus_range","id":"status","prefix":"S","first":0,"last":3},
+            {"op":"set_sparse_bus_members","id":"status","members":{"0":"ready","3":"fault"}},
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[
+        {"op":"set_sparse_bus_members","id":"status","members":{"0":"ready","2":"busy","3":"fault"}},
+    ]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, members, holes) in [
+        (1, json!(["ready", null, null, "fault"]), json!([1, 2])),
+        (2, json!(["ready", null, "busy", "fault"]), json!([1])),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"bus_sparse_members","revision":revision,"bus_id":"status",
+            }),
+        );
+        assert_eq!(
+            report,
+            json!({"revision":revision,"bus_id":"status","indices":[0,1,2,3],"members":members,"holes":holes})
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
