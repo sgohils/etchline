@@ -293,6 +293,34 @@ pub struct PairGroupPriorityReport {
     pub skipped_pair_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairGroupWorkGrant {
+    pub pair_id: String,
+    pub requested_nodes: usize,
+    pub granted_nodes: usize,
+}
+
+pub fn allocate_pair_group_work(
+    ordered_pair_ids: &[String],
+    requested_nodes: &std::collections::BTreeMap<String, usize>,
+    shared_budget: usize,
+) -> Vec<PairGroupWorkGrant> {
+    let mut remaining = shared_budget;
+    ordered_pair_ids
+        .iter()
+        .map(|pair_id| {
+            let requested = requested_nodes.get(pair_id).copied().unwrap_or(0);
+            let granted = requested.min(remaining);
+            remaining -= granted;
+            PairGroupWorkGrant {
+                pair_id: pair_id.clone(),
+                requested_nodes: requested,
+                granted_nodes: granted,
+            }
+        })
+        .collect()
+}
+
 pub fn rank_pair_group_priorities(
     priorities: &std::collections::BTreeMap<String, i32>,
     eligible_pair_ids: &std::collections::BTreeSet<String>,
@@ -695,6 +723,29 @@ mod tests {
         let report = rank_pair_group_priorities(&priorities, &eligible);
         assert_eq!(report.ordered_pair_ids, ["clock", "video"]);
         assert_eq!(report.skipped_pair_ids, ["usb"]);
+    }
+
+    #[test]
+    fn shared_pair_group_budget_bounds_cumulative_node_grants() {
+        let order = ["clock".into(), "usb".into(), "video".into()];
+        let requested = [("clock".into(), 4), ("usb".into(), 9), ("video".into(), 8)]
+            .into_iter()
+            .collect();
+        let grants = allocate_pair_group_work(&order, &requested, 10);
+        assert_eq!(
+            grants
+                .iter()
+                .map(|grant| grant.granted_nodes)
+                .collect::<Vec<_>>(),
+            [4, 6, 0]
+        );
+        assert!(
+            grants
+                .iter()
+                .map(|grant| grant.granted_nodes)
+                .sum::<usize>()
+                <= 10
+        );
     }
 
     #[test]
