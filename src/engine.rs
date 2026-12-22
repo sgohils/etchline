@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    RailSettling {
+        revision: u64,
+        sequence_id: String,
+    },
     FirmwareSignalPolarity {
         revision: u64,
         map_id: String,
@@ -1760,6 +1764,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::RailSettling { .. }
                             | Transaction::FirmwareSignalPolarity { .. }
                             | Transaction::ConfigurationPin { .. }
                             | Transaction::BusSparseMembers { .. }
@@ -1828,6 +1833,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::RailSettling {
+                                revision,
+                                sequence_id,
+                            } => {
+                                return p.rail_settling_report(revision, &sequence_id);
                             }
                             Transaction::FirmwareSignalPolarity {
                                 revision,

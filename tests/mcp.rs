@@ -2887,3 +2887,42 @@ fn mcp_firmware_polarity_reports_follow_each_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_rail_settling_report_follows_the_selected_revision() {
+    let dir = temporary("rail-settling");
+    let path = dir.join("sequence.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_rail_enable_dependencies","id":"boot","enable_dependencies":{
+                "core":[],"consumer":["core"],
+            }},
+            {"op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":5000}},
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":7500}},
+        ]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, wait) in [(1, 5000), (2, 7500)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"rail_settling","revision":revision,"sequence_id":"boot",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["sequence_id"], "boot");
+        assert_eq!(report["rails"][0]["stable_us"], wait);
+        assert_eq!(report["rails"][1]["rail"], "consumer");
+        assert_eq!(report["rails"][1]["enable_us"], wait);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
