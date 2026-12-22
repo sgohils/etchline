@@ -251,6 +251,40 @@ fn artwork_alignment_checks_origin_and_known_drill_witnesses() {
     assert!(etchline::fab::verify_artwork_alignment(&native, &mismatched_drill).is_err());
 }
 
+#[test]
+fn rotated_and_mirrored_fixture_preserves_artwork_bounds_drill_parity_and_roles() {
+    let native = [[-4000, 0], [0, 3000], [4000, 0]];
+    let artwork = [[4000, 0], [0, 3000], [-4000, 0]];
+    assert_eq!(
+        etchline::fab::verify_artwork_alignment(&artwork, &artwork).unwrap(),
+        [0, 0]
+    );
+    let native_bounds = etchline::fab::artwork_layer_bounds(
+        "F.Cu",
+        &native,
+        etchline::model::Rect {
+            min: [-5000, -1000],
+            max: [5000, 4000],
+        },
+    )
+    .unwrap();
+    let mirror_bounds = etchline::fab::artwork_layer_bounds(
+        "F.Cu",
+        &artwork,
+        etchline::model::Rect {
+            min: [-5000, -1000],
+            max: [5000, 4000],
+        },
+    )
+    .unwrap();
+    assert_eq!(native_bounds.bounds_um, mirror_bounds.bounds_um);
+    let hit_a =
+        etchline::fab::drill::reconstruct_hit_extent([[-2000, 1000], [2000, 3000]], 500).unwrap();
+    let hit_b =
+        etchline::fab::drill::reconstruct_hit_extent([[2000, 1000], [-2000, 3000]], 500).unwrap();
+    assert_eq!(hit_a.bounds_um, hit_b.bounds_um);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
