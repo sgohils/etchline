@@ -441,6 +441,45 @@ fn assembly_summary_keeps_variant_alternates_and_limitations_visible() {
 }
 
 #[test]
+fn two_variant_review_replay_invalidates_old_approval_and_keeps_shared_artifacts() {
+    use etchline::fab::signoff::{
+        DecisionStatus, ReviewDecision, ReviewHistory, compare_common_board_artifacts,
+    };
+    use std::collections::BTreeMap;
+
+    let shared = BTreeMap::from([
+        ("copper-top.gbr".into(), "common-copper".into()),
+        ("plated.drl".into(), "common-drills".into()),
+    ]);
+    let variant_b = BTreeMap::from([
+        ("copper-top.gbr".into(), "common-copper".into()),
+        ("plated.drl".into(), "common-drills".into()),
+        ("bom.csv".into(), "alternate BOM".into()),
+    ]);
+    assert!(compare_common_board_artifacts(&shared, &variant_b).is_empty());
+
+    let mut history = ReviewHistory::default();
+    history.record(ReviewDecision {
+        status: DecisionStatus::Accepted,
+        note: None,
+        manifest_sha256: "revision-1-manifest".into(),
+    });
+    assert!(!history.is_current_for("revision-2-manifest"));
+    history.record(ReviewDecision {
+        status: DecisionStatus::Superseded,
+        note: None,
+        manifest_sha256: "revision-2-manifest".into(),
+    });
+    history.record(ReviewDecision {
+        status: DecisionStatus::Accepted,
+        note: None,
+        manifest_sha256: "revision-2-manifest".into(),
+    });
+    assert!(history.is_current_for("revision-2-manifest"));
+    assert_eq!(history.decisions().len(), 3);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
