@@ -4311,6 +4311,23 @@ fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
     assert!(engine.call("apply", json!({"revision":1,"edits":[
         {"op":"set_enclosure_envelope","id":"bad","datum":"fixture","min":[1,2,3],"max":[1,4,5]}
     ]})).is_err());
+    for invalid in [
+        json!({"op":"set_enclosure_envelope","id":"bad","datum":"fixture","min":[0,0,0],"max":[-1,1,1]}),
+        json!({"op":"set_enclosure_envelope","id":"bad","datum":"fixture","min":[-201,0,0],"max":[0,1,1]}),
+        json!({"op":"set_enclosure_envelope","id":"bad","datum":"fixture","min":[0,0,0],"max":[1,1,1],"mesh":"opaque"}),
+    ] {
+        assert!(
+            engine
+                .call("apply", json!({"revision":1,"edits":[invalid]}))
+                .is_err()
+        );
+    }
+    let unchanged = engine.call("inspect", json!({"view":"assembly"})).unwrap();
+    assert_eq!(unchanged["revision"], 1);
+    assert_eq!(
+        unchanged["enclosure_envelopes"].as_array().unwrap().len(),
+        1
+    );
 }
 
 #[test]

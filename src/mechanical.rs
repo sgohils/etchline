@@ -21,6 +21,21 @@ pub(crate) struct EnclosureEnvelope {
     pub(crate) max_um: [i32; 3],
 }
 
+impl EnclosureEnvelope {
+    fn validate(&self, name: &str) -> Result<()> {
+        id(name)?;
+        id(&self.datum)?;
+        if (0..3).any(|axis| {
+            self.min_um[axis] >= self.max_um[axis]
+                || !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&self.min_um[axis])
+                || !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&self.max_um[axis])
+        }) {
+            return Err(format!("invalid enclosure envelope {name}").into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EnclosureEnvelopeEdit {
@@ -49,14 +64,12 @@ impl EnclosureEnvelopeEdit {
             min_um: native(self.min)?,
             max_um: native(self.max)?,
         };
-        if (0..3).any(|axis| envelope.min_um[axis] >= envelope.max_um[axis]) {
-            return Err("enclosure envelope bounds must increase on every axis".into());
-        }
-        board
-            .mechanical
-            .enclosure_envelopes
-            .insert(self.id, envelope);
-        board.mechanical.validate()
+        envelope.validate(&self.id)?;
+        let mut rules = board.mechanical.clone();
+        rules.enclosure_envelopes.insert(self.id, envelope);
+        rules.validate()?;
+        board.mechanical = rules;
+        Ok(())
     }
 }
 
@@ -155,17 +168,7 @@ impl Rules {
             return Err("a board supports at most 128 enclosure envelopes".into());
         }
         for (name, envelope) in &self.enclosure_envelopes {
-            id(name)?;
-            id(&envelope.datum)?;
-            if (0..3).any(|axis| {
-                envelope.min_um[axis] >= envelope.max_um[axis]
-                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
-                        .contains(&envelope.min_um[axis])
-                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
-                        .contains(&envelope.max_um[axis])
-            }) {
-                return Err(format!("invalid enclosure envelope {name}").into());
-            }
+            envelope.validate(name)?;
         }
         Ok(())
     }
