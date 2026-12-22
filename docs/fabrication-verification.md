@@ -67,6 +67,20 @@ The fabrication manifest lists multilayer copper files from the top face to the 
 
 ## Rust regressions and binary size
 
+## Local artwork preflight report
+
+For a package manifest that inventories each emitted Gerber member, request the optional local report:
+
+```powershell
+cargo run --locked -- export $edgeProject 1 $edgeArtifacts --fab --verification-report
+```
+
+The same `verification_report: true` option is available on the MCP `export` tool with `format: "fab"`. Without the option, the manifest remains unchanged. With it, `artwork_verification.layers` gives per-file counts of draw, flash, region, and arc commands and labels the result `inventory_only`; these counts do not claim independent geometry parity.
+
+Use an independent reader to compare physical copper and drill results. For a negative check, copy the archive and change one Gerber member and one drill member, then run `fab-inspect` against the copy. The member comparison identifies each changed or missing archive path; the alignment check uses the declared design origin and known drill witness coordinates. Preserve the original archive and project when malformed input is rejected. Check that mirrored and rotated fixture results retain the same physical layer bounds and that plated and mechanical tools stay separated even when their diameters match.
+
+The local Rust report inventories emitted commands and optional package comparisons. It does not replace an independent Gerber or Excellon reader and does not certify vendor process capability.
+
 ```powershell
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
