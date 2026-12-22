@@ -4824,6 +4824,12 @@ fn mechanical_interference_filters_overlapping_boxes_with_separated_triangles() 
     );
     assert_eq!(detail["body_overlap_candidates"], json!([["A", "B"]]));
     assert_eq!(detail["issues"], json!([]));
+    assert_eq!(
+        detail["body_overlap_assessments"],
+        json!([
+            {"components":["A","B"],"result":"aabb_only","mode":null,"geometry_evidence":"certified_model_mesh"}
+        ])
+    );
 }
 
 #[test]
@@ -4852,6 +4858,14 @@ fn mechanical_review_detects_nested_closed_bodies_without_surface_crossing() {
     );
     assert_eq!(detail["issues"][0]["mode"], "containment");
     assert_eq!(detail["issues"][0]["components"], json!(["A", "B"]));
+    assert_eq!(
+        detail["body_overlap_assessments"][0]["result"],
+        "contour_intersection"
+    );
+    assert_eq!(
+        detail["body_overlap_assessments"][0]["geometry_evidence"],
+        "certified_model_mesh"
+    );
     assert_eq!(
         detail["body_interferences"],
         json!([detail["issues"][0].clone()])

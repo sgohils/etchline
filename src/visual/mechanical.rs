@@ -591,6 +591,23 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         })
         .cloned()
         .collect();
+    let body_overlap_assessments: Vec<_> = candidates
+        .iter()
+        .map(|(first, second)| {
+            let components = vec![*first, *second];
+            let collision = body_interferences
+                .iter()
+                .find(|issue| issue["components"] == json!(components));
+            let quality = [*first, *second]
+                .map(|reference| assembly.components[reference].geometry)
+                .into_iter()
+                .all(|geometry| geometry == "exact_model");
+            json!({"components":components,
+                "result":if collision.is_some() {"contour_intersection"} else {"aabb_only"},
+                "mode":collision.and_then(|issue| issue["mode"].as_str()),
+                "geometry_evidence":if quality {"certified_model_mesh"} else {"nominal_body_envelope"}})
+        })
+        .collect();
     let service_access_blocks: Vec<_> = issues
         .iter()
         .filter(|issue| issue["code"] == "mating_clearance_blocked")
@@ -604,6 +621,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         "components":components,
         "issues":issues,
         "body_interferences":body_interferences,
+        "body_overlap_assessments":body_overlap_assessments,
         "service_access_blocks":service_access_blocks,
         "insertion_approach_blocks":insertion_approach_blocks,
         "body_overlap_candidates":candidates,
