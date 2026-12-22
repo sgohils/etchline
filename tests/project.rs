@@ -6616,3 +6616,65 @@ fn offline_power_load_review_links_the_exclusive_peak_to_its_group() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn supply_headroom_archive_reopens_with_revision_and_shortfall() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("budget.etch");
+    write_power_budget_fixture(&path, 101000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_power_load_group","budget_id":"main","id":"peak",
+                "group":{"simultaneous_modes":["transmit"],"exclusive_modes":[]}}),
+                json!({"op":"set_power_supply_limit","budget_id":"main","id":"usb",
+                "supply":{"group_id":"peak","limit_ua":100000}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("headroom.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["power-headroom", "2", "main", "usb"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("power-budget-source.json");
+    let report = read("power-budget-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["source_id"], "usb");
+    assert_eq!(report["supply"]["group_id"], "peak");
+    assert_eq!(report["outcome"], "exceeds_rating");
+    assert_eq!(report["shortfall_ua"], 1000);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
