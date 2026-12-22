@@ -6841,3 +6841,53 @@ fn battery_runtime_archive_reopens_with_revision_and_shorter_estimate() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_dc_branch_fixture(path: &std::path::Path, length_um: u32) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_dc_copper_branch","network_id":"source","id":"feed","branch":{
+                    "from":"supply","to":"load","length_um":length_um,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20,
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_dc_branch(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["dc-copper-branch", "1", "source", "feed"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_dc_copper_branch_report_identifies_inputs_and_resistance() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("network.etch");
+    write_dc_branch_fixture(&path, 10000);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_dc_branch(&path),
+        json!({
+            "revision":1,"network_id":"source","branch_id":"feed",
+            "branch":{"from":"supply","to":"load","length_um":10000,"width_um":1000,
+                "thickness_um":20,"resistivity_nano_ohm_m":20},
+            "resistance_nano_ohms":10000000,"outcome":"calculated",
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
