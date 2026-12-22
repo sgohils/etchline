@@ -1484,6 +1484,15 @@ fn imports_kicad_board_geometry_and_reports_net_aliases() {
     assert_eq!(preview["ready"], true, "{preview}");
     let preview: Value =
         serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    let objects = preview["preview"]["objects"].as_array().unwrap();
+    let bottom = objects
+        .iter()
+        .find(|entry| entry["kind"] == "component" && entry["reference"] == "U1")
+        .unwrap();
+    assert_eq!(bottom["source_transform"]["at_um"], json!([20000, 6000]));
+    assert_eq!(bottom["source_transform"]["rotation_deg"], 90.0);
+    assert_eq!(bottom["native_transform"]["rotation_mdeg"], 270000);
+    assert_eq!(bottom["native_transform"]["side"], "bottom");
     assert!(
         preview["preview"]["omissions"]
             .as_array()

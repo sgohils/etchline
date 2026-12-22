@@ -1557,7 +1557,9 @@ fn component(
     }
     preview
         .objects
-        .push(json!({"kind":"component","reference":reference,"side":side}));
+        .push(json!({"kind":"component","reference":reference,"side":side,
+            "source_transform":{"at_um":model_origin,"rotation_deg":placement_angle,"side":side},
+            "native_transform":{"at_um":model_origin,"rotation_mdeg":angle,"side":side}}));
     Ok(())
 }
 
