@@ -26,7 +26,87 @@ impl Format {
         mut options: Option<Value>,
         board: &Board,
     ) -> Result<Plan> {
-        let text = std::fs::read_to_string(path)?;
+        let mut selected_variant = None;
+        let path = {
+            let mut selected_path = path.to_path_buf();
+            if path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb"))
+            {
+                let manifest_path = path.with_extension("etchline-variants.json");
+                let requested_variant = options
+                    .as_mut()
+                    .and_then(Value::as_object_mut)
+                    .and_then(|values| values.remove("variant"))
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .map(str::to_owned)
+                            .ok_or("KiCad variant option must be a string")
+                    })
+                    .transpose()?;
+                if manifest_path.is_file() {
+                    #[derive(Deserialize)]
+                    #[serde(deny_unknown_fields)]
+                    struct VariantManifest {
+                        format: u32,
+                        variants: std::collections::BTreeMap<String, std::path::PathBuf>,
+                    }
+                    let manifest: VariantManifest =
+                        serde_json::from_slice(&std::fs::read(&manifest_path)?)?;
+                    if manifest.format != 1 || manifest.variants.is_empty() {
+                        return Err("unsupported or empty KiCad board variants manifest".into());
+                    }
+                    let name = requested_variant
+                        .as_deref()
+                        .ok_or("select a KiCad board variant by name")?;
+                    crate::model::id(name)?;
+                    let relative = manifest
+                        .variants
+                        .get(name)
+                        .ok_or_else(|| format!("unknown KiCad board variant {name}"))?;
+                    if relative.is_absolute()
+                        || relative.components().any(|part| {
+                            matches!(
+                                part,
+                                std::path::Component::ParentDir
+                                    | std::path::Component::RootDir
+                                    | std::path::Component::Prefix(_)
+                            )
+                        })
+                    {
+                        return Err(format!(
+                            "KiCad board variant {name} must use a local relative path"
+                        )
+                        .into());
+                    }
+                    let root = path
+                        .parent()
+                        .unwrap_or_else(|| std::path::Path::new("."))
+                        .canonicalize()?;
+                    selected_path = root.join(relative).canonicalize()?;
+                    if !selected_path.starts_with(&root) || !selected_path.is_file() {
+                        return Err(format!("KiCad board variant {name} is missing or outside the manifest directory").into());
+                    }
+                    selected_variant = Some((
+                        name.to_owned(),
+                        manifest
+                            .variants
+                            .keys()
+                            .filter(|variant| variant.as_str() != name)
+                            .cloned()
+                            .collect::<Vec<_>>(),
+                    ));
+                } else if requested_variant.is_some() {
+                    return Err(
+                        "KiCad board variant option requires an .etchline-variants.json manifest"
+                            .into(),
+                    );
+                }
+            }
+            selected_path
+        };
+        let text = std::fs::read_to_string(&path)?;
         let reject = options
             .as_mut()
             .and_then(Value::as_object_mut)
@@ -91,19 +171,25 @@ impl Format {
             Self::KicadNetlist if options.is_none() => {
                 kicad::netlist::parse(&text, board.nets.keys().cloned().collect())
             }
-            Self::KicadPcb => kicad::board::parse(&text, path, options),
+            Self::KicadPcb => kicad::board::parse(&text, &path, options),
             Self::Kicad
                 if path
                     .extension()
                     .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) =>
             {
-                kicad::board::parse(&text, path, options)
+                kicad::board::parse(&text, &path, options)
             }
-            Self::Kicad => kicad::parse(&text, path, options, &board.inner_copper_layers),
+            Self::Kicad => kicad::parse(&text, &path, options, &board.inner_copper_layers),
             Self::Dxf if options.is_none() => outline::dxf::parse(&text),
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
         }?;
+        if let Some((selected, unused)) = selected_variant {
+            plan.preview
+                .objects
+                .push(json!({"kind":"board_variant_selection",
+                "selected":selected,"unused_variants":unused}));
+        }
         if let Some(sidecar_path) = net_alias_sidecar {
             plan.preview
                 .objects

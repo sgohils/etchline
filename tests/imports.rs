@@ -2179,6 +2179,60 @@ fn kicad_preview_reports_source_locations_without_creating_a_project() {
 }
 
 #[test]
+fn kicad_variant_manifest_loads_only_the_selected_board() {
+    let dir = Workspace::new();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let compact = dir.asset(
+        "compact.kicad_pcb",
+        &original.replace("(end 40 25)", "(end 30 20)"),
+    );
+    let unused = dir.asset(
+        "wide.kicad_pcb",
+        "this unused variant is deliberately not valid KiCad syntax",
+    );
+    let bundle = dir.0.join("bundle.kicad_pcb");
+    fs::write(
+        bundle.with_extension("etchline-variants.json"),
+        r#"{"format":1,"variants":{"compact":"compact.kicad_pcb","wide":"wide.kicad_pcb"}}"#,
+    )
+    .unwrap();
+    let project = dir.project();
+    let preview = report::read(Engine::new(&project, None).call("import", json!({
+        "revision":0,"format":"kicad_pcb","path":bundle,"preview":true,"options":{"variant":"compact"}
+    })).unwrap());
+    let selection = preview["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["kind"] == "board_variant_selection")
+        .unwrap();
+    assert_eq!(selection["selected"], "compact");
+    assert_eq!(selection["unused_variants"], json!(["wide"]));
+    let board = preview["preview"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["kind"] == "board")
+        .unwrap();
+    assert_eq!(board["components"], 4);
+    assert!(!project.exists());
+    assert!(unused.exists() && compact.exists());
+
+    let no_selection_project = dir.0.join("no-selection.etch");
+    let missing_selection = Engine::new(&no_selection_project, None)
+        .call("import", asset(0, "kicad_pcb", &bundle, true))
+        .unwrap();
+    assert_eq!(missing_selection["ready"], false);
+    assert!(
+        missing_selection["preview"]["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("select a KiCad board variant")
+    );
+    assert!(!no_selection_project.exists());
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
