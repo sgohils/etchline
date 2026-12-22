@@ -38,6 +38,7 @@ pub(crate) struct Input {
     allowed_assembly_rotations_deg: Vec<u16>,
     #[serde(default)]
     instance_offsets_mm: std::collections::BTreeMap<String, [f64; 2]>,
+    minimum_joint_coverage_mm: Option<f64>,
 }
 
 fn default_assembly_rotations() -> Vec<u16> {
@@ -501,6 +502,14 @@ impl Input {
             .iter()
             .map(|tab| tab.native(layout, width))
             .collect::<Result<Vec<_>>>()?;
+        if let Some(minimum) = self
+            .minimum_joint_coverage_mm
+            .map(crate::model::size)
+            .transpose()?
+            && tabs.iter().any(|tab| tab.end_um - tab.start_um < minimum)
+        {
+            return Err("separation tab does not provide the required joint coverage".into());
+        }
         let mut paths = Vec::new();
         for instance in &layout.instances {
             for edge in [Edge::Bottom, Edge::Right, Edge::Top, Edge::Left] {
@@ -529,6 +538,43 @@ impl Input {
             paths,
             tabs,
         }))
+    }
+
+    fn validate_separation(
+        &self,
+        layout: &Layout,
+        channels: Option<&Channels>,
+        tooling: &[PanelCircle],
+    ) -> Result<()> {
+        let Some(channels) = channels else {
+            if self.tabs.is_empty() {
+                return Ok(());
+            }
+            return Err("separation tabs have no routed outline channels".into());
+        };
+        for tab in &channels.tabs {
+            let instance = layout
+                .instances
+                .iter()
+                .find(|instance| instance.id == tab.instance)
+                .ok_or("separation tab is disconnected from its panel instance")?;
+            let (origin, length) = tab.edge.origin(instance, layout.source_um);
+            if tab.start_um < 0 || tab.end_um > length || tab.end_um <= tab.start_um {
+                return Err("separation tab is disconnected from the derived outline".into());
+            }
+            let start = tab.edge.offset(origin, tab.start_um);
+            let end = tab.edge.offset(origin, tab.end_um);
+            for circle in tooling {
+                if segment_intersects_circle(start, end, *circle) {
+                    return Err(format!(
+                        "separation tab for {} intersects panel tooling",
+                        tab.instance
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
     }
 
     fn mouse_bites(
@@ -582,6 +628,7 @@ impl Input {
         let holes = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &holes)?;
         let bites = self.mouse_bites(&layout, channels.as_ref())?;
+        self.validate_separation(&layout, channels.as_ref(), &holes)?;
         let mut rail_features = holes.clone();
         rail_features.extend(fiducials.iter().copied());
         rail_features.extend(bites.iter().copied());
@@ -656,6 +703,7 @@ impl Input {
         let channels = self.routed_channels(&layout)?;
         let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
+        self.validate_separation(&layout, channels.as_ref(), &tooling)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         let datums = self.datums(&layout)?;
         let mut rail_features = tooling.clone();
@@ -737,6 +785,30 @@ mod assembly_frame_tests {
         assert_eq!(frame([0, 0], 0).map_source_point([10, 20]), [0, 0]);
         assert_eq!(frame([0, 0], 90).map_source_point([10, 20]), [6, 0]);
         assert_eq!(frame([100, 200], 0).map_source_point([18, 26]), [108, 206]);
+    }
+}
+
+#[cfg(test)]
+mod separation_tests {
+    use super::{PanelCircle, segment_intersects_circle};
+
+    #[test]
+    fn separation_segment_detects_tooling_intersection() {
+        let tooling = PanelCircle {
+            at_um: [1000, 0],
+            diameter_um: 500,
+            side: None,
+        };
+        assert!(segment_intersects_circle([0, 0], [2000, 0], tooling));
+        assert!(!segment_intersects_circle(
+            [0, 0],
+            [2000, 0],
+            PanelCircle {
+                at_um: [1000, 2000],
+                diameter_um: 500,
+                side: None,
+            }
+        ));
     }
 }
 
@@ -870,6 +942,7 @@ impl Input {
         let channels = self.routed_channels(&layout)?;
         let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
+        self.validate_separation(&layout, channels.as_ref(), &tooling)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         let mut rail_features = tooling.clone();
         rail_features.extend(fiducials.iter().copied());
@@ -1075,6 +1148,31 @@ fn validate_circle(layout: &Layout, circle: PanelCircle) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn segment_intersects_circle(
+    start: crate::model::Point,
+    end: crate::model::Point,
+    circle: PanelCircle,
+) -> bool {
+    let start = start.map(f64::from);
+    let end = end.map(f64::from);
+    let center = circle.at_um.map(f64::from);
+    let direction = [end[0] - start[0], end[1] - start[1]];
+    let length_squared = direction[0] * direction[0] + direction[1] * direction[1];
+    let projection = if length_squared == 0.0 {
+        0.0
+    } else {
+        (((center[0] - start[0]) * direction[0] + (center[1] - start[1]) * direction[1])
+            / length_squared)
+            .clamp(0.0, 1.0)
+    };
+    let closest = [
+        start[0] + projection * direction[0],
+        start[1] + projection * direction[1],
+    ];
+    let distance = (center[0] - closest[0]).hypot(center[1] - closest[1]);
+    distance <= f64::from(circle.diameter_um) / 2.0 + crate::model::EDGE
 }
 
 fn append_fiducials(

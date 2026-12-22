@@ -3188,6 +3188,48 @@ fn panel_tabs_keep_generic_routed_and_scoring_process_categories() {
 }
 
 #[test]
+fn panel_separation_rejects_disconnected_tabs_and_insufficient_joint_coverage() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[12,8]}]}),
+        )
+        .unwrap();
+    let inspect = |center_mm, minimum_joint_coverage_mm| {
+        engine.call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":1,"route_width_mm":1,
+                "minimum_joint_coverage_mm":minimum_joint_coverage_mm,
+                "tabs":[{"instance":"R01C01","edge":"top","center_mm":center_mm,"width_mm":2}]
+            }}),
+        )
+    };
+    let disconnected = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":1,"route_width_mm":1,
+                "tabs":[{"instance":"R02C01","edge":"top","center_mm":5,"width_mm":2}]
+            }}),
+        )
+        .unwrap_err();
+    assert!(
+        disconnected
+            .to_string()
+            .contains("unknown panel tab instance")
+    );
+    assert!(
+        inspect(5, 3.0)
+            .unwrap_err()
+            .to_string()
+            .contains("required joint coverage")
+    );
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
