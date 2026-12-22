@@ -668,6 +668,49 @@ pub enum MaskOpeningRelationship {
     AccidentalMerge,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MaskCornerFinding {
+    pub opening: String,
+    pub side: crate::model::Side,
+    pub shortest_edge_um: i32,
+    pub minimum_um: i32,
+}
+
+fn shortest_contour_edge_um(contour: &[[i32; 2]]) -> Option<i32> {
+    if contour.len() < 3 {
+        return None;
+    }
+    contour
+        .iter()
+        .zip(contour.iter().cycle().skip(1))
+        .take(contour.len())
+        .map(|(a, b)| (f64::from(b[0] - a[0]).hypot(f64::from(b[1] - a[1]))).round() as i32)
+        .min()
+}
+
+pub fn mask_corner_findings(
+    board: &Board,
+    side: crate::model::Side,
+    minimum_um: i32,
+) -> Result<Vec<MaskCornerFinding>> {
+    if minimum_um < 0 {
+        return Err("minimum mask corner detail must be nonnegative".into());
+    }
+    Ok(crate::apertures::mask(board, side)
+        .filter_map(|opening| {
+            let contour = opening.shape.polygon_path();
+            shortest_contour_edge_um(&contour)
+                .filter(|length| *length < minimum_um)
+                .map(|shortest_edge_um| MaskCornerFinding {
+                    opening: opening.id,
+                    side,
+                    shortest_edge_um,
+                    minimum_um,
+                })
+        })
+        .collect())
+}
+
 pub fn classify_mask_openings(overlap: bool, same_resolved_net: bool) -> MaskOpeningRelationship {
     match (overlap, same_resolved_net) {
         (false, _) => MaskOpeningRelationship::Separate,
@@ -2195,5 +2238,11 @@ mod tests {
             classify_mask_openings(false, false),
             MaskOpeningRelationship::Separate
         );
+    }
+
+    #[test]
+    fn mask_corner_detail_uses_the_resolved_contour_edges() {
+        let contour = [[0, 0], [1000, 0], [1000, 1000], [950, 950], [0, 1000]];
+        assert_eq!(shortest_contour_edge_um(&contour), Some(71));
     }
 }
