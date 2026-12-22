@@ -1378,6 +1378,21 @@ impl Project {
         }))
     }
 
+    /// Compare the sheet deletion reports selected by two input revisions.
+    pub fn compare_sheet_deletion_reports(
+        &self,
+        from: u64,
+        to: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let old = self.sheet_deletion_report(from, match_id)?;
+        let new = self.sheet_deletion_report(to, match_id)?;
+        Ok(serde_json::json!({
+            "from_revision":from, "to_revision":to,
+            "match_id":match_id, "old":old, "new":new,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4307,6 +4322,33 @@ mod tests {
             serde_json::json!([
                 {"pin":"R1.1","old_at":null,"new_at":[120,80]},
             ])
+        );
+    }
+
+    #[test]
+    fn sheet_deletion_report_comparison_reverses_its_findings() {
+        let (mut project, _) = sheet_deletion_fixture();
+        project
+            .apply(4, |board| {
+                let record = &mut board.sheet_deletion_matches[0];
+                std::mem::swap(&mut record.left_revision, &mut record.right_revision);
+                Ok(())
+            })
+            .unwrap();
+
+        let forward = project
+            .compare_sheet_deletion_reports(4, 5, "interface-review")
+            .unwrap();
+        let backward = project
+            .compare_sheet_deletion_reports(5, 4, "interface-review")
+            .unwrap();
+        assert_eq!(forward["old"]["outcome"], "left_deleted_with_label_edits");
+        assert_eq!(forward["new"]["outcome"], "right_deleted_with_label_edits");
+        assert_eq!(forward["old"], backward["new"]);
+        assert_eq!(forward["new"], backward["old"]);
+        assert_eq!(
+            forward["old"]["label_changes"],
+            forward["new"]["label_changes"]
         );
     }
 
