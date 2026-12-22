@@ -7339,6 +7339,39 @@ mod tests {
     }
 
     #[test]
+    fn block_isolation_report_bytes_ignore_policy_input_order() {
+        let render =
+            |reversed| {
+                let mut project = block_isolation_fixture();
+                project.apply(1, |board| {
+                let mut policies = [("allow-input", vec!["VIN"]), ("strict", Vec::new())];
+                if reversed {
+                    policies.reverse();
+                }
+                for (id, ports) in policies {
+                    let input = serde_json::json!({
+                        "op":"set_block_isolation","id":id,"policy":{
+                            "first":"root/pair/a","second":"root/pair/b","shared_ports":ports
+                        },
+                    });
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+                project.block_isolation_review(2).unwrap()
+            };
+        let normal = render(false);
+        assert_eq!(
+            serde_json::to_vec(&normal).unwrap(),
+            serde_json::to_vec(&render(true)).unwrap()
+        );
+        assert_eq!(normal["policies"][0]["policy_id"], "allow-input");
+        assert_eq!(normal["policies"][0]["only_declared_ports_shared"], true);
+        assert_eq!(normal["policies"][2]["policy_id"], "strict");
+        assert_eq!(normal["policies"][2]["only_declared_ports_shared"], false);
+    }
+
+    #[test]
     fn block_isolation_policy_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-block-isolation-{}.etch",
