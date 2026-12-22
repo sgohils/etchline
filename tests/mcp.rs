@@ -2012,6 +2012,55 @@ fn large_component_inspection_constructs_only_the_requested_page() {
 }
 
 #[test]
+fn repeated_interrupted_previews_preserve_state_before_a_successful_edit() {
+    let dir = temporary("interrupted-preview-replay");
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("artifacts")));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]}
+            ]}),
+        )
+        .unwrap();
+    let saved = std::fs::read(&project).unwrap();
+    for _ in 0..32 {
+        let preview = engine
+            .call(
+                "apply",
+                json!({"revision":1,"dry_run":true,"edits":[
+                    {"op":"set_board_thickness","thickness_mm":1.6}
+                ]}),
+            )
+            .unwrap();
+        assert_eq!(preview["dry_run"], true);
+        assert_eq!(preview["revision"], 1);
+        assert_eq!(std::fs::read(&project).unwrap(), saved);
+        let failed = engine.call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"unknown_edit"}]}),
+        );
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&project).unwrap(), saved);
+    }
+    let committed = engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_board_thickness","thickness_mm":1.6}
+            ]}),
+        )
+        .unwrap();
+    assert_eq!(committed["revision"], 2);
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap()["revision"],
+        2
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn inspection_rejects_previous_schema_tokens_with_a_restart_hint() {
     let dir = temporary("inspection-schema");
     let project = dir.join("board.etch");
