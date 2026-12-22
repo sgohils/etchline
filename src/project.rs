@@ -2845,6 +2845,30 @@ impl Project {
             .bus_bit_alias_report(revision)
     }
 
+    /// Save the source identity and resolved bus aliases in a fresh evidence ZIP.
+    pub fn export_bus_bit_alias_evidence(
+        &self,
+        revision: u64,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.bus_bit_alias_report(revision)?;
+        let inputs = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "bus-alias-source.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "bus-alias-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

@@ -5873,3 +5873,78 @@ fn offline_bus_slice_finding_identifies_the_rejected_record() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn bus_alias_evidence_reopens_with_source_identity_and_resolution() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("bus.etch");
+    let archive = workspace.join("aliases.zip");
+    write_bus_range_fixture(&path, "D", 7, 0);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for id in ["strobe", "sample"] {
+                let input = serde_json::from_value(json!({
+                    "op":"define_bus_bit_alias","id":id,"target":{"range":"data","index":7},
+                }))?;
+                edit(board, input, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let cli = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["bus-aliases", "2"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let copied = offline.join("aliases.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(&copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("bus-alias-source.json");
+    let outcome = read("bus-alias-outcome.json");
+    let same_source = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["snapshot-identity", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        same_source.status.success(),
+        "{}",
+        String::from_utf8_lossy(&same_source.stderr)
+    );
+    assert_eq!(
+        source,
+        serde_json::from_slice::<Value>(&same_source.stdout).unwrap()
+    );
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&cli.stdout).unwrap()
+    );
+    assert_eq!(outcome["revision"], source["revision"]);
+    assert_eq!(
+        outcome["bits"],
+        json!([{
+            "range":"data","index":7,"member":"D7","aliases":["sample","strobe"],"outcome":"resolved",
+        }])
+    );
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
