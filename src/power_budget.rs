@@ -2,7 +2,10 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, num::NonZeroU32};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -13,6 +16,8 @@ pub struct PowerBudgets {
     duty_profiles: BTreeMap<String, BTreeMap<String, DutyProfile>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     converter_stages: BTreeMap<String, BTreeMap<String, ConverterStage>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    load_groups: BTreeMap<String, BTreeMap<String, LoadGroup>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,6 +82,34 @@ impl ConverterStage {
         }
         if u64::from(self.efficiency_ppm.get()) > FULL_DUTY_PPM {
             return Err("converter efficiency exceeds 100 percent".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct LoadGroup {
+    simultaneous_modes: BTreeSet<String>,
+    exclusive_modes: BTreeSet<String>,
+}
+
+impl LoadGroup {
+    fn validate(&self, modes: &BTreeMap<String, OperatingMode>) -> Result<()> {
+        if self.simultaneous_modes.is_empty() && self.exclusive_modes.is_empty() {
+            return Err("power load group needs at least one mode".into());
+        }
+        if let Some(duplicate) = self
+            .simultaneous_modes
+            .intersection(&self.exclusive_modes)
+            .next()
+        {
+            return Err(format!("mode {duplicate:?} is both simultaneous and exclusive").into());
+        }
+        for mode_id in self.simultaneous_modes.union(&self.exclusive_modes) {
+            if !modes.contains_key(mode_id) {
+                return Err(format!("power load group names unknown mode {mode_id:?}").into());
+            }
         }
         Ok(())
     }
@@ -170,6 +203,10 @@ impl PowerBudgets {
         !self.converter_stages.is_empty()
     }
 
+    pub(crate) fn has_load_groups(&self) -> bool {
+        !self.load_groups.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (budget, modes) in &self.operating_modes {
             id(budget)?;
@@ -190,6 +227,13 @@ impl PowerBudgets {
             for (stage_id, stage) in stages {
                 id(stage_id)?;
                 stage.validate(modes)?;
+            }
+        }
+        for (budget, groups) in &self.load_groups {
+            let modes = self.modes(budget)?;
+            for (group_id, group) in groups {
+                id(group_id)?;
+                group.validate(modes)?;
             }
         }
         Ok(())
@@ -263,6 +307,29 @@ impl SetPowerConverterStage {
             .entry(self.budget_id)
             .or_default()
             .insert(self.id, self.stage);
+        Ok(())
+    }
+}
+
+/// Group simultaneous loads with a set from which at most one mode can be active.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerLoadGroup {
+    budget_id: String,
+    id: String,
+    group: LoadGroup,
+}
+
+impl SetPowerLoadGroup {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let budgets = &mut board.power_budgets;
+        self.group.validate(budgets.modes(&self.budget_id)?)?;
+        budgets
+            .load_groups
+            .entry(self.budget_id)
+            .or_default()
+            .insert(self.id, self.group);
         Ok(())
     }
 }

@@ -122,6 +122,7 @@ const POWER_BROWNOUT_FORMAT: u32 = 100;
 const POWER_OPERATING_MODE_FORMAT: u32 = 101;
 const POWER_DUTY_PROFILE_FORMAT: u32 = 102;
 const POWER_CONVERTER_STAGE_FORMAT: u32 = 103;
+const POWER_LOAD_GROUP_FORMAT: u32 = 104;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -280,6 +281,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | POWER_OPERATING_MODE_FORMAT
             | POWER_DUTY_PROFILE_FORMAT
             | POWER_CONVERTER_STAGE_FORMAT
+            | POWER_LOAD_GROUP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -302,7 +304,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 101] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 102] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -486,6 +488,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 101] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            POWER_LOAD_GROUP_FORMAT,
+            "power_budget_load_groups",
+            board.power_budgets.has_load_groups(),
         ),
         (
             POWER_CONVERTER_STAGE_FORMAT,
@@ -3808,6 +3815,7 @@ impl Project {
                 | POWER_OPERATING_MODE_FORMAT
                 | POWER_DUTY_PROFILE_FORMAT
                 | POWER_CONVERTER_STAGE_FORMAT
+                | POWER_LOAD_GROUP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4099,6 +4107,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < POWER_LOAD_GROUP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_budgets.has_load_groups())
+        {
+            return Err("power load groups require Etchline project format 104".into());
         }
         if project.format < POWER_CONVERTER_STAGE_FORMAT
             && project
@@ -10446,6 +10462,41 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn power_load_group_fixture() -> Project {
+        use serde_json::json;
+        let mut project = power_operating_mode_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_power_operating_mode","budget_id":"main","mode_id":"listen",
+                    "mode":{"currents_ua":{"radio":12000}}}),
+                json!({"op":"set_power_load_group","budget_id":"main","id":"peak",
+                    "group":{"simultaneous_modes":["sleep"],"exclusive_modes":["transmit","listen"]}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn simultaneous_power_load_groups_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-power-group-{}.etch", std::process::id()));
+        let project = power_load_group_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, POWER_LOAD_GROUP_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(2).unwrap().power_budgets).unwrap();
+        assert_eq!(
+            fields["load_groups"],
+            serde_json::json!({
+                "main":{"peak":{"simultaneous_modes":["sleep"],"exclusive_modes":["listen","transmit"]}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
