@@ -192,6 +192,22 @@ fn arc_area_and_centroid_include_interior_cutout_subtraction() {
 }
 
 #[test]
+fn legacy_profile_tessellation_respects_the_selected_error_bound() {
+    let profile = etchline::profile::Profile::rounded_rectangle(
+        etchline::model::Rect {
+            min: [0, 0],
+            max: [10_000, 8_000],
+        },
+        2000,
+    )
+    .unwrap();
+    let fine = etchline::profile::tessellate_with_tolerance(&profile.segments(), 10.0).unwrap();
+    let coarse = etchline::profile::tessellate_with_tolerance(&profile.segments(), 100.0).unwrap();
+    assert!(fine.len() > coarse.len());
+    assert!(etchline::profile::tessellate_with_tolerance(&profile.segments(), 0.0).is_err());
+}
+
+#[test]
 fn native_svg_preserves_outer_profile_arcs_and_physical_extrema() {
     let cases = Cases::new("outer-arc-svg");
     let project = cases.dir.join("board.etch");

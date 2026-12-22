@@ -537,6 +537,13 @@ impl Profile {
 
 /// Deterministic tessellation of an exact closed outer segment loop.
 pub fn tessellate(segments: &[Segment]) -> Result<Vec<Point>> {
+    tessellate_with_tolerance(segments, ARC_TOLERANCE_UM)
+}
+
+pub fn tessellate_with_tolerance(segments: &[Segment], tolerance_um: f64) -> Result<Vec<Point>> {
+    if !tolerance_um.is_finite() || tolerance_um <= 0.0 || tolerance_um > f64::from(LIMIT) {
+        return Err("profile tessellation tolerance must be finite and within native range".into());
+    }
     if segments.is_empty() {
         return Err("profile outer segments must not be empty".into());
     }
@@ -563,7 +570,9 @@ pub fn tessellate(segments: &[Segment]) -> Result<Vec<Point>> {
                 }
                 vec![start, end]
             }
-            Segment::Arc { start, mid, end } => arc_points(start, mid, end)?,
+            Segment::Arc { start, mid, end } => {
+                arc_points_with_tolerance(start, mid, end, tolerance_um)?
+            }
         };
         for point in points {
             if polygon.last() != Some(&point) {
@@ -810,6 +819,15 @@ pub(crate) fn circular_arc(start: Point, mid: Point, end: Point) -> Result<Circu
 }
 
 pub(crate) fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Point>> {
+    arc_points_with_tolerance(start, mid, end, ARC_TOLERANCE_UM)
+}
+
+fn arc_points_with_tolerance(
+    start: Point,
+    mid: Point,
+    end: Point,
+    tolerance_um: f64,
+) -> Result<Vec<Point>> {
     let CircularArc {
         center,
         radius,
@@ -838,10 +856,10 @@ pub(crate) fn arc_points(start: Point, mid: Point, end: Point) -> Result<Vec<Poi
         }
     }
     joints.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let max_step = if radius <= ARC_TOLERANCE_UM {
+    let max_step = if radius <= tolerance_um {
         std::f64::consts::PI
     } else {
-        2.0 * (1.0 - ARC_TOLERANCE_UM / radius).acos()
+        2.0 * (1.0 - tolerance_um / radius).acos()
     };
     let mut points = vec![start];
     let mut total_chords = 0;
