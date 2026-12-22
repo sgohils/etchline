@@ -2575,6 +2575,53 @@ mod tests {
     }
 
     #[test]
+    fn review_report_bytes_are_stable_when_independent_inputs_are_reversed() {
+        use crate::model::{ChangeRequestIdentity, ChangeRequestReviewDeadline, ReviewDate};
+
+        let identity = |board_id: &str| ChangeRequestIdentity {
+            board_id: board_id.into(),
+            request_key: "R7".into(),
+        };
+        let owners = [identity("power"), identity("controller"), identity("spare")];
+        let deadlines = [
+            ChangeRequestReviewDeadline {
+                owner: owners[0].clone(),
+                due_on: ReviewDate::try_from("2028-09-01".to_owned()).unwrap(),
+            },
+            ChangeRequestReviewDeadline {
+                owner: owners[1].clone(),
+                due_on: ReviewDate::try_from("2028-08-10".to_owned()).unwrap(),
+            },
+        ];
+        let produce = |reverse| {
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    board.change_request_identities = owners.to_vec();
+                    board.change_request_review_deadlines = deadlines.to_vec();
+                    if reverse {
+                        board.change_request_identities.reverse();
+                        board.change_request_review_deadlines.reverse();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.change_request_review_report(1).unwrap()
+        };
+        let forward = produce(false);
+        let reverse = produce(true);
+        assert_eq!(
+            serde_json::to_vec(&forward).unwrap(),
+            serde_json::to_vec(&reverse).unwrap()
+        );
+        assert_eq!(forward["findings"][0]["request"]["board_id"], "controller");
+        assert_eq!(forward["findings"][0]["due_on"], "2028-08-10");
+        assert_eq!(forward["findings"][1]["due_on"], "2028-09-01");
+        assert_eq!(forward["findings"][2]["status"], "unscheduled");
+        assert!(forward["findings"][2]["due_on"].is_null());
+    }
+
+    #[test]
     fn change_request_review_deadline_survives_project_round_trip() {
         use crate::model::{ChangeRequestIdentity, ChangeRequestReviewDeadline, ReviewDate};
 
