@@ -574,6 +574,60 @@ fn trace_profile_revision_diff_separates_policy_only_changes_from_geometry() {
 }
 
 #[test]
+fn legacy_layout_without_optional_profile_records_matches_measurement_baseline() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let project = workspace.join("legacy-profile-layout.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+        {"op":"track","id":"legacy-track","net":"SIGNAL","side":"top","from":[2,8],"to":[6,8],"width":0.3}
+    ]})).unwrap();
+    let mut legacy: Value = serde_json::from_slice(&std::fs::read(&project).unwrap()).unwrap();
+    for revision in legacy["revisions"].as_array_mut().unwrap() {
+        let Some(board) = revision.get_mut("board").and_then(Value::as_object_mut) else {
+            continue;
+        };
+        for key in [
+            "trace_profile_escapes",
+            "net_classes",
+            "rule_regions",
+            "physical_stackup",
+        ] {
+            board.remove(key);
+        }
+    }
+    std::fs::write(&project, serde_json::to_vec_pretty(&legacy).unwrap()).unwrap();
+    let legacy_engine = Engine::new(&project, None);
+    let inspection = legacy_engine
+        .call("inspect", json!({"view":"rules","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let baseline: Value = serde_json::from_str(include_str!(
+        "../fixtures/legacy-route-measurement-baseline.json"
+    ))
+    .unwrap();
+    assert_eq!(report["route_measurement_report"], baseline);
+    assert!(
+        report["trace_profile_violations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        report["trace_profile_exceptions"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();
