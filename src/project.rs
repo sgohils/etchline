@@ -9435,6 +9435,35 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_firmware_startup_input_does_not_replace_the_table() {
+        let mut project = firmware_startup_fixture();
+        let before = project
+            .firmware_startup_direction_report(2, "control")
+            .unwrap();
+        let err = project
+            .apply(2, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_firmware_startup_mode","map_id":"control","signal":"reset-n",
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("missing field `mode`"), "{err}");
+        assert_eq!(project.head(), 2);
+        assert!(
+            project
+                .firmware_startup_direction_report(3, "control")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .firmware_startup_direction_report(2, "control")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn firmware_startup_direction_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-firmware-startup-{}.etch",
