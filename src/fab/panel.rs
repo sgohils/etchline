@@ -413,6 +413,7 @@ impl Input {
             bites.extend((0..=steps).map(|step| PanelCircle {
                 at_um: tab.edge.offset(origin, first + step * pitch),
                 diameter_um: diameter,
+                side: None,
             }));
         }
         Ok(bites)
@@ -566,6 +567,7 @@ mod assembly_frame_tests {
 struct CircleInput {
     at_mm: [f64; 2],
     diameter_mm: f64,
+    side: Option<crate::model::Side>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -600,6 +602,8 @@ struct FixtureEnvelope {
 struct PanelCircle {
     at_um: crate::model::Point,
     diameter_um: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side: Option<crate::model::Side>,
 }
 
 impl CircleInput {
@@ -607,6 +611,7 @@ impl CircleInput {
         Ok(PanelCircle {
             at_um: crate::model::point(self.at_mm)?,
             diameter_um: crate::model::size(self.diameter_mm)?,
+            side: self.side,
         })
     }
 }
@@ -687,9 +692,14 @@ impl Input {
         );
         files.insert("outline.gbr".into(), profile);
         if !fiducials.is_empty() {
-            for (file, clearance) in [("copper-top.gbr", 0), ("mask-top.gbr", 400)] {
+            for (file, clearance, face) in [
+                ("copper-top.gbr", 0, crate::model::Side::Top),
+                ("mask-top.gbr", 400, crate::model::Side::Top),
+                ("copper-bottom.gbr", 0, crate::model::Side::Bottom),
+                ("mask-bottom.gbr", 400, crate::model::Side::Bottom),
+            ] {
                 let plot = files.get_mut(file).ok_or("panel aperture layer missing")?;
-                append_fiducials(plot, &fiducials, clearance)?;
+                append_fiducials(plot, &fiducials, clearance, face)?;
             }
         }
         let labels = if self.silk_labels {
@@ -853,8 +863,16 @@ fn append_fiducials(
     plot: &mut String,
     fiducials: &[PanelCircle],
     extra_diameter: i32,
+    face: crate::model::Side,
 ) -> Result<()> {
     use std::{collections::BTreeMap, fmt::Write as _};
+    let fiducials = fiducials
+        .iter()
+        .filter(|fiducial| fiducial.side.is_none_or(|side| side == face))
+        .collect::<Vec<_>>();
+    if fiducials.is_empty() {
+        return Ok(());
+    }
     let unused = plot
         .lines()
         .filter_map(|line| {

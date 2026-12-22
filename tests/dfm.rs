@@ -3052,6 +3052,51 @@ fn panel_rail_fixture_envelope_rejects_intersecting_tooling_feature() {
 }
 
 #[test]
+fn panel_fiducial_population_follows_top_and_bottom_assembly_faces() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let package = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":3,
+                "fiducials":[
+                    {"at_mm":[1.5,1.5],"diameter_mm":1,"side":"top"},
+                    {"at_mm":[14.5,12.5],"diameter_mm":1,"side":"bottom"}
+                ]
+            }}),
+        )
+        .unwrap();
+    let bytes = fs::read(package["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut read = |name: &str| {
+        let mut text = String::new();
+        archive
+            .by_name(name)
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    };
+    let top = read("copper-top.gbr");
+    let bottom = read("copper-bottom.gbr");
+    let top_mask = read("mask-top.gbr");
+    let bottom_mask = read("mask-bottom.gbr");
+    assert!(top.contains("X1500000Y1500000D03*"));
+    assert!(!top.contains("X14500000Y12500000D03*"));
+    assert!(bottom.contains("X14500000Y12500000D03*"));
+    assert!(!bottom.contains("X1500000Y1500000D03*"));
+    assert!(top_mask.contains("X1500000Y1500000D03*"));
+    assert!(bottom_mask.contains("X14500000Y12500000D03*"));
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
