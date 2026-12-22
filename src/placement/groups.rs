@@ -15,6 +15,63 @@ pub struct PlacementGroupBoundary {
     pub external_vias: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementGroupPreview {
+    pub id: String,
+    pub positions_before_um: std::collections::BTreeMap<String, crate::model::Point>,
+    pub positions_after_um: std::collections::BTreeMap<String, crate::model::Point>,
+    pub boundary_before: PlacementGroupBoundary,
+    pub boundary_after: PlacementGroupBoundary,
+    pub detached_pads: Vec<String>,
+}
+
+pub fn preview_translate(
+    board: &Board,
+    group_id: &str,
+    delta_mm: [f64; 2],
+) -> Result<PlacementGroupPreview> {
+    let group = members(board, group_id)?;
+    let delta = crate::model::point(delta_mm)?;
+    let positions_before_um = group
+        .iter()
+        .map(|id| (id.clone(), board.components[id].at))
+        .collect();
+    let boundary_before = external_connections(board, group_id)?;
+    let mut candidate_board = board.clone();
+    let movements = group
+        .iter()
+        .map(|id| {
+            let component = &board.components[id];
+            native_move(
+                id,
+                component,
+                [component.at[0] + delta[0], component.at[1] + delta[1]],
+            )
+        })
+        .collect::<Vec<_>>();
+    for movement in &movements {
+        (candidate_board, _, _) = super::candidate(&candidate_board, movement)?;
+        super::validate_keepout_placement(&candidate_board, &movement.id)?;
+    }
+    let detached_pads = crate::copper_lock::detached(board, &candidate_board)
+        .into_iter()
+        .map(|pad| pad.pad)
+        .collect();
+    let positions_after_um = group
+        .iter()
+        .map(|id| (id.clone(), candidate_board.components[id].at))
+        .collect();
+    let boundary_after = external_connections(&candidate_board, group_id)?;
+    Ok(PlacementGroupPreview {
+        id: group_id.into(),
+        positions_before_um,
+        positions_after_um,
+        boundary_before,
+        boundary_after,
+        detached_pads,
+    })
+}
+
 pub fn external_connections(board: &Board, group_id: &str) -> Result<PlacementGroupBoundary> {
     let components = members(board, group_id)?;
     let items = crate::geometry::items(board);

@@ -11,9 +11,10 @@ pub(crate) mod constraints;
 pub(crate) mod groups;
 pub use groups::{
     GroupTrackTransform, PlacementGroupBoundary, PlacementGroupFrame, PlacementGroupManifest,
-    coordinate_frame, copper_membership,
+    PlacementGroupPreview, coordinate_frame, copper_membership,
     external_connections as placement_group_external_connections,
-    manifest as placement_group_manifest, transform_group_track, validate_group_locks,
+    manifest as placement_group_manifest, preview_translate as preview_placement_group_translate,
+    transform_group_track, validate_group_locks,
 };
 mod metrics;
 pub(crate) mod trials;
