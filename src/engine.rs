@@ -385,6 +385,11 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    PowerDutyProfile {
+        revision: u64,
+        budget_id: String,
+        duty_profile_id: String,
+    },
     RailSettling {
         revision: u64,
         sequence_id: String,
@@ -1764,6 +1769,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::PowerDutyProfile { .. }
                             | Transaction::RailSettling { .. }
                             | Transaction::FirmwareSignalPolarity { .. }
                             | Transaction::ConfigurationPin { .. }
@@ -1833,6 +1839,17 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::PowerDutyProfile {
+                                revision,
+                                budget_id,
+                                duty_profile_id,
+                            } => {
+                                return p.power_duty_profile_report(
+                                    revision,
+                                    &budget_id,
+                                    &duty_profile_id,
+                                );
                             }
                             Transaction::RailSettling {
                                 revision,

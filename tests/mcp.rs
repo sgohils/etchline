@@ -2926,3 +2926,30 @@ fn mcp_rail_settling_report_follows_the_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_duty_profile_reports_the_requested_revisions_average() {
+    let dir = temporary("power-duty");
+    let path = dir.join("budget.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"set_power_operating_mode","budget_id":"main","mode_id":"tx","mode":{"currents_ua":{"radio":20000}}},
+        {"op":"set_power_duty_profile","budget_id":"main","id":"routine","profile":{"mode_ppm":{"tx":500000}}},
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[
+        {"op":"set_power_duty_profile","budget_id":"main","id":"routine","profile":{"mode_ppm":{"tx":250000}}},
+    ]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, average, duty) in [(1, 10000, 500000), (2, 5000, 250000)] {
+        let (report, _) = session.tool("tx", json!({
+            "action":"power_duty_profile","revision":revision,"budget_id":"main","duty_profile_id":"routine",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["profile_id"], "routine");
+        assert_eq!(report["average_ua"], average);
+        assert_eq!(report["contributions"][0]["duty_ppm"], duty);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
