@@ -1981,6 +1981,37 @@ fn component_pages_concatenate_to_the_full_stable_order() {
 }
 
 #[test]
+fn large_component_inspection_constructs_only_the_requested_page() {
+    let dir = temporary("large-component-page");
+    let engine = etchline::engine::Engine::new(dir.join("board.etch"), None);
+    let mut edits: Value = serde_json::from_str(include_str!("../fixtures/usb-uart.json")).unwrap();
+    let components = edits.as_array_mut().unwrap();
+    for index in 0..512 {
+        components.push(json!({
+            "op":"place", "id":format!("R{index:03}"), "part":"R-0603",
+            "library_revision":1, "at":[(index % 32) as i64, (index / 32) as i64],
+            "rotation":0, "side":"top"
+        }));
+    }
+    engine
+        .call("apply", json!({"revision":0,"edits":edits}))
+        .unwrap();
+
+    let page = engine
+        .call(
+            "inspect",
+            json!({
+                "revision":1,"view":"components","page":{"limit":3}
+            }),
+        )
+        .unwrap();
+    assert_eq!(page["total"], 518);
+    assert_eq!(page["rows"].as_array().unwrap().len(), 3);
+    assert!(page["next_cursor"].as_str().is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn inspection_rejects_previous_schema_tokens_with_a_restart_hint() {
     let dir = temporary("inspection-schema");
     let project = dir.join("board.etch");
