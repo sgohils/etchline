@@ -3363,6 +3363,37 @@ mod tests {
     }
 
     #[test]
+    fn malformed_baseline_label_identifies_missing_field() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-missing-label-field-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .assign_baseline_label(1, "approved", "pilot")
+            .unwrap();
+        let complete = serde_json::to_value(&project).unwrap();
+        for field in ["label", "baseline_id"] {
+            let mut incomplete = complete.clone();
+            assert!(
+                incomplete["revisions"][2]["board"]["baseline_labels"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .is_some()
+            );
+            fs::write(&path, serde_json::to_vec(&incomplete).unwrap()).unwrap();
+            let error = Project::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn baseline_label_survives_project_round_trip() {
         use crate::model::BaselineLabel;
 
