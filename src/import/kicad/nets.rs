@@ -8,7 +8,10 @@ pub(super) struct Nets {
 }
 
 impl Nets {
-    pub(crate) fn read(nodes: &[Expr]) -> Result<Self> {
+    pub(crate) fn read(
+        nodes: &[Expr],
+        requested_aliases: &BTreeMap<String, String>,
+    ) -> Result<Self> {
         let mut ids = BTreeMap::new();
         let mut names = BTreeSet::new();
         for node in nodes {
@@ -48,7 +51,23 @@ impl Nets {
             }
         }
         names.remove("");
-        let aliases = native_names(names, BTreeSet::new());
+        let mut aliases = native_names(names, BTreeSet::new());
+        for (source, native) in requested_aliases {
+            if !aliases.contains_key(source) {
+                return Err(format!("net alias names unknown source net {source:?}").into());
+            }
+            id(native).map_err(|error| format!("net alias for {source:?}: {error}"))?;
+            aliases.insert(source.clone(), native.clone());
+        }
+        let mut native_sources = BTreeMap::new();
+        for (source, native) in &aliases {
+            if let Some(previous) = native_sources.insert(native, source) {
+                return Err(format!(
+                    "net aliases for {previous:?} and {source:?} both resolve to {native:?}"
+                )
+                .into());
+            }
+        }
         Ok(Self { ids, aliases })
     }
 

@@ -2011,6 +2011,64 @@ fn kicad_rule_region_sidecar_and_board_keepout_keep_independent_scopes() {
 }
 
 #[test]
+fn kicad_net_alias_sidecar_previews_mappings_and_rejects_collisions_atomically() {
+    let dir = Workspace::new();
+    let source = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let input = dir.0.join("alias-board.kicad_pcb");
+    fs::copy(source, &input).unwrap();
+    let sidecar = input.with_extension("etchline-nets.json");
+    fs::write(
+        &sidecar,
+        r#"{"format":1,"net_aliases":{"/USB/D-":"USB_D_MINUS","GND":"GROUND"}}"#,
+    )
+    .unwrap();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["preview"]["net_aliases"]["/USB/D-"], "USB_D_MINUS");
+    assert_eq!(preview["preview"]["net_aliases"]["GND"], "GROUND");
+    assert!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|object| object["kind"] == "net_aliases_sidecar")
+    );
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    with_project(&project, false, |saved| {
+        let board = saved.board(1)?;
+        assert!(board.nets.contains_key("USB_D_MINUS"));
+        assert!(board.nets.contains_key("GROUND"));
+        Ok(())
+    })
+    .unwrap();
+
+    let conflicted = dir.0.join("conflicted-board.kicad_pcb");
+    fs::copy(source, &conflicted).unwrap();
+    fs::write(
+        conflicted.with_extension("etchline-nets.json"),
+        r#"{"format":1,"net_aliases":{"/USB/D-":"SHARED","GND":"SHARED"}}"#,
+    )
+    .unwrap();
+    let rejected_project = dir.0.join("rejected.etch");
+    let rejected = Engine::new(&rejected_project, None);
+    let error = rejected
+        .call("import", asset(0, "kicad_pcb", &conflicted, false))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("both resolve to") && error.to_string().contains("SHARED"),
+        "{error}"
+    );
+    assert!(!rejected_project.exists());
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();

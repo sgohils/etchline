@@ -51,6 +51,41 @@ impl Format {
             options = None;
         }
         let is_kicad_board = matches!(&self, Self::KicadPcb | Self::Kicad);
+        let net_alias_sidecar = if is_kicad_board
+            && path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb"))
+        {
+            let sidecar_path = path.with_extension("etchline-nets.json");
+            if sidecar_path.is_file() {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct NetAliasesSidecar {
+                    format: u32,
+                    net_aliases: std::collections::BTreeMap<String, String>,
+                }
+                let sidecar: NetAliasesSidecar =
+                    serde_json::from_slice(&std::fs::read(&sidecar_path)?)?;
+                if sidecar.format != 1 {
+                    return Err("unsupported Etchline net aliases sidecar format".into());
+                }
+                let options = options.get_or_insert_with(|| json!({}));
+                let object = options
+                    .as_object_mut()
+                    .ok_or("KiCad import options must be an object")?;
+                if object.contains_key("net_aliases") {
+                    return Err(
+                        "net aliases must come from either options or the sidecar, not both".into(),
+                    );
+                }
+                object.insert("net_aliases".into(), json!(sidecar.net_aliases));
+                Some(sidecar_path)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         let mut plan = match self {
             Self::Netlist if options.is_none() => netlist::parse(&text),
             Self::KicadNetlist if options.is_none() => {
@@ -69,6 +104,12 @@ impl Format {
             Self::Svg if options.is_none() => outline::svg::parse(&text),
             _ => Err("this import format takes no options".into()),
         }?;
+        if let Some(sidecar_path) = net_alias_sidecar {
+            plan.preview
+                .objects
+                .push(json!({"kind":"net_aliases_sidecar",
+                "path":crate::native_path::encode(&sidecar_path),"status":"loaded"}));
+        }
         if is_kicad_board
             && path
                 .extension()

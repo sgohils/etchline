@@ -9,6 +9,7 @@ use std::path::PathBuf;
 #[serde(default, deny_unknown_fields)]
 struct Options {
     model_roots: Vec<Root>,
+    net_aliases: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -21,6 +22,7 @@ struct Root {
 #[derive(Default)]
 pub(super) struct ModelRoots {
     directories: BTreeMap<String, PathBuf>,
+    net_aliases: BTreeMap<String, String>,
     cache: RefCell<ModelCache>,
 }
 
@@ -59,12 +61,17 @@ impl ModelRoots {
         }
         Ok(Self {
             directories: roots,
+            net_aliases: options.net_aliases,
             cache: RefCell::default(),
         })
     }
 }
 
 impl ModelRoots {
+    pub(super) fn net_aliases(&self) -> &BTreeMap<String, String> {
+        &self.net_aliases
+    }
+
     pub(super) fn enabled(&self) -> bool {
         !self.directories.is_empty()
     }

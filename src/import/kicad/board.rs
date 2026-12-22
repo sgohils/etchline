@@ -69,7 +69,7 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
             .unsupported_geometry
             .push("KiCad copper layer IDs must be contiguous from F.Cu through B.Cu".into());
     }
-    let nets = Nets::read(nodes)?;
+    let nets = Nets::read(nodes, models.net_aliases())?;
     let setup = nodes.iter().find(|node| node.tag() == Some("setup"));
     let apertures = setup
         .map(super::aperture_margins)
