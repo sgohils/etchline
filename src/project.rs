@@ -9529,6 +9529,37 @@ mod tests {
     }
 
     #[test]
+    fn firmware_mux_review_is_stable_across_independent_input_order() {
+        fn review(tables: [(&str, &str); 2]) -> serde_json::Value {
+            use serde_json::json;
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    for (id, pad) in tables {
+                        let edit = serde_json::from_value(json!({
+                            "op":"set_firmware_mux_table","id":id,"table":{
+                                "device":"MCU1","functions":{"spi-clock":pad,"uart-tx":pad},
+                            },
+                        }))?;
+                        crate::model::edit(board, edit, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.firmware_mux_table_review(1, "MCU1").unwrap()
+        }
+        let records = [("left", "A3"), ("right", "B7")];
+        let first = review(records);
+        let second = review([records[1], records[0]]);
+        assert_eq!(first["tables"][0]["table_id"], "left");
+        assert_eq!(first["tables"][1]["findings"][0]["pad"], "B7");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn peripheral_mux_table_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-firmware-mux-{}.etch", std::process::id()));
