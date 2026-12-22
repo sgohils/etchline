@@ -3424,6 +3424,18 @@ impl Project {
             .load_group_review(revision, budget)
     }
 
+    /// Compare a supply's saved current rating with the load group's peak.
+    pub fn power_supply_headroom_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        source: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .supply_headroom_report(revision, budget, source)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10581,6 +10593,36 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn one_hundred_one_milliamps_exceeds_a_one_hundred_milliamp_supply() {
+        use serde_json::json;
+        let mut project = power_supply_limit_fixture();
+        let report = project
+            .power_supply_headroom_report(1, "main", "usb")
+            .unwrap();
+        assert_eq!(report["peak_ua"], 101000);
+        assert_eq!(report["supply"]["limit_ua"], 100000);
+        assert_eq!(report["shortfall_ua"], 1000);
+        assert_eq!(report["headroom_ua"], 0);
+        assert_eq!(report["outcome"], "exceeds_rating");
+
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(json!({
+                    "op":"set_power_operating_mode","budget_id":"main","mode_id":"max",
+                    "mode":{"currents_ua":{"load":100000}},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let at_limit = project
+            .power_supply_headroom_report(2, "main", "usb")
+            .unwrap();
+        assert_eq!(at_limit["outcome"], "within_rating");
+        assert_eq!(at_limit["shortfall_ua"], 0);
+        assert_eq!(at_limit["headroom_ua"], 0);
     }
 
     #[test]

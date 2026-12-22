@@ -228,11 +228,7 @@ impl PowerBudgets {
 
     fn load_group_peak(&self, budget: &str, group_id: &str) -> Result<LoadGroupPeak<'_>> {
         let modes = self.modes(budget)?;
-        let group = self
-            .load_groups
-            .get(budget)
-            .and_then(|groups| groups.get(group_id))
-            .ok_or_else(|| format!("unknown load group {group_id:?} for budget {budget:?}"))?;
+        let group = self.require_load_group(budget, group_id)?;
         group.validate(modes)?;
         let mode_peaks = |ids: &BTreeSet<String>| {
             ids.iter()
@@ -307,6 +303,29 @@ impl PowerBudgets {
 
     pub(crate) fn has_load_groups(&self) -> bool {
         !self.load_groups.is_empty()
+    }
+
+    pub(crate) fn supply_headroom_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        source_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let source = self
+            .supply_limits
+            .get(budget)
+            .and_then(|limits| limits.get(source_id))
+            .ok_or_else(|| format!("unknown supply {source_id:?} for budget {budget:?}"))?;
+        let peak = self.load_group_peak(budget, &source.group_id)?;
+        let limit_ua = source.limit_ua.get();
+        let shortfall_ua = peak.peak_ua.saturating_sub(limit_ua);
+        let headroom_ua = limit_ua.saturating_sub(peak.peak_ua);
+        Ok(json!({
+            "revision":revision,"budget_id":budget,"source_id":source_id,"supply":source,
+            "peak_ua":peak.peak_ua,"shortfall_ua":shortfall_ua,"headroom_ua":headroom_ua,
+            "outcome":if shortfall_ua == 0 {"within_rating"} else {"exceeds_rating"},
+        }))
     }
 
     pub(crate) fn has_supply_limits(&self) -> bool {
