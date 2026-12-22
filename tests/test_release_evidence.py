@@ -136,6 +136,32 @@ class ReleaseEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fixture SHA-256 mismatch"):
                 evidence.resolve(path)
 
+    def test_check_inventory_separates_skips_from_attempted_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "package.zip").write_bytes(b"pkg")
+            (root / "reader.log").write_text("reader failed\n", encoding="utf-8")
+            manifest = {
+                "schema_version": 1,
+                "candidate": "check-inventory",
+                "evidence": [
+                    {"role": "package", "kind": "artifact", "path": "package.zip"},
+                    {"role": "reader-log", "kind": "log", "path": "reader.log"},
+                ],
+                "checks": [
+                    {"name": "external-reader", "status": "skipped", "reason": "not installed"},
+                    {"name": "native-client", "status": "failed", "log_role": "reader-log"},
+                ],
+            }
+            path = root / "evidence.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = evidence.resolve(path)
+            self.assertEqual([check["status"] for check in result["checks"]], ["skipped", "failed"])
+            manifest["checks"][1].pop("log_role")
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "needs a log evidence role"):
+                evidence.resolve(path)
+
     def test_rejects_artifact_digest_mismatch_and_path_escape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

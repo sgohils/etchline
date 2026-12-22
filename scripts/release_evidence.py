@@ -82,7 +82,23 @@ def resolve(manifest_path):
         if fixture.get("sha256") != digest:
             raise ValueError(f"fixture SHA-256 mismatch for {name}")
         fixtures.append({"name": name, "path": str(path), "sha256": digest, "generation_command": command})
-    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "targets": targets, "evidence": resolved, "fixtures": fixtures}
+    checks = []
+    seen_checks = set()
+    for check in data.get("checks", []):
+        name, status = check.get("name"), check.get("status")
+        if not isinstance(name, str) or not name or name in seen_checks:
+            raise ValueError("check names must be nonempty and unique")
+        if status == "skipped" and isinstance(check.get("reason"), str) and check["reason"].strip():
+            checks.append({"name": name, "status": status, "reason": check["reason"]})
+        elif status in {"passed", "failed"}:
+            log = by_role.get(check.get("log_role"))
+            if not log or log["kind"] != "log":
+                raise ValueError(f"attempted check {name} needs a log evidence role")
+            checks.append({"name": name, "status": status, "log_role": log["role"]})
+        else:
+            raise ValueError(f"invalid check status for {name}")
+        seen_checks.add(name)
+    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "targets": targets, "evidence": resolved, "fixtures": fixtures, "checks": checks}
 
 
 def main():
