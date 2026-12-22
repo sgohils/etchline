@@ -81,6 +81,7 @@ const PARALLEL_PROPERTY_MATCH_FORMAT: u32 = 59;
 const SYMBOL_RESOLUTION_REPLAY_FORMAT: u32 = 60;
 const FOOTPRINT_MOVE_MATCH_FORMAT: u32 = 61;
 const TRACE_REPLACEMENT_MATCH_FORMAT: u32 = 62;
+const VIA_DELETION_MATCH_FORMAT: u32 = 63;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -198,6 +199,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SYMBOL_RESOLUTION_REPLAY_FORMAT
             | FOOTPRINT_MOVE_MATCH_FORMAT
             | TRACE_REPLACEMENT_MATCH_FORMAT
+            | VIA_DELETION_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -220,7 +222,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 60] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 61] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -404,6 +406,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 60] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            VIA_DELETION_MATCH_FORMAT,
+            "via_deletion_matches",
+            !board.via_deletion_matches.is_empty(),
         ),
         (
             TRACE_REPLACEMENT_MATCH_FORMAT,
@@ -2141,6 +2148,7 @@ impl Project {
                 | SYMBOL_RESOLUTION_REPLAY_FORMAT
                 | FOOTPRINT_MOVE_MATCH_FORMAT
                 | TRACE_REPLACEMENT_MATCH_FORMAT
+                | VIA_DELETION_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2432,6 +2440,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < VIA_DELETION_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.via_deletion_matches.is_empty())
+        {
+            return Err("via deletion matches require Etchline project format 63".into());
         }
         if project.format < TRACE_REPLACEMENT_MATCH_FORMAT
             && project
@@ -5195,6 +5211,79 @@ mod tests {
             reopened.board(4).unwrap().trace_replacement_matches,
             [record]
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn via_deletion_fixture() -> (Project, crate::model::ViaDeletionMatch) {
+        use crate::model::{Side, Track, TrackLayer, Via, ViaDeletionMatch};
+
+        let mut project = Project::default();
+        let track = |side, a, b| Track {
+            a,
+            b,
+            arc: None,
+            taper_end_width_um: None,
+            layer: TrackLayer::Outer { side },
+            width: 200,
+            net: "SIGNAL".into(),
+        };
+        project
+            .apply(0, |board| {
+                board.nets.insert("SIGNAL".into(), BTreeSet::new());
+                board.vias.insert(
+                    "V1".into(),
+                    Via {
+                        at: [5000, 5000],
+                        diameter: 600,
+                        drill: 300,
+                        net: "SIGNAL".into(),
+                        span: None,
+                        tenting: Default::default(),
+                    },
+                );
+                board.tracks.insert(
+                    "existing".into(),
+                    track(Side::Top, [1000, 5000], [5000, 5000]),
+                );
+                Ok(())
+            })
+            .unwrap();
+
+        let mut deleted = project.board(1).unwrap().clone();
+        deleted.vias.remove("V1");
+        project.append(deleted, Some(1));
+        let mut connected = project.board(1).unwrap().clone();
+        connected.tracks.insert(
+            "new-connection".into(),
+            track(Side::Bottom, [5000, 5000], [9000, 5000]),
+        );
+        project.append(connected, Some(1));
+        let record = ViaDeletionMatch {
+            match_id: "signal-via".into(),
+            via_id: "V1".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+        };
+        project
+            .apply(3, |board| {
+                board.via_deletion_matches.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn via_deletion_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-via-deletion-{}.etch", std::process::id()));
+        let (project, record) = via_deletion_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, VIA_DELETION_MATCH_FORMAT);
+        assert!(reopened.board(3).unwrap().via_deletion_matches.is_empty());
+        assert_eq!(reopened.board(4).unwrap().via_deletion_matches, [record]);
         fs::remove_file(path).unwrap();
     }
 
