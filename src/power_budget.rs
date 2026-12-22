@@ -94,6 +94,20 @@ struct LoadGroup {
     exclusive_modes: BTreeSet<String>,
 }
 
+#[derive(Serialize)]
+struct ModePeak<'a> {
+    mode_id: &'a str,
+    current_ua: u64,
+}
+
+#[derive(Serialize)]
+struct LoadGroupPeak<'a> {
+    simultaneous: Vec<ModePeak<'a>>,
+    exclusive: Vec<ModePeak<'a>>,
+    selected_exclusive_mode: Option<&'a str>,
+    peak_ua: u64,
+}
+
 impl LoadGroup {
     fn validate(&self, modes: &BTreeMap<String, OperatingMode>) -> Result<()> {
         if self.simultaneous_modes.is_empty() && self.exclusive_modes.is_empty() {
@@ -201,6 +215,59 @@ impl PowerBudgets {
 
     pub(crate) fn has_converter_stages(&self) -> bool {
         !self.converter_stages.is_empty()
+    }
+
+    fn load_group_peak(&self, budget: &str, group_id: &str) -> Result<LoadGroupPeak<'_>> {
+        let modes = self.modes(budget)?;
+        let group = self
+            .load_groups
+            .get(budget)
+            .and_then(|groups| groups.get(group_id))
+            .ok_or_else(|| format!("unknown load group {group_id:?} for budget {budget:?}"))?;
+        group.validate(modes)?;
+        let mode_peaks = |ids: &BTreeSet<String>| {
+            ids.iter()
+                .map(|id| {
+                    let (mode_id, mode) = modes
+                        .get_key_value(id)
+                        .ok_or_else(|| format!("unknown mode {id:?}"))?;
+                    Ok(ModePeak {
+                        mode_id,
+                        current_ua: mode.total_ua()?,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()
+        };
+        let simultaneous = mode_peaks(&group.simultaneous_modes)?;
+        let exclusive = mode_peaks(&group.exclusive_modes)?;
+        let peak = exclusive.iter().rev().max_by_key(|peak| peak.current_ua);
+        let selected_exclusive_mode = peak.map(|peak| peak.mode_id);
+        let peak_ua = simultaneous.iter().try_fold(
+            peak.map(|peak| peak.current_ua).unwrap_or(0),
+            |total, mode| {
+                total
+                    .checked_add(mode.current_ua)
+                    .ok_or("load group peak arithmetic overflow")
+            },
+        )?;
+        Ok(LoadGroupPeak {
+            simultaneous,
+            exclusive,
+            selected_exclusive_mode,
+            peak_ua,
+        })
+    }
+
+    pub(crate) fn load_group_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        group_id: &str,
+    ) -> Result<serde_json::Value> {
+        let peak = self.load_group_peak(budget, group_id)?;
+        Ok(serde_json::json!({
+            "revision":revision,"budget_id":budget,"group_id":group_id,"peak":peak,
+        }))
     }
 
     pub(crate) fn has_load_groups(&self) -> bool {

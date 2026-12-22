@@ -3394,6 +3394,18 @@ impl Project {
         }))
     }
 
+    /// Sum simultaneous mode draws together with the largest exclusive draw.
+    pub fn power_load_group_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        group: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .load_group_report(revision, budget, group)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10479,6 +10491,21 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn exclusive_load_peaks_are_not_added_to_each_other() {
+        use serde_json::json;
+        let project = power_load_group_fixture();
+        let report = project.power_load_group_report(2, "main", "peak").unwrap();
+        assert_eq!(
+            report["peak"],
+            json!({
+                "simultaneous":[{"mode_id":"sleep","current_ua":1000}],
+                "exclusive":[{"mode_id":"listen","current_ua":12000},{"mode_id":"transmit","current_ua":24000}],
+                "selected_exclusive_mode":"transmit","peak_ua":25000,
+            })
+        );
     }
 
     #[test]
