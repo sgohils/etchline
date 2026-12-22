@@ -214,6 +214,22 @@ fn review_policies_distinguish_bare_board_and_assembly_outputs() {
 }
 
 #[test]
+fn reviewer_note_keeps_explanation_with_output_role_and_report_path() {
+    let note = etchline::fab::signoff::ReviewerNote::new(
+        "outline",
+        "reports/profile-check.json",
+        "Confirm the routed edge matches the enclosure drawing.",
+    );
+    let encoded = serde_json::to_value(note).unwrap();
+    assert_eq!(encoded["output_role"], "outline");
+    assert_eq!(encoded["report_path"], "reports/profile-check.json");
+    assert_eq!(
+        encoded["explanation"],
+        "Confirm the routed edge matches the enclosure drawing."
+    );
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

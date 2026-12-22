@@ -1,5 +1,7 @@
 //! Review requirements for common fabrication workflows.
 
+use serde::Serialize;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Workflow {
     BareBoard,
@@ -10,6 +12,27 @@ pub enum Workflow {
 pub struct ReviewPolicy {
     pub workflow: Workflow,
     pub required_outputs: &'static [&'static str],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewerNote {
+    pub output_role: String,
+    pub report_path: String,
+    pub explanation: String,
+}
+
+impl ReviewerNote {
+    pub fn new(
+        output_role: impl Into<String>,
+        report_path: impl Into<String>,
+        explanation: impl Into<String>,
+    ) -> Self {
+        Self {
+            output_role: output_role.into(),
+            report_path: report_path.into(),
+            explanation: explanation.into(),
+        }
+    }
 }
 
 impl Workflow {
