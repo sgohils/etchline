@@ -989,6 +989,34 @@ impl Project {
         Ok(serde_json::json!({"from_revision":from,"to_revision":to,"changes":changes}))
     }
 
+    /// Resolve explicit omissions for one frozen baseline at a selected revision.
+    pub fn baseline_exclusions(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+    ) -> Result<Vec<&crate::model::BaselineExclusion>> {
+        if self
+            .frozen_assembly_snapshot(revision, baseline_id)?
+            .is_none()
+        {
+            return Err(format!("unknown assembly baseline {baseline_id:?}").into());
+        }
+        let mut exclusions: Vec<_> = self
+            .board(revision)?
+            .baseline_exclusions
+            .iter()
+            .filter(|entry| entry.baseline_id == baseline_id)
+            .collect();
+        exclusions.sort_by_key(|&entry| &entry.artifact_id);
+        if exclusions
+            .windows(2)
+            .any(|entries| entries[0].artifact_id == entries[1].artifact_id)
+        {
+            return Err("duplicate artifact exclusion for the selected baseline".into());
+        }
+        Ok(exclusions)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3436,6 +3464,36 @@ mod tests {
         assert!(reopened.board(1).unwrap().baseline_labels.is_empty());
         assert_eq!(reopened.board(2).unwrap().baseline_labels, [label]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn baseline_resolver_lists_the_omitted_drawing_explicitly() {
+        use crate::model::BaselineExclusion;
+
+        let mut project = Project::default();
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .freeze_assembly_snapshot(1, 1, "production")
+            .unwrap();
+        let drawing = BaselineExclusion {
+            baseline_id: "pilot".into(),
+            artifact_id: "assembly-drawing".into(),
+            reason: "Mechanical dimensions are still under review.".into(),
+        };
+        project
+            .apply(2, |board| {
+                board.baseline_exclusions.push(drawing.clone());
+                board.baseline_exclusions.push(BaselineExclusion {
+                    baseline_id: "production".into(),
+                    artifact_id: "procurement-notes".into(),
+                    reason: "Procurement is tracked separately.".into(),
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(project.baseline_exclusions(3, "pilot").unwrap(), [&drawing]);
+        assert!(project.baseline_exclusions(2, "pilot").unwrap().is_empty());
+        assert!(project.baseline_exclusions(3, "unknown").is_err());
     }
 
     #[test]
