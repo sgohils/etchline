@@ -9028,6 +9028,38 @@ mod tests {
     }
 
     #[test]
+    fn planned_pin_pair_review_is_independent_of_record_order() {
+        fn review(order: [(&str, &str); 2]) -> serde_json::Value {
+            use serde_json::json;
+            let mut project = planned_pin_pair_fixture();
+            project
+                .apply(2, |board| {
+                    for (id, negative) in order {
+                        let edit = serde_json::from_value(json!({
+                            "op":"set_planned_pin_pair","device":"FPGA1","id":id,
+                            "pair":{"positive":"A3","negative":negative},
+                        }))?;
+                        crate::model::edit(board, edit, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.planned_pin_pair_review(3, "FPGA1").unwrap()
+        }
+        let records = [("lower", "B7"), ("upper", "C3")];
+        let forward = review(records);
+        let reverse = review([records[1], records[0]]);
+        assert_eq!(forward["pairs"][0]["pair_id"], "lower");
+        assert_eq!(forward["pairs"][0]["outcome"], "same_bank");
+        assert_eq!(forward["pairs"][2]["pair_id"], "upper");
+        assert_eq!(forward["pairs"][2]["outcome"], "cross_bank");
+        assert_eq!(
+            serde_json::to_vec(&forward).unwrap(),
+            serde_json::to_vec(&reverse).unwrap()
+        );
+    }
+
+    #[test]
     fn planned_pin_pair_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-planned-pair-{}.etch", std::process::id()));
