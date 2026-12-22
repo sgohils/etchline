@@ -2914,6 +2914,18 @@ impl Project {
             .configuration_pin_report(revision, device, pin)
     }
 
+    /// Check whether a stored pin can receive its proposed signal.
+    pub fn pin_clock_input_report(
+        &self,
+        revision: u64,
+        device: &str,
+        pin: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .pin_plan
+            .pin_clock_input_report(revision, device, pin)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8844,6 +8856,21 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn clock_request_on_a_data_only_pin_produces_a_finding() {
+        let project = pin_clock_input_fixture();
+        let report = project.pin_clock_input_report(1, "FPGA1", "B7").unwrap();
+        assert_eq!(
+            report,
+            serde_json::json!({
+                "revision":1,"device":"FPGA1","pin":"B7",
+                "input":{"clock_capable":false,"requested_signal":"clock"},
+                "outcome":"clock_on_data_only_pin",
+            })
+        );
+        assert!(project.pin_clock_input_report(1, "FPGA1", "C7").is_err());
     }
 
     #[test]

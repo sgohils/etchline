@@ -128,6 +128,27 @@ impl PinPlan {
         !self.configuration_pins.is_empty()
     }
 
+    pub(crate) fn pin_clock_input_report(
+        &self,
+        revision: u64,
+        device: &str,
+        pin: &str,
+    ) -> Result<serde_json::Value> {
+        let input = self
+            .clock_inputs
+            .get(device)
+            .and_then(|inputs| inputs.get(pin))
+            .ok_or_else(|| format!("no clock input record for pin {pin:?} on device {device:?}"))?;
+        let outcome = if input.requested_signal == InputSignal::Clock && !input.clock_capable {
+            "clock_on_data_only_pin"
+        } else {
+            "compatible"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"device":device,"pin":pin,"input":input,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_clock_inputs(&self) -> bool {
         !self.clock_inputs.is_empty()
     }
