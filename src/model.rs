@@ -1135,6 +1135,19 @@ pub struct BaselineRetirement {
     pub active_requests: BTreeSet<ChangeRequestIdentity>,
 }
 
+/// Declared correspondence of one symbol across three project revisions.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolRenameMatch {
+    pub match_id: String,
+    pub ancestor_revision: u64,
+    pub left_revision: u64,
+    pub right_revision: u64,
+    pub ancestor_reference: String,
+    pub left_reference: String,
+    pub right_reference: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1157,6 +1170,8 @@ pub struct Board {
     pub baseline_exclusions: Vec<BaselineExclusion>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub baseline_retirements: Vec<BaselineRetirement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbol_rename_matches: Vec<SymbolRenameMatch>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

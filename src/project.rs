@@ -74,6 +74,7 @@ const BRANCH_ORIGIN_FORMAT: u32 = 52;
 const BASELINE_LABEL_FORMAT: u32 = 53;
 const BASELINE_EXCLUSION_FORMAT: u32 = 54;
 const BASELINE_RETIREMENT_FORMAT: u32 = 55;
+const SYMBOL_RENAME_MATCH_FORMAT: u32 = 56;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -184,6 +185,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BASELINE_LABEL_FORMAT
             | BASELINE_EXCLUSION_FORMAT
             | BASELINE_RETIREMENT_FORMAT
+            | SYMBOL_RENAME_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -206,7 +208,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 53] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 54] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -390,6 +392,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 53] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SYMBOL_RENAME_MATCH_FORMAT,
+            "symbol_rename_matches",
+            !board.symbol_rename_matches.is_empty(),
         ),
         (
             BASELINE_RETIREMENT_FORMAT,
@@ -1524,6 +1531,7 @@ impl Project {
                 | BASELINE_LABEL_FORMAT
                 | BASELINE_EXCLUSION_FORMAT
                 | BASELINE_RETIREMENT_FORMAT
+                | SYMBOL_RENAME_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1815,6 +1823,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SYMBOL_RENAME_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.symbol_rename_matches.is_empty())
+        {
+            return Err("symbol rename matches require Etchline project format 56".into());
         }
         if project.format < BASELINE_RETIREMENT_FORMAT
             && project
@@ -3803,6 +3819,57 @@ mod tests {
             reopened.board(2).unwrap().baseline_retirements,
             [retirement]
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn symbol_rename_fixture() -> (Project, crate::model::SymbolRenameMatch) {
+        use crate::model::SymbolRenameMatch;
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let place = serde_json::from_value(serde_json::json!({
+                    "op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[5,5],"rotation":0,"side":"top",
+                }))?;
+                crate::model::edit(board, place, crate::parts::get)
+            })
+            .unwrap();
+        let original = project.board(1).unwrap().clone();
+        let mut renamed = original.clone();
+        crate::schematic::rename_component_reference(&mut renamed, "R1", "R9").unwrap();
+        project.append(renamed, Some(1));
+        project.append(original, Some(1));
+        let record = SymbolRenameMatch {
+            match_id: "resistor".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+            ancestor_reference: "R1".into(),
+            left_reference: "R9".into(),
+            right_reference: "R1".into(),
+        };
+        project
+            .apply(3, |board| {
+                board.symbol_rename_matches.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn symbol_rename_matching_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-symbol-rename-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = symbol_rename_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SYMBOL_RENAME_MATCH_FORMAT);
+        assert!(reopened.board(3).unwrap().symbol_rename_matches.is_empty());
+        assert_eq!(reopened.board(4).unwrap().symbol_rename_matches, [record]);
         fs::remove_file(path).unwrap();
     }
 
