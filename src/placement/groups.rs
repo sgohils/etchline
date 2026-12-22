@@ -46,6 +46,51 @@ pub struct PlacementKeepoutException {
     pub review: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementGroupRevisionDiff {
+    pub group_id: String,
+    pub added_members: Vec<String>,
+    pub removed_members: Vec<String>,
+    pub moved_frame: bool,
+    pub overridden_member_offsets: Vec<String>,
+}
+
+pub fn compare_group_revisions(
+    before: &PlacementGroupManifest,
+    before_frame: &PlacementGroupFrame,
+    after: &PlacementGroupManifest,
+    after_frame: &PlacementGroupFrame,
+) -> PlacementGroupRevisionDiff {
+    let added_members = after
+        .components
+        .difference(&before.components)
+        .cloned()
+        .collect();
+    let removed_members = before
+        .components
+        .difference(&after.components)
+        .cloned()
+        .collect();
+    let overridden_member_offsets = before_frame
+        .local_positions_um
+        .iter()
+        .filter(|(id, old)| {
+            after_frame
+                .local_positions_um
+                .get(*id)
+                .is_some_and(|new| new != *old)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    PlacementGroupRevisionDiff {
+        group_id: after.id.clone(),
+        added_members,
+        removed_members,
+        moved_frame: before_frame.origin_um != after_frame.origin_um,
+        overridden_member_offsets,
+    }
+}
+
 pub fn keepout_geometry_key(id: &str, bounds: crate::model::Rect) -> String {
     format!(
         "{id}:{}:{}:{}:{}",
@@ -628,6 +673,32 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn group_revision_diff_reports_frame_membership_and_offset_changes() {
+        let manifest = |names: &[&str]| PlacementGroupManifest {
+            id: "power".into(),
+            components: names.iter().map(|name| (*name).into()).collect(),
+            moving_copper: BTreeSet::new(),
+            fixed_copper: BTreeSet::new(),
+        };
+        let frame = |origin, positions: &[(&str, crate::model::Point)]| PlacementGroupFrame {
+            origin_um: origin,
+            local_positions_um: positions
+                .iter()
+                .map(|(id, point)| ((*id).into(), *point))
+                .collect(),
+        };
+        let diff = compare_group_revisions(
+            &manifest(&["U1", "U2"]),
+            &frame([0, 0], &[("U1", [0, 0]), ("U2", [100, 0])]),
+            &manifest(&["U1", "U3"]),
+            &frame([50, 0], &[("U1", [0, 0]), ("U3", [150, 0])]),
+        );
+        assert!(diff.moved_frame);
+        assert_eq!(diff.added_members, ["U3"]);
+        assert_eq!(diff.removed_members, ["U2"]);
     }
 }
 
