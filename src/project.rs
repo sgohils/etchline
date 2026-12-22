@@ -3323,6 +3323,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Report each operating mode's separately calculated current draw.
+    pub fn power_operating_mode_report(
+        &self,
+        revision: u64,
+        budget: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .operating_mode_report(revision, budget)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10185,6 +10196,20 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn sleep_and_transmit_modes_have_different_load_totals() {
+        let project = power_operating_mode_fixture();
+        let report = project.power_operating_mode_report(1, "main").unwrap();
+        assert_eq!(report["outcome"], "calculated");
+        assert_eq!(
+            report["modes"],
+            serde_json::json!([
+                {"mode_id":"sleep","currents_ua":{"mcu":1000,"radio":0},"total_ua":1000},
+                {"mode_id":"transmit","currents_ua":{"mcu":4000,"radio":20000},"total_ua":24000},
+            ])
+        );
     }
 
     #[test]

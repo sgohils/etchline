@@ -18,6 +18,14 @@ struct OperatingMode {
 }
 
 impl OperatingMode {
+    fn total_ua(&self) -> Result<u64> {
+        self.currents_ua.values().try_fold(0u64, |total, &load| {
+            total
+                .checked_add(load)
+                .ok_or_else(|| "operating mode current arithmetic overflow".into())
+        })
+    }
+
     fn validate(&self) -> Result<()> {
         for load in self.currents_ua.keys() {
             id(load)?;
@@ -27,6 +35,24 @@ impl OperatingMode {
 }
 
 impl PowerBudgets {
+    fn modes(&self, budget_id: &str) -> Result<&BTreeMap<String, OperatingMode>> {
+        self.operating_modes
+            .get(budget_id)
+            .ok_or_else(|| format!("unknown power budget {budget_id:?}").into())
+    }
+
+    pub(crate) fn operating_mode_report(
+        &self,
+        revision: u64,
+        budget_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let modes = self.modes(budget_id)?.iter().map(|(mode_id, mode)| {
+            Ok(json!({"mode_id":mode_id,"currents_ua":mode.currents_ua,"total_ua":mode.total_ua()?}))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(json!({"revision":revision,"budget_id":budget_id,"outcome":"calculated","modes":modes}))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.operating_modes.is_empty()
     }
