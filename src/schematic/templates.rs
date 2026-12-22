@@ -438,6 +438,34 @@ impl SetNestedBlockSelection {
     }
 }
 
+/// The ports allowed to share copper identity between two copies of a block.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockIsolationPolicy {
+    first: QualifiedSheetPath,
+    second: QualifiedSheetPath,
+    shared_ports: BTreeSet<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBlockIsolation {
+    id: String,
+    policy: BlockIsolationPolicy,
+}
+
+impl SetBlockIsolation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        board.schematic.block_isolation_template(&self.policy)?;
+        board
+            .schematic
+            .block_isolation_policies
+            .insert(self.id, self.policy);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1066,6 +1094,36 @@ impl super::Schematic {
         Ok(
             serde_json::json!({"revision":revision,"selection_id":selection_id,"instances":instances}),
         )
+    }
+
+    fn block_isolation_template(&self, policy: &BlockIsolationPolicy) -> Result<&SheetTemplate> {
+        if policy.first == policy.second {
+            return Err("select two different instances for isolation review".into());
+        }
+        let navigation = super::navigation::instance_targets(self)?;
+        let template_id = |path: &QualifiedSheetPath| {
+            let path = String::from(path.clone());
+            navigation
+                .get(&path)
+                .and_then(|target| target.template.as_deref())
+                .ok_or_else(|| format!("unknown block instance {path:?}"))
+        };
+        let first = template_id(&policy.first)?;
+        let second = template_id(&policy.second)?;
+        if first != second {
+            return Err("block isolation expects two instances of the same template".into());
+        }
+        let template = &self.templates[first];
+        for port in &policy.shared_ports {
+            if !template.ports.contains_key(port) {
+                return Err(format!("unknown shared port {port:?} in template {first:?}").into());
+            }
+        }
+        Ok(template)
+    }
+
+    pub(crate) fn has_block_isolation_policies(&self) -> bool {
+        !self.block_isolation_policies.is_empty()
     }
 
     pub(crate) fn has_nested_block_selections(&self) -> bool {
