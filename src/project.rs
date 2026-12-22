@@ -3038,6 +3038,18 @@ impl Project {
             .gpio_map_report(revision, id)
     }
 
+    /// Resolve the logic levels used to assert and deassert a GPIO signal.
+    pub fn firmware_signal_polarity_report(
+        &self,
+        revision: u64,
+        map_id: &str,
+        signal: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .firmware_interface
+            .signal_polarity_report(revision, map_id, signal)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9256,6 +9268,37 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn active_low_reset_assertion_writes_zero() {
+        use serde_json::json;
+        let mut project = firmware_signal_polarity_fixture();
+        let low = project
+            .firmware_signal_polarity_report(1, "control", "reset-n")
+            .unwrap();
+        assert_eq!(low["pin"], "A3");
+        assert_eq!(low["assert_level"], 0);
+        assert_eq!(low["deassert_level"], 1);
+        assert_eq!(
+            low["macros"],
+            json!([
+                "#define GPIO_RESET_N_ASSERT_LEVEL 0",
+                "#define GPIO_RESET_N_DEASSERT_LEVEL 1",
+            ])
+        );
+
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(json!({
+                "op":"set_firmware_signal_polarity","map_id":"control","signal":"reset-n","polarity":"active_high",
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let high = project
+            .firmware_signal_polarity_report(2, "control", "reset-n")
+            .unwrap();
+        assert_eq!(high["assert_level"], 1);
+        assert_eq!(high["deassert_level"], 0);
     }
 
     #[test]

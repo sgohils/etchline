@@ -38,6 +38,10 @@ enum SignalPolarity {
     ActiveHigh,
 }
 
+fn gpio_identifier(signal: &str) -> String {
+    format!("GPIO_{}", signal.replace('-', "_").to_ascii_uppercase())
+}
+
 impl FirmwareInterface {
     pub(crate) fn gpio_map_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
         use serde_json::json;
@@ -47,7 +51,7 @@ impl FirmwareInterface {
             .ok_or_else(|| format!("unknown GPIO map {id:?}"))?;
         let mut names: BTreeMap<String, Vec<(&String, &String)>> = BTreeMap::new();
         for (signal, pin) in &map.signals {
-            let name = format!("GPIO_{}", signal.replace('-', "_").to_ascii_uppercase());
+            let name = gpio_identifier(signal);
             names.entry(name).or_default().push((signal, pin));
         }
         let mut collisions = Vec::new();
@@ -80,6 +84,42 @@ impl FirmwareInterface {
             return Err(format!("unknown signal {signal:?} in GPIO map {map_id:?}").into());
         }
         Ok(())
+    }
+
+    pub(crate) fn signal_polarity_report(
+        &self,
+        revision: u64,
+        map_id: &str,
+        signal: &str,
+    ) -> Result<serde_json::Value> {
+        self.require_gpio_signal(map_id, signal)?;
+        let polarity = self
+            .signal_polarities
+            .get(map_id)
+            .and_then(|signals| signals.get(signal))
+            .ok_or_else(|| format!("signal {signal:?} has no declared polarity in {map_id:?}"))?;
+        let map = &self.gpio_maps[map_id];
+        let name = gpio_identifier(signal);
+        if map
+            .signals
+            .keys()
+            .any(|other| other != signal && gpio_identifier(other) == name)
+        {
+            return Err(format!("GPIO identifier {name:?} is ambiguous in {map_id:?}").into());
+        }
+        let (assert_level, deassert_level) = match polarity {
+            SignalPolarity::ActiveLow => (0, 1),
+            SignalPolarity::ActiveHigh => (1, 0),
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"map_id":map_id,"device":map.device,"signal":signal,
+            "pin":map.signals[signal],"polarity":polarity,
+            "assert_level":assert_level,"deassert_level":deassert_level,
+            "macros":[
+                format!("#define {name}_ASSERT_LEVEL {assert_level}"),
+                format!("#define {name}_DEASSERT_LEVEL {deassert_level}"),
+            ],
+        }))
     }
 
     pub(crate) fn is_empty(&self) -> bool {
