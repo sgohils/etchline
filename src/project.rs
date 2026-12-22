@@ -105,6 +105,7 @@ const BUS_CONCATENATION_FORMAT: u32 = 83;
 const BUS_SLICE_CONNECTION_FORMAT: u32 = 84;
 const BUS_BIT_ALIAS_FORMAT: u32 = 85;
 const PIN_BANK_VOLTAGE_FORMAT: u32 = 86;
+const PIN_CONFIGURATION_FORMAT: u32 = 87;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -246,6 +247,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BUS_SLICE_CONNECTION_FORMAT
             | BUS_BIT_ALIAS_FORMAT
             | PIN_BANK_VOLTAGE_FORMAT
+            | PIN_CONFIGURATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -268,7 +270,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 84] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 85] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -454,9 +456,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 84] {
             !board.mechanical.mounting_features.is_empty(),
         ),
         (
+            PIN_CONFIGURATION_FORMAT,
+            "pin_configuration_reservations",
+            board.pin_plan.has_configuration_pins(),
+        ),
+        (
             PIN_BANK_VOLTAGE_FORMAT,
             "pin_bank_voltages",
-            !board.pin_plan.is_empty(),
+            board.pin_plan.has_voltage_banks(),
         ),
         (
             BUS_BIT_ALIAS_FORMAT,
@@ -3289,6 +3296,7 @@ impl Project {
                 | BUS_SLICE_CONNECTION_FORMAT
                 | BUS_BIT_ALIAS_FORMAT
                 | PIN_BANK_VOLTAGE_FORMAT
+                | PIN_CONFIGURATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3581,11 +3589,19 @@ impl Project {
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
         }
+        if project.format < PIN_CONFIGURATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.pin_plan.has_configuration_pins())
+        {
+            return Err("configuration pin reservations require Etchline project format 87".into());
+        }
         if project.format < PIN_BANK_VOLTAGE_FORMAT
             && project
                 .revisions
                 .iter()
-                .any(|entry| !entry.board.pin_plan.is_empty())
+                .any(|entry| entry.board.pin_plan.has_voltage_banks())
         {
             return Err("pin bank voltages require Etchline project format 86".into());
         }
@@ -8713,6 +8729,39 @@ mod tests {
                 .pin_bank_voltage_report(0, "FPGA1", "BANK0")
                 .is_err()
         );
+    }
+
+    fn configuration_pin_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_configuration_pin","device":"FPGA1","pin":"A3",
+                    "reservation":{"reserved_for":"boot","requested_use":"gpio"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn configuration_pin_reservation_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-config-pin-{}.etch", std::process::id()));
+        let project = configuration_pin_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PIN_CONFIGURATION_FORMAT);
+        assert!(reopened.board(0).unwrap().pin_plan.is_empty());
+        let plan = serde_json::to_value(&reopened.board(1).unwrap().pin_plan).unwrap();
+        assert_eq!(
+            plan,
+            serde_json::json!({
+                "configuration_pins":{"FPGA1":{"A3":{"reserved_for":"boot","requested_use":"gpio"}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

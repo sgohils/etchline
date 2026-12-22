@@ -9,6 +9,8 @@ use std::{collections::BTreeMap, num::NonZeroU16};
 pub struct PinPlan {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     voltage_banks: BTreeMap<String, BTreeMap<String, BankVoltage>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    configuration_pins: BTreeMap<String, BTreeMap<String, ConfigurationPin>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -25,6 +27,20 @@ impl BankVoltage {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ConfigurationPin {
+    reserved_for: String,
+    requested_use: PinUse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PinUse {
+    Configuration,
+    Gpio,
 }
 
 impl PinPlan {
@@ -65,7 +81,15 @@ impl PinPlan {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.voltage_banks.is_empty()
+        !self.has_voltage_banks() && !self.has_configuration_pins()
+    }
+
+    pub(crate) fn has_voltage_banks(&self) -> bool {
+        !self.voltage_banks.is_empty()
+    }
+
+    pub(crate) fn has_configuration_pins(&self) -> bool {
+        !self.configuration_pins.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -74,6 +98,13 @@ impl PinPlan {
             for (bank, voltage) in banks {
                 id(bank)?;
                 voltage.validate()?;
+            }
+        }
+        for (device, pins) in &self.configuration_pins {
+            id(device)?;
+            for (pin, reservation) in pins {
+                id(pin)?;
+                id(&reservation.reserved_for)?;
             }
         }
         Ok(())
@@ -100,6 +131,30 @@ impl SetPinBankVoltage {
             .entry(self.device)
             .or_default()
             .insert(self.bank, self.voltage);
+        Ok(())
+    }
+}
+
+/// Record a device configuration pin reservation and its proposed use.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetConfigurationPin {
+    device: String,
+    pin: String,
+    reservation: ConfigurationPin,
+}
+
+impl SetConfigurationPin {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.device)?;
+        id(&self.pin)?;
+        id(&self.reservation.reserved_for)?;
+        board
+            .pin_plan
+            .configuration_pins
+            .entry(self.device)
+            .or_default()
+            .insert(self.pin, self.reservation);
         Ok(())
     }
 }

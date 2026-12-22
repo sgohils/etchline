@@ -500,6 +500,12 @@ fn build_full_tools() -> Value {
                     "range":name,"index":{"type":"integer","minimum":0,"maximum":65535}
                 }}
         }), &["id","target"]),
+        edit("set_configuration_pin",json!({
+            "device":name,"pin":name,"reservation":{"type":"object","additionalProperties":false,
+                "required":["reserved_for","requested_use"],"properties":{
+                    "reserved_for":name,"requested_use":{"enum":["configuration","gpio"]}
+                }}
+        }), &["device","pin","reservation"]),
         edit("set_pin_bank_voltage",json!({
             "device":name,"bank":name,"voltage":{"type":"object","additionalProperties":false,
                 "required":["supply_mv","requests_mv"],"properties":{
