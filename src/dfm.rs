@@ -615,6 +615,35 @@ pub struct MeasuredIssue {
     pub witnesses: Vec<GeometricWitness>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleScope {
+    Board,
+    LocalProfile,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SelectedMinimum {
+    pub value_um: i32,
+    pub scope: RuleScope,
+}
+
+pub fn stricter_minimum(board_um: i32, local_profile_um: Option<i32>) -> Result<SelectedMinimum> {
+    if board_um < 0 || local_profile_um.is_some_and(|value| value < 0) {
+        return Err("manufacturing minimums must be nonnegative".into());
+    }
+    Ok(match local_profile_um {
+        Some(local) if local > board_um => SelectedMinimum {
+            value_um: local,
+            scope: RuleScope::LocalProfile,
+        },
+        _ => SelectedMinimum {
+            value_um: board_um,
+            scope: RuleScope::Board,
+        },
+    })
+}
+
 pub fn evaluate_with_witnesses(board: &Board, preset: Preset) -> Vec<MeasuredIssue> {
     let items = geometry::items(board);
     evaluate(board, preset)
@@ -1978,5 +2007,23 @@ mod tests {
         assert_eq!(spacing.witnesses[1].item, "track/second");
         assert_eq!(spacing.witnesses[0].from_um, [1000, 1000]);
         assert_eq!(spacing.witnesses[1].from_um, [1000, 1100]);
+    }
+
+    #[test]
+    fn stricter_local_minimum_reports_the_rule_scope_that_won() {
+        assert_eq!(
+            stricter_minimum(127, Some(180)).unwrap(),
+            SelectedMinimum {
+                value_um: 180,
+                scope: RuleScope::LocalProfile
+            }
+        );
+        assert_eq!(
+            stricter_minimum(180, Some(127)).unwrap(),
+            SelectedMinimum {
+                value_um: 180,
+                scope: RuleScope::Board
+            }
+        );
     }
 }
