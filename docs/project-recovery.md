@@ -347,3 +347,49 @@ etchline tx offline/design.etch approval-reviewers 0 pilot
 The archive identifies the exact source revision and includes the copied
 project, which can be opened independently. Request new review on the copy
 using its recorded assignments.
+
+## Rehearse a pinned block update
+
+Run this in an empty directory. The example pins a divider at library revision 7
+with a 10,000 ohm default. It then changes the source template to 22,000 ohms and
+checks that the pinned definition retains the original value.
+
+```sh etchline-verify
+cat > define.json <<'JSON'
+[
+  {"op":"define_sheet_template","id":"divider","name":"Divider"},
+  {"op":"set_sheet_template_parameters","id":"divider","parameters":{"resistance":{"unit":"ohm","default":10000}}},
+  {"op":"pin_block_version","id":"divider-v7","template":"divider","library_revision":7,"instance":"root/pinned"}
+]
+JSON
+cat > update.json <<'JSON'
+[
+  {"op":"set_sheet_template_parameters","id":"divider","parameters":{"resistance":{"unit":"ohm","default":22000}}}
+]
+JSON
+etchline apply block-demo.etch 0 define.json
+etchline tx block-demo.etch block-version 1 divider-v7 > initial.json
+etchline apply block-demo.etch 1 update.json
+etchline tx block-demo.etch block-version 2 divider-v7 block-evidence.zip > current.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+before = json.loads(Path("initial.json").read_text())
+after = json.loads(Path("current.json").read_text())
+assert before["captured_templates"] == after["captured_templates"]
+assert after["pin"]["library_revision"] == 7
+captured = after["captured_templates"][after["pin"]["captured_template"]]
+assert captured["parameters"]["resistance"] == {"unit": "ohm", "default": 10000}
+project = json.loads(Path("block-demo.etch").read_text())
+source = project["revisions"][2]["board"]["schematic"]["templates"]["divider"]
+assert source["parameters"]["resistance"]["default"] == 22000
+with ZipFile("block-evidence.zip") as archive:
+    assert json.loads(archive.read("captured-definitions.json")) == after
+PYTHON
+```
+
+The ZIP identifies the selected project revision and contains the captured
+template graph. Keep it with the design record if the pinned definition needs
+later review.
