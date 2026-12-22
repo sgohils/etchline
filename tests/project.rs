@@ -6550,3 +6550,20 @@ fn cli_power_budget_report_identifies_the_budget_and_mode_totals() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_power_budget_modes_are_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_power_budget_fixture(&first, 20000);
+    write_power_budget_fixture(&second, 90000);
+    let a = inspect_power_budget(&first);
+    let b = inspect_power_budget(&second);
+    assert_eq!(a["budget_id"], b["budget_id"]);
+    assert_eq!(a["modes"][1]["mode_id"], b["modes"][1]["mode_id"]);
+    assert_eq!(a["modes"][1]["total_ua"], 20000);
+    assert_eq!(b["modes"][1]["total_ua"], 90000);
+    assert_eq!(inspect_power_budget(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
