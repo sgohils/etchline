@@ -58,6 +58,36 @@ pub fn resolve_datum(board: &Board, key: &str) -> Result<PlacementDatum> {
     })
 }
 
+pub fn align_anchors_to_line(
+    anchors_um: &std::collections::BTreeMap<String, crate::model::Point>,
+    line_start_um: crate::model::Point,
+    line_end_um: crate::model::Point,
+) -> Result<std::collections::BTreeMap<String, crate::model::Point>> {
+    let direction = [
+        f64::from(line_end_um[0] - line_start_um[0]),
+        f64::from(line_end_um[1] - line_start_um[1]),
+    ];
+    let length_squared = direction[0] * direction[0] + direction[1] * direction[1];
+    if anchors_um.is_empty() || length_squared == 0.0 {
+        return Err("anchor alignment requires members and a nonzero line".into());
+    }
+    anchors_um
+        .iter()
+        .map(|(id, point)| {
+            let offset = [
+                f64::from(point[0] - line_start_um[0]),
+                f64::from(point[1] - line_start_um[1]),
+            ];
+            let projection = (offset[0] * direction[0] + offset[1] * direction[1]) / length_squared;
+            let aligned = [
+                (f64::from(line_start_um[0]) + projection * direction[0]).round() as i32,
+                (f64::from(line_start_um[1]) + projection * direction[1]).round() as i32,
+            ];
+            Ok((id.clone(), aligned))
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MirrorConsent {
@@ -433,6 +463,22 @@ mod tests {
         assert_eq!(edge.at_um, [0, 5000]);
         assert_eq!(screw.key, "screw:H1");
         assert_eq!(screw.at_um, [3500, 4000]);
+    }
+
+    #[test]
+    fn arbitrary_line_alignment_projects_three_anchors_without_mutating_input() {
+        let anchors = [
+            ("A".into(), [0, 100]),
+            ("B".into(), [1000, 0]),
+            ("C".into(), [2000, -100]),
+        ]
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+        let aligned = align_anchors_to_line(&anchors, [0, 0], [2000, 2000]).unwrap();
+        assert_eq!(aligned["A"], [50, 50]);
+        assert_eq!(aligned["B"], [500, 500]);
+        assert_eq!(aligned["C"], [950, 950]);
+        assert_eq!(anchors["A"], [0, 100]);
     }
 }
 
