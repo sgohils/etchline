@@ -55,6 +55,7 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
   <label>Diff <select id="kind"><option value="copper">Copper</option><option value="silkscreen">Silkscreen</option><option value="schematic">Schematic</option></select></label>
   <button id="show-diff">Show diff</button>
   <button id="show-comparison">Compare side by side</button>
+  <button id="show-assembly-comparison">Assembly vs copper</button>
 </header>
 <main>
   <nav id="hierarchy" aria-label="Schematic hierarchy" hidden>
@@ -1017,6 +1018,15 @@ comparisonDivider.addEventListener("keydown", event => {
 });
 
 function renderComparison() {
+  if (mode === "assembly-copper") {
+    const side = layer.value === "bottom" ? "bottom" : "top";
+    view.alt = side + " side assembly references and physical pad map";
+    comparisonView.alt = layer.value + " copper objects";
+    view.src = "/assembly.svg?revision=" + selectedRevision + "&side=" + side;
+    comparisonView.src = copperUrl(layer.value, selectedRevision);
+    positionComparison(comparisonAmount);
+    return;
+  }
   const config = {layer:layer.value};
   view.src = "/comparison.svg?" + new URLSearchParams({...config,revision:from.value,against:to.value});
   comparisonView.src = "/comparison.svg?" + new URLSearchParams({...config,revision:to.value,against:from.value});
@@ -1334,7 +1344,7 @@ function boardShortcut(key) {
 function render() {
   boardKeyboardHelp.hidden = !boardActive();
   bookmarkControls.hidden = !boardActive();
-  comparisonPane.hidden = mode !== "comparison";
+  comparisonPane.hidden = mode !== "comparison" && mode !== "assembly-copper";
   comparisonDivider.hidden = comparisonPane.hidden;
   reviewFindings.hidden = !boardActive();
   ratsnestNext.hidden = !boardActive();
@@ -1405,7 +1415,7 @@ function render() {
     showErc(selectedRevision).catch(() => {});
     return;
   }
-  if (mode === "comparison") {
+  if (mode === "comparison" || mode === "assembly-copper") {
     renderComparison();
     return;
   }
@@ -1513,11 +1523,15 @@ document.getElementById("show-comparison").addEventListener("click", () => {
   mode = "comparison";
   render();
 });
+document.getElementById("show-assembly-comparison").addEventListener("click", () => {
+  mode = "assembly-copper";
+  render();
+});
 for (const revision of [from,to]) revision.addEventListener("change", () => {
   if (mode === "comparison" || mode === "diff") render();
 });
 layer.addEventListener("change", () => {
-  if (mode === "comparison") render();
+  if (mode === "comparison" || mode === "assembly-copper") render();
   else { copper(); showOverlay(); }
   const selectedObject = boardHits[hitIndex];
   if (selectedObject) {

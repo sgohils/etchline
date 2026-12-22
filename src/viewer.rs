@@ -249,6 +249,18 @@ fn serve(
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
+    } else if let Some((revision, side)) = assembly_selection(path) {
+        match cache.get(engine.project_path(), path, || {
+            assembly_svg(engine, revision, side)
+        }) {
+            Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
+            Err(_) => respond(
+                &mut stream,
+                500,
+                "text/plain",
+                b"assembly comparison unavailable",
+            ),
+        }
     } else if let Some(query) = path.strip_prefix("/drill-snap.json?") {
         match review::drill_snap(engine, query) {
             Ok(bytes) => respond(&mut stream, 200, "application/json; charset=utf-8", &bytes),
@@ -486,6 +498,88 @@ fn board_svg(engine: &Engine, revision: u64, side: &str) -> Result<Vec<u8>> {
     )?;
     let path = crate::native_path::decode(&output["svg"]).ok_or("SVG export has no path")?;
     Ok(std::fs::read(path)?)
+}
+
+fn assembly_selection(path: &str) -> Option<(u64, &'static str)> {
+    let query = path.strip_prefix("/assembly.svg?")?;
+    let mut revision = None;
+    let mut side = None;
+    for field in query.split('&') {
+        let (key, value) = field.split_once('=')?;
+        match key {
+            "revision" if revision.is_none() => revision = value.parse().ok(),
+            "side" if side.is_none() => {
+                side = Some(match value {
+                    "top" => "top",
+                    "bottom" => "bottom",
+                    _ => return None,
+                })
+            }
+            _ => return None,
+        }
+    }
+    Some((revision?, side?))
+}
+
+fn assembly_svg(engine: &Engine, revision: u64, side: &str) -> Result<Vec<u8>> {
+    use std::fmt::Write as _;
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let board = project.board(revision)?;
+        let outline = board
+            .outline
+            .ok_or("assembly comparison requires an outline")?;
+        let [width_um, height_um] = [
+            outline.max[0] - outline.min[0],
+            outline.max[1] - outline.min[1],
+        ];
+        let mm = |value: i32| f64::from(value) / 1000.0;
+        let point = |[x, y]: crate::model::Point| {
+            let x = if side == "bottom" {
+                outline.max[0] - x
+            } else {
+                x - outline.min[0]
+            };
+            [mm(x), mm(y - outline.min[1])]
+        };
+        let mut svg = format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"{} assembly map with component references and physical pads\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\"><title>{} assembly reference map</title><desc>Component designators and physical pad identities for copper side comparison.</desc><rect width=\"{}\" height=\"{}\" fill=\"white\" stroke=\"black\"/>\n",
+            side,
+            mm(width_um),
+            mm(height_um),
+            mm(width_um),
+            mm(height_um),
+            side,
+            mm(width_um),
+            mm(height_um)
+        );
+        for (reference, component) in &board.components {
+            if (side == "bottom") != (component.side == crate::model::Side::Bottom) {
+                continue;
+            }
+            let label = crate::visual::svg::escape(reference);
+            let [x, y] = point(component.at);
+            writeln!(
+                svg,
+                "<text data-component=\"{label}\" x=\"{x}\" y=\"{y}\" text-anchor=\"middle\" font-size=\"1.2\">{label}</text>"
+            )?;
+            for (pin, pad) in &component.pads {
+                if (side == "bottom") != (pad.side == crate::model::Side::Bottom) {
+                    continue;
+                }
+                let id = crate::visual::svg::escape(&format!("{reference}.{pin}"));
+                let [x1, y1] = point(pad.a);
+                let [x2, y2] = point(pad.b);
+                let stroke = (f64::from(pad.diameter.max(1)) / 1000.0).max(0.25);
+                writeln!(
+                    svg,
+                    "<line data-item=\"pad/{id}\" x1=\"{x1}\" y1=\"{y1}\" x2=\"{x2}\" y2=\"{y2}\" stroke=\"#172637\" stroke-width=\"{stroke}\"/><title>{label}.{}</title>",
+                    crate::visual::svg::escape(pin)
+                )?;
+            }
+        }
+        svg.push_str("</svg>");
+        Ok(svg.into_bytes())
+    })
 }
 
 fn revision_selection<'a>(path: &'a str, prefix: &str, field: &str) -> Option<(u64, &'a str)> {

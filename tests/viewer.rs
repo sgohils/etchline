@@ -388,6 +388,8 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("function escapeReportText(value)"));
     assert!(page.contains("Ordered review entries"));
     assert!(page.contains("entry.note || \"\""));
+    assert!(page.contains("id=\"show-assembly-comparison\""));
+    assert!(page.contains("view.src = \"/assembly.svg?revision=\" + selectedRevision"));
     assert!(page.contains("Saved revision unavailable: r"));
     assert!(page.contains("Saved layer unavailable: \" + entry.layer"));
     assert!(page.contains("Saved object unavailable: \" + entry.target"));
@@ -455,7 +457,7 @@ fn repeated_template_pins_cross_probe_their_own_placed_pads() {
             {"op":"instantiate_sheet_template","path":"root/B","template":"cell"},
             {"op":"project_sheet_templates"},
             {"op":"place_component","id":"J1","at":[13,15],"rotation":0,"side":"top"},
-            {"op":"place_component","id":"J2","at":[18,15],"rotation":0,"side":"top"}
+            {"op":"place_component","id":"J2","at":[18,15],"rotation":0,"side":"bottom"}
         ]}),
     );
     let started = client.tool("viewer", json!({"action":"start","port":0})).0;
@@ -469,6 +471,32 @@ fn repeated_template_pins_cross_probe_their_own_placed_pads() {
             ),
         )
     };
+    let top_assembly = get("/assembly.svg?revision=1&side=top");
+    let bottom_assembly = get("/assembly.svg?revision=1&side=bottom");
+    assert!(
+        top_assembly.contains("data-component=\"J1\""),
+        "{top_assembly}"
+    );
+    assert!(
+        top_assembly.contains("data-item=\"pad/J1.POS\""),
+        "{top_assembly}"
+    );
+    assert!(
+        !top_assembly.contains("data-component=\"J2\""),
+        "{top_assembly}"
+    );
+    assert!(
+        bottom_assembly.contains("data-component=\"J2\""),
+        "{bottom_assembly}"
+    );
+    assert!(
+        bottom_assembly.contains("data-item=\"pad/J2.POS\""),
+        "{bottom_assembly}"
+    );
+    assert!(
+        !bottom_assembly.contains("data-component=\"J1\""),
+        "{bottom_assembly}"
+    );
     for (instance, pad) in [("A", "J1.POS"), ("B", "J2.POS")] {
         let response = get(&format!(
             "/symbol-pins.json?revision=1&reference=root/{instance}/J1"
