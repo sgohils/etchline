@@ -346,6 +346,24 @@ fn smoke(path: &Path) -> Result<()> {
     if status.status.success() || fs::read(&project)? != original {
         return Err("packaged CLI changed the project after an invalid batch".into());
     }
+    let reserved_publication = unicode_root.join("reserved output");
+    let reserved = Command::new(&binary)
+        .arg("--json-errors")
+        .arg("--publish-dir")
+        .arg(&reserved_publication)
+        .arg("--expect-member")
+        .arg("CON.txt")
+        .arg("export")
+        .arg(&project)
+        .arg("1")
+        .output()?;
+    if reserved.status.success()
+        || !String::from_utf8_lossy(&reserved.stderr).contains("Invalid publication filename")
+        || fs::read(&project)? != original
+        || reserved_publication.exists()
+    {
+        return Err("packaged CLI did not reject a reserved output name atomically".into());
+    }
 
     let (saved, _) = server.tool(
         "export",
