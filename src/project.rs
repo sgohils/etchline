@@ -8232,6 +8232,44 @@ mod tests {
     }
 
     #[test]
+    fn sparse_bus_members_follow_undo_and_checkpoint_redo() {
+        use serde_json::json;
+
+        let mut project = sparse_bus_fixture();
+        let before = project.sparse_bus_report(1, "status").unwrap();
+        let edit = serde_json::from_value(json!({
+            "op": "set_sparse_bus_members",
+            "id": "status",
+            "members": {"0": "ready", "2": "busy", "3": "fault"},
+        }))
+        .unwrap();
+        project
+            .apply(1, |board| {
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let after = project.sparse_bus_report(2, "status").unwrap();
+        assert_eq!(before["holes"], json!([1, 2]));
+        assert_eq!(after["holes"], json!([1]));
+        assert_eq!(after["members"], json!(["ready", null, "busy", "fault"]));
+        project.checkpoint(2, "bus-reviewed".into()).unwrap();
+
+        project.undo(2).unwrap();
+        let undone = project.sparse_bus_report(project.head(), "status").unwrap();
+        assert_eq!(undone["revision"], project.head());
+        for field in ["bus_id", "indices", "members", "holes"] {
+            assert_eq!(undone[field], before[field], "undo changed {field}");
+        }
+
+        project.restore(project.head(), "bus-reviewed").unwrap();
+        let restored = project.sparse_bus_report(project.head(), "status").unwrap();
+        assert_eq!(restored["revision"], project.head());
+        for field in ["bus_id", "indices", "members", "holes"] {
+            assert_eq!(restored[field], after[field], "restore changed {field}");
+        }
+    }
+
+    #[test]
     fn sparse_bus_bits_zero_and_three_leave_two_holes() {
         use serde_json::json;
         let mut project = sparse_bus_fixture();
