@@ -556,6 +556,43 @@ fn substrate_mesh_formats_share_offsets_thickness_and_drill_geometry() {
 }
 
 #[test]
+fn glb_board_with_curved_cutout_is_open_inside_and_watertight() {
+    let run = Run::new("curved-cutout-solid");
+    let engine = run.engine();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{
+                "op":"board_profile","outer":[[0,0],[20,0],[20,15],[0,15],[0,0]],
+                "cutout_segments":[[
+                    {"type":"arc","start":[8,6],"mid":[10,4],"end":[12,6]},
+                    {"type":"arc","start":[12,6],"mid":[10,8],"end":[8,6]}
+                ]]
+            }]}),
+        )
+        .unwrap();
+    let reply = engine
+        .call("export", json!({"format":"glb","revision":1}))
+        .unwrap();
+    let meshes = glb(&artifact(&reply, "glb"), 15.0, 0.8);
+    let (name, triangles) = meshes.first().unwrap();
+    assert_eq!(name, "Board");
+    closed(triangles, 1);
+    let center = [10_000.0_f32, 9_000.0_f32];
+    let contains_center = |triangle: &Triangle| {
+        let [a, b, c] = triangle.map(|point| [point[0] * 1000.0, point[1] * 1000.0]);
+        let cross = |p: [f32; 2], q: [f32; 2]| {
+            (q[0] - p[0]) * (center[1] - p[1]) - (q[1] - p[1]) * (center[0] - p[0])
+        };
+        let values = [cross(a, b), cross(b, c), cross(c, a)];
+        let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        area.abs() > 1.0
+            && (values.iter().all(|v| *v >= -0.01) || values.iter().all(|v| *v <= 0.01))
+    };
+    assert!(!triangles.iter().any(contains_center));
+}
+
+#[test]
 fn failed_export_preserves_destination_and_corrupt_revision_writes_nothing() {
     let run = Run::new("failure");
     let engine = run.engine();
