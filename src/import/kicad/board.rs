@@ -364,6 +364,20 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
         }
         preview.connectivity = Some(connectivity);
     }
+    let nets = preview
+        .net_aliases
+        .iter()
+        .map(|(logical_label, native_id)| {
+            json!({"logical_label":logical_label,"native_id":native_id,
+                "contacts":board.nets.get(native_id).cloned().unwrap_or_default()})
+        })
+        .collect::<Vec<_>>();
+    preview.conversion_manifest = Some(json!({
+        "format":1,
+        "source_format":"kicad_pcb",
+        "nets":nets,
+        "endpoint_aliases":preview.endpoint_aliases
+    }));
     Ok(Plan {
         preview,
         board: Some(Box::new(board)),

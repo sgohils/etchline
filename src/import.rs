@@ -205,6 +205,8 @@ pub(crate) struct Preview {
     pub net_aliases: std::collections::BTreeMap<String, String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub endpoint_aliases: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversion_manifest: Option<Value>,
     #[serde(skip)]
     pub source_graph: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]

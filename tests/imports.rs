@@ -2069,6 +2069,40 @@ fn kicad_net_alias_sidecar_previews_mappings_and_rejects_collisions_atomically()
 }
 
 #[test]
+fn conversion_manifest_keeps_source_net_labels_and_native_contact_ids() {
+    let dir = Workspace::new();
+    let source = Path::new("fixtures/imports/kicad-board.kicad_pcb");
+    let input = dir.0.join("manifest-board.kicad_pcb");
+    fs::copy(source, &input).unwrap();
+    fs::write(
+        input.with_extension("etchline-nets.json"),
+        r#"{"format":1,"net_aliases":{"/USB/D-":"USB_D_MINUS"}}"#,
+    )
+    .unwrap();
+    let preview = report::read(
+        Engine::new(dir.project(), None)
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(preview["preview"]["conversion_manifest"]["format"], 1);
+    let entries = preview["preview"]["conversion_manifest"]["nets"]
+        .as_array()
+        .unwrap();
+    let usb = entries
+        .iter()
+        .find(|entry| entry["logical_label"] == "/USB/D-")
+        .unwrap();
+    assert_eq!(usb["native_id"], "USB_D_MINUS");
+    assert!(
+        usb["contacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|contact| contact == "R1.2")
+    );
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
