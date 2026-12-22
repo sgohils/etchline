@@ -1400,6 +1400,78 @@ impl Project {
         }))
     }
 
+    /// Propose the compatible changes and identify conflicting edits to the same field.
+    pub fn parallel_property_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .parallel_property_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown parallel property match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate parallel property match {match_id:?}").into());
+        }
+        let properties: BTreeSet<_> = record
+            .ancestor
+            .keys()
+            .chain(record.left.keys())
+            .chain(record.right.keys())
+            .collect();
+        let mut merged = BTreeMap::new();
+        let mut findings = Vec::new();
+        for property in properties {
+            let ancestor = record.ancestor.get(property);
+            let left = record.left.get(property);
+            let right = record.right.get(property);
+            let (outcome, value, explanation) = if left == right {
+                if left == ancestor {
+                    ("unchanged", left, "Neither branch changed this property.")
+                } else {
+                    (
+                        "agreed",
+                        left,
+                        "Both branches selected the same property value.",
+                    )
+                }
+            } else if left == ancestor {
+                (
+                    "use_right",
+                    right,
+                    "Only the right branch changed this property.",
+                )
+            } else if right == ancestor {
+                (
+                    "use_left",
+                    left,
+                    "Only the left branch changed this property.",
+                )
+            } else {
+                (
+                    "conflict",
+                    None,
+                    "The branches selected different values for this property.",
+                )
+            };
+            if let Some(value) = value {
+                merged.insert(property, value);
+            }
+            findings.push(serde_json::json!({
+                "property":property,"ancestor":ancestor,"left":left,"right":right,
+                "outcome":outcome,"value":value,"explanation":explanation,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"match_id":record.match_id,"symbol_reference":record.symbol_reference,
+            "merged":merged,"findings":findings,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4432,6 +4504,40 @@ mod tests {
             left,
             right,
         }
+    }
+
+    #[test]
+    fn parallel_voltage_and_tolerance_edits_survive_reconciliation() {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board
+                    .parallel_property_matches
+                    .push(parallel_property_fixture());
+                Ok(())
+            })
+            .unwrap();
+        let merged = project.parallel_property_report(1, "capacitor").unwrap();
+        assert_eq!(
+            merged["merged"],
+            serde_json::json!({"voltage":"25 V","tolerance":"1%"})
+        );
+        assert_eq!(merged["findings"][0]["outcome"], "use_right");
+        assert_eq!(merged["findings"][1]["outcome"], "use_left");
+
+        project
+            .apply(1, |board| {
+                board.parallel_property_matches[0]
+                    .right
+                    .insert("voltage".into(), "50 V".into());
+                Ok(())
+            })
+            .unwrap();
+        let conflicted = project.parallel_property_report(2, "capacitor").unwrap();
+        assert_eq!(conflicted["merged"], serde_json::json!({"tolerance":"1%"}));
+        assert_eq!(conflicted["findings"][1]["outcome"], "conflict");
+        assert_eq!(conflicted["findings"][1]["left"], "25 V");
+        assert_eq!(conflicted["findings"][1]["right"], "50 V");
     }
 
     #[test]
