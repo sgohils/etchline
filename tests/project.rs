@@ -5101,3 +5101,56 @@ fn layout_lock_archive_reopens_with_input_revision_and_blocked_rotation() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_reviewers_fixture(path: &std::path::Path, disciplines: &[&str]) {
+    use etchline::model::ReviewerAssignment;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            board.reviewer_assignments.push(ReviewerAssignment {
+                package_id: "pilot".into(),
+                reviewer_id: "jo".into(),
+                disciplines: disciplines.iter().map(|name| (*name).into()).collect(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_reviewers(path: &std::path::Path, revision: &str) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["approval-reviewers", revision, "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_reviewer_report_names_package_revision_and_disciplines() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("approval.etch");
+    write_reviewers_fixture(&path, &["manufacturing", "electrical"]);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_reviewers(&path, "1"),
+        serde_json::json!({
+            "revision":1,"package_id":"pilot","outcome":"assigned",
+            "reviewers":{"jo":["electrical","manufacturing"]},
+        })
+    );
+    assert_eq!(
+        inspect_reviewers(&path, "0"),
+        serde_json::json!({
+            "revision":0,"package_id":"pilot","outcome":"no_assignments","reviewers":{},
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
