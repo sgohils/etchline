@@ -229,6 +229,25 @@ impl BatteryEstimates {
         }))
     }
 
+    pub(crate) fn reserve_review(&self, revision: u64, battery: &str) -> Result<serde_json::Value> {
+        use serde_json::json;
+        self.capacity(battery)?;
+        let mut reserves = Vec::new();
+        let mut findings = Vec::new();
+        for (id, &ppm) in self.reserves_ppm.get(battery).into_iter().flatten() {
+            reserves.push(self.reserve_report(revision, battery, id)?);
+            if ppm != 0 {
+                findings.push(json!({
+                    "reserve_id":id,"code":"reserve_reduces_usable_energy",
+                    "explanation":"The reserve is withheld from derated battery capacity and energy.",
+                }));
+            }
+        }
+        Ok(
+            json!({"revision":revision,"battery_id":battery,"reserves":reserves,"findings":findings}),
+        )
+    }
+
     pub(crate) fn has_reserves(&self) -> bool {
         !self.reserves_ppm.is_empty()
     }

@@ -3543,6 +3543,17 @@ impl Project {
             .reserve_report(revision, battery, reserve)
     }
 
+    /// Explain how each reserved fraction changes the battery's usable energy.
+    pub fn battery_reserve_review(
+        &self,
+        revision: u64,
+        battery: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .reserve_review(revision, battery)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

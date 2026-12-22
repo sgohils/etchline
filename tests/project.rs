@@ -6739,3 +6739,47 @@ fn cli_battery_derating_is_scoped_to_the_open_project() {
     assert_eq!(inspect_battery_capacity(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_battery_reserve_finding_links_to_the_capacity_reduction() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("battery.etch");
+    write_battery_capacity_fixture(&path, 800000);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_battery_reserve","battery_id":"main","id":"minimum","reserve_ppm":100000,
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["battery-reserve-review", "2", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("reserves.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let entry = &report["reserves"][0];
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["reserve_id"], entry["reserve_id"]);
+    assert_eq!(finding["code"], "reserve_reduces_usable_energy");
+    assert_eq!(
+        finding["explanation"],
+        "The reserve is withheld from derated battery capacity and energy."
+    );
+    assert_eq!(entry["reserved_energy_uwh"], 592000);
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
