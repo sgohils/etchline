@@ -10897,6 +10897,31 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_battery_mission_phase_names_the_missing_duration() {
+        let mut project = battery_mission_fixture();
+        let before = project.battery_mission_report(2, "main", "sample").unwrap();
+        let err = project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_mission","battery_id":"main","id":"sample",
+                    "mission":{"phases":[{"id":"before","current_ua":20000}]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("missing field `duration_ms`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(project.battery_mission_report(3, "main", "sample").is_err());
+        assert_eq!(
+            project.battery_mission_report(2, "main", "sample").unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn battery_mission_phase_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-battery-mission-{}.etch",
