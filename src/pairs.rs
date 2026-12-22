@@ -78,6 +78,59 @@ impl PairSpacingMeasurement {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PairReferenceSample {
+    pub position_um: f64,
+    pub supported: [bool; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PairReferenceGap {
+    pub leg: usize,
+    pub start_um: f64,
+    pub end_um: f64,
+}
+
+pub fn pair_reference_gaps(samples: &[PairReferenceSample]) -> Result<Vec<PairReferenceGap>> {
+    if samples.len() < 2
+        || samples.iter().any(|sample| !sample.position_um.is_finite())
+        || samples
+            .windows(2)
+            .any(|window| window[0].position_um >= window[1].position_um)
+    {
+        return Err(
+            "pair reference samples must have finite, strictly increasing positions".into(),
+        );
+    }
+    let mut gaps = Vec::new();
+    for leg in 0..2 {
+        let mut start = None;
+        for window in samples.windows(2) {
+            let unsupported = !window[0].supported[leg];
+            match (start, unsupported) {
+                (None, true) => start = Some(window[0].position_um),
+                (Some(from), false) => {
+                    gaps.push(PairReferenceGap {
+                        leg,
+                        start_um: from,
+                        end_um: window[0].position_um,
+                    });
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(start_um) = start {
+            gaps.push(PairReferenceGap {
+                leg,
+                start_um,
+                end_um: samples.last().expect("nonempty samples").position_um,
+            });
+        }
+    }
+    Ok(gaps)
+}
+
 pub fn terminal_conflicts(pairs: &BTreeMap<String, DifferentialPair>) -> Vec<PairTerminalConflict> {
     let entries = pairs.iter().collect::<Vec<_>>();
     let mut conflicts = Vec::new();

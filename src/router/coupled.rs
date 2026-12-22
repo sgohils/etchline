@@ -1909,6 +1909,37 @@ mod tests {
     }
 
     #[test]
+    fn reference_support_profile_locates_member_specific_gaps() {
+        let gaps = crate::pairs::pair_reference_gaps(&[
+            crate::pairs::PairReferenceSample {
+                position_um: 0.0,
+                supported: [true, true],
+            },
+            crate::pairs::PairReferenceSample {
+                position_um: 100.0,
+                supported: [true, false],
+            },
+            crate::pairs::PairReferenceSample {
+                position_um: 200.0,
+                supported: [true, false],
+            },
+            crate::pairs::PairReferenceSample {
+                position_um: 300.0,
+                supported: [true, true],
+            },
+        ])
+        .unwrap();
+        assert_eq!(
+            gaps,
+            [crate::pairs::PairReferenceGap {
+                leg: 1,
+                start_um: 100.0,
+                end_um: 300.0
+            }]
+        );
+    }
+
+    #[test]
     fn paired_search_reports_one_expansion_at_a_one_node_limit() {
         let board = board();
         let pair = &board.differential_pairs["BUS"];
