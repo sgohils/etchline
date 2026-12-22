@@ -3561,6 +3561,18 @@ impl Project {
             .reserve_review(revision, battery)
     }
 
+    /// Compare full seconds of runtime at two constant battery-side idle draws.
+    pub fn battery_runtime_sensitivity_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        scenario: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .runtime_sensitivity_report(revision, battery, scenario)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11048,6 +11060,34 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn larger_battery_idle_draw_shortens_the_estimated_runtime() {
+        let mut project = battery_runtime_fixture();
+        let report = project
+            .battery_runtime_sensitivity_report(3, "main", "idle")
+            .unwrap();
+        assert_eq!(report["usable_capacity_uah"], 1440000);
+        assert_eq!(report["baseline"]["runtime_seconds"], 518400);
+        assert_eq!(report["comparison"]["runtime_seconds"], 259200);
+        assert_eq!(report["outcome"], "shorter");
+
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_standby_load","battery_id":"main","id":"converter",
+                    "load":{"enabled":false,"enabled_input_ua":1500,"disabled_quiescent_ua":140},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let standby = project
+            .battery_runtime_sensitivity_report(4, "main", "idle")
+            .unwrap();
+        assert_eq!(standby["standby_ua"], 140);
+        assert_eq!(standby["comparison"]["total_idle_ua"], 20140);
+        assert_eq!(standby["comparison"]["runtime_seconds"], 257398);
     }
 
     #[test]

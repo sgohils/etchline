@@ -161,16 +161,25 @@ impl BatteryEstimates {
         self.capacities.is_empty()
     }
 
+    fn standby_total_ua(&self, battery: &str) -> Result<u64> {
+        self.standby_loads
+            .get(battery)
+            .into_iter()
+            .flat_map(|loads| loads.values())
+            .try_fold(0u64, |total, load| {
+                total
+                    .checked_add(load.input_ua())
+                    .ok_or_else(|| "battery standby current overflow".into())
+            })
+    }
+
     pub(crate) fn standby_report(&self, revision: u64, battery: &str) -> Result<serde_json::Value> {
         use serde_json::json;
         self.capacity(battery)?;
-        let mut total_ua = 0u64;
+        let total_ua = self.standby_total_ua(battery)?;
         let mut loads = Vec::new();
         for (id, load) in self.standby_loads.get(battery).into_iter().flatten() {
             let input_ua = load.input_ua();
-            total_ua = total_ua
-                .checked_add(input_ua)
-                .ok_or("battery standby current overflow")?;
             loads.push(json!({"load_id":id,"load":load,"input_ua":input_ua}));
         }
         Ok(json!({"revision":revision,"battery_id":battery,"loads":loads,"total_ua":total_ua}))
@@ -261,6 +270,56 @@ impl BatteryEstimates {
 
     pub(crate) fn has_reserves(&self) -> bool {
         !self.reserves_ppm.is_empty()
+    }
+
+    pub(crate) fn runtime_sensitivity_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        use std::cmp::Ordering;
+
+        let scenario = self
+            .runtime_scenarios
+            .get(battery)
+            .and_then(|scenarios| scenarios.get(id))
+            .ok_or_else(|| format!("unknown runtime scenario {id:?} for battery {battery:?}"))?;
+        let reserve_ppm = scenario
+            .reserve_id
+            .as_deref()
+            .map(|reserve| self.reserve(battery, reserve))
+            .transpose()?
+            .unwrap_or(0);
+        let charge = self
+            .capacity(battery)?
+            .derated()?
+            .with_reserve(reserve_ppm)?
+            .available_capacity_uah;
+        let standby = self.standby_total_ua(battery)?;
+        let estimate = |idle_ua: NonZeroU64| -> Result<(u64, u64)> {
+            let total_ua = idle_ua
+                .get()
+                .checked_add(standby)
+                .ok_or("runtime idle current overflow")?;
+            let full_seconds = u64::try_from(u128::from(charge) * 3600 / u128::from(total_ua))?;
+            Ok((total_ua, full_seconds))
+        };
+        let (base_draw, base_runtime) = estimate(scenario.baseline_idle_ua)?;
+        let (comparison_draw, comparison_runtime) = estimate(scenario.comparison_idle_ua)?;
+        let outcome = match comparison_runtime.cmp(&base_runtime) {
+            Ordering::Less => "shorter",
+            Ordering::Equal => "unchanged",
+            Ordering::Greater => "longer",
+        };
+        Ok(json!({
+            "revision":revision,"battery_id":battery,"scenario_id":id,"scenario":scenario,
+            "usable_capacity_uah":charge,"reserve_ppm":reserve_ppm,"standby_ua":standby,
+            "baseline":{"total_idle_ua":base_draw,"runtime_seconds":base_runtime},
+            "comparison":{"total_idle_ua":comparison_draw,"runtime_seconds":comparison_runtime},
+            "outcome":outcome,
+        }))
     }
 
     pub(crate) fn has_runtime_scenarios(&self) -> bool {
