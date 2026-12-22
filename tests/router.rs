@@ -444,6 +444,31 @@ fn accepted_route_obstacles_are_used_by_the_next_net() {
 }
 
 #[test]
+fn congested_reroute_reports_and_retains_locked_copper() {
+    let mut board = board(CROSSING);
+    change(
+        &mut board,
+        r#"{"op":"track","id":"over-pad","net":"FIXED","side":"top","from":[2,5],"to":[4,5],"width":0.2}"#,
+    );
+    change(
+        &mut board,
+        r#"{"op":"lock_copper","objects":["track/over-pad"]}"#,
+    );
+    let before = board.clone();
+
+    let unresolved = router::route(&mut board, "reroute B --no-retry").unwrap();
+    assert_eq!(unresolved.len(), 1);
+    assert_eq!(unresolved[0].reason, "locked_copper");
+    assert!(
+        unresolved[0].connections[0]
+            .nearby_objects
+            .iter()
+            .any(|id| id == "track/over-pad")
+    );
+    assert_eq!(board, before);
+}
+
+#[test]
 fn manual_copper_requires_opt_in_even_with_an_automatic_style_id() {
     let mut original = board(CROSSING);
     change(
