@@ -16,6 +16,50 @@ fn cli_path_workspace() -> std::path::PathBuf {
 }
 
 #[test]
+fn cold_start_interactive_and_report_work_counters_repeat_for_the_same_fixture() {
+    use serde_json::{Value, json};
+
+    let run = || {
+        let workspace = cli_path_workspace();
+        let engine = Engine::new(
+            workspace.join("board.etch"),
+            Some(workspace.join("artifacts")),
+        );
+        let edits: Value =
+            serde_json::from_str(include_str!("../fixtures/dense-render.json")).unwrap();
+        engine
+            .call("apply", json!({"revision":0,"edits":edits}))
+            .unwrap();
+        let started = engine
+            .call("viewer", json!({"action":"start","revision":1}))
+            .unwrap();
+        assert_eq!(started["running"], true);
+        let stopped = engine.call("viewer", json!({"action":"stop"})).unwrap();
+        assert_eq!(stopped["stopped"], true);
+
+        let inspection = engine
+            .call("inspect", json!({"revision":1,"view":"components"}))
+            .unwrap();
+        let inspection_bytes = serde_json::to_vec(&inspection).unwrap().len();
+        let svg = engine
+            .call("export", json!({"revision":1,"format":"svg"}))
+            .unwrap();
+        let svg_bytes = std::fs::metadata(svg["svg"].as_str().unwrap())
+            .unwrap()
+            .len();
+        let counters = json!({
+            "viewer_revision":started["revision"],
+            "component_rows":inspection["rows"].as_array().unwrap().len(),
+            "inspection_bytes":inspection_bytes,
+            "svg_bytes":svg_bytes
+        });
+        std::fs::remove_dir_all(workspace).unwrap();
+        counters
+    };
+    assert_eq!(run(), run());
+}
+
+#[test]
 fn workspace_descriptor_and_native_path_open_the_same_project_revision() {
     use serde_json::{Value, json};
     use std::process::Command;
