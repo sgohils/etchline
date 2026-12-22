@@ -176,6 +176,55 @@ impl PinPlan {
         !self.clock_inputs.is_empty()
     }
 
+    pub(crate) fn planned_pin_pair_report(
+        &self,
+        revision: u64,
+        device: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let pair = self
+            .pin_pairs
+            .get(device)
+            .and_then(|pairs| pairs.get(id))
+            .ok_or_else(|| format!("unknown pin pair {id:?} on device {device:?}"))?;
+        let banks_for = |pin: &str| -> Vec<&str> {
+            self.voltage_banks
+                .get(device)
+                .into_iter()
+                .flat_map(|banks| banks.iter())
+                .filter(|(_, voltage)| voltage.requests_mv.contains_key(pin))
+                .map(|(bank, _)| bank.as_str())
+                .collect()
+        };
+        let positive = banks_for(&pair.positive);
+        let negative = banks_for(&pair.negative);
+        let (outcome, explanation) = match (positive.as_slice(), negative.as_slice()) {
+            ([], _) | (_, []) => (
+                "unassigned_pin",
+                "Assign both pins to banks before reviewing the pair.",
+            ),
+            ([a], [b]) if a == b => ("same_bank", "Both pins belong to the same bank."),
+            ([_], [_]) => (
+                "cross_bank",
+                "Both pins in a pair must belong to the same bank.",
+            ),
+            _ => (
+                "ambiguous_bank",
+                "An endpoint appears in multiple bank assignments.",
+            ),
+        };
+        let mut report = json!({
+            "revision":revision,"device":device,"pair_id":id,"pair":pair,
+            "banks":{"positive":positive,"negative":negative},"outcome":outcome,
+        });
+        if outcome != "same_bank" {
+            report["finding"] = json!({"pair_id":id,"code":outcome,"explanation":explanation});
+        }
+        Ok(report)
+    }
+
     pub(crate) fn has_pin_pairs(&self) -> bool {
         !self.pin_pairs.is_empty()
     }

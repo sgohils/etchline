@@ -2948,6 +2948,18 @@ impl Project {
         }))
     }
 
+    /// Check both endpoints of a proposed pin pair against the device's bank assignments.
+    pub fn planned_pin_pair_report(
+        &self,
+        revision: u64,
+        device: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .pin_plan
+            .planned_pin_pair_report(revision, device, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8972,6 +8984,36 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn planned_pin_pair_cannot_span_two_banks() {
+        use serde_json::json;
+        let mut project = planned_pin_pair_fixture();
+        let report = project
+            .planned_pin_pair_report(2, "FPGA1", "signal")
+            .unwrap();
+        assert_eq!(
+            report["banks"],
+            json!({"positive":["BANK0"],"negative":["BANK1"]})
+        );
+        assert_eq!(report["outcome"], "cross_bank");
+        assert_eq!(report["finding"]["pair_id"], "signal");
+
+        project
+            .apply(2, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_planned_pin_pair","device":"FPGA1","id":"signal",
+                    "pair":{"positive":"A3","negative":"B7"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let matched = project
+            .planned_pin_pair_report(3, "FPGA1", "signal")
+            .unwrap();
+        assert_eq!(matched["outcome"], "same_bank");
+        assert!(matched.get("finding").is_none());
     }
 
     #[test]
