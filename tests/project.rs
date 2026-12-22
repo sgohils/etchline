@@ -5613,3 +5613,30 @@ fn cli_block_port_migration_reports_the_retained_parent_net() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_port_migrations_are_isolated_between_projects() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_block_migration_fixture(&controller, "VCC");
+    write_block_migration_fixture(&power, "VBUS");
+
+    let first = inspect_block_migration(&controller, "2");
+    let second = inspect_block_migration(&power, "2");
+    assert_eq!(first["migration_id"], second["migration_id"]);
+    assert_eq!(
+        first["migration"]["target_template"],
+        second["migration"]["target_template"]
+    );
+    assert_eq!(
+        first["current_bindings"],
+        serde_json::json!({"VCC":"power"})
+    );
+    assert_eq!(
+        second["current_bindings"],
+        serde_json::json!({"VBUS":"power"})
+    );
+    assert_eq!(inspect_block_migration(&controller, "2"), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
