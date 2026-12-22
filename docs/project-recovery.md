@@ -560,3 +560,37 @@ with ZipFile("firmware.zip") as evidence:
     assert json.loads(evidence.read("firmware-outcome.json")) == report
 PYTHON
 ```
+
+## Review a brownout recovery
+
+In an empty directory, model a 50 µs dip followed by 300 µs above the threshold.
+This authored sequence requires the controlling rail to stay stable for 5 ms.
+The report shows the reset state at the end of the observed recovery.
+
+```sh etchline-verify
+cat > brownout.json <<'JSON'
+[
+  {"op":"set_rail_enable_dependencies","id":"boot","enable_dependencies":{"core":[]}},
+  {"op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":5000}},
+  {"op":"set_reset_release","sequence_id":"boot","reset":"rst-n",
+   "release":{"rail":"core","release_us":5000}},
+  {"op":"set_brownout_case","sequence_id":"boot","id":"short",
+   "case":{"reset":"rst-n","dip_us":50,"recovery_us":300}}
+]
+JSON
+etchline apply power-demo.etch 0 brownout.json
+etchline tx power-demo.etch power-brownout 1 boot short brownout.zip > outcome.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("outcome.json").read_text())
+assert report["outcome"] == "reset_asserted"
+assert report["remaining_us"] == 4700
+assert report["transitions"] == [{"time_us": 0, "reset": "asserted"}]
+with ZipFile("brownout.zip") as archive:
+    assert json.loads(archive.read("brownout-source.json"))["revision"] == 1
+    assert json.loads(archive.read("brownout-outcome.json")) == report
+PYTHON
+```
