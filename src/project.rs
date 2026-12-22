@@ -87,6 +87,7 @@ const LAYOUT_LOCK_MATCH_FORMAT: u32 = 65;
 const REVIEWER_ASSIGNMENT_FORMAT: u32 = 66;
 const APPROVAL_QUORUM_FORMAT: u32 = 67;
 const CONDITIONAL_APPROVAL_FORMAT: u32 = 68;
+const REJECTION_HISTORY_FORMAT: u32 = 69;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -210,6 +211,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REVIEWER_ASSIGNMENT_FORMAT
             | APPROVAL_QUORUM_FORMAT
             | CONDITIONAL_APPROVAL_FORMAT
+            | REJECTION_HISTORY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -232,7 +234,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 66] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 67] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -416,6 +418,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 66] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            REJECTION_HISTORY_FORMAT,
+            "rejection_history",
+            !board.rejection_votes.is_empty(),
         ),
         (
             CONDITIONAL_APPROVAL_FORMAT,
@@ -2669,6 +2676,7 @@ impl Project {
                 | REVIEWER_ASSIGNMENT_FORMAT
                 | APPROVAL_QUORUM_FORMAT
                 | CONDITIONAL_APPROVAL_FORMAT
+                | REJECTION_HISTORY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2960,6 +2968,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REJECTION_HISTORY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.rejection_votes.is_empty())
+        {
+            return Err("rejection history requires Etchline project format 69".into());
         }
         if project.format < CONDITIONAL_APPROVAL_FORMAT
             && project
@@ -6442,6 +6458,37 @@ mod tests {
         assert_eq!(reopened.format, CONDITIONAL_APPROVAL_FORMAT);
         assert!(reopened.board(0).unwrap().conditional_approvals.is_empty());
         assert_eq!(reopened.board(1).unwrap().conditional_approvals, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn rejection_history_survives_project_round_trip() {
+        use crate::model::RejectionVote;
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-rejection-history-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let record = RejectionVote {
+            package_id: "pilot".into(),
+            event_id: "review-1".into(),
+            reviewer_id: "jo".into(),
+            discipline: "electrical".into(),
+            vote_number: 1,
+            reason: "Confirm the reset polarity.".into(),
+        };
+        project
+            .apply(0, |board| {
+                board.rejection_votes.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REJECTION_HISTORY_FORMAT);
+        assert!(reopened.board(0).unwrap().rejection_votes.is_empty());
+        assert_eq!(reopened.board(1).unwrap().rejection_votes, [record]);
         fs::remove_file(path).unwrap();
     }
 
