@@ -107,6 +107,32 @@ pub fn resolve_bundled_evidence(
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AssemblyReviewSummary {
+    pub variant: String,
+    pub selected_alternates: Vec<String>,
+    pub limitations: Vec<String>,
+}
+
+impl AssemblyReviewSummary {
+    pub fn render(&self) -> String {
+        format!(
+            "Assembly review: {}\nSelected alternates: {}\nLimitations: {}\n",
+            self.variant,
+            if self.selected_alternates.is_empty() {
+                "none".into()
+            } else {
+                self.selected_alternates.join(", ")
+            },
+            if self.limitations.is_empty() {
+                "none".into()
+            } else {
+                self.limitations.join("; ")
+            },
+        )
+    }
+}
+
 impl PackagingProvenance {
     pub fn new(packaged_by: impl Into<String>, reviewer_ids: Vec<String>) -> Self {
         Self {

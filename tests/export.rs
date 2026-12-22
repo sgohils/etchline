@@ -428,6 +428,19 @@ fn fresh_workspace_resolves_only_present_relative_review_evidence() {
 }
 
 #[test]
+fn assembly_summary_keeps_variant_alternates_and_limitations_visible() {
+    let summary = etchline::fab::signoff::AssemblyReviewSummary {
+        variant: "prototype".into(),
+        selected_alternates: vec!["R3=10k".into()],
+        limitations: vec!["hand-soldered stencil review pending".into()],
+    };
+    let rendered = summary.render();
+    assert!(rendered.contains("prototype"));
+    assert!(rendered.contains("R3=10k"));
+    assert!(rendered.contains("stencil review pending"));
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
