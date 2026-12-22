@@ -6242,3 +6242,83 @@ fn offline_mux_finding_identifies_the_table_and_conflicting_pad() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn firmware_map_archive_reopens_with_source_snapshots_and_changed_interrupt() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("firmware.etch");
+    write_firmware_gpio_fixture(&path, json!({"irq":"A1","wait":"C7"}));
+    with_project(&path, true, |project| {
+        for (revision, input) in [
+            (
+                1,
+                json!({"op":"set_firmware_gpio_map","id":"control","map":{
+                    "device":"MCU1","signals":{"irq":"B2","wait":"C7"},
+                }}),
+            ),
+            (
+                2,
+                json!({"op":"set_firmware_map_comparison","id":"review","comparison":{
+                    "map_id":"control","from_revision":1,"to_revision":2,
+                }}),
+            ),
+        ] {
+            project.apply(revision, |board| {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)
+            })?;
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("firmware.zip");
+    let command = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["firmware-map-comparison", "3", "review"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        command.status.success(),
+        "{}",
+        String::from_utf8_lossy(&command.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let sources = read("firmware-inputs.json");
+    let outcome = read("firmware-outcome.json");
+    assert_eq!(
+        outcome,
+        serde_json::from_slice::<Value>(&command.stdout).unwrap()
+    );
+    assert_eq!(outcome["revision"], sources["comparison"]["revision"]);
+    assert_eq!(outcome["comparison"]["map_id"], sources["map_id"]);
+    assert_eq!(
+        outcome["comparison"]["from_revision"],
+        sources["from"]["revision"]
+    );
+    assert_eq!(
+        outcome["comparison"]["to_revision"],
+        sources["to"]["revision"]
+    );
+    assert_ne!(sources["from"]["snapshot_id"], sources["to"]["snapshot_id"]);
+    assert_eq!(
+        outcome["changes"],
+        json!([{"signal":"irq","old_pin":"A1","new_pin":"B2"}])
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

@@ -3157,6 +3157,40 @@ impl Project {
         }))
     }
 
+    /// Save the comparison, input snapshots, and change report in a new archive.
+    pub fn export_firmware_map_comparison(
+        &self,
+        revision: u64,
+        id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.firmware_map_comparison_report(revision, id)?;
+        let comparison = self
+            .board(revision)?
+            .firmware_interface
+            .map_comparison(id)?;
+        let sources = serde_json::json!({
+            "comparison":self.snapshot_identity(revision)?,
+            "from":self.snapshot_identity(comparison.from_revision)?,
+            "to":self.snapshot_identity(comparison.to_revision)?,
+            "map_id":comparison.map_id,
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "firmware-inputs.json".into(),
+                    serde_json::to_string_pretty(&sources)?,
+                ),
+                (
+                    "firmware-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
