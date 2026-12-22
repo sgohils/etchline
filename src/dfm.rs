@@ -628,6 +628,53 @@ pub struct SelectedMinimum {
     pub scope: RuleScope,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeverityOverride {
+    pub code: String,
+    pub items: Vec<String>,
+    pub severity: Severity,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClassifiedIssue {
+    pub issue: Issue,
+    pub severity: Severity,
+    pub overridden: bool,
+}
+
+pub fn classify_issue(
+    issue: &Issue,
+    default: Severity,
+    override_rule: Option<&SeverityOverride>,
+) -> Result<ClassifiedIssue> {
+    let severity = if let Some(rule) = override_rule {
+        if rule.code != issue.code || rule.items != issue.items || rule.reason.trim().is_empty() {
+            return Err(
+                "severity override must match the exact finding identity and include a reason"
+                    .into(),
+            );
+        }
+        rule.severity
+    } else {
+        default
+    };
+    Ok(ClassifiedIssue {
+        issue: issue.clone(),
+        severity,
+        overridden: override_rule.is_some(),
+    })
+}
+
 pub fn stricter_minimum(board_um: i32, local_profile_um: Option<i32>) -> Result<SelectedMinimum> {
     if board_um < 0 || local_profile_um.is_some_and(|value| value < 0) {
         return Err("manufacturing minimums must be nonnegative".into());
@@ -2025,5 +2072,28 @@ mod tests {
                 scope: RuleScope::Board
             }
         );
+    }
+
+    #[test]
+    fn severity_override_keeps_measurement_and_requires_exact_identity() {
+        let issue = Issue {
+            code: "trace_width",
+            items: vec!["track/T1".into()],
+            actual_um: 100,
+            minimum_um: 127,
+        };
+        let override_rule = SeverityOverride {
+            code: "trace_width".into(),
+            items: vec!["track/T1".into()],
+            severity: Severity::Info,
+            reason: "synthetic profile fixture".into(),
+        };
+        let classified = classify_issue(&issue, Severity::Error, Some(&override_rule)).unwrap();
+        assert_eq!(classified.severity, Severity::Info);
+        assert_eq!(classified.issue.actual_um, 100);
+        assert_eq!(classified.issue.minimum_um, 127);
+        let mut stale = override_rule;
+        stale.items = vec!["track/T2".into()];
+        assert!(classify_issue(&issue, Severity::Error, Some(&stale)).is_err());
     }
 }
