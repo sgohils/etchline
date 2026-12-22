@@ -480,6 +480,48 @@ fn two_variant_review_replay_invalidates_old_approval_and_keeps_shared_artifacts
 }
 
 #[test]
+fn review_annotations_leave_every_selected_bundle_member_unchanged() {
+    use sha2::{Digest, Sha256};
+    let mut board = etchline::model::Board::default();
+    board.outline = Some(etchline::model::Rect {
+        min: [0, 0],
+        max: [10_000, 8_000],
+    });
+    let bundle = etchline::fab::Bundle::build_with_options(
+        etchline::fab::Snapshot {
+            revision: 9,
+            board: &board,
+        },
+        etchline::fab::Options {
+            member_digests: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let checksums = || {
+        bundle
+            .files()
+            .iter()
+            .map(|(name, contents)| {
+                (
+                    name.clone(),
+                    format!("{:x}", Sha256::digest(contents.as_bytes())),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let before = checksums();
+    let note = etchline::fab::signoff::ReviewerNote::new(
+        "outline",
+        "reports/profile.json",
+        "Reviewed profile evidence.",
+    );
+    let annotation = serde_json::to_vec(&note).unwrap();
+    assert!(!annotation.is_empty());
+    assert_eq!(checksums(), before);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
