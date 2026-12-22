@@ -48,6 +48,21 @@ pub enum ChangeCategory {
     Other,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PackagingProvenance {
+    pub packaged_by: String,
+    pub reviewer_ids: Vec<String>,
+}
+
+impl PackagingProvenance {
+    pub fn new(packaged_by: impl Into<String>, reviewer_ids: Vec<String>) -> Self {
+        Self {
+            packaged_by: packaged_by.into(),
+            reviewer_ids,
+        }
+    }
+}
+
 pub fn classify_manufacturing_change(file: &str) -> ChangeCategory {
     if file == "bom.csv" {
         ChangeCategory::Bom

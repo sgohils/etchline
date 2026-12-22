@@ -386,6 +386,19 @@ fn package_changes_are_classified_by_manufacturing_role() {
 }
 
 #[test]
+fn packaging_provenance_serializes_only_portable_local_identities() {
+    let provenance = etchline::fab::signoff::PackagingProvenance::new(
+        "local:packager",
+        vec!["local:reviewer-1".into(), "local:reviewer-2".into()],
+    );
+    let encoded = serde_json::to_value(provenance).unwrap();
+    assert_eq!(encoded["packaged_by"], "local:packager");
+    assert_eq!(encoded["reviewer_ids"][0], "local:reviewer-1");
+    assert!(encoded.get("password").is_none());
+    assert!(encoded.get("token").is_none());
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
