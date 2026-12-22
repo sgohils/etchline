@@ -282,6 +282,18 @@ fn variant_comparison_names_changed_shared_copper_or_drill_member() {
 }
 
 #[test]
+fn dnp_consistency_reports_missing_marking_disposition() {
+    use std::collections::BTreeSet;
+    let bom = BTreeSet::from(["R7".to_owned()]);
+    let placement = bom.clone();
+    let marking = BTreeSet::new();
+    let findings = etchline::fab::signoff::compare_dnp_dispositions(&bom, &placement, &marking);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].reference, "R7");
+    assert_eq!(findings[0].missing_from, vec!["marking".to_owned()]);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

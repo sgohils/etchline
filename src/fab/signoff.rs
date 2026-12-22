@@ -95,6 +95,42 @@ pub fn compare_common_board_artifacts(
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DnpMismatch {
+    pub reference: String,
+    pub missing_from: Vec<String>,
+}
+
+pub fn compare_dnp_dispositions(
+    bom: &std::collections::BTreeSet<String>,
+    placement: &std::collections::BTreeSet<String>,
+    marking: &std::collections::BTreeSet<String>,
+) -> Vec<DnpMismatch> {
+    let all = bom
+        .iter()
+        .chain(placement)
+        .chain(marking)
+        .collect::<std::collections::BTreeSet<_>>();
+    all.into_iter()
+        .filter_map(|reference| {
+            let mut missing_from = Vec::new();
+            if !bom.contains(reference) {
+                missing_from.push("bom".into());
+            }
+            if !placement.contains(reference) {
+                missing_from.push("placement".into());
+            }
+            if !marking.contains(reference) {
+                missing_from.push("marking".into());
+            }
+            (!missing_from.is_empty()).then(|| DnpMismatch {
+                reference: reference.clone(),
+                missing_from,
+            })
+        })
+        .collect()
+}
+
 impl ReviewerNote {
     pub fn new(
         output_role: impl Into<String>,
