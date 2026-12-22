@@ -14,6 +14,7 @@ pub enum DecisionStatus {
 pub struct ReviewDecision {
     pub status: DecisionStatus,
     pub note: Option<ReviewerNote>,
+    pub manifest_sha256: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -32,6 +33,13 @@ impl ReviewHistory {
 
     pub fn decisions(&self) -> &[ReviewDecision] {
         &self.decisions
+    }
+
+    pub fn is_current_for(&self, manifest_sha256: &str) -> bool {
+        self.decisions.last().is_some_and(|decision| {
+            decision.status == DecisionStatus::Accepted
+                && decision.manifest_sha256 == manifest_sha256
+        })
     }
 }
 

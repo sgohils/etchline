@@ -238,13 +238,30 @@ fn review_history_reopens_and_preserves_decision_statuses() {
         DecisionStatus::Accepted,
         DecisionStatus::Superseded,
     ] {
-        history.record(ReviewDecision { status, note: None });
+        history.record(ReviewDecision {
+            status,
+            note: None,
+            manifest_sha256: "fixture-manifest".into(),
+        });
     }
     let reopened = history.reopen();
     assert_eq!(reopened.decisions(), history.decisions());
     assert_eq!(reopened.decisions()[0].status, DecisionStatus::Pending);
     assert_eq!(reopened.decisions()[1].status, DecisionStatus::Accepted);
     assert_eq!(reopened.decisions()[2].status, DecisionStatus::Superseded);
+}
+
+#[test]
+fn accepted_review_becomes_stale_when_manifest_digest_changes() {
+    use etchline::fab::signoff::{DecisionStatus, ReviewDecision, ReviewHistory};
+    let mut history = ReviewHistory::default();
+    history.record(ReviewDecision {
+        status: DecisionStatus::Accepted,
+        note: None,
+        manifest_sha256: "sha256:original".into(),
+    });
+    assert!(history.is_current_for("sha256:original"));
+    assert!(!history.is_current_for("sha256:changed-output"));
 }
 
 #[test]
