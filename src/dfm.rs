@@ -652,6 +652,47 @@ pub struct ClassifiedIssue {
     pub overridden: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalEdgeRequirement {
+    pub region_id: String,
+    pub boundary_um: [crate::model::Point; 2],
+    pub minimum_um: i32,
+}
+
+pub fn evaluate_local_copper_edge(
+    board: &Board,
+    item_id: &str,
+    rule: &LocalEdgeRequirement,
+) -> Result<Option<Issue>> {
+    if rule.region_id.trim().is_empty()
+        || rule.minimum_um < 0
+        || rule.boundary_um[0] == rule.boundary_um[1]
+    {
+        return Err(
+            "local edge requirements need an ID, nonnegative clearance, and nonzero boundary"
+                .into(),
+        );
+    }
+    let item = geometry::items(board)
+        .into_iter()
+        .find(|item| item.id == item_id)
+        .ok_or_else(|| format!("unknown local edge item {item_id}"))?;
+    let actual_um = (geometry::segment_distance(
+        item.copper.a,
+        item.copper.b,
+        rule.boundary_um[0],
+        rule.boundary_um[1],
+    ) - item.copper.radius)
+        .round() as i32;
+    Ok((actual_um < rule.minimum_um).then(|| Issue {
+        code: "local_copper_to_edge",
+        items: vec![item_id.into(), format!("edge/{}", rule.region_id)],
+        actual_um,
+        minimum_um: rule.minimum_um,
+    }))
+}
+
 pub fn classify_issue(
     issue: &Issue,
     default: Severity,
@@ -2095,5 +2136,32 @@ mod tests {
         let mut stale = override_rule;
         stale.items = vec!["track/T2".into()];
         assert!(classify_issue(&issue, Severity::Error, Some(&stale)).is_err());
+    }
+
+    #[test]
+    fn local_copper_edge_rule_measures_its_named_outline_segment() {
+        let mut board = Board::default();
+        board.tracks.insert(
+            "local".into(),
+            Track {
+                taper_end_width_um: None,
+                a: [1000, 1000],
+                b: [4000, 1000],
+                arc: None,
+                layer: TrackLayer::Outer { side: Side::Top },
+                width: 200,
+                net: "N".into(),
+            },
+        );
+        let rule = LocalEdgeRequirement {
+            region_id: "connector-cutout".into(),
+            boundary_um: [[0, 0], [5000, 0]],
+            minimum_um: 1200,
+        };
+        let issue = evaluate_local_copper_edge(&board, "track/local", &rule)
+            .unwrap()
+            .unwrap();
+        assert_eq!(issue.items, ["track/local", "edge/connector-cutout"]);
+        assert_eq!(issue.actual_um, 900);
     }
 }
