@@ -319,6 +319,7 @@ pub(crate) struct Preview {
 pub(crate) struct SyntaxOmission {
     count: usize,
     first_byte_range: Option<[usize; 2]>,
+    byte_ranges: Vec<[usize; 2]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -361,7 +362,10 @@ impl Preview {
             .entry(format!("{parent}/{tag}"))
             .or_default();
         if omission.count == 0 {
-            omission.first_byte_range = range.map(|range| [range.start, range.end]);
+            omission.first_byte_range = range.as_ref().map(|range| [range.start, range.end]);
+        }
+        if let Some(range) = range.as_ref() {
+            omission.byte_ranges.push([range.start, range.end]);
         }
         omission.count += 1;
     }
