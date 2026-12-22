@@ -364,6 +364,11 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("reviewContrast.setAttribute(\"aria-pressed\", String(enabled))"));
     assert!(page.contains("aria-relevant=\"text\""));
     assert!(page.contains("if (element.textContent !== message) element.textContent = message"));
+    assert!(page.contains("aria-valuetext=\"Divider at 50 percent\""));
+    assert!(
+        page.contains("ArrowLeft:comparisonAmount-5,ArrowRight:comparisonAmount+5,Home:0,End:100")
+    );
+    assert!(page.contains("comparisonDivider.setAttribute(\"aria-valuetext\", \"Divider at \" + percent + \" percent\")"));
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));
