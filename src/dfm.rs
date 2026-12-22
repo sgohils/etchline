@@ -710,6 +710,47 @@ pub struct LegendStrokeFinding {
     pub actual_width_um: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispositionStatus {
+    Acknowledged,
+    Resolved,
+    Deferred,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewDisposition {
+    pub code: String,
+    pub items: Vec<String>,
+    pub status: DispositionStatus,
+    pub selected_revision: u64,
+    pub reviewer_note: String,
+}
+
+impl ReviewDisposition {
+    pub fn identity(&self) -> String {
+        format!("{}:{}", self.code, self.items.join("|"))
+    }
+}
+
+pub(crate) fn set_disposition(board: &mut Board, disposition: ReviewDisposition) -> Result<()> {
+    if disposition.code.trim().is_empty()
+        || disposition.items.is_empty()
+        || disposition.items.iter().any(|item| item.trim().is_empty())
+        || disposition.reviewer_note.trim().is_empty()
+        || disposition.selected_revision == 0
+    {
+        return Err(
+            "finding dispositions require an identity, selected revision, and reviewer note".into(),
+        );
+    }
+    board
+        .dfm_dispositions
+        .insert(disposition.identity(), disposition);
+    Ok(())
+}
+
 pub fn legend_stroke_findings(
     board: &Board,
     minimum_width_um: i32,
@@ -2468,5 +2509,29 @@ mod tests {
             findings[0].witnesses_um,
             [[1000, 2000], [3000, 2000], [1000, 2000], [3000, 2000]]
         );
+    }
+
+    #[test]
+    fn review_disposition_persists_status_and_selected_revision_by_identity() {
+        let mut board = Board::default();
+        crate::model::edit(
+            &mut board,
+            crate::model::Edit::DfmDisposition {
+                disposition: ReviewDisposition {
+                    code: "trace_width".into(),
+                    items: vec!["track/T1".into()],
+                    status: DispositionStatus::Acknowledged,
+                    selected_revision: 4,
+                    reviewer_note: "known prototype exception".into(),
+                },
+            },
+            crate::parts::get,
+        )
+        .unwrap();
+        let copy: Board = serde_json::from_value(serde_json::to_value(&board).unwrap()).unwrap();
+        let stored = &copy.dfm_dispositions["trace_width:track/T1"];
+        assert_eq!(stored.status, DispositionStatus::Acknowledged);
+        assert_eq!(stored.selected_revision, 4);
+        assert_eq!(stored.reviewer_note, "known prototype exception");
     }
 }

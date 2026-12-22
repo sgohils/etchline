@@ -991,6 +991,8 @@ pub struct Board {
     pub dfm_preset: crate::dfm::Preset,
     #[serde(default, skip_serializing_if = "crate::dfm::RuleOverrides::is_empty")]
     pub dfm_rules: crate::dfm::RuleOverrides,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dfm_dispositions: BTreeMap<String, crate::dfm::ReviewDisposition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thickness_um: Option<i32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1354,6 +1356,9 @@ pub enum Edit {
     },
     DfmRules {
         rules: Box<crate::dfm::RuleOverridesInput>,
+    },
+    DfmDisposition {
+        disposition: crate::dfm::ReviewDisposition,
     },
     BoardProfile {
         #[serde(default)]
@@ -2275,6 +2280,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::DfmPreset { preset } => board.dfm_preset = preset,
         Edit::DfmRules { rules } => board.dfm_rules = rules.native()?,
+        Edit::DfmDisposition { disposition } => crate::dfm::set_disposition(board, disposition)?,
         Edit::BoardProfile {
             outer,
             cutouts,
