@@ -2926,6 +2926,21 @@ impl Project {
             .pin_clock_input_report(revision, device, pin)
     }
 
+    /// Compare a pin's clock capability and assignment at two revisions.
+    pub fn compare_pin_clock_input(
+        &self,
+        from: u64,
+        to: u64,
+        device: &str,
+        pin: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.pin_clock_input_report(from, device, pin)?,
+            "new":self.pin_clock_input_report(to, device, pin)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8871,6 +8886,32 @@ mod tests {
             })
         );
         assert!(project.pin_clock_input_report(1, "FPGA1", "C7").is_err());
+    }
+
+    #[test]
+    fn clock_input_comparison_swaps_old_and_new_values() {
+        let mut project = pin_clock_input_fixture();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_pin_clock_input","device":"FPGA1","pin":"B7",
+                    "input":{"clock_capable":true,"requested_signal":"clock"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_pin_clock_input(1, 2, "FPGA1", "B7")
+            .unwrap();
+        let reverse = project
+            .compare_pin_clock_input(2, 1, "FPGA1", "B7")
+            .unwrap();
+        assert_eq!(forward["old"]["input"]["clock_capable"], false);
+        assert_eq!(forward["new"]["input"]["clock_capable"], true);
+        assert_eq!(forward["old"]["outcome"], "clock_on_data_only_pin");
+        assert_eq!(forward["new"]["outcome"], "compatible");
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
