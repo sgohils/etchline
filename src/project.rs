@@ -62,6 +62,7 @@ const DEDUPLICATED_SNAPSHOT_FORMAT: u32 = 40;
 const ENCLOSURE_ENVELOPE_FORMAT: u32 = 41;
 const MATING_APPROACH_FORMAT: u32 = 42;
 const OPTIONAL_ENCLOSURE_FORMAT: u32 = 43;
+const DATUM_MOUNTING_FEATURE_FORMAT: u32 = 44;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -111,7 +112,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 41] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 42] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -290,6 +291,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 41] {
                 .enclosure_envelopes
                 .values()
                 .any(|envelope| !envelope.enabled),
+        ),
+        (
+            DATUM_MOUNTING_FEATURE_FORMAT,
+            "datum_local_mounting_features",
+            !board.mechanical.mounting_features.is_empty(),
         ),
         (
             MATING_APPROACH_FORMAT,
@@ -767,6 +773,7 @@ impl Project {
                 | ENCLOSURE_ENVELOPE_FORMAT
                 | MATING_APPROACH_FORMAT
                 | OPTIONAL_ENCLOSURE_FORMAT
+                | DATUM_MOUNTING_FEATURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1051,6 +1058,14 @@ impl Project {
         {
             return Err("optional enclosure parts require Etchline project format 43".into());
         }
+        if project.format < DATUM_MOUNTING_FEATURE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
+        {
+            return Err("datum-local mounting features require Etchline project format 45".into());
+        }
         if project.format < PHYSICAL_STACKUP_FORMAT
             && project
                 .revisions
@@ -1200,6 +1215,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     for envelope in board.mechanical.enclosure_envelopes.values() {
         if !board.assembly_datums.contains_key(&envelope.datum) {
             return Err(format!("unknown saved enclosure datum {}", envelope.datum).into());
+        }
+    }
+    for feature in board.mechanical.mounting_features.values() {
+        if !board.assembly_datums.contains_key(&feature.datum) {
+            return Err(format!("unknown saved mounting datum {}", feature.datum).into());
         }
     }
     for (name, region) in &board.rule_regions {

@@ -13,6 +13,82 @@ pub(crate) struct Rules {
     pub(crate) enclosure_envelopes: BTreeMap<String, EnclosureEnvelope>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) mating_approaches: BTreeMap<String, MatingApproach>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) mounting_features: BTreeMap<String, MountingFeature>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MountingKind {
+    Standoff,
+    ThreadedInsert,
+    ScrewHead,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MountingFeature {
+    pub(crate) datum: String,
+    pub(crate) kind: MountingKind,
+    pub(crate) at_um: [i32; 3],
+    pub(crate) diameter_um: i32,
+    pub(crate) height_um: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MountingFeatureEdit {
+    id: String,
+    datum: String,
+    kind: MountingKind,
+    at: [f64; 3],
+    diameter_mm: f64,
+    height_mm: f64,
+}
+
+impl MountingFeatureEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        id(&self.datum)?;
+        if !board.assembly_datums.contains_key(&self.datum) {
+            return Err(format!("unknown mounting datum {}", self.datum).into());
+        }
+        let at_um = [
+            crate::model::um(self.at[0])?,
+            crate::model::um(self.at[1])?,
+            crate::model::um(self.at[2])?,
+        ];
+        let feature = MountingFeature {
+            datum: self.datum,
+            kind: self.kind,
+            at_um,
+            diameter_um: size(self.diameter_mm)?,
+            height_um: size(self.height_mm)?,
+        };
+        feature.validate(&self.id)?;
+        let mut rules = board.mechanical.clone();
+        rules.mounting_features.insert(self.id, feature);
+        rules.validate()?;
+        board.mechanical = rules;
+        Ok(())
+    }
+}
+
+impl MountingFeature {
+    fn validate(&self, name: &str) -> Result<()> {
+        id(name)?;
+        id(&self.datum)?;
+        if self
+            .at_um
+            .into_iter()
+            .any(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&value))
+            || !(1..=crate::model::LIMIT).contains(&self.diameter_um)
+            || !(1..=crate::model::LIMIT).contains(&self.height_um)
+        {
+            return Err(format!("invalid mounting feature {name}").into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -177,6 +253,7 @@ impl Rules {
             && self.mating_clearances.is_empty()
             && self.enclosure_envelopes.is_empty()
             && self.mating_approaches.is_empty()
+            && self.mounting_features.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -252,6 +329,12 @@ impl Rules {
             {
                 return Err(format!("invalid mating approach {name}").into());
             }
+        }
+        if self.mounting_features.len() > 256 {
+            return Err("a board supports at most 256 localized mounting features".into());
+        }
+        for (name, feature) in &self.mounting_features {
+            feature.validate(name)?;
         }
         Ok(())
     }
@@ -337,4 +420,31 @@ pub(crate) fn enclosure_report(board: &Board) -> serde_json::Value {
         })
         .collect::<Vec<_>>();
     serde_json::json!(envelopes)
+}
+
+pub(crate) fn mounting_feature_report(board: &Board) -> serde_json::Value {
+    let features = board
+        .mechanical
+        .mounting_features
+        .iter()
+        .map(|(name, feature)| {
+            let origin = board.assembly_datums[&feature.datum];
+            let rotation = board
+                .assembly_datum_x_axes_deg
+                .get(&feature.datum)
+                .copied()
+                .unwrap_or(0);
+            let [x, y] = match rotation {
+                0 => [feature.at_um[0], feature.at_um[1]],
+                90 => [-feature.at_um[1], feature.at_um[0]],
+                180 => [-feature.at_um[0], -feature.at_um[1]],
+                270 => [feature.at_um[1], -feature.at_um[0]],
+                _ => unreachable!("saved datum axes are validated"),
+            };
+            serde_json::json!({"id":name,"datum":feature.datum,"kind":feature.kind,
+            "local_at_um":feature.at_um,"board_at_um":[origin[0]+x,origin[1]+y,feature.at_um[2]],
+            "diameter_um":feature.diameter_um,"height_um":feature.height_um})
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!(features)
 }

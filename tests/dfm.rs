@@ -4298,7 +4298,9 @@ fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
     engine.call("apply", json!({"revision":0,"edits":[
         {"op":"outline","min":[0,0],"max":[20,12]},
         {"op":"set_assembly_datum","name":"fixture","at":[4,2],"x_axis_deg":90},
-        {"op":"set_enclosure_envelope","id":"shell","datum":"fixture","min":[1,2,0],"max":[5,6,4]}
+        {"op":"set_enclosure_envelope","id":"shell","datum":"fixture","min":[1,2,0],"max":[5,6,4]},
+        {"op":"set_mounting_feature","id":"standoff-a","datum":"fixture","kind":"standoff","at":[3,4,2],"diameter_mm":2,"height_mm":5},
+        {"op":"set_mounting_feature","id":"insert-a","datum":"fixture","kind":"threaded_insert","at":[1,2,0],"diameter_mm":1.5,"height_mm":3}
     ]})).unwrap();
     let report = engine.call("inspect", json!({"view":"assembly"})).unwrap();
     assert_eq!(
@@ -4306,6 +4308,13 @@ fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
         json!([
             {"id":"shell","datum":"fixture","enabled":true,"local_min_um":[1000,2000,0],"local_max_um":[5000,6000,4000],
              "board_min_um":[-2000,3000,0],"board_max_um":[2000,7000,4000]}
+        ])
+    );
+    assert_eq!(
+        report["mounting_features"],
+        json!([
+            {"id":"insert-a","datum":"fixture","kind":"threaded_insert","local_at_um":[1000,2000,0],"board_at_um":[2000,3000,0],"diameter_um":1500,"height_um":3000},
+            {"id":"standoff-a","datum":"fixture","kind":"standoff","local_at_um":[3000,4000,2000],"board_at_um":[0,5000,2000],"diameter_um":2000,"height_um":5000}
         ])
     );
     assert!(engine.call("apply", json!({"revision":1,"edits":[

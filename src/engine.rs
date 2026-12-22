@@ -1556,6 +1556,10 @@ impl Engine {
                                 report["enclosure_envelopes"] =
                                     crate::mechanical::enclosure_report(board);
                             }
+                            if !board.mechanical.mounting_features.is_empty() {
+                                report["mounting_features"] =
+                                    crate::mechanical::mounting_feature_report(board);
+                            }
                             let selection =
                                 crate::fab::assembly::Variant::select(board, variant.as_deref())?;
                             if let Some(selected_variant) = variant.as_deref() {
