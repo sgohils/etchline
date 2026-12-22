@@ -87,11 +87,67 @@ pub struct CutoutManufacturingRole {
     pub conventional_drill: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ProfileAreaCentroid {
+    pub area_um2: f64,
+    pub centroid_um: [f64; 2],
+    pub tolerance_um: f64,
+}
+
 fn default_outer_contour_id() -> String {
     "outer".into()
 }
 
 impl Profile {
+    /// Compute area and centroid from the profile's deterministic arc
+    /// tessellation, subtracting interior contours. Area error follows the
+    /// published chord tolerance used by the saved profile geometry.
+    pub fn area_centroid(&self) -> Result<ProfileAreaCentroid> {
+        let moments = |points: &[Point]| -> Result<(f64, [f64; 2])> {
+            if points.len() < 3 {
+                return Err("profile contour needs at least three points".into());
+            }
+            let mut twice_area = 0.0;
+            let mut cx = 0.0;
+            let mut cy = 0.0;
+            for index in 0..points.len() {
+                let a = points[index];
+                let b = points[(index + 1) % points.len()];
+                let cross = f64::from(a[0]) * f64::from(b[1]) - f64::from(b[0]) * f64::from(a[1]);
+                twice_area += cross;
+                cx += (f64::from(a[0]) + f64::from(b[0])) * cross;
+                cy += (f64::from(a[1]) + f64::from(b[1])) * cross;
+            }
+            if twice_area.abs() < 1.0 {
+                return Err("profile contour has zero area".into());
+            }
+            Ok((
+                twice_area.abs() / 2.0,
+                [cx / (3.0 * twice_area), cy / (3.0 * twice_area)],
+            ))
+        };
+        let (outer_area, outer_centroid) = moments(&self.outer)?;
+        let mut area = outer_area;
+        let mut weighted = [
+            outer_centroid[0] * outer_area,
+            outer_centroid[1] * outer_area,
+        ];
+        for cutout in &self.cutouts {
+            let (cutout_area, centroid) = moments(cutout)?;
+            area -= cutout_area;
+            weighted[0] -= centroid[0] * cutout_area;
+            weighted[1] -= centroid[1] * cutout_area;
+        }
+        if area <= 0.0 {
+            return Err("profile interior area must be positive".into());
+        }
+        Ok(ProfileAreaCentroid {
+            area_um2: area,
+            centroid_um: [weighted[0] / area, weighted[1] / area],
+            tolerance_um: ARC_TOLERANCE_UM,
+        })
+    }
+
     pub fn cutout_manufacturing_roles(&self) -> Vec<CutoutManufacturingRole> {
         self.cutouts
             .iter()

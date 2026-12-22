@@ -158,6 +158,40 @@ fn routed_contour_preflight_reports_arc_too_tight_for_selected_tool() {
 }
 
 #[test]
+fn arc_area_and_centroid_include_interior_cutout_subtraction() {
+    let mut profile = etchline::profile::Profile::rounded_rectangle(
+        etchline::model::Rect {
+            min: [0, 0],
+            max: [10_000, 8_000],
+        },
+        1000,
+    )
+    .unwrap();
+    let circle = (0..128)
+        .map(|index| {
+            let angle = std::f64::consts::TAU * index as f64 / 128.0;
+            [
+                (5000.0 + 1000.0 * angle.cos()).round() as i32,
+                (4000.0 + 1000.0 * angle.sin()).round() as i32,
+            ]
+        })
+        .collect::<Vec<_>>();
+    profile.cutouts.push(circle);
+    profile
+        .set_contour_ids("outer".into(), vec!["circular-sector".into()])
+        .unwrap();
+    let result = profile.area_centroid().unwrap();
+    assert!(
+        (result.area_um2 - 76_000_000.0).abs() < 50_000.0,
+        "{}",
+        result.area_um2
+    );
+    assert!((result.centroid_um[0] - 5000.0).abs() < 1.0);
+    assert!((result.centroid_um[1] - 4000.0).abs() < 1.0);
+    assert_eq!(result.tolerance_um, etchline::profile::ARC_TOLERANCE_UM);
+}
+
+#[test]
 fn native_svg_preserves_outer_profile_arcs_and_physical_extrema() {
     let cases = Cases::new("outer-arc-svg");
     let project = cases.dir.join("board.etch");
