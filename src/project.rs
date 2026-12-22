@@ -115,6 +115,7 @@ const FIRMWARE_STARTUP_MODE_FORMAT: u32 = 93;
 const FIRMWARE_MUX_TABLE_FORMAT: u32 = 94;
 const FIRMWARE_MAP_COMPARISON_FORMAT: u32 = 95;
 const RAIL_ENABLE_DEPENDENCY_FORMAT: u32 = 96;
+const RAIL_SETTLING_INTERVAL_FORMAT: u32 = 97;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -266,6 +267,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIRMWARE_MUX_TABLE_FORMAT
             | FIRMWARE_MAP_COMPARISON_FORMAT
             | RAIL_ENABLE_DEPENDENCY_FORMAT
+            | RAIL_SETTLING_INTERVAL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -288,7 +290,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 94] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 95] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -472,6 +474,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 94] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            RAIL_SETTLING_INTERVAL_FORMAT,
+            "power_rail_settling_intervals",
+            board.power_sequencing.has_settling_intervals(),
         ),
         (
             RAIL_ENABLE_DEPENDENCY_FORMAT,
@@ -3622,6 +3629,7 @@ impl Project {
                 | FIRMWARE_MUX_TABLE_FORMAT
                 | FIRMWARE_MAP_COMPARISON_FORMAT
                 | RAIL_ENABLE_DEPENDENCY_FORMAT
+                | RAIL_SETTLING_INTERVAL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3913,6 +3921,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < RAIL_SETTLING_INTERVAL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_sequencing.has_settling_intervals())
+        {
+            return Err("rail settling intervals require Etchline project format 97".into());
         }
         if project.format < RAIL_ENABLE_DEPENDENCY_FORMAT
             && project
@@ -9764,6 +9780,42 @@ mod tests {
             json!(["core", "io", "memory", "standby"])
         );
         assert_eq!(ordered["cycle_rails"], json!([]));
+    }
+
+    fn rail_settling_interval_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"set_rail_enable_dependencies","id":"boot",
+                    "enable_dependencies":{"core":[],"consumer":["core"],"storage":["consumer"]}}),
+                json!({"op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":5000,"consumer":400}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn rail_settling_intervals_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-rail-settling-{}.etch",
+            std::process::id()
+        ));
+        let project = rail_settling_interval_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RAIL_SETTLING_INTERVAL_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().power_sequencing).unwrap();
+        assert_eq!(
+            fields["rail_sequences"]["boot"]["settling_us"],
+            serde_json::json!({
+                "core":5000,"consumer":400,
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

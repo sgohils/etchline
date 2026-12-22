@@ -15,6 +15,8 @@ pub struct PowerSequencing {
 #[serde(deny_unknown_fields)]
 struct RailSequence {
     enable_dependencies: BTreeMap<String, BTreeSet<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    settling_us: BTreeMap<String, u64>,
 }
 
 impl RailSequence {
@@ -22,6 +24,7 @@ impl RailSequence {
         if self.enable_dependencies.is_empty() {
             return Err("power sequence needs at least one rail".into());
         }
+        self.validate_settling_intervals(&self.settling_us)?;
         for (rail, prerequisites) in &self.enable_dependencies {
             id(rail)?;
             for prerequisite in prerequisites {
@@ -30,6 +33,17 @@ impl RailSequence {
                         format!("rail {rail:?} has unknown prerequisite {prerequisite:?}").into(),
                     );
                 }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl RailSequence {
+    fn validate_settling_intervals(&self, settling_us: &BTreeMap<String, u64>) -> Result<()> {
+        for rail in settling_us.keys() {
+            if !self.enable_dependencies.contains_key(rail) {
+                return Err(format!("settling interval names unknown rail {rail:?}").into());
             }
         }
         Ok(())
@@ -121,6 +135,12 @@ impl PowerSequencing {
         }))
     }
 
+    pub(crate) fn has_settling_intervals(&self) -> bool {
+        self.rail_sequences
+            .values()
+            .any(|sequence| !sequence.settling_us.is_empty())
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.rail_sequences.is_empty()
     }
@@ -145,14 +165,42 @@ pub struct SetRailEnableDependencies {
 impl SetRailEnableDependencies {
     pub(crate) fn put(self, board: &mut Board) -> Result<()> {
         id(&self.id)?;
+        let settling_us = board
+            .power_sequencing
+            .rail_sequences
+            .get(&self.id)
+            .map(|sequence| sequence.settling_us.clone())
+            .unwrap_or_default();
         let sequence = RailSequence {
             enable_dependencies: self.enable_dependencies,
+            settling_us,
         };
         sequence.validate()?;
         board
             .power_sequencing
             .rail_sequences
             .insert(self.id, sequence);
+        Ok(())
+    }
+}
+
+/// Replace a sequence's authored rail settling intervals in microseconds.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRailSettlingIntervals {
+    id: String,
+    settling_us: BTreeMap<String, u64>,
+}
+
+impl SetRailSettlingIntervals {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let sequence = board
+            .power_sequencing
+            .rail_sequences
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown rail sequence {:?}", self.id))?;
+        sequence.validate_settling_intervals(&self.settling_us)?;
+        sequence.settling_us = self.settling_us;
         Ok(())
     }
 }

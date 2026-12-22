@@ -559,6 +559,10 @@ fn build_full_tools() -> Value {
                     "device":name,"signals":{"type":"object","propertyNames":name,"additionalProperties":name}
                 }}
         }), &["id","map"]),
+        edit("set_rail_settling_intervals",json!({
+            "id":name,"settling_us":{"type":"object","propertyNames":name,
+                "additionalProperties":{"type":"integer","minimum":0}}
+        }), &["id","settling_us"]),
         edit("set_rail_enable_dependencies",json!({
             "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
                 "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
