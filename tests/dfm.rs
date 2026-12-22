@@ -3285,6 +3285,28 @@ fn panel_coordinate_lookup_round_trips_native_point_and_reference() {
 }
 
 #[test]
+fn panel_finding_provenance_recovers_board_object_and_instance() {
+    let frame = etchline::fab::panel::AssemblyFrame {
+        origin_um: [20_000, 10_000],
+        rotation_deg: 0,
+        source_origin_um: [1000, 2000],
+        source_size_um: [8000, 6000],
+    };
+    let provenance = etchline::fab::panel::trace_finding_provenance(
+        "R01C02",
+        "track:CLK:3",
+        "U4",
+        frame,
+        [22_500, 13_500],
+    )
+    .unwrap();
+    assert_eq!(provenance.instance, "R01C02");
+    assert_eq!(provenance.board_object_id, "track:CLK:3");
+    assert_eq!(provenance.reference, "U4");
+    assert_eq!(provenance.board_at_um, [3500, 5500]);
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

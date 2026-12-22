@@ -833,6 +833,31 @@ pub fn lookup_instance_coordinate(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct FindingProvenance {
+    pub instance: String,
+    pub board_object_id: String,
+    pub reference: String,
+    pub panel_at_um: crate::model::Point,
+    pub board_at_um: crate::model::Point,
+}
+
+pub fn trace_finding_provenance(
+    instance: impl Into<String>,
+    board_object_id: impl Into<String>,
+    reference: impl Into<String>,
+    frame: AssemblyFrame,
+    panel_at_um: crate::model::Point,
+) -> Option<FindingProvenance> {
+    Some(FindingProvenance {
+        instance: instance.into(),
+        board_object_id: board_object_id.into(),
+        reference: reference.into(),
+        panel_at_um,
+        board_at_um: frame.panel_to_board(panel_at_um)?,
+    })
+}
+
 #[cfg(test)]
 mod assembly_frame_tests {
     use super::AssemblyFrame;
