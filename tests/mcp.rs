@@ -2452,3 +2452,52 @@ fn mcp_reports_affected_objects_for_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_reports_branch_origins_for_each_requested_revision() {
+    use etchline::model::BranchOrigin;
+    use etchline::project::with_project;
+
+    let dir = temporary("branch-origins");
+    let project_path = dir.join("board.etch");
+    let digest = with_project(&project_path, true, |project| {
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(project.board(0)?)?)
+        );
+        project.apply(0, |board| {
+            board.branch_origins.push(BranchOrigin {
+                branch_id: "initial".into(),
+                origin_revision: 0,
+                origin_snapshot_sha256: digest.clone(),
+            });
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            board.branch_origins[0].branch_id = "renamed".into();
+            Ok(())
+        })?;
+        Ok(digest)
+    })
+    .unwrap();
+
+    let before = std::fs::read(&project_path).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project_path, &dir.join("artifacts"), None);
+    for (revision, branch_id) in [(1, "initial"), (2, "renamed")] {
+        let (actual, _) =
+            session.tool("tx", json!({"action":"branch_origins","revision":revision}));
+        assert_eq!(
+            actual,
+            json!({
+                "revision": revision,
+                "branch_origins": [{
+                    "origin": {"branch_id":branch_id,"origin_revision":0,"origin_snapshot_sha256":digest},
+                    "verified": true,
+                }],
+            })
+        );
+    }
+    assert_eq!(std::fs::read(&project_path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

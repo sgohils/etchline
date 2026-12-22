@@ -362,6 +362,9 @@ enum Transaction {
         board_id: String,
         request_key: String,
     },
+    BranchOrigins {
+        revision: u64,
+    },
     Annotation {
         revision: u64,
     },
@@ -1717,6 +1720,7 @@ impl Engine {
                             | Transaction::Descendants { .. }
                             | Transaction::SnapshotIdentity { .. }
                             | Transaction::ChangeRequestAffectedObjects { .. }
+                            | Transaction::BranchOrigins { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1755,6 +1759,9 @@ impl Engine {
                                     "request_key": request_key,
                                     "affected_objects": objects,
                                 }));
+                            }
+                            Transaction::BranchOrigins { revision } => {
+                                return p.branch_origin_report(revision);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {
