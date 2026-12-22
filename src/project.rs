@@ -4556,6 +4556,40 @@ mod tests {
     }
 
     #[test]
+    fn property_review_bytes_are_independent_of_input_record_order() {
+        let report = |reversed| {
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    let a = parallel_property_fixture();
+                    let mut b = a.clone();
+                    b.match_id = "alternate-capacitor".into();
+                    b.symbol_reference = "C2".into();
+                    b.right.insert("voltage".into(), "50 V".into());
+                    board.parallel_property_matches = vec![a, b];
+                    if reversed {
+                        board.parallel_property_matches.reverse();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.parallel_property_review(1).unwrap()
+        };
+        let original = report(false);
+        let reverse = report(true);
+        assert_eq!(
+            serde_json::to_vec(&original).unwrap(),
+            serde_json::to_vec(&reverse).unwrap()
+        );
+        assert_eq!(original["matches"][0]["match_id"], "alternate-capacitor");
+        assert_eq!(original["matches"][0]["findings"][1]["outcome"], "conflict");
+        assert_eq!(
+            original["matches"][1]["merged"],
+            serde_json::json!({"voltage":"25 V","tolerance":"1%"})
+        );
+    }
+
+    #[test]
     fn parallel_property_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-parallel-properties-{}.etch",
