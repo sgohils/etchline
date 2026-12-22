@@ -778,6 +778,51 @@ impl SetBlockInstanceException {
     }
 }
 
+/// Selected instance paths and their intended replacement templates.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NestedUpgradePlan {
+    targets: BTreeMap<QualifiedSheetPath, String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetNestedUpgradePlan {
+    id: String,
+    targets: BTreeMap<QualifiedSheetPath, String>,
+}
+
+impl SetNestedUpgradePlan {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.targets.is_empty() {
+            return Err("nested upgrade plan must select at least one instance".into());
+        }
+        let available: BTreeMap<_, _> = board
+            .schematic
+            .expand_template_instances()?
+            .into_iter()
+            .collect();
+        for (path, target) in &self.targets {
+            if !available.contains_key(path) {
+                return Err(
+                    format!("unknown upgrade instance {:?}", String::from(path.clone())).into(),
+                );
+            }
+            if !board.schematic.templates.contains_key(target) {
+                return Err(format!("unknown upgrade target template {target:?}").into());
+            }
+        }
+        board.schematic.nested_upgrade_plans.insert(
+            self.id,
+            NestedUpgradePlan {
+                targets: self.targets,
+            },
+        );
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1671,6 +1716,10 @@ impl super::Schematic {
             "instance":path,"template_id":template,"reference":reference,"effective_value":value,
             "outcome":if value.is_some() { "preserved" } else { "symbol_requires_review" },
         }))
+    }
+
+    pub(crate) fn has_nested_upgrade_plans(&self) -> bool {
+        !self.nested_upgrade_plans.is_empty()
     }
 
     pub(crate) fn has_block_instance_exceptions(&self) -> bool {

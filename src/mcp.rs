@@ -514,6 +514,11 @@ fn build_full_tools() -> Value {
                 "shared_ports":{"type":"array","items":name,"uniqueItems":true}
             }), &["first","second","shared_ports"])
         }), &["id","policy"]),
+        edit("set_nested_upgrade_plan",json!({
+            "id":name,"targets":{"type":"object","minProperties":1,"propertyNames":{
+                "type":"string","pattern":"^root(/[A-Za-z0-9_-]{1,64})+$"
+            },"additionalProperties":name}
+        }), &["id","targets"]),
         edit("set_nested_block_selection",json!({
             "id":name,"paths":{"type":"array","minItems":1,"uniqueItems":true,
                 "items":{"type":"string","pattern":"^root(/[A-Za-z0-9_-]{1,64})+$"}}

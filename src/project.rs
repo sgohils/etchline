@@ -97,6 +97,7 @@ const BLOCK_VERSION_PIN_FORMAT: u32 = 75;
 const BLOCK_PORT_MIGRATION_FORMAT: u32 = 76;
 const BLOCK_PARAMETER_MIGRATION_FORMAT: u32 = 77;
 const BLOCK_INSTANCE_EXCEPTION_FORMAT: u32 = 78;
+const NESTED_UPGRADE_PLAN_FORMAT: u32 = 79;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -230,6 +231,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BLOCK_PORT_MIGRATION_FORMAT
             | BLOCK_PARAMETER_MIGRATION_FORMAT
             | BLOCK_INSTANCE_EXCEPTION_FORMAT
+            | NESTED_UPGRADE_PLAN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -252,7 +254,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 76] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 77] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -436,6 +438,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 76] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            NESTED_UPGRADE_PLAN_FORMAT,
+            "nested_upgrade_plans",
+            board.schematic.has_nested_upgrade_plans(),
         ),
         (
             BLOCK_INSTANCE_EXCEPTION_FORMAT,
@@ -3076,6 +3083,7 @@ impl Project {
                 | BLOCK_PORT_MIGRATION_FORMAT
                 | BLOCK_PARAMETER_MIGRATION_FORMAT
                 | BLOCK_INSTANCE_EXCEPTION_FORMAT
+                | NESTED_UPGRADE_PLAN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3367,6 +3375,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < NESTED_UPGRADE_PLAN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_nested_upgrade_plans())
+        {
+            return Err("nested upgrade plans require Etchline project format 79".into());
         }
         if project.format < BLOCK_INSTANCE_EXCEPTION_FORMAT
             && project
@@ -7842,6 +7858,48 @@ mod tests {
             data["schematic"]["block_instance_exceptions"]["local-cap"],
             serde_json::json!({
                 "instance":"root/assembly/stage","local_ref":"C1","value":"220 nF",
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn nested_upgrade_plan_fixture() -> Project {
+        use serde_json::json;
+        let mut project = block_port_migration_fixture();
+        project
+            .apply(1, |board| {
+                for input in [
+                    json!({"op":"define_sheet_template","id":"host-v2","name":"Host v2","ports":[
+                    {"name":"FEED","net":"power","direction":"input"}]}),
+                    json!({"op":"set_sheet_template_children","id":"host-v2","children":[
+                    {"name":"stage","template":"cell-v2"}]}),
+                    json!({"op":"set_nested_upgrade_plan","id":"host-upgrade","targets":{
+                        "root/assembly":"host-v2","root/assembly/stage":"cell-v2"
+                    }}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn nested_block_upgrade_plan_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-nested-upgrade-{}.etch",
+            std::process::id()
+        ));
+        let project = nested_upgrade_plan_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, NESTED_UPGRADE_PLAN_FORMAT);
+        let data = serde_json::to_value(reopened.board(2).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["nested_upgrade_plans"]["host-upgrade"],
+            serde_json::json!({
+                "targets":{"root/assembly":"host-v2","root/assembly/stage":"cell-v2"},
             })
         );
         fs::remove_file(path).unwrap();
