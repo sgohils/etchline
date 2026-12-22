@@ -393,3 +393,65 @@ PYTHON
 The ZIP identifies the selected project revision and contains the captured
 template graph. Keep it with the design record if the pinned definition needs
 later review.
+
+## Rehearse a failed block upgrade batch
+
+Run this in an empty directory. The third child has a connected input with no
+migration to the new port. The batch preview shows where the upgrade fails.
+Applying the batch fails and preserves all three original copies.
+
+```sh etchline-verify
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+children = ["first", "second", "third"]
+edits = [
+    {"op":"define_sheet_template","id":"host","name":"Host",
+     "ports":[{"name":"FEED","net":"power","direction":"input"}]},
+    {"op":"define_sheet_template","id":"cell-v1","name":"Cell v1",
+     "ports":[{"name":"VIN","net":"old-input","direction":"input"}]},
+    {"op":"define_sheet_template","id":"cell-v2","name":"Cell v2",
+     "ports":[{"name":"VCC","net":"new-input","direction":"input"}]},
+    {"op":"set_sheet_template_children","id":"host",
+     "children":[{"name":child,"template":"cell-v1"} for child in children]},
+    {"op":"set_sheet_template_bindings","id":"host",
+     "bindings":[{"child":child,"port":"VIN","parent_net":"power"} for child in children]},
+    {"op":"instantiate_sheet_template","path":"root/assembly","template":"host"},
+]
+for child in children:
+    edits.append({"op":"set_block_port_migration","id":child,"migration":{
+        "parent_template":"host","child":child,"source_template":"cell-v1",
+        "target_template":"cell-v2","port_map":{} if child == "third" else {"VIN":"VCC"},
+    }})
+edits.append({"op":"set_block_upgrade_batch","id":"upgrade-all","migrations":children})
+Path("setup.json").write_text(json.dumps(edits))
+Path("upgrade.json").write_text(json.dumps([{"op":"apply_block_upgrade_batch","id":"upgrade-all"}]))
+PYTHON
+etchline apply upgrade-demo.etch 0 setup.json
+cp upgrade-demo.etch original.etch
+etchline tx upgrade-demo.etch block-upgrade-batch 1 upgrade-all rollback-evidence.zip > preview.json
+if etchline apply upgrade-demo.etch 1 upgrade.json > rejected.json 2> rejected.log; then
+    exit 1
+fi
+cmp original.etch upgrade-demo.etch
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+preview = json.loads(Path("preview.json").read_text())
+assert preview["outcome"] == "rolled_back"
+assert preview["prepared_on_copy"] == ["first", "second"]
+assert preview["failed_migration"] == "third"
+assert preview["persisted"] is False
+project = json.loads(Path("upgrade-demo.etch").read_text())
+children = project["revisions"][1]["board"]["schematic"]["templates"]["host"]["children"]
+assert children == {"first":"cell-v1","second":"cell-v1","third":"cell-v1"}
+with ZipFile("rollback-evidence.zip") as archive:
+    assert json.loads(archive.read("upgrade-outcome.json")) == preview
+PYTHON
+```
+
+The archive identifies the unchanged project revision and records the rejected
+step. Correct the missing port mapping before retrying the batch.
