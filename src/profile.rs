@@ -578,6 +578,30 @@ pub fn arc_bounds_violation(segment: Segment, bounds: Rect) -> Result<Option<Poi
         .max_by(|a, b| distance(*a).total_cmp(&distance(*b))))
 }
 
+pub fn distance_to_segment_um(point: Point, segment: Segment) -> Result<f64> {
+    let p = [f64::from(point[0]), f64::from(point[1])];
+    let closest = match segment {
+        Segment::Line { start, end } => {
+            let a = [f64::from(start[0]), f64::from(start[1])];
+            let b = [f64::from(end[0]), f64::from(end[1])];
+            let delta = [b[0] - a[0], b[1] - a[1]];
+            let length2 = delta[0] * delta[0] + delta[1] * delta[1];
+            if length2 == 0.0 {
+                return Err("profile line must have nonzero length".into());
+            }
+            let t =
+                (((p[0] - a[0]) * delta[0] + (p[1] - a[1]) * delta[1]) / length2).clamp(0.0, 1.0);
+            [a[0] + t * delta[0], a[1] + t * delta[1]]
+        }
+        Segment::Arc { start, mid, end } => {
+            let arc = circular_arc(start, mid, end)?;
+            let (projected, _) = arc.project(p)?;
+            projected
+        }
+    };
+    Ok((p[0] - closest[0]).hypot(p[1] - closest[1]))
+}
+
 pub(crate) struct CircularArc {
     center: [f64; 2],
     pub radius: f64,

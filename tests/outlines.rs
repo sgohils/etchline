@@ -108,6 +108,17 @@ fn arc_bounds_report_the_farthest_invalid_sweep_point() {
     .unwrap();
     assert_eq!(violation, Some([0, -1000]));
 }
+
+#[test]
+fn curved_board_edge_clearance_uses_the_nearest_arc_point() {
+    let corner = etchline::profile::Segment::Arc {
+        start: [1000, 0],
+        mid: [707, 707],
+        end: [0, 1000],
+    };
+    let distance = etchline::profile::distance_to_segment_um([1500, 1500], corner).unwrap();
+    assert!((distance - (1500.0_f64 * 2.0_f64.sqrt() - 1000.0)).abs() < 1.0);
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
