@@ -5993,3 +5993,23 @@ fn cli_pin_bank_report_identifies_the_bank_and_voltage_mismatch() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_pin_bank_reports_follow_the_opened_project() {
+    let workspace = cli_path_workspace();
+    let low_path = workspace.join("low.etch");
+    let high_path = workspace.join("high.etch");
+    write_pin_bank_fixture(&low_path, 1800);
+    write_pin_bank_fixture(&high_path, 3300);
+    let low = inspect_pin_bank(&low_path);
+    let high = inspect_pin_bank(&high_path);
+    for field in ["revision", "device", "bank"] {
+        assert_eq!(low[field], high[field]);
+    }
+    assert_eq!(low["supply_mv"], 1800);
+    assert_eq!(low["outcome"], "voltage_mismatch");
+    assert_eq!(high["supply_mv"], 3300);
+    assert_eq!(high["outcome"], "matches_supply");
+    assert_eq!(inspect_pin_bank(&low_path), low);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
