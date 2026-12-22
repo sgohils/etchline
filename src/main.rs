@@ -69,7 +69,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -1005,6 +1005,9 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
         }
         ["tx", _, "status"] => ("tx", None, json!({"action":"status"})),
         ["tx", _, "format"] => ("tx", None, json!({"action":"format"})),
+        ["tx", _, "compatibility-preview"] => {
+            ("tx", None, json!({"action":"compatibility_preview"}))
+        }
         ["tx", _, "bundle-history", tail @ ..] if tail.len() <= 1 => (
             "tx",
             None,

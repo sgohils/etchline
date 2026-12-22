@@ -82,6 +82,11 @@ pub(super) fn shapes(name: &str) -> Value {
             "status":object(json!({"revision":revision,"checkpoints":{"type":"object"}})),
             "format":object(json!({
                 "revision":revision,"format":count,"minimum_format":count,"features":{"type":"array"}
+            })),
+            "compatibility_preview":object(json!({
+                "source_format":count,"supported_format_range":{"type":"array","items":count,"minItems":2,"maxItems":2},
+                "compatible":{"type":"boolean"},"format_gap":count,"reader_version":{"type":"string"},
+                "guidance":{"type":"string"},"creates_output":{"const":false}
             }))
         }),
         "viewer" => json!({

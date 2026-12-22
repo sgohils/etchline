@@ -342,6 +342,7 @@ struct Export {
 enum Transaction {
     Status,
     Format,
+    CompatibilityPreview,
     ConversionPreview {
         format: u32,
     },
@@ -1632,6 +1633,9 @@ impl Engine {
                     }
                     return crate::project::metadata::read(&self.project, cache);
                 }
+                if matches!(&transaction, Transaction::CompatibilityPreview) {
+                    return crate::project::compatibility_preview(&self.project);
+                }
                 if let Transaction::Audit { revision } = transaction {
                     let file = std::io::BufReader::new(std::fs::File::open(&self.project)?);
                     let report = if let Some(revision) = revision {
@@ -1718,6 +1722,9 @@ impl Engine {
                     |p| {
                         match transaction {
                             Transaction::Status => {}
+                            Transaction::CompatibilityPreview => {
+                                unreachable!("preview reads the format header directly")
+                            }
                             Transaction::Format => return Ok(p.format_report()),
                             Transaction::ConversionPreview { format } => {
                                 return p.conversion_preview(format);

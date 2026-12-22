@@ -60,6 +60,36 @@ fn cold_start_interactive_and_report_work_counters_repeat_for_the_same_fixture()
 }
 
 #[test]
+fn unsupported_project_format_gets_read_only_compatibility_guidance() {
+    use serde_json::json;
+
+    let workspace = cli_path_workspace();
+    let project = workspace.join("future-format.etch");
+    let bytes = br#"{"format":999,"head":0,"revisions":[],"checkpoints":{}}"#;
+    std::fs::write(&project, bytes).unwrap();
+    let engine = Engine::new(&project, Some(workspace.join("artifacts")));
+    let preview = engine
+        .call("tx", json!({"action":"compatibility_preview"}))
+        .unwrap();
+    assert_eq!(preview["source_format"], 999);
+    assert_eq!(preview["compatible"], false);
+    assert_eq!(
+        preview["format_gap"],
+        999 - preview["supported_format_range"][1].as_u64().unwrap()
+    );
+    assert!(
+        preview["guidance"]
+            .as_str()
+            .unwrap()
+            .contains("supports this project format")
+    );
+    assert_eq!(preview["creates_output"], false);
+    assert_eq!(std::fs::read(&project).unwrap(), bytes);
+    assert!(!workspace.join("artifacts").exists());
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn workspace_descriptor_and_native_path_open_the_same_project_revision() {
     use serde_json::{Value, json};
     use std::process::Command;

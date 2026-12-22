@@ -106,6 +106,79 @@ pub(crate) fn supported_format_range() -> [u32; 2] {
     [TWO_LAYER_FORMAT, maximum.max(DEDUPLICATED_SNAPSHOT_FORMAT)]
 }
 
+/// Inspect only a project's version header so a newer unsupported history can receive guidance
+/// without loading it or creating a downgraded copy.
+pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json::Value> {
+    let document: serde_json::Value =
+        serde_json::from_reader(std::io::BufReader::new(File::open(path)?))?;
+    let format = document
+        .get("format")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or("project format header is invalid")?;
+    let [minimum, maximum] = supported_format_range();
+    let supported = matches!(
+        format,
+        TWO_LAYER_FORMAT
+            | MULTILAYER_FORMAT
+            | NATIVE_ARC_TRACK_FORMAT
+            | INNER_COPPER_POUR_FORMAT
+            | POLYGONAL_POUR_CUTOUT_FORMAT
+            | PASTE_APERTURE_WEB_FORMAT
+            | HIERARCHICAL_NET_BINDING_FORMAT
+            | SCOPED_KEEPOUT_FORMAT
+            | PER_LAYER_PAD_FORMAT
+            | FACE_MASK_FORMAT
+            | FACE_PASTE_FORMAT
+            | FACE_MASK_PRESENCE_FORMAT
+            | LAYER_SCOPED_KEEPOUT_FORMAT
+            | CONNECTED_POUR_AREA_FORMAT
+            | POUR_OPENING_FORMAT
+            | MINIMUM_THERMAL_SPOKES_FORMAT
+            | PAD_RELATIVE_THERMAL_FORMAT
+            | PAD_POUR_OVERRIDE_FORMAT
+            | VIA_POUR_RELIEF_FORMAT
+            | TRACK_TAPER_FORMAT
+            | SHEET_TEMPLATE_FORMAT
+            | TEMPLATE_INSTANCE_FORMAT
+            | TEMPLATE_REFERENCE_FORMAT
+            | TEMPLATE_PROJECTION_FORMAT
+            | IMPORTED_MODELS_FORMAT
+            | MECHANICAL_REGIONS_FORMAT
+            | MATING_CLEARANCES_FORMAT
+            | PHYSICAL_STACKUP_FORMAT
+            | STACKUP_REFERENCES_FORMAT
+            | FABRICATION_RULES_FORMAT
+            | STENCIL_GRID_FORMAT
+            | PASTE_EXCLUSIONS_FORMAT
+            | ASSEMBLY_VARIANT_VALUE_FORMAT
+            | ASSEMBLY_VARIANT_ALTERNATE_FORMAT
+            | ASSEMBLY_DATUM_FORMAT
+            | BOTTOM_PLACEMENT_FORMAT
+            | PLACEMENT_GROUP_FORMAT
+            | PLACEMENT_CONSTRAINT_FORMAT
+            | PAIR_TERMINALS_FORMAT
+            | DEDUPLICATED_SNAPSHOT_FORMAT
+            | ENCLOSURE_ENVELOPE_FORMAT
+            | MATING_APPROACH_FORMAT
+            | OPTIONAL_ENCLOSURE_FORMAT
+            | DATUM_MOUNTING_FEATURE_FORMAT
+            | CABLE_APPROACH_FORMAT
+    );
+    let compatible = format >= minimum && format <= maximum && supported;
+    Ok(serde_json::json!({
+        "source_format": format,
+        "supported_format_range": [minimum, maximum],
+        "compatible": compatible,
+        "format_gap": format.saturating_sub(maximum),
+        "reader_version": env!("CARGO_PKG_VERSION"),
+        "guidance": if compatible { "This project format is supported by the current reader." }
+            else if format > maximum { "Use an Etchline reader that supports this project format; do not rewrite the source history." }
+            else { "This project format is not recognized by the current reader." },
+        "creates_output": false
+    }))
+}
+
 pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut digest = Sha256::new();
