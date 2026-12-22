@@ -3526,6 +3526,50 @@ mod tests {
     }
 
     #[test]
+    fn baseline_exclusion_report_bytes_do_not_depend_on_input_order() {
+        use crate::model::BaselineExclusion;
+        let report = |reversed| {
+            let mut project = Project::default();
+            project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+            project
+                .apply(1, |board| {
+                    board.baseline_exclusions = vec![
+                        BaselineExclusion {
+                            baseline_id: "pilot".into(),
+                            artifact_id: "wiring-drawing".into(),
+                            reason: "The harness supplier maintains this drawing.".into(),
+                        },
+                        BaselineExclusion {
+                            baseline_id: "pilot".into(),
+                            artifact_id: "assembly-drawing".into(),
+                            reason: "Mechanical review is pending.".into(),
+                        },
+                    ];
+                    if reversed {
+                        board.baseline_exclusions.reverse();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.baseline_review_report(2, "pilot").unwrap()
+        };
+        let original = report(false);
+        let reversed = report(true);
+        assert_eq!(
+            serde_json::to_vec(&original).unwrap(),
+            serde_json::to_vec(&reversed).unwrap()
+        );
+        assert_eq!(
+            original["findings"][0]["record"]["artifact_id"],
+            "assembly-drawing"
+        );
+        assert_eq!(
+            original["findings"][1]["record"]["artifact_id"],
+            "wiring-drawing"
+        );
+    }
+
+    #[test]
     fn baseline_exclusions_survive_project_round_trip() {
         use crate::model::BaselineExclusion;
 
