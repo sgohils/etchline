@@ -3126,6 +3126,42 @@ fn panel_keepaway_reports_derived_instance_conflict_without_board_edit() {
 }
 
 #[test]
+fn panel_preview_flags_a_disallowed_instance_orientation() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":2,"preview":true,
+                "instance_rotations":{"R01C02":90},
+                "allowed_assembly_rotations_deg":[0]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(panel["instances"][1]["assembly_frame"]["rotation_deg"], 90);
+    assert_eq!(
+        panel["assembly_orientation_findings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        panel["assembly_orientation_findings"][0]["instance"],
+        "R01C02"
+    );
+    let svg = fs::read_to_string(panel["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains("data-instance=\"R01C02\" data-rotation-deg=\"90\""));
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

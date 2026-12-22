@@ -32,6 +32,14 @@ pub(crate) struct Input {
     fixture_envelopes: Vec<FixtureEnvelopeInput>,
     #[serde(default)]
     keepaway_regions: Vec<KeepawayInput>,
+    #[serde(default)]
+    instance_rotations: std::collections::BTreeMap<String, u16>,
+    #[serde(default = "default_assembly_rotations")]
+    allowed_assembly_rotations_deg: Vec<u16>,
+}
+
+fn default_assembly_rotations() -> Vec<u16> {
+    vec![0, 90, 180, 270]
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -183,7 +191,11 @@ impl Input {
                     offset_um: drawing,
                     assembly_frame: AssemblyFrame {
                         origin_um: drawing,
-                        rotation_deg: 0,
+                        rotation_deg: self
+                            .instance_rotations
+                            .get(&format!("R{:02}C{:02}", row + 1, column + 1))
+                            .copied()
+                            .unwrap_or(0),
                         source_origin_um: outline.min,
                         source_size_um: extent,
                     },
@@ -193,6 +205,21 @@ impl Input {
                     ],
                 });
             }
+        }
+        if self.instance_rotations.iter().any(|(id, rotation)| {
+            !instances.iter().any(|instance| &instance.id == id)
+                || !matches!(rotation, 0 | 90 | 180 | 270)
+        }) {
+            return Err(
+                "panel instance rotations require known instances and quarter turns".into(),
+            );
+        }
+        if self
+            .allowed_assembly_rotations_deg
+            .iter()
+            .any(|rotation| !matches!(rotation, 0 | 90 | 180 | 270))
+        {
+            return Err("allowed assembly rotations must be quarter turns".into());
         }
         if !self.instance_order.is_empty() {
             if self.instance_order.len() != instances.len() {
@@ -489,11 +516,15 @@ impl Input {
         );
         for instance in &layout.instances {
             let [x, y] = instance.offset_um;
-            let [w, h] = layout.source_um;
+            let [w, h] = layout.source_um.map(i64::from);
             writeln!(
                 svg,
-                r##"<rect data-instance="{}" x="{x}" y="{y}" width="{w}" height="{h}" fill="#123f3d" stroke="#89a992" stroke-width="100"/>"##,
-                instance.id
+                r##"<rect data-instance="{}" data-rotation-deg="{}" x="{x}" y="{y}" width="{w}" height="{h}" transform="rotate(-{} {} {})" fill="#123f3d" stroke="#89a992" stroke-width="100"/>"##,
+                instance.id,
+                instance.assembly_frame.rotation_deg,
+                instance.assembly_frame.rotation_deg,
+                x + w / 2,
+                y + h / 2
             )?;
         }
         if let Some(channels) = channels {
@@ -554,9 +585,25 @@ impl Input {
         rail_features.extend(mouse_bites.iter().copied());
         let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
         let keepaway_findings = self.keepaway_findings(&layout, &tooling)?;
+        let assembly_orientation_findings = layout
+            .instances
+            .iter()
+            .filter(|instance| {
+                !self
+                    .allowed_assembly_rotations_deg
+                    .contains(&instance.assembly_frame.rotation_deg)
+            })
+            .map(|instance| {
+                json!({
+                    "instance": instance.id,
+                    "rotation_deg": instance.assembly_frame.rotation_deg,
+                    "allowed_rotations_deg": self.allowed_assembly_rotations_deg,
+                })
+            })
+            .collect::<Vec<_>>();
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"assembly_orientation_findings":assembly_orientation_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
