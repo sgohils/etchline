@@ -1,0 +1,100 @@
+{
+  "fixtures": [
+    {
+      "bytes": 1012,
+      "operation_counts": {
+        "board_profile": 1,
+        "footprint": 1,
+        "hole": 2,
+        "place": 2,
+        "silk_text": 2
+      },
+      "path": "fixtures/broader-render.json",
+      "records": 8,
+      "sha256": "685e4228bd03f6600b704d8bdc20eb4a23d5919e2dde5945b5bb0734f2656ff8",
+      "stable_counters": {}
+    },
+    {
+      "bytes": 1317,
+      "operation_counts": {
+        "connect": 3,
+        "footprint": 1,
+        "keepout": 3,
+        "lock_copper": 1,
+        "outline": 1,
+        "place": 6,
+        "track": 1
+      },
+      "path": "fixtures/congested-routing.json",
+      "records": 16,
+      "sha256": "057b2c6c9493c0e880dfd1d5958442a94fc277d361aaf8ad794f49adecf4bfaf",
+      "stable_counters": {}
+    },
+    {
+      "bytes": 2199,
+      "operation_counts": {
+        "assign_net_class": 3,
+        "connect": 4,
+        "footprint": 2,
+        "hole": 1,
+        "keepout": 1,
+        "net_class": 3,
+        "outline": 1,
+        "place": 6,
+        "track": 2,
+        "via": 1
+      },
+      "path": "fixtures/copper-pour.json",
+      "records": 24,
+      "sha256": "90636f1186d4de52108e73d6ab65fef301a814936ddef7aba774bb74ee17298d",
+      "stable_counters": {}
+    },
+    {
+      "bytes": 342,
+      "operation_counts": {},
+      "path": "fixtures/dense-history-baseline.json",
+      "records": 2,
+      "sha256": "0bf26d28d89263a45345e588a765c30e96401d698b4b74ac9300204f46698acc",
+      "stable_counters": {
+        "history.branch_points": 1,
+        "history.head": 14,
+        "history.head_lineage_length": 13,
+        "history.native_bytes": 198436,
+        "storage.referenced_model_bytes": 0,
+        "storage.referenced_model_count": 0,
+        "storage.repeated_board_bytes": 155496,
+        "storage.repeated_board_snapshots": 11,
+        "storage.revision_count": 15,
+        "storage.serialized_board_bytes": 198034
+      }
+    },
+    {
+      "bytes": 4167,
+      "operation_counts": {
+        "footprint": 2,
+        "outline": 1,
+        "place": 27,
+        "silk_text": 2
+      },
+      "path": "fixtures/dense-render.json",
+      "records": 32,
+      "sha256": "1ae26494de6c5a94bbe5e9c9f18dc1c0290441b4d73125abc9d79ac29a842768",
+      "stable_counters": {}
+    },
+    {
+      "bytes": 3113,
+      "operation_counts": {
+        "footprint": 2,
+        "hole": 4,
+        "outline": 1,
+        "place": 12,
+        "silk_text": 5
+      },
+      "path": "fixtures/hub-render.json",
+      "records": 24,
+      "sha256": "72ad1db75176512ca8d22d73dacfb14e2ef608a71ef2af12d4a9bfad7fe24c68",
+      "stable_counters": {}
+    }
+  ],
+  "format": 1
+}
