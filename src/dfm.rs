@@ -726,6 +726,8 @@ pub struct ReviewDisposition {
     pub status: DispositionStatus,
     pub selected_revision: u64,
     pub reviewer_note: String,
+    #[serde(default)]
+    pub profile_fingerprint: String,
 }
 
 impl ReviewDisposition {
@@ -745,10 +747,31 @@ pub(crate) fn set_disposition(board: &mut Board, disposition: ReviewDisposition)
             "finding dispositions require an identity, selected revision, and reviewer note".into(),
         );
     }
+    let mut disposition = disposition;
+    if disposition.profile_fingerprint.is_empty() {
+        disposition.profile_fingerprint = process_profile_fingerprint(board)?;
+    }
     board
         .dfm_dispositions
         .insert(disposition.identity(), disposition);
     Ok(())
+}
+
+pub fn process_profile_fingerprint(board: &Board) -> Result<String> {
+    Ok(serde_json::to_string(&(
+        &board.dfm_preset,
+        &board.dfm_rules,
+    ))?)
+}
+
+pub fn stale_dispositions(board: &Board) -> Result<Vec<String>> {
+    let current = process_profile_fingerprint(board)?;
+    Ok(board
+        .dfm_dispositions
+        .iter()
+        .filter(|(_, disposition)| disposition.profile_fingerprint != current)
+        .map(|(identity, _)| identity.clone())
+        .collect())
 }
 
 pub fn legend_stroke_findings(
@@ -2523,6 +2546,7 @@ mod tests {
                     status: DispositionStatus::Acknowledged,
                     selected_revision: 4,
                     reviewer_note: "known prototype exception".into(),
+                    profile_fingerprint: String::new(),
                 },
             },
             crate::parts::get,
@@ -2533,5 +2557,12 @@ mod tests {
         assert_eq!(stored.status, DispositionStatus::Acknowledged);
         assert_eq!(stored.selected_revision, 4);
         assert_eq!(stored.reviewer_note, "known prototype exception");
+        assert!(stale_dispositions(&copy).unwrap().is_empty());
+        let mut changed = copy;
+        changed.dfm_preset = Preset::JlcpcbStandard;
+        assert_eq!(
+            stale_dispositions(&changed).unwrap(),
+            ["trace_width:track/T1"]
+        );
     }
 }
