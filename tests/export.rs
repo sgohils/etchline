@@ -211,6 +211,30 @@ fn package_comparison_separates_formatting_from_physical_changes() {
     assert_eq!(geometry.trace_changes, 2);
 }
 
+#[test]
+fn archive_verification_attributes_corruption_to_the_exact_member() {
+    let expected = std::collections::BTreeMap::from([
+        ("F_Cu.gbr".to_owned(), "valid copper".to_owned()),
+        ("PTH.drl".to_owned(), "valid drill".to_owned()),
+    ]);
+    let actual =
+        std::collections::BTreeMap::from([("F_Cu.gbr".to_owned(), "corrupt copper".to_owned())]);
+    let findings = etchline::fab::compare_archive_members(&expected, &actual);
+    assert_eq!(
+        findings,
+        [
+            etchline::fab::ArchiveMemberDelta {
+                member: "F_Cu.gbr".into(),
+                kind: "changed"
+            },
+            etchline::fab::ArchiveMemberDelta {
+                member: "PTH.drl".into(),
+                kind: "missing"
+            },
+        ]
+    );
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

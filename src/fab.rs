@@ -209,6 +209,39 @@ pub struct ArtworkPackageComparison {
     pub flash_changes: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArchiveMemberDelta {
+    pub member: String,
+    pub kind: &'static str,
+}
+
+pub fn compare_archive_members(
+    expected: &BTreeMap<String, String>,
+    actual: &BTreeMap<String, String>,
+) -> Vec<ArchiveMemberDelta> {
+    expected
+        .keys()
+        .chain(actual.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|member| match (expected.get(member), actual.get(member)) {
+            (Some(_), None) => Some(ArchiveMemberDelta {
+                member: member.to_string(),
+                kind: "missing",
+            }),
+            (None, Some(_)) => Some(ArchiveMemberDelta {
+                member: member.to_string(),
+                kind: "unexpected",
+            }),
+            (Some(left), Some(right)) if left != right => Some(ArchiveMemberDelta {
+                member: member.to_string(),
+                kind: "changed",
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn compare_artwork_packages(
     first_bytes: &[u8],
     second_bytes: &[u8],
