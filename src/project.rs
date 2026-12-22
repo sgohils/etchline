@@ -7013,6 +7013,34 @@ mod tests {
     }
 
     #[test]
+    fn block_parameter_defaults_follow_undo_and_checkpoint_redo() {
+        let mut project = block_parameter_fixture();
+        let original = project.block_parameter_report(1, "divider").unwrap();
+        project
+            .apply(1, |board| {
+                let operation = serde_json::from_value(serde_json::json!({
+                    "op":"set_sheet_template_parameters","id":"divider",
+                    "parameters":{"resistance":{"unit":"ohm","default":22000}},
+                }))?;
+                crate::model::edit(board, operation, crate::parts::get)
+            })
+            .unwrap();
+        project.checkpoint(2, "changed-default".into()).unwrap();
+        let edited = project.block_parameter_report(2, "divider").unwrap();
+        assert_eq!(edited["parameters"]["resistance"]["default"], 22000);
+        project.undo(2).unwrap();
+        let undone = project
+            .block_parameter_report(project.head(), "divider")
+            .unwrap();
+        assert_eq!(undone["parameters"], original["parameters"]);
+        project.restore(project.head(), "changed-default").unwrap();
+        let redone = project
+            .block_parameter_report(project.head(), "divider")
+            .unwrap();
+        assert_eq!(redone["parameters"], edited["parameters"]);
+    }
+
+    #[test]
     fn block_parameter_declarations_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-block-parameter-{}.etch",
