@@ -107,6 +107,7 @@ const BUS_BIT_ALIAS_FORMAT: u32 = 85;
 const PIN_BANK_VOLTAGE_FORMAT: u32 = 86;
 const PIN_CONFIGURATION_FORMAT: u32 = 87;
 const PIN_CLOCK_INPUT_FORMAT: u32 = 88;
+const PIN_PAIR_ALLOCATION_FORMAT: u32 = 89;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -250,6 +251,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_BANK_VOLTAGE_FORMAT
             | PIN_CONFIGURATION_FORMAT
             | PIN_CLOCK_INPUT_FORMAT
+            | PIN_PAIR_ALLOCATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -272,7 +274,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 86] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 87] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -456,6 +458,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 86] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PIN_PAIR_ALLOCATION_FORMAT,
+            "pin_pair_allocations",
+            board.pin_plan.has_pin_pairs(),
         ),
         (
             PIN_CLOCK_INPUT_FORMAT,
@@ -3344,6 +3351,7 @@ impl Project {
                 | PIN_BANK_VOLTAGE_FORMAT
                 | PIN_CONFIGURATION_FORMAT
                 | PIN_CLOCK_INPUT_FORMAT
+                | PIN_PAIR_ALLOCATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3635,6 +3643,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PIN_PAIR_ALLOCATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.pin_plan.has_pin_pairs())
+        {
+            return Err("planned pin pairs require Etchline project format 89".into());
         }
         if project.format < PIN_CLOCK_INPUT_FORMAT
             && project
@@ -8936,6 +8952,44 @@ mod tests {
             project.pin_clock_input_report(1, "FPGA1", "B7").unwrap()["outcome"],
             "clock_on_data_only_pin"
         );
+    }
+
+    fn planned_pin_pair_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = pin_bank_voltage_fixture();
+        project
+            .apply(1, |board| {
+                for input in [
+                    json!({"op":"set_pin_bank_voltage","device":"FPGA1","bank":"BANK1",
+                    "voltage":{"supply_mv":1800,"requests_mv":{"C3":1800}}}),
+                    json!({"op":"set_planned_pin_pair","device":"FPGA1","id":"signal",
+                    "pair":{"positive":"A3","negative":"C3"}}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn planned_pin_pair_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-planned-pair-{}.etch", std::process::id()));
+        let project = planned_pin_pair_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PIN_PAIR_ALLOCATION_FORMAT);
+        let plan = serde_json::to_value(&reopened.board(2).unwrap().pin_plan).unwrap();
+        assert_eq!(
+            plan["pin_pairs"],
+            serde_json::json!({
+                "FPGA1":{"signal":{"positive":"A3","negative":"C3"}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

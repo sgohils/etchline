@@ -13,6 +13,8 @@ pub struct PinPlan {
     configuration_pins: BTreeMap<String, BTreeMap<String, ConfigurationPin>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     clock_inputs: BTreeMap<String, BTreeMap<String, ClockInput>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pin_pairs: BTreeMap<String, BTreeMap<String, PinPair>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -59,6 +61,24 @@ enum InputSignal {
     Data,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PinPair {
+    positive: String,
+    negative: String,
+}
+
+impl PinPair {
+    fn validate(&self) -> Result<()> {
+        id(&self.positive)?;
+        id(&self.negative)?;
+        if self.positive == self.negative {
+            return Err("pair endpoints require two distinct pins".into());
+        }
+        Ok(())
+    }
+}
+
 impl PinPlan {
     pub(crate) fn bank_voltage_report(
         &self,
@@ -97,7 +117,10 @@ impl PinPlan {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_voltage_banks() && !self.has_configuration_pins() && !self.has_clock_inputs()
+        !self.has_voltage_banks()
+            && !self.has_configuration_pins()
+            && !self.has_clock_inputs()
+            && !self.has_pin_pairs()
     }
 
     pub(crate) fn has_voltage_banks(&self) -> bool {
@@ -153,6 +176,10 @@ impl PinPlan {
         !self.clock_inputs.is_empty()
     }
 
+    pub(crate) fn has_pin_pairs(&self) -> bool {
+        !self.pin_pairs.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (device, banks) in &self.voltage_banks {
             id(device)?;
@@ -172,6 +199,13 @@ impl PinPlan {
             id(device)?;
             for pin in inputs.keys() {
                 id(pin)?;
+            }
+        }
+        for (device, pairs) in &self.pin_pairs {
+            id(device)?;
+            for (pair_id, pair) in pairs {
+                id(pair_id)?;
+                pair.validate()?;
             }
         }
         Ok(())
@@ -245,6 +279,30 @@ impl SetPinClockInput {
             .entry(self.device)
             .or_default()
             .insert(self.pin, self.input);
+        Ok(())
+    }
+}
+
+/// Store a proposed positive and negative package-pin pair on one device.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPlannedPinPair {
+    device: String,
+    id: String,
+    pair: PinPair,
+}
+
+impl SetPlannedPinPair {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.device)?;
+        id(&self.id)?;
+        self.pair.validate()?;
+        board
+            .pin_plan
+            .pin_pairs
+            .entry(self.device)
+            .or_default()
+            .insert(self.id, self.pair);
         Ok(())
     }
 }
