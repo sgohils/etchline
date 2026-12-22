@@ -660,6 +660,22 @@ pub struct LocalEdgeRequirement {
     pub minimum_um: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskOpeningRelationship {
+    Separate,
+    SharedConnectedPads,
+    AccidentalMerge,
+}
+
+pub fn classify_mask_openings(overlap: bool, same_resolved_net: bool) -> MaskOpeningRelationship {
+    match (overlap, same_resolved_net) {
+        (false, _) => MaskOpeningRelationship::Separate,
+        (true, true) => MaskOpeningRelationship::SharedConnectedPads,
+        (true, false) => MaskOpeningRelationship::AccidentalMerge,
+    }
+}
+
 pub fn evaluate_local_copper_edge(
     board: &Board,
     item_id: &str,
@@ -2163,5 +2179,21 @@ mod tests {
             .unwrap();
         assert_eq!(issue.items, ["track/local", "edge/connector-cutout"]);
         assert_eq!(issue.actual_um, 900);
+    }
+
+    #[test]
+    fn mask_opening_classification_uses_resolved_pad_connectivity() {
+        assert_eq!(
+            classify_mask_openings(true, true),
+            MaskOpeningRelationship::SharedConnectedPads
+        );
+        assert_eq!(
+            classify_mask_openings(true, false),
+            MaskOpeningRelationship::AccidentalMerge
+        );
+        assert_eq!(
+            classify_mask_openings(false, false),
+            MaskOpeningRelationship::Separate
+        );
     }
 }
