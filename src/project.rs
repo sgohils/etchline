@@ -70,6 +70,7 @@ const CHANGE_REQUEST_RATIONALE_FORMAT: u32 = 48;
 const CHANGE_REQUEST_DEADLINE_FORMAT: u32 = 49;
 const CHANGE_REQUEST_DEPENDENCIES_FORMAT: u32 = 50;
 const FROZEN_ASSEMBLY_SNAPSHOT_FORMAT: u32 = 51;
+const BRANCH_ORIGIN_FORMAT: u32 = 52;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -176,6 +177,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANGE_REQUEST_DEADLINE_FORMAT
             | CHANGE_REQUEST_DEPENDENCIES_FORMAT
             | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
+            | BRANCH_ORIGIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -198,7 +200,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 49] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 50] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -382,6 +384,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 49] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BRANCH_ORIGIN_FORMAT,
+            "branch_origins",
+            !board.branch_origins.is_empty(),
         ),
         (
             FROZEN_ASSEMBLY_SNAPSHOT_FORMAT,
@@ -1206,6 +1213,7 @@ impl Project {
                 | CHANGE_REQUEST_DEADLINE_FORMAT
                 | CHANGE_REQUEST_DEPENDENCIES_FORMAT
                 | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
+                | BRANCH_ORIGIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1497,6 +1505,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BRANCH_ORIGIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.branch_origins.is_empty())
+        {
+            return Err("branch origins require Etchline project format 52".into());
         }
         if project.format < FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
             && project
@@ -3024,6 +3040,35 @@ mod tests {
             reopened.board(1).unwrap().frozen_assembly_snapshots,
             [recorded]
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn branch_origin_records_survive_project_round_trip() {
+        use crate::model::BranchOrigin;
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-branch-origin-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let origin = BranchOrigin {
+            branch_id: "controller-revision-b".into(),
+            origin_revision: 0,
+            origin_snapshot_sha256: snapshot_digest(project.board(0).unwrap()).unwrap(),
+        };
+        project
+            .apply(0, |board| {
+                board.branch_origins.push(origin.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BRANCH_ORIGIN_FORMAT);
+        assert!(reopened.board(0).unwrap().branch_origins.is_empty());
+        assert_eq!(reopened.board(1).unwrap().branch_origins, [origin]);
         fs::remove_file(path).unwrap();
     }
 

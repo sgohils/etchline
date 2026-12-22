@@ -1100,6 +1100,15 @@ pub struct FrozenAssemblySnapshot {
     pub bom_csv: String,
 }
 
+/// Recorded source of a named design branch within its project history.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BranchOrigin {
+    pub branch_id: String,
+    pub origin_revision: u64,
+    pub origin_snapshot_sha256: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1114,6 +1123,8 @@ pub struct Board {
     pub change_request_dependencies: Vec<ChangeRequestDependencies>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub frozen_assembly_snapshots: Vec<FrozenAssemblySnapshot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branch_origins: Vec<BranchOrigin>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
