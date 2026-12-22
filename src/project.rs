@@ -100,6 +100,7 @@ const BLOCK_INSTANCE_EXCEPTION_FORMAT: u32 = 78;
 const NESTED_UPGRADE_PLAN_FORMAT: u32 = 79;
 const BLOCK_UPGRADE_BATCH_FORMAT: u32 = 80;
 const BUS_RANGE_FORMAT: u32 = 81;
+const SPARSE_BUS_FORMAT: u32 = 82;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -236,6 +237,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NESTED_UPGRADE_PLAN_FORMAT
             | BLOCK_UPGRADE_BATCH_FORMAT
             | BUS_RANGE_FORMAT
+            | SPARSE_BUS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -258,7 +260,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 79] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 80] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -442,6 +444,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 79] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPARSE_BUS_FORMAT,
+            "schematic_sparse_bus_members",
+            board.schematic.has_sparse_bus_members(),
         ),
         (
             BUS_RANGE_FORMAT,
@@ -3158,6 +3165,7 @@ impl Project {
                 | NESTED_UPGRADE_PLAN_FORMAT
                 | BLOCK_UPGRADE_BATCH_FORMAT
                 | BUS_RANGE_FORMAT
+                | SPARSE_BUS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3449,6 +3457,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPARSE_BUS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_sparse_bus_members())
+        {
+            return Err("sparse schematic bus members require Etchline project format 82".into());
         }
         if project.format < BUS_RANGE_FORMAT
             && project
@@ -8189,6 +8205,38 @@ mod tests {
             data["schematic"]["bus_ranges"]["data"],
             serde_json::json!({
                 "prefix":"D","first":7,"last":0,
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn sparse_bus_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                serde_json::json!({"op":"define_bus_range","id":"status","prefix":"S","first":0,"last":3}),
+                serde_json::json!({"op":"set_sparse_bus_members","id":"status","members":{"0":"ready","3":"fault"}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn sparse_bus_members_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-sparse-bus-{}.etch", std::process::id()));
+        let project = sparse_bus_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPARSE_BUS_FORMAT);
+        let data = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["sparse_bus_members"]["status"],
+            serde_json::json!({
+                "members":{"0":"ready","3":"fault"},
             })
         );
         fs::remove_file(path).unwrap();

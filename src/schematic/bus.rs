@@ -1,7 +1,8 @@
 //! Explicit schematic bus declarations and ordered member expansion.
 
 use crate::model::{Board, Result, id};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 
 const MAX_RANGE_WIDTH: usize = 4096;
 
@@ -43,7 +44,75 @@ impl DefineBusRange {
             last: self.last,
         };
         range.validate()?;
+        if let Some(members) = board.schematic.sparse_bus_members.get(&self.id) {
+            members.validate(&range)?;
+        }
         board.schematic.bus_ranges.insert(self.id, range);
+        Ok(())
+    }
+}
+
+fn deserialize_sparse_indices<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<u16, String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    BTreeMap::<String, String>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(key, member)| {
+            let index = key.parse::<u16>().map_err(serde::de::Error::custom)?;
+            if key != index.to_string() {
+                return Err(serde::de::Error::custom(format!(
+                    "non-canonical sparse bus index {key:?}"
+                )));
+            }
+            Ok((index, member))
+        })
+        .collect()
+}
+
+/// Explicit populated members of a range. Indices not present are holes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SparseBusMembers {
+    #[serde(deserialize_with = "deserialize_sparse_indices")]
+    members: BTreeMap<u16, String>,
+}
+
+impl SparseBusMembers {
+    fn validate(&self, range: &BusRange) -> Result<()> {
+        let bounds = range.first.min(range.last)..=range.first.max(range.last);
+        for (&index, net) in &self.members {
+            if !bounds.contains(&index) {
+                return Err(format!("sparse bus index {index} is outside its range").into());
+            }
+            id(net)?;
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSparseBusMembers {
+    id: String,
+    #[serde(deserialize_with = "deserialize_sparse_indices")]
+    members: BTreeMap<u16, String>,
+}
+
+impl SetSparseBusMembers {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let range = board
+            .schematic
+            .bus_ranges
+            .get(&self.id)
+            .ok_or_else(|| format!("unknown bus range {:?}", self.id))?;
+        let members = SparseBusMembers {
+            members: self.members,
+        };
+        members.validate(range)?;
+        board.schematic.sparse_bus_members.insert(self.id, members);
         Ok(())
     }
 }
@@ -80,10 +149,21 @@ impl super::Schematic {
         !self.bus_ranges.is_empty()
     }
 
+    pub(crate) fn has_sparse_bus_members(&self) -> bool {
+        !self.sparse_bus_members.is_empty()
+    }
+
     pub(super) fn validate_bus_ranges(&self) -> Result<()> {
         for (name, range) in &self.bus_ranges {
             id(name)?;
             range.validate()?;
+        }
+        for (name, members) in &self.sparse_bus_members {
+            let range = self
+                .bus_ranges
+                .get(name)
+                .ok_or_else(|| format!("sparse bus {name:?} has no range"))?;
+            members.validate(range)?;
         }
         Ok(())
     }

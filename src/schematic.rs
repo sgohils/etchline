@@ -1,5 +1,5 @@
 mod bus;
-pub use bus::DefineBusRange;
+pub use bus::{DefineBusRange, SetSparseBusMembers};
 mod erc;
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};
@@ -33,6 +33,8 @@ use std::path::Path;
 pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     bus_ranges: BTreeMap<String, bus::BusRange>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sparse_bus_members: BTreeMap<String, bus::SparseBusMembers>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     layout: BTreeMap<String, Pose>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
