@@ -535,6 +535,12 @@ fn build_full_tools() -> Value {
                     }}
                 }}
         }), &["device","bank","voltage"]),
+        edit("set_firmware_map_comparison",json!({
+            "id":name,"comparison":{"type":"object","additionalProperties":false,
+                "required":["map_id","from_revision","to_revision"],"properties":{
+                    "map_id":name,"from_revision":revision,"to_revision":revision
+                }}
+        }), &["id","comparison"]),
         edit("set_firmware_mux_table",json!({
             "id":name,"table":{"type":"object","additionalProperties":false,
                 "required":["device","functions"],"properties":{

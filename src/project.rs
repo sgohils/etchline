@@ -113,6 +113,7 @@ const FIRMWARE_GPIO_MAP_FORMAT: u32 = 91;
 const FIRMWARE_SIGNAL_POLARITY_FORMAT: u32 = 92;
 const FIRMWARE_STARTUP_MODE_FORMAT: u32 = 93;
 const FIRMWARE_MUX_TABLE_FORMAT: u32 = 94;
+const FIRMWARE_MAP_COMPARISON_FORMAT: u32 = 95;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -262,6 +263,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIRMWARE_SIGNAL_POLARITY_FORMAT
             | FIRMWARE_STARTUP_MODE_FORMAT
             | FIRMWARE_MUX_TABLE_FORMAT
+            | FIRMWARE_MAP_COMPARISON_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -284,7 +286,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 92] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 93] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -468,6 +470,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 92] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIRMWARE_MAP_COMPARISON_FORMAT,
+            "firmware_map_comparisons",
+            board.firmware_interface.has_map_comparisons(),
         ),
         (
             FIRMWARE_MUX_TABLE_FORMAT,
@@ -3517,6 +3524,7 @@ impl Project {
                 | FIRMWARE_SIGNAL_POLARITY_FORMAT
                 | FIRMWARE_STARTUP_MODE_FORMAT
                 | FIRMWARE_MUX_TABLE_FORMAT
+                | FIRMWARE_MAP_COMPARISON_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3808,6 +3816,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIRMWARE_MAP_COMPARISON_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.firmware_interface.has_map_comparisons())
+        {
+            return Err("firmware map comparisons require Etchline project format 95".into());
         }
         if project.format < FIRMWARE_MUX_TABLE_FORMAT
             && project
@@ -9557,6 +9573,54 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn firmware_map_comparison_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = Project::default();
+        for (revision, edit) in [
+            json!({"op":"set_firmware_gpio_map","id":"control","map":{
+                "device":"MCU1","signals":{"irq":"A3","wake":"C6"},
+            }}),
+            json!({"op":"set_firmware_gpio_map","id":"control","map":{
+                "device":"MCU1","signals":{"irq":"B7","wake":"C6"},
+            }}),
+            json!({"op":"set_firmware_map_comparison","id":"review","comparison":{
+                "map_id":"control","from_revision":1,"to_revision":2,
+            }}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            project
+                .apply(revision as u64, |board| {
+                    crate::model::edit(board, serde_json::from_value(edit)?, crate::parts::get)
+                })
+                .unwrap();
+        }
+        project
+    }
+
+    #[test]
+    fn firmware_map_comparison_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-firmware-compare-{}.etch",
+            std::process::id()
+        ));
+        let project = firmware_map_comparison_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIRMWARE_MAP_COMPARISON_FORMAT);
+        let interface =
+            serde_json::to_value(&reopened.board(3).unwrap().firmware_interface).unwrap();
+        assert_eq!(
+            interface["map_comparisons"],
+            serde_json::json!({
+                "review":{"map_id":"control","from_revision":1,"to_revision":2},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

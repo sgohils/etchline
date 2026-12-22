@@ -15,6 +15,8 @@ pub struct FirmwareInterface {
     startup_modes: BTreeMap<String, BTreeMap<String, StartupMode>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     mux_tables: BTreeMap<String, PeripheralMuxTable>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    map_comparisons: BTreeMap<String, MapComparison>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -66,6 +68,14 @@ impl PeripheralMuxTable {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MapComparison {
+    pub(crate) map_id: String,
+    pub(crate) from_revision: u64,
+    pub(crate) to_revision: u64,
 }
 
 fn gpio_identifier(signal: &str) -> String {
@@ -157,6 +167,7 @@ impl FirmwareInterface {
             && !self.has_signal_polarities()
             && !self.has_startup_modes()
             && !self.has_mux_tables()
+            && !self.has_map_comparisons()
     }
 
     pub(crate) fn has_gpio_maps(&self) -> bool {
@@ -247,6 +258,10 @@ impl FirmwareInterface {
         !self.mux_tables.is_empty()
     }
 
+    pub(crate) fn has_map_comparisons(&self) -> bool {
+        !self.map_comparisons.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, map) in &self.gpio_maps {
             id(name)?;
@@ -255,6 +270,10 @@ impl FirmwareInterface {
         for (name, table) in &self.mux_tables {
             id(name)?;
             table.validate()?;
+        }
+        for (name, comparison) in &self.map_comparisons {
+            id(name)?;
+            id(&comparison.map_id)?;
         }
         for (map_id, signals) in &self.startup_modes {
             for signal in signals.keys() {
@@ -347,6 +366,26 @@ impl SetFirmwareMuxTable {
             .firmware_interface
             .mux_tables
             .insert(self.id, self.table);
+        Ok(())
+    }
+}
+
+/// Name an ordered pair of revisions to compare for one logical GPIO map.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFirmwareMapComparison {
+    id: String,
+    comparison: MapComparison,
+}
+
+impl SetFirmwareMapComparison {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        id(&self.comparison.map_id)?;
+        board
+            .firmware_interface
+            .map_comparisons
+            .insert(self.id, self.comparison);
         Ok(())
     }
 }
