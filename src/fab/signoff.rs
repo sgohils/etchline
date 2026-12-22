@@ -11,6 +11,20 @@ pub enum DecisionStatus {
     Superseded,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckMethod {
+    AutomatedGeometry,
+    ManualInspection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MethodCheck {
+    pub name: String,
+    pub method: CheckMethod,
+    pub status: DecisionStatus,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewDecision {
     pub status: DecisionStatus,

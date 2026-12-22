@@ -309,6 +309,24 @@ fn through_hole_variant_comparison_attributes_steps_to_references() {
 }
 
 #[test]
+fn manual_stencil_inspection_can_remain_pending_after_geometry_passes() {
+    use etchline::fab::signoff::{CheckMethod, DecisionStatus, MethodCheck};
+    let geometry = MethodCheck {
+        name: "aperture geometry".into(),
+        method: CheckMethod::AutomatedGeometry,
+        status: DecisionStatus::Accepted,
+    };
+    let inspection = MethodCheck {
+        name: "foil condition".into(),
+        method: CheckMethod::ManualInspection,
+        status: DecisionStatus::Pending,
+    };
+    assert_eq!(geometry.status, DecisionStatus::Accepted);
+    assert_eq!(inspection.method, CheckMethod::ManualInspection);
+    assert_eq!(inspection.status, DecisionStatus::Pending);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
