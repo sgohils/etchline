@@ -596,6 +596,38 @@ fn mounting_fastener_clearances(
     json!(clearances)
 }
 
+fn cable_approach_report(board: &Board, components: &BTreeMap<String, ComponentEnvelope>) -> Value {
+    let approaches = board.mechanical.cable_approaches.iter().map(|(name, approach)| {
+        let datum = board.assembly_datums[&approach.datum];
+        let rotation = board.assembly_datum_x_axes_deg.get(&approach.datum).copied().unwrap_or(0);
+        let half_width = approach.width_um / 2;
+        let local_min = [approach.start_um[0].min(approach.end_um[0]) - half_width,
+            approach.start_um[1].min(approach.end_um[1]) - half_width, approach.start_um[2]];
+        let local_max = [approach.start_um[0].max(approach.end_um[0]) + half_width,
+            approach.start_um[1].max(approach.end_um[1]) + half_width, approach.start_um[2] + approach.height_um];
+        let mut points = Vec::with_capacity(8);
+        for x in [local_min[0], local_max[0]] {
+            for y in [local_min[1], local_max[1]] {
+                for z in [local_min[2], local_max[2]] {
+                    let [x, y] = match rotation { 0 => [x,y], 90 => [-y,x], 180 => [-x,-y], 270 => [y,-x], _ => unreachable!("saved datum axes are validated") };
+                    points.push([datum[0]+x,datum[1]+y,z]);
+                }
+            }
+        }
+        let bounds = Bounds {
+            min_um: std::array::from_fn(|axis| f64::from(points.iter().map(|point| point[axis]).min().unwrap())),
+            max_um: std::array::from_fn(|axis| f64::from(points.iter().map(|point| point[axis]).max().unwrap())),
+        };
+        let blocked_by: Vec<_> = components.iter().filter_map(|(reference, component)| {
+            component.bounds.filter(|body| overlaps(bounds, *body)).map(|_| reference)
+        }).collect();
+        json!({"id":name,"datum":approach.datum,"local_start_um":approach.start_um,
+            "local_end_um":approach.end_um,"width_um":approach.width_um,"height_um":approach.height_um,
+            "board_bounds":bounds,"blocked_by":blocked_by,"status":if blocked_by.is_empty() {"clear"} else {"blocked"}})
+    }).collect::<Vec<_>>();
+    json!(approaches)
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
@@ -663,5 +695,6 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         "height_regions":board.mechanical.height_regions,
         "mating_clearances":clearances,
         "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
+        "cable_approaches":cable_approach_report(board, components),
     }))
 }

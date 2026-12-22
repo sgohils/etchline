@@ -4925,6 +4925,37 @@ fn mounting_fastener_clearance_names_the_nearest_package_body() {
 }
 
 #[test]
+fn cable_approach_envelopes_report_clear_and_blocked_fixture_routes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"set_assembly_datum","name":"case","at":[0,0]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"},
+        {"op":"set_cable_approach","id":"cable-blocked","datum":"case","start":[5,5,0],"end":[12,5,0],"width_mm":1,"height_mm":2},
+        {"op":"set_cable_approach","id":"cable-clear","datum":"case","start":[5,10,0],"end":[12,10,0],"width_mm":1,"height_mm":2}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    let approaches = detail["cable_approaches"].as_array().unwrap();
+    let blocked = approaches
+        .iter()
+        .find(|entry| entry["id"] == "cable-blocked")
+        .unwrap();
+    let clear = approaches
+        .iter()
+        .find(|entry| entry["id"] == "cable-clear")
+        .unwrap();
+    assert_eq!(blocked["status"], "blocked");
+    assert_eq!(blocked["blocked_by"], json!(["R1"]));
+    assert_eq!(clear["status"], "clear");
+    assert_eq!(clear["blocked_by"], json!([]));
+}
+
+#[test]
 fn mechanical_review_separates_board_intrusion_from_a_model_inside_its_plated_bore() {
     let dir = Workspace::new();
     dir.asset(

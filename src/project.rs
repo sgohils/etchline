@@ -63,6 +63,7 @@ const ENCLOSURE_ENVELOPE_FORMAT: u32 = 41;
 const MATING_APPROACH_FORMAT: u32 = 42;
 const OPTIONAL_ENCLOSURE_FORMAT: u32 = 43;
 const DATUM_MOUNTING_FEATURE_FORMAT: u32 = 44;
+const CABLE_APPROACH_FORMAT: u32 = 45;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -112,7 +113,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 42] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 43] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -296,6 +297,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 42] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CABLE_APPROACH_FORMAT,
+            "datum_local_cable_approaches",
+            !board.mechanical.cable_approaches.is_empty(),
         ),
         (
             MATING_APPROACH_FORMAT,
@@ -774,6 +780,7 @@ impl Project {
                 | MATING_APPROACH_FORMAT
                 | OPTIONAL_ENCLOSURE_FORMAT
                 | DATUM_MOUNTING_FEATURE_FORMAT
+                | CABLE_APPROACH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1064,7 +1071,15 @@ impl Project {
                 .iter()
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
-            return Err("datum-local mounting features require Etchline project format 45".into());
+            return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CABLE_APPROACH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.cable_approaches.is_empty())
+        {
+            return Err("datum-local cable approaches require Etchline project format 45".into());
         }
         if project.format < PHYSICAL_STACKUP_FORMAT
             && project
@@ -1220,6 +1235,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     for feature in board.mechanical.mounting_features.values() {
         if !board.assembly_datums.contains_key(&feature.datum) {
             return Err(format!("unknown saved mounting datum {}", feature.datum).into());
+        }
+    }
+    for approach in board.mechanical.cable_approaches.values() {
+        if !board.assembly_datums.contains_key(&approach.datum) {
+            return Err(format!("unknown saved cable approach datum {}", approach.datum).into());
         }
     }
     for (name, region) in &board.rule_regions {

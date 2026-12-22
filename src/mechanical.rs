@@ -15,6 +15,80 @@ pub(crate) struct Rules {
     pub(crate) mating_approaches: BTreeMap<String, MatingApproach>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) mounting_features: BTreeMap<String, MountingFeature>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) cable_approaches: BTreeMap<String, CableApproach>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CableApproach {
+    pub(crate) datum: String,
+    pub(crate) start_um: [i32; 3],
+    pub(crate) end_um: [i32; 3],
+    pub(crate) width_um: i32,
+    pub(crate) height_um: i32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CableApproachEdit {
+    id: String,
+    datum: String,
+    start: [f64; 3],
+    end: [f64; 3],
+    width_mm: f64,
+    height_mm: f64,
+}
+
+impl CableApproachEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        id(&self.datum)?;
+        if !board.assembly_datums.contains_key(&self.datum) {
+            return Err(format!("unknown cable approach datum {}", self.datum).into());
+        }
+        let point = |p: [f64; 3]| -> Result<[i32; 3]> {
+            Ok([
+                crate::model::um(p[0])?,
+                crate::model::um(p[1])?,
+                crate::model::um(p[2])?,
+            ])
+        };
+        let approach = CableApproach {
+            datum: self.datum,
+            start_um: point(self.start)?,
+            end_um: point(self.end)?,
+            width_um: size(self.width_mm)?,
+            height_um: size(self.height_mm)?,
+        };
+        approach.validate(&self.id)?;
+        let mut rules = board.mechanical.clone();
+        rules.cable_approaches.insert(self.id, approach);
+        rules.validate()?;
+        board.mechanical = rules;
+        Ok(())
+    }
+}
+
+impl CableApproach {
+    fn validate(&self, name: &str) -> Result<()> {
+        id(name)?;
+        id(&self.datum)?;
+        if self.start_um == self.end_um
+            || self.width_um <= 0
+            || self.height_um <= 0
+            || self
+                .start_um
+                .into_iter()
+                .chain(self.end_um)
+                .any(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(&value))
+            || self.width_um > crate::model::LIMIT
+            || self.height_um > crate::model::LIMIT
+        {
+            return Err(format!("invalid cable approach {name}").into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -254,6 +328,7 @@ impl Rules {
             && self.enclosure_envelopes.is_empty()
             && self.mating_approaches.is_empty()
             && self.mounting_features.is_empty()
+            && self.cable_approaches.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -335,6 +410,12 @@ impl Rules {
         }
         for (name, feature) in &self.mounting_features {
             feature.validate(name)?;
+        }
+        if self.cable_approaches.len() > 128 {
+            return Err("a board supports at most 128 cable approaches".into());
+        }
+        for (name, approach) in &self.cable_approaches {
+            approach.validate(name)?;
         }
         Ok(())
     }
