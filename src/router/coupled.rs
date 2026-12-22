@@ -11,7 +11,7 @@ pub use tuning::{
 use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};
 use crate::geometry::{Copper, CopperLayer, KeepoutClass, LayerSet};
 use crate::model::{Board, LIMIT, Point, Result};
-use crate::pairs::{DifferentialPair, PairEnd};
+use crate::pairs::{DifferentialPair, PairEnd, PairTerminals};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -465,6 +465,7 @@ pub struct CoupledPlan {
     pub start_breakout_um: [Vec<Point>; 2],
     pub goal_breakout_um: [Vec<Point>; 2],
     pub discontinuities: Vec<PairDiscontinuity>,
+    pub matched_terminals: PairTerminals,
     runs: Vec<PairRun>,
 }
 
@@ -753,7 +754,7 @@ impl CoupledSpace<'_> {
                     .map_or(remaining, |best| best.min(remaining)),
             );
             if let Some(&end) = goals.get(&at) {
-                let plan = rebuild_plan(at, end, &labels);
+                let plan = rebuild_plan(at, end, &labels, pair.terminals.clone());
                 if plan.runs.iter().all(|run| {
                     self.legal_paths(run.layer, [&run.paths[0], &run.paths[1]])
                         .is_ok()
@@ -835,6 +836,7 @@ fn rebuild_plan(
     mut at: PairStation,
     goal: PairBreakout,
     labels: &BTreeMap<PairStation, Label>,
+    matched_terminals: Option<PairTerminals>,
 ) -> CoupledPlan {
     let mut steps = Vec::new();
     let start = loop {
@@ -940,6 +942,7 @@ fn rebuild_plan(
         start_breakout_um,
         goal_breakout_um,
         discontinuities,
+        matched_terminals: matched_terminals.expect("pair search requires explicit terminals"),
         runs,
     }
 }
@@ -1030,6 +1033,9 @@ pub fn apply_coupled_plan(board: &mut Board, pair_id: &str, plan: &CoupledPlan) 
         .terminals
         .as_ref()
         .ok_or("coupled routing requires explicit pair terminals")?;
+    if terminals != &plan.matched_terminals {
+        return Err("coupled plan matched endpoints changed after planning".into());
+    }
     terminals.validate(board, &pair.nets)?;
     if matches!(plan.layer, CopperLayer::Inner(index) if index >= board.inner_copper_layers.len()) {
         return Err("undeclared copper layer for coupled routing".into());
@@ -1718,6 +1724,30 @@ mod tests {
         }
         assert_eq!(plan_coupled_pair(&board, pair).unwrap(), Some(plan));
         assert!(board.tracks.is_empty());
+    }
+
+    #[test]
+    fn apply_rejects_a_plan_when_explicit_pair_polarity_changes() {
+        let mut board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        let terminals = board
+            .differential_pairs
+            .get_mut("BUS")
+            .unwrap()
+            .terminals
+            .as_mut()
+            .unwrap();
+        std::mem::swap(&mut terminals.start.positive, &mut terminals.start.negative);
+        assert!(
+            apply_coupled_plan(&mut board, "BUS", &plan)
+                .unwrap_err()
+                .to_string()
+                .contains("matched endpoints changed")
+        );
+        assert!(board.tracks.is_empty());
+        assert!(board.vias.is_empty());
     }
 
     #[test]
