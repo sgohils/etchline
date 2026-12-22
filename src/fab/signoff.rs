@@ -1,6 +1,7 @@
 //! Review requirements for common fabrication workflows.
 
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +61,38 @@ pub struct ReviewerNote {
     pub output_role: String,
     pub report_path: String,
     pub explanation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtifactMismatch {
+    pub file: String,
+    pub reference_present: bool,
+    pub candidate_present: bool,
+    pub contents_differ: bool,
+}
+
+pub fn compare_common_board_artifacts(
+    reference: &BTreeMap<String, String>,
+    candidate: &BTreeMap<String, String>,
+) -> Vec<ArtifactMismatch> {
+    let names = reference
+        .keys()
+        .chain(candidate.keys())
+        .filter(|name| name.starts_with("copper-") || name.ends_with(".drl"))
+        .collect::<std::collections::BTreeSet<_>>();
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let first = reference.get(name);
+            let second = candidate.get(name);
+            (first != second).then(|| ArtifactMismatch {
+                file: name.clone(),
+                reference_present: first.is_some(),
+                candidate_present: second.is_some(),
+                contents_differ: first.is_some() && second.is_some(),
+            })
+        })
+        .collect()
 }
 
 impl ReviewerNote {

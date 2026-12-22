@@ -265,6 +265,23 @@ fn accepted_review_becomes_stale_when_manifest_digest_changes() {
 }
 
 #[test]
+fn variant_comparison_names_changed_shared_copper_or_drill_member() {
+    use std::collections::BTreeMap;
+    let common = BTreeMap::from([
+        ("copper-top.gbr".into(), "top".into()),
+        ("plated.drl".into(), "hits".into()),
+    ]);
+    let changed = BTreeMap::from([
+        ("copper-top.gbr".into(), "top".into()),
+        ("plated.drl".into(), "different hits".into()),
+    ]);
+    let mismatches = etchline::fab::signoff::compare_common_board_artifacts(&common, &changed);
+    assert_eq!(mismatches.len(), 1);
+    assert_eq!(mismatches[0].file, "plated.drl");
+    assert!(mismatches[0].contents_differ);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
