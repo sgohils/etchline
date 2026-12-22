@@ -1693,6 +1693,78 @@ impl Project {
         }))
     }
 
+    /// Compare branch replacements of a single ancestor segment.
+    pub fn trace_replacement_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .trace_replacement_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown trace replacement match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate trace replacement match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err(
+                "trace replacement match no longer has the recorded common ancestor".into(),
+            );
+        }
+        let ancestor = self
+            .board(record.ancestor_revision)?
+            .tracks
+            .get(&record.ancestor_segment)
+            .ok_or("ancestor trace segment is missing")?;
+        let lookup = |source_revision,
+                      segment: Option<&str>|
+         -> Result<Option<&crate::model::Track>> {
+            let board = self.board(source_revision)?;
+            if segment != Some(record.ancestor_segment.as_str())
+                && board.tracks.contains_key(&record.ancestor_segment)
+            {
+                return Err("the source segment is still present alongside its claimed replacement or deletion".into());
+            }
+            segment
+                .map(|id| {
+                    board
+                        .tracks
+                        .get(id)
+                        .ok_or_else(|| format!("branch trace segment {id:?} is missing").into())
+                })
+                .transpose()
+        };
+        let left = lookup(record.left_revision, record.left_segment.as_deref())?;
+        let right = lookup(record.right_revision, record.right_segment.as_deref())?;
+        let base = Some(ancestor);
+        let (outcome, proposal) = if left == right {
+            (
+                if left == base {
+                    "unchanged"
+                } else {
+                    "matching_replacements"
+                },
+                left,
+            )
+        } else if left == base {
+            ("replace_from_right", right)
+        } else if right == base {
+            ("replace_from_left", left)
+        } else {
+            ("conflicting_replacements", None)
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"match":record,"ancestor_track":ancestor,
+            "left_track":left,"right_track":right,"outcome":outcome,"proposed_track":proposal,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5050,6 +5122,18 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn different_replacements_of_one_trace_segment_conflict() {
+        let (project, record) = trace_replacement_fixture();
+        let report = project.trace_replacement_report(4, "signal-edit").unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["match"]["ancestor_segment"], "original");
+        assert_eq!(report["left_track"]["b"], serde_json::json!([6000, 1200]));
+        assert_eq!(report["right_track"]["b"], serde_json::json!([6000, 800]));
+        assert_eq!(report["outcome"], "conflicting_replacements");
+        assert!(report["proposed_track"].is_null());
     }
 
     #[test]
