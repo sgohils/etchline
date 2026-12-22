@@ -6891,3 +6891,20 @@ fn cli_dc_copper_branch_report_identifies_inputs_and_resistance() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_dc_copper_branch_resistance_is_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_dc_branch_fixture(&first, 10000);
+    write_dc_branch_fixture(&second, 20000);
+    let a = inspect_dc_branch(&first);
+    let b = inspect_dc_branch(&second);
+    assert_eq!(a["network_id"], b["network_id"]);
+    assert_eq!(a["branch_id"], b["branch_id"]);
+    assert_eq!(a["resistance_nano_ohms"], 10000000);
+    assert_eq!(b["resistance_nano_ohms"], 20000000);
+    assert_eq!(inspect_dc_branch(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
