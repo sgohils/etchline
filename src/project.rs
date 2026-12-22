@@ -1302,6 +1302,82 @@ impl Project {
         }))
     }
 
+    /// Compare sheet presence and label placements in the selected reconciliation input.
+    pub fn sheet_deletion_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .sheet_deletion_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown sheet deletion match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate sheet deletion match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("sheet deletion match no longer has the recorded common ancestor".into());
+        }
+        let labels = |source_revision| -> Result<_> {
+            Ok(crate::schematic::sheet_subtree_labels(
+                self.board(source_revision)?,
+                &record.sheet_id,
+            ))
+        };
+        let ancestor = labels(record.ancestor_revision)?
+            .ok_or_else(|| format!("ancestor sheet {:?} is missing", record.sheet_id))?;
+        let left = labels(record.left_revision)?;
+        let right = labels(record.right_revision)?;
+        let differences = |remaining: &BTreeMap<String, crate::model::Point>| {
+            remaining
+                .iter()
+                .filter_map(|(pin, at)| {
+                    let previous = ancestor.get(pin);
+                    (previous != Some(at))
+                        .then(|| serde_json::json!({"pin":pin,"old_at":previous,"new_at":at}))
+                })
+                .collect::<Vec<_>>()
+        };
+        let (outcome, label_changes) = match (&left, &right) {
+            (None, Some(remaining)) => {
+                let edits = differences(remaining);
+                (
+                    if edits.is_empty() {
+                        "left_deleted_no_label_conflict"
+                    } else {
+                        "left_deleted_with_label_edits"
+                    },
+                    edits,
+                )
+            }
+            (Some(remaining), None) => {
+                let edits = differences(remaining);
+                (
+                    if edits.is_empty() {
+                        "right_deleted_no_label_conflict"
+                    } else {
+                        "right_deleted_with_label_edits"
+                    },
+                    edits,
+                )
+            }
+            (None, None) => ("deleted_both", Vec::new()),
+            (Some(_), Some(_)) => ("retained_both", Vec::new()),
+        };
+        Ok(serde_json::json!({
+            "revision":revision,
+            "match":record,
+            "outcome":outcome,
+            "label_changes":label_changes,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4216,6 +4292,22 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn a_deleted_sheet_conflicts_with_a_label_added_on_the_other_branch() {
+        let (project, record) = sheet_deletion_fixture();
+        let report = project
+            .sheet_deletion_report(4, "interface-review")
+            .unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["outcome"], "left_deleted_with_label_edits");
+        assert_eq!(
+            report["label_changes"],
+            serde_json::json!([
+                {"pin":"R1.1","old_at":null,"new_at":[120,80]},
+            ])
+        );
     }
 
     #[test]

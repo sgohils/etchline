@@ -633,6 +633,43 @@ pub(crate) fn set_sheet_parent(board: &mut Board, id: &str, parent: &str) -> Res
     Ok(())
 }
 
+/// Return labels owned by the selected sheet and its descendants, or None if it is absent.
+pub(crate) fn sheet_subtree_labels(board: &Board, id: &str) -> Option<BTreeMap<String, Point>> {
+    let schematic = &board.schematic;
+    if id != "root" && !schematic.sheets.contains_key(id) {
+        return None;
+    }
+    let mut children = BTreeMap::<&str, Vec<&str>>::new();
+    for sheet in schematic.sheets.keys() {
+        let parent = schematic
+            .sheet_parents
+            .get(sheet)
+            .map_or("root", String::as_str);
+        children.entry(parent).or_default().push(sheet);
+    }
+    let mut pending = vec![id];
+    let mut subtree = BTreeSet::new();
+    while let Some(sheet) = pending.pop() {
+        if subtree.insert(sheet) {
+            pending.extend(children.get(sheet).into_iter().flatten().copied());
+        }
+    }
+    Some(
+        schematic
+            .labels
+            .iter()
+            .filter_map(|(pin, &position)| {
+                let (reference, _) = pin.split_once('.')?;
+                let sheet = schematic
+                    .symbol_sheets
+                    .get(reference)
+                    .map_or("root", String::as_str);
+                subtree.contains(sheet).then(|| (pin.clone(), position))
+            })
+            .collect(),
+    )
+}
+
 pub(crate) fn delete_sheet(board: &mut Board, id: &str) -> Result<()> {
     if id == "root" {
         return Err("the root schematic sheet cannot be deleted".into());
