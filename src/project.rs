@@ -129,6 +129,7 @@ const BATTERY_STANDBY_LOAD_FORMAT: u32 = 107;
 const BATTERY_MISSION_FORMAT: u32 = 108;
 const BATTERY_RESERVE_FORMAT: u32 = 109;
 const BATTERY_RUNTIME_SCENARIO_FORMAT: u32 = 110;
+const DC_COPPER_BRANCH_FORMAT: u32 = 111;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -294,6 +295,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BATTERY_MISSION_FORMAT
             | BATTERY_RESERVE_FORMAT
             | BATTERY_RUNTIME_SCENARIO_FORMAT
+            | DC_COPPER_BRANCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -316,7 +318,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 108] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 109] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -500,6 +502,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 108] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_COPPER_BRANCH_FORMAT,
+            "dc_copper_branches",
+            !board.dc_networks.is_empty(),
         ),
         (
             BATTERY_RUNTIME_SCENARIO_FORMAT,
@@ -3634,6 +3641,7 @@ impl Project {
         board.power_sequencing.validate()?;
         board.power_budgets.validate()?;
         board.battery_estimates.validate()?;
+        board.dc_networks.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4028,6 +4036,7 @@ impl Project {
                 | BATTERY_MISSION_FORMAT
                 | BATTERY_RESERVE_FORMAT
                 | BATTERY_RUNTIME_SCENARIO_FORMAT
+                | DC_COPPER_BRANCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4319,6 +4328,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_COPPER_BRANCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.dc_networks.is_empty())
+        {
+            return Err("DC copper branches require Etchline project format 111".into());
         }
         if project.format < BATTERY_RUNTIME_SCENARIO_FORMAT
             && project
@@ -5071,6 +5088,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.power_sequencing.validate()?;
     board.power_budgets.validate()?;
     board.battery_estimates.validate()?;
+    board.dc_networks.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -11114,6 +11132,41 @@ mod tests {
         assert_eq!(standby["standby_ua"], 140);
         assert_eq!(standby["comparison"]["total_idle_ua"], 20140);
         assert_eq!(standby["comparison"]["runtime_seconds"], 257398);
+    }
+
+    fn copper_branch_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_copper_branch","network_id":"source","id":"feed","branch":{
+                        "from":"supply","to":"load","length_um":10000,"width_um":1000,
+                        "thickness_um":20,"resistivity_nano_ohm_m":20,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_copper_branch_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-copper-{}.etch", std::process::id()));
+        let project = copper_branch_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_COPPER_BRANCH_FORMAT);
+        let network = serde_json::to_value(&reopened.board(1).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["copper_branches"],
+            serde_json::json!({
+                "source":{"feed":{"from":"supply","to":"load","length_um":10000,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

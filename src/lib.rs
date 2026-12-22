@@ -3,6 +3,7 @@
 pub mod apertures;
 pub mod battery;
 mod copper_lock;
+pub mod dc;
 pub mod dfm;
 pub mod engine;
 pub mod error;

@@ -655,6 +655,13 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_copper_branch",json!({
+            "network_id":name,"id":name,"branch":{"type":"object","additionalProperties":false,
+                "required":["from","to","length_um","width_um","thickness_um","resistivity_nano_ohm_m"],
+                "properties":{"from":name,"to":name,
+                    "length_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"width_um":{"type":"integer","minimum":1,"maximum":4294967295u64},"thickness_um":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                    "resistivity_nano_ohm_m":{"type":"integer","minimum":1,"maximum":4294967295u64}}}
+        }), &["network_id","id","branch"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},
