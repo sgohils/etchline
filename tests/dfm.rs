@@ -3162,6 +3162,32 @@ fn panel_handling_zones_keep_outline_copper_and_assembly_roles() {
 }
 
 #[test]
+fn panel_tabs_keep_generic_routed_and_scoring_process_categories() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[12,8]}]}),
+        )
+        .unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":1,"route_width_mm":1,
+                "tabs":[
+                    {"instance":"R01C01","edge":"top","center_mm":3,"width_mm":2,"process":"routed_tab"},
+                    {"instance":"R01C01","edge":"top","center_mm":8,"width_mm":2,"process":"scoring"}
+                ]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(panel["channels"]["tabs"][0]["process"], "routed_tab");
+    assert_eq!(panel["channels"]["tabs"][1]["process"], "scoring");
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

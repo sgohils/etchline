@@ -77,12 +77,23 @@ struct TabInput {
     edge: Edge,
     center_mm: f64,
     width_mm: f64,
+    #[serde(default)]
+    process: SeparationProcess,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SeparationProcess {
+    #[default]
+    RoutedTab,
+    Scoring,
 }
 
 #[derive(Debug, serde::Serialize)]
 struct Tab {
     instance: String,
     edge: Edge,
+    process: SeparationProcess,
     start_um: i32,
     end_um: i32,
 }
@@ -107,6 +118,7 @@ impl TabInput {
         Ok(Tab {
             instance: self.instance.clone(),
             edge: self.edge,
+            process: self.process,
             start_um: start,
             end_um: end,
         })
