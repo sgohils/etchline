@@ -3606,6 +3606,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compute uniform copper branch resistance, rounded up to a whole nanoohm.
+    pub fn dc_copper_branch_report(
+        &self,
+        revision: u64,
+        network: &str,
+        branch: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .copper_branch_report(revision, network, branch)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11148,6 +11160,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn doubling_a_copper_branch_length_doubles_resistance() {
+        let mut project = copper_branch_fixture();
+        let before = project
+            .dc_copper_branch_report(1, "source", "feed")
+            .unwrap();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_copper_branch","network_id":"source","id":"feed","branch":{
+                        "from":"supply","to":"load","length_um":20000,"width_um":1000,
+                        "thickness_um":20,"resistivity_nano_ohm_m":20,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let after = project
+            .dc_copper_branch_report(2, "source", "feed")
+            .unwrap();
+        assert_eq!(before["resistance_nano_ohms"], 10000000);
+        assert_eq!(after["resistance_nano_ohms"], 20000000);
     }
 
     #[test]
