@@ -48,6 +48,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 ],
                 "targets": [
                     {"target": "x86_64-unknown-linux-gnu", "status": "available",
+                     "runner_target": "x86_64-unknown-linux-gnu",
                      "artifact_role": "linux-archive", "log_role": "linux-smoke"},
                     {"target": "aarch64-apple-darwin", "status": "pending", "reason": "native runner unavailable"},
                 ],
@@ -75,6 +76,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 ],
                 "targets": [{
                     "target": "x86_64-unknown-linux-gnu", "status": "available",
+                    "runner_target": "x86_64-unknown-linux-gnu",
                     "artifact_role": "linux-archive", "executable_role": "linux-executable",
                     "log_role": "linux-smoke", "smoke_executable_sha256": "0" * 64,
                 }],
@@ -87,6 +89,30 @@ class ReleaseEvidenceTests(unittest.TestCase):
             path.write_text(json.dumps(manifest), encoding="utf-8")
             self.assertEqual(evidence.resolve(path)["targets"][0]["smoke_executable_sha256"],
                              hashlib.sha256(executable).hexdigest())
+
+    def test_platform_claim_requires_matching_native_runner_and_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "archive.zip").write_bytes(b"pkg")
+            (root / "smoke.log").write_text("passed\n", encoding="utf-8")
+            manifest = {
+                "schema_version": 1,
+                "candidate": "native-target-claim",
+                "evidence": [
+                    {"role": "archive", "kind": "artifact", "path": "archive.zip"},
+                    {"role": "smoke", "kind": "log", "path": "smoke.log"},
+                ],
+                "targets": [{"target": "x86_64-unknown-linux-gnu", "status": "available",
+                             "artifact_role": "archive", "log_role": "smoke"}],
+            }
+            path = root / "evidence.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "native runner evidence"):
+                evidence.resolve(path)
+            manifest["targets"][0]["runner_target"] = "aarch64-apple-darwin"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "native runner evidence"):
+                evidence.resolve(path)
 
     def test_detached_evidence_copy_resolves_without_original_workspace(self):
         with tempfile.TemporaryDirectory() as directory:

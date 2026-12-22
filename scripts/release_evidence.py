@@ -48,11 +48,14 @@ def resolve(manifest_path):
         if not isinstance(name, str) or not name or name in seen_targets:
             raise ValueError("target names must be nonempty and unique")
         if status == "available":
+            if target.get("runner_target") != name:
+                raise ValueError(f"available target {name} is missing matching native runner evidence")
             artifact = by_role.get(target.get("artifact_role"))
             log = by_role.get(target.get("log_role"))
             if not artifact or artifact["kind"] != "artifact" or not log or log["kind"] != "log":
                 raise ValueError(f"available target {name} needs artifact and log evidence roles")
-            outcome = {"target": name, "status": status, "artifact_role": artifact["role"], "log_role": log["role"]}
+            outcome = {"target": name, "status": status, "runner_target": name,
+                       "artifact_role": artifact["role"], "log_role": log["role"]}
             executable_role = target.get("executable_role")
             if executable_role is not None:
                 executable = by_role.get(executable_role)
