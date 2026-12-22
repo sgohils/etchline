@@ -65,6 +65,7 @@ const OPTIONAL_ENCLOSURE_FORMAT: u32 = 43;
 const DATUM_MOUNTING_FEATURE_FORMAT: u32 = 44;
 const CABLE_APPROACH_FORMAT: u32 = 45;
 const CHANGE_REQUEST_IDENTITY_FORMAT: u32 = 46;
+const CHANGE_REQUEST_OBJECTS_FORMAT: u32 = 47;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -166,6 +167,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DATUM_MOUNTING_FEATURE_FORMAT
             | CABLE_APPROACH_FORMAT
             | CHANGE_REQUEST_IDENTITY_FORMAT
+            | CHANGE_REQUEST_OBJECTS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -188,7 +190,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 44] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 45] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -372,6 +374,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 44] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANGE_REQUEST_OBJECTS_FORMAT,
+            "change_request_affected_objects",
+            !board.change_request_affected_objects.is_empty(),
         ),
         (
             CHANGE_REQUEST_IDENTITY_FORMAT,
@@ -883,6 +890,7 @@ impl Project {
                 | DATUM_MOUNTING_FEATURE_FORMAT
                 | CABLE_APPROACH_FORMAT
                 | CHANGE_REQUEST_IDENTITY_FORMAT
+                | CHANGE_REQUEST_OBJECTS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1174,6 +1182,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANGE_REQUEST_OBJECTS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.change_request_affected_objects.is_empty())
+        {
+            return Err(
+                "change request affected objects require Etchline project format 47".into(),
+            );
         }
         if project.format < CHANGE_REQUEST_IDENTITY_FORMAT
             && project
@@ -1987,6 +2005,53 @@ mod tests {
                 .change_request_identity(2, "controller", "R7")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn change_request_affected_objects_survive_project_round_trip() {
+        use crate::model::{
+            ChangeRequestAffectedObjects, ChangeRequestIdentity, ChangeRequestObject,
+        };
+
+        let path =
+            std::env::temp_dir().join(format!("etchline-eco-objects-{}.etch", std::process::id()));
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let affected = ChangeRequestAffectedObjects {
+            owner: owner.clone(),
+            objects: BTreeSet::from([
+                ChangeRequestObject::Net("RESET".into()),
+                ChangeRequestObject::Component("U1".into()),
+                ChangeRequestObject::Track("T1".into()),
+                ChangeRequestObject::Via("V1".into()),
+            ]),
+        };
+        with_project(&path, true, |project| {
+            project.apply(0, |board| {
+                board.change_request_identities.push(owner);
+                board.change_request_affected_objects.push(affected.clone());
+                Ok(())
+            })
+        })
+        .unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANGE_REQUEST_OBJECTS_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .change_request_affected_objects
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().change_request_affected_objects,
+            [affected]
+        );
+        fs::remove_file(sibling(&path, ".lock")).unwrap();
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

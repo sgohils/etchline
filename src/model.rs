@@ -994,10 +994,29 @@ pub struct ChangeRequestIdentity {
     pub request_key: String,
 }
 
+/// A stable reference to an object in the affected board.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "id")]
+pub enum ChangeRequestObject {
+    Net(String),
+    Component(String),
+    Track(String),
+    Via(String),
+}
+
+/// The objects named by a change request in this board snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ChangeRequestAffectedObjects {
+    pub owner: ChangeRequestIdentity,
+    pub objects: BTreeSet<ChangeRequestObject>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_request_identities: Vec<ChangeRequestIdentity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_request_affected_objects: Vec<ChangeRequestAffectedObjects>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
