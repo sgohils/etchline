@@ -774,6 +774,37 @@ pub fn stale_dispositions(board: &Board) -> Result<Vec<String>> {
         .collect())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DispositionScopePreview {
+    pub selected_identity: String,
+    pub matched_findings: Vec<String>,
+    pub unaffected_findings: Vec<String>,
+}
+
+pub fn preview_disposition_scope(
+    findings: &[Issue],
+    disposition: &ReviewDisposition,
+) -> Result<DispositionScopePreview> {
+    if disposition.code.trim().is_empty() || disposition.items.is_empty() {
+        return Err("disposition preview requires a complete finding identity".into());
+    }
+    let mut matched_findings = Vec::new();
+    let mut unaffected_findings = Vec::new();
+    for finding in findings {
+        let identity = format!("{}:{}", finding.code, finding.items.join("|"));
+        if finding.code == disposition.code && finding.items == disposition.items {
+            matched_findings.push(identity);
+        } else {
+            unaffected_findings.push(identity);
+        }
+    }
+    Ok(DispositionScopePreview {
+        selected_identity: disposition.identity(),
+        matched_findings,
+        unaffected_findings,
+    })
+}
+
 pub fn legend_stroke_findings(
     board: &Board,
     minimum_width_um: i32,
