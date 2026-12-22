@@ -987,8 +987,17 @@ impl MechanicalHole {
     }
 }
 
+/// An engineering change request key scoped to a project-local board.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ChangeRequestIdentity {
+    pub board_id: String,
+    pub request_key: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_request_identities: Vec<ChangeRequestIdentity>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

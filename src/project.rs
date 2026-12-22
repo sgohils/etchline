@@ -64,6 +64,7 @@ const MATING_APPROACH_FORMAT: u32 = 42;
 const OPTIONAL_ENCLOSURE_FORMAT: u32 = 43;
 const DATUM_MOUNTING_FEATURE_FORMAT: u32 = 44;
 const CABLE_APPROACH_FORMAT: u32 = 45;
+const CHANGE_REQUEST_IDENTITY_FORMAT: u32 = 46;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -164,6 +165,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | OPTIONAL_ENCLOSURE_FORMAT
             | DATUM_MOUNTING_FEATURE_FORMAT
             | CABLE_APPROACH_FORMAT
+            | CHANGE_REQUEST_IDENTITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -186,7 +188,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 43] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 44] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -370,6 +372,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 43] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANGE_REQUEST_IDENTITY_FORMAT,
+            "change_request_identities",
+            !board.change_request_identities.is_empty(),
         ),
         (
             CABLE_APPROACH_FORMAT,
@@ -854,6 +861,7 @@ impl Project {
                 | OPTIONAL_ENCLOSURE_FORMAT
                 | DATUM_MOUNTING_FEATURE_FORMAT
                 | CABLE_APPROACH_FORMAT
+                | CHANGE_REQUEST_IDENTITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1145,6 +1153,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANGE_REQUEST_IDENTITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.change_request_identities.is_empty())
+        {
+            return Err("change request identities require Etchline project format 46".into());
         }
         if project.format < CABLE_APPROACH_FORMAT
             && project
@@ -1896,6 +1912,39 @@ mod tests {
             assert!(!pending.exists(), "{interrupt:?}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn change_request_identity_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!("etchline-eco-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        let identity = crate::model::ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        project.append(
+            Board {
+                change_request_identities: vec![identity.clone()],
+                ..Board::default()
+            },
+            Some(0),
+        );
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANGE_REQUEST_IDENTITY_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .change_request_identities
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().change_request_identities,
+            [identity]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
