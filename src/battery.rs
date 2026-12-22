@@ -18,6 +18,8 @@ pub struct BatteryEstimates {
     standby_loads: BTreeMap<String, BTreeMap<String, StandbyLoad>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     missions: BTreeMap<String, BTreeMap<String, MissionProfile>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reserves_ppm: BTreeMap<String, BTreeMap<String, u32>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -110,6 +112,13 @@ impl MissionProfile {
     }
 }
 
+fn validate_reserve(reserve_ppm: u32) -> Result<()> {
+    if reserve_ppm > ONE_MILLION {
+        return Err("battery reserve exceeds 100 percent".into());
+    }
+    Ok(())
+}
+
 impl BatteryEstimates {
     fn capacity(&self, id: &str) -> Result<&BatteryCapacity> {
         self.capacities
@@ -184,6 +193,10 @@ impl BatteryEstimates {
         !self.missions.is_empty()
     }
 
+    pub(crate) fn has_reserves(&self) -> bool {
+        !self.reserves_ppm.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (battery, capacity) in &self.capacities {
             id(battery)?;
@@ -200,6 +213,13 @@ impl BatteryEstimates {
             for (mission_id, mission) in missions {
                 id(mission_id)?;
                 mission.validate()?;
+            }
+        }
+        for (battery, reserves) in &self.reserves_ppm {
+            self.capacity(battery)?;
+            for (reserve_id, &reserve) in reserves {
+                id(reserve_id)?;
+                validate_reserve(reserve)?;
             }
         }
         Ok(())
@@ -269,6 +289,30 @@ impl SetBatteryMission {
             .entry(self.battery_id)
             .or_default()
             .insert(self.id, self.mission);
+        Ok(())
+    }
+}
+
+/// Reserve a fraction of the already derated capacity for one battery.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBatteryReserve {
+    battery_id: String,
+    id: String,
+    reserve_ppm: u32,
+}
+
+impl SetBatteryReserve {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        validate_reserve(self.reserve_ppm)?;
+        let estimates = &mut board.battery_estimates;
+        estimates.capacity(&self.battery_id)?;
+        estimates
+            .reserves_ppm
+            .entry(self.battery_id)
+            .or_default()
+            .insert(self.id, self.reserve_ppm);
         Ok(())
     }
 }

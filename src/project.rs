@@ -127,6 +127,7 @@ const POWER_SUPPLY_LIMIT_FORMAT: u32 = 105;
 const BATTERY_CAPACITY_FORMAT: u32 = 106;
 const BATTERY_STANDBY_LOAD_FORMAT: u32 = 107;
 const BATTERY_MISSION_FORMAT: u32 = 108;
+const BATTERY_RESERVE_FORMAT: u32 = 109;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -290,6 +291,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BATTERY_CAPACITY_FORMAT
             | BATTERY_STANDBY_LOAD_FORMAT
             | BATTERY_MISSION_FORMAT
+            | BATTERY_RESERVE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -312,7 +314,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 106] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 107] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -496,6 +498,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 106] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BATTERY_RESERVE_FORMAT,
+            "battery_reserve_thresholds",
+            board.battery_estimates.has_reserves(),
         ),
         (
             BATTERY_MISSION_FORMAT,
@@ -3951,6 +3958,7 @@ impl Project {
                 | BATTERY_CAPACITY_FORMAT
                 | BATTERY_STANDBY_LOAD_FORMAT
                 | BATTERY_MISSION_FORMAT
+                | BATTERY_RESERVE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4242,6 +4250,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BATTERY_RESERVE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.battery_estimates.has_reserves())
+        {
+            return Err("battery reserve thresholds require Etchline project format 109".into());
         }
         if project.format < BATTERY_MISSION_FORMAT
             && project
@@ -10919,6 +10935,35 @@ mod tests {
             project.battery_mission_report(2, "main", "sample").unwrap(),
             before
         );
+    }
+
+    fn battery_reserve_fixture() -> Project {
+        let mut project = battery_capacity_fixture();
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_battery_reserve","battery_id":"main","id":"minimum","reserve_ppm":100000,
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn battery_reserve_threshold_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-battery-reserve-{}.etch",
+            std::process::id()
+        ));
+        let project = battery_reserve_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BATTERY_RESERVE_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(2).unwrap().battery_estimates).unwrap();
+        assert_eq!(
+            fields["reserves_ppm"],
+            serde_json::json!({"main":{"minimum":100000}})
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
