@@ -225,3 +225,32 @@ fn component_pose_locks_are_revisioned_and_block_atomic_moves() {
     assert!(project.board(1).unwrap().locked_components.is_empty());
     session.close();
 }
+
+#[test]
+fn grouped_transform_preserves_history_and_reopens_without_rewriting_external_tracks() {
+    let demo = Demo::new("group-history-reopen", None);
+    let mut session = demo.fixture();
+    apply(
+        &mut session,
+        1,
+        json!([{"op":"set_placement_group","id":"edge-pair","members":["P1","P2"]}]),
+    );
+    apply(
+        &mut session,
+        2,
+        json!([{"op":"translate_placement_group","id":"edge-pair","delta":[1,0]}]),
+    );
+    let moved = demo.read();
+    let moved_board = moved.board(3).unwrap();
+    assert_eq!(moved_board.components["P1"].at, [5000, 4000]);
+    assert_eq!(moved_board.components["P2"].at, [25000, 4000]);
+    assert_eq!(moved_board.tracks["feed"].a, [4000, 4000]);
+    session.tool("tx", json!({"action":"undo","revision":3}));
+    let restored = demo.read();
+    assert_eq!(restored.board(4).unwrap(), restored.board(2).unwrap());
+    session.close();
+    let mut reopened = demo.connect();
+    let (placement, _) = reopened.tool("inspect", json!({"view":"placement","revision":4}));
+    assert_eq!(placement["revision"], 4);
+    reopened.close();
+}
