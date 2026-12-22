@@ -1,6 +1,14 @@
 use etchline::engine::Engine;
 use serde_json::{Value, json};
 
+#[test]
+fn gerber_verifier_separates_dark_copper_from_clear_cutouts() {
+    let fixture = "%FSLAX46Y46*%\n%LPD*%\nX100Y200D01*\nX300Y400D03*\n%LPC*%\nX150Y250D03*\nM02*\n";
+    let inventory = etchline::fab::gerber::polarity_inventory(fixture).unwrap();
+    assert_eq!(inventory.dark_operations, 2);
+    assert_eq!(inventory.clear_operations, 1);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

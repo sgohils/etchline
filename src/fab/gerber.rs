@@ -7,6 +7,32 @@ use crate::profile::{Profile, Segment, circular_arc};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GerberPolarityInventory {
+    pub dark_operations: usize,
+    pub clear_operations: usize,
+}
+
+/// Count drawn and flashed operations by explicit Gerber layer polarity.
+/// Drill records are not Gerber drawing operations and are never counted.
+pub fn polarity_inventory(source: &str) -> Result<GerberPolarityInventory> {
+    let mut polarity = None;
+    let mut inventory = GerberPolarityInventory::default();
+    for token in source.split(|ch: char| ch.is_whitespace()) {
+        match token {
+            "%LPD*%" => polarity = Some(true),
+            "%LPC*%" => polarity = Some(false),
+            _ if token.ends_with("D01*") || token.ends_with("D03*") => match polarity {
+                Some(true) => inventory.dark_operations += 1,
+                Some(false) => inventory.clear_operations += 1,
+                None => return Err("Gerber operation precedes a polarity declaration".into()),
+            },
+            _ => {}
+        }
+    }
+    Ok(inventory)
+}
+
 #[derive(Clone, Copy)]
 struct Stroke {
     a: Point,
