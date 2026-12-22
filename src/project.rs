@@ -2400,6 +2400,60 @@ impl Project {
         Ok(serde_json::json!({"revision":revision,"package_id":package_id,"findings":findings}))
     }
 
+    fn approval_transfer(
+        &self,
+        revision: u64,
+        transfer_id: &str,
+    ) -> Result<&crate::model::ApprovalTransfer> {
+        id(transfer_id)?;
+        let mut matches = self
+            .board(revision)?
+            .approval_transfers
+            .iter()
+            .filter(|record| record.transfer_id == transfer_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown approval transfer {transfer_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate approval transfer {transfer_id:?}").into());
+        }
+        Ok(record)
+    }
+
+    /// Copy the selected design snapshot into a fresh project without approval decisions.
+    pub fn copy_for_approval_transfer(&self, revision: u64, transfer_id: &str) -> Result<Self> {
+        let record = self.approval_transfer(revision, transfer_id)?;
+        if record.source_revision > revision {
+            return Err("approval transfer refers to a future source revision".into());
+        }
+        let source = self.board(record.source_revision)?;
+        if snapshot_digest(source)? != record.source_snapshot_sha256 {
+            return Err("approval transfer source snapshot no longer matches".into());
+        }
+        self.approval_quorum_report(record.source_revision, &record.package_id)?;
+        let mut board = source.clone();
+        for policy in &mut board.approval_quorums {
+            policy.approvals.clear();
+        }
+        board.conditional_approvals.clear();
+        board.rejection_votes.clear();
+        board.approval_transfers = vec![record.clone()];
+
+        let format = format_features(&board)
+            .into_iter()
+            .filter_map(|(format, _, enabled)| enabled.then_some(format))
+            .max()
+            .unwrap_or(TWO_LAYER_FORMAT);
+        Ok(Self {
+            format,
+            revisions: vec![Revision {
+                parent: None,
+                board: Arc::new(board),
+            }],
+            ..Self::default()
+        })
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6718,6 +6772,34 @@ mod tests {
             })
             .unwrap();
         (project, transfer)
+    }
+
+    #[test]
+    fn copied_design_has_no_inherited_approval() {
+        let (project, _) = approval_transfer_fixture();
+        let copy = project.copy_for_approval_transfer(2, "pilot-copy").unwrap();
+        assert_eq!(copy.head(), 0);
+        assert_eq!(
+            copy.approval_quorum_report(0, "pilot").unwrap()["satisfied"],
+            false
+        );
+        assert_eq!(
+            copy.approval_quorum_report(0, "pilot").unwrap()["pending_disciplines"],
+            serde_json::json!(["purchasing"])
+        );
+        assert_eq!(
+            copy.reviewer_assignments(0, "pilot").unwrap(),
+            project.reviewer_assignments(1, "pilot").unwrap()
+        );
+        assert_eq!(
+            copy.base_assembly_bom_digest(0).unwrap(),
+            project.base_assembly_bom_digest(1).unwrap()
+        );
+        assert!(copy.board(0).unwrap().conditional_approvals.is_empty());
+        assert_eq!(
+            project.approval_quorum_report(1, "pilot").unwrap()["satisfied"],
+            true
+        );
     }
 
     #[test]
