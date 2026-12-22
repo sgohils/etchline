@@ -2929,4 +2929,34 @@ mod tests {
                 .any(|item| item == "trace_width:track/bottom")
         );
     }
+
+    #[test]
+    fn disposition_identity_survives_project_location_changes() {
+        let mut board = Board::default();
+        let disposition = ReviewDisposition {
+            code: "trace_width".into(),
+            items: vec!["track/T1".into()],
+            status: DispositionStatus::Resolved,
+            selected_revision: 8,
+            reviewer_note: "trace widened and rechecked".into(),
+            profile_fingerprint: String::new(),
+        };
+        let identity = disposition.identity();
+        crate::model::edit(
+            &mut board,
+            crate::model::Edit::DfmDisposition { disposition },
+            crate::parts::get,
+        )
+        .unwrap();
+        let package_bytes = serde_json::to_vec(&board).unwrap();
+        let relocated_project: Board = serde_json::from_slice(&package_bytes).unwrap();
+        assert_eq!(
+            relocated_project.dfm_dispositions.keys().next().unwrap(),
+            &identity
+        );
+        assert_eq!(
+            relocated_project.dfm_dispositions[&identity].items,
+            ["track/T1"]
+        );
+    }
 }
