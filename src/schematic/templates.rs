@@ -537,6 +537,69 @@ impl PinBlockVersion {
     }
 }
 
+/// Port names to preserve when replacing a child template on its parent definition.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockPortMigration {
+    parent_template: String,
+    child: String,
+    source_template: String,
+    target_template: String,
+    port_map: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBlockPortMigration {
+    id: String,
+    migration: BlockPortMigration,
+}
+
+impl SetBlockPortMigration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let item = &self.migration;
+        let templates = &board.schematic.templates;
+        let parent = templates
+            .get(&item.parent_template)
+            .ok_or("unknown migration parent template")?;
+        if parent.children.get(&item.child) != Some(&item.source_template) {
+            return Err("migration child does not use the recorded source template".into());
+        }
+        if item.source_template == item.target_template {
+            return Err("migration target template must differ from the source".into());
+        }
+        let source = templates
+            .get(&item.source_template)
+            .ok_or("unknown migration source template")?;
+        let target = templates
+            .get(&item.target_template)
+            .ok_or("unknown migration target template")?;
+        let mut targets = BTreeSet::new();
+        for (from, to) in &item.port_map {
+            let old = source
+                .ports
+                .get(from)
+                .ok_or_else(|| format!("unknown source port {from:?}"))?;
+            let new = target
+                .ports
+                .get(to)
+                .ok_or_else(|| format!("unknown target port {to:?}"))?;
+            if old.direction != new.direction {
+                return Err(format!("migration changes direction from {from:?} to {to:?}").into());
+            }
+            if !targets.insert(to) {
+                return Err(format!("more than one source port maps to {to:?}").into());
+            }
+        }
+        board
+            .schematic
+            .block_port_migrations
+            .insert(self.id, self.migration);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1301,6 +1364,10 @@ impl super::Schematic {
         Ok(serde_json::json!({
             "revision":revision,"pin_id":pin_id,"pin":pin,"captured_templates":captured,
         }))
+    }
+
+    pub(crate) fn has_block_port_migrations(&self) -> bool {
+        !self.block_port_migrations.is_empty()
     }
 
     pub(crate) fn has_block_version_pins(&self) -> bool {

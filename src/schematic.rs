@@ -13,10 +13,11 @@ pub(crate) use templates::{
 pub use templates::{
     DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,
     ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion, RenameSheetTemplate,
-    SetBlockIsolation, SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection,
-    SetSheetTemplateBindings, SetSheetTemplateChildren, SetSheetTemplateContactKeys,
-    SetSheetTemplateNetClasses, SetSheetTemplateNets, SetSheetTemplateParameters,
-    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    SetBlockIsolation, SetBlockPortMigration, SetHarnessTermination, SetHarnessVariant,
+    SetNestedBlockSelection, SetSheetTemplateBindings, SetSheetTemplateChildren,
+    SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
+    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
+    TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};
@@ -60,6 +61,8 @@ pub struct Schematic {
     block_isolation_policies: BTreeMap<String, templates::BlockIsolationPolicy>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     block_version_pins: BTreeMap<String, templates::BlockVersionPin>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    block_port_migrations: BTreeMap<String, templates::BlockPortMigration>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

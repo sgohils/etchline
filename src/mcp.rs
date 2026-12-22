@@ -490,6 +490,12 @@ fn build_full_tools() -> Value {
             "id":name,"template":name,"library_revision":library_rev,
             "instance":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"}
         }), &["id","template","library_revision","instance"]),
+        edit("set_block_port_migration",json!({
+            "id":name,"migration":object(json!({
+                "parent_template":name,"child":name,"source_template":name,"target_template":name,
+                "port_map":{"type":"object","propertyNames":name,"additionalProperties":name}
+            }), &["parent_template","child","source_template","target_template","port_map"])
+        }), &["id","migration"]),
         edit("set_block_isolation",json!({
             "id":name,"policy":object(json!({
                 "first":text,"second":text,

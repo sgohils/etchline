@@ -94,6 +94,7 @@ const TEMPLATE_PARAMETER_FORMAT: u32 = 72;
 const NESTED_BLOCK_SELECTION_FORMAT: u32 = 73;
 const BLOCK_ISOLATION_POLICY_FORMAT: u32 = 74;
 const BLOCK_VERSION_PIN_FORMAT: u32 = 75;
+const BLOCK_PORT_MIGRATION_FORMAT: u32 = 76;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -224,6 +225,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | NESTED_BLOCK_SELECTION_FORMAT
             | BLOCK_ISOLATION_POLICY_FORMAT
             | BLOCK_VERSION_PIN_FORMAT
+            | BLOCK_PORT_MIGRATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -246,7 +248,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 73] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 74] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -430,6 +432,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 73] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BLOCK_PORT_MIGRATION_FORMAT,
+            "block_port_migrations",
+            board.schematic.has_block_port_migrations(),
         ),
         (
             BLOCK_VERSION_PIN_FORMAT,
@@ -3005,6 +3012,7 @@ impl Project {
                 | NESTED_BLOCK_SELECTION_FORMAT
                 | BLOCK_ISOLATION_POLICY_FORMAT
                 | BLOCK_VERSION_PIN_FORMAT
+                | BLOCK_PORT_MIGRATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3296,6 +3304,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BLOCK_PORT_MIGRATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_port_migrations())
+        {
+            return Err("block port migrations require Etchline project format 76".into());
         }
         if project.format < BLOCK_VERSION_PIN_FORMAT
             && project
@@ -7444,6 +7460,53 @@ mod tests {
             stored["schematic"]["block_isolation_policies"]["pair-check"],
             serde_json::json!({
                 "first":"root/pair/a","second":"root/pair/b","shared_ports":["VIN"],
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn block_port_migration_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"host","name":"Host","ports":[
+                    {"name":"FEED","net":"power","direction":"input"}]}),
+                json!({"op":"define_sheet_template","id":"cell-v1","name":"Cell v1","ports":[
+                    {"name":"VIN","net":"old-input","direction":"input"}]}),
+                json!({"op":"define_sheet_template","id":"cell-v2","name":"Cell v2","ports":[
+                    {"name":"VCC","net":"new-input","direction":"input"}]}),
+                json!({"op":"set_sheet_template_children","id":"host","children":[{"name":"stage","template":"cell-v1"}]}),
+                json!({"op":"set_sheet_template_bindings","id":"host","bindings":[{"child":"stage","port":"VIN","parent_net":"power"}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/assembly","template":"host"}),
+                json!({"op":"set_block_port_migration","id":"power-upgrade","migration":{
+                    "parent_template":"host","child":"stage","source_template":"cell-v1","target_template":"cell-v2",
+                    "port_map":{"VIN":"VCC"}
+                }}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn block_port_migration_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-port-migration-{}.etch",
+            std::process::id()
+        ));
+        let project = block_port_migration_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BLOCK_PORT_MIGRATION_FORMAT);
+        let data = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["block_port_migrations"]["power-upgrade"],
+            serde_json::json!({
+                "parent_template":"host","child":"stage","source_template":"cell-v1","target_template":"cell-v2",
+                "port_map":{"VIN":"VCC"},
             })
         );
         fs::remove_file(path).unwrap();
