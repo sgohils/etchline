@@ -487,3 +487,39 @@ with ZipFile("aliases.zip") as archive:
     assert json.loads(archive.read("bus-alias-outcome.json")) == report
 PYTHON
 ```
+
+## Review a package migration with a missing ball
+
+The old footprint has ball A1 and the replacement has only B1. Keep A1 in the
+proposed mapping to see which signal requires reassignment, then open the
+evidence archive to recover the source revision.
+
+```sh etchline-verify
+cat > package-edits.json <<'JSON'
+[
+  {"op":"footprint","id":"OLD","revision":1,"description":"Old package","source":"Example",
+   "pads":{"A1":{"at":[0,0],"diameter":1}}},
+  {"op":"footprint","id":"NEW","revision":1,"description":"New package","source":"Example",
+   "pads":{"B1":{"at":[0,0],"diameter":1}}},
+  {"op":"set_pin_package_migration","device":"FPGA1","id":"updated",
+   "migration":{"source":{"part":"OLD","library_revision":1},
+                "target":{"part":"NEW","library_revision":1},"balls":{"A1":"A1"}}}
+]
+JSON
+etchline apply package-demo.etch 0 package-edits.json
+etchline tx package-demo.etch pin-package-migration 1 FPGA1 updated pinplan.zip > pinplan.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("pinplan.json").read_text())
+assert report["outcome"] == "reassignment_required"
+assert report["mappings"] == [
+    {"source_ball": "A1", "target_ball": "A1", "outcome": "missing_target_ball"}
+]
+with ZipFile("pinplan.zip") as evidence:
+    assert json.loads(evidence.read("pinplan-source.json"))["revision"] == report["revision"] == 1
+    assert json.loads(evidence.read("pinplan-outcome.json")) == report
+PYTHON
+```
