@@ -1959,6 +1959,97 @@ fn kicad_preview_keeps_board_contour_roles_separate_from_drawing_geometry() {
 }
 
 #[test]
+fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
+    let dir = Workspace::new();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let body = original.trim_end().strip_suffix(')').unwrap();
+    let source = dir.asset("line-caps.kicad_pcb", &format!(
+        "{body}\n  (gr_line (start 3 4) (end 8 4) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\"))\n  (gr_rect (start 10 10) (end 14 12) (stroke (width 0.2) (type solid)) (fill none) (layer \"B.SilkS\"))\n)"
+    ));
+    let project = dir.0.join("line-caps.etch");
+    let engine = Engine::new(&project, None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &source, true))
+            .unwrap(),
+    );
+    let strokes = preview["preview"]["objects"].as_array().unwrap();
+    assert!(
+        strokes
+            .iter()
+            .any(|item| item["kind"] == "silkscreen_stroke"
+                && item["source_tag"] == "gr_line"
+                && item["end_shape"] == "round")
+    );
+    assert!(
+        strokes
+            .iter()
+            .any(|item| item["kind"] == "silkscreen_stroke"
+                && item["source_tag"] == "gr_rect"
+                && item["end_shape"] == "closed_path")
+    );
+    engine
+        .call("import", asset(0, "kicad_pcb", &source, false))
+        .unwrap();
+
+    let before = report::read(
+        engine
+            .call("inspect", json!({"revision":1,"view":"silkscreen"}))
+            .unwrap(),
+    );
+    let exported = engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let round_trip = dir.0.join("line-caps-round-trip.etch");
+    Engine::new(&round_trip, None)
+        .call(
+            "import",
+            asset(
+                0,
+                "kicad_pcb",
+                Path::new(exported["kicad_pcb"].as_str().unwrap()),
+                false,
+            ),
+        )
+        .unwrap();
+    let after = report::read(
+        Engine::new(&round_trip, None)
+            .call("inspect", json!({"revision":1,"view":"silkscreen"}))
+            .unwrap(),
+    );
+    let geometry =
+        |report: &Value| -> std::collections::BTreeSet<(i64, i64, i64, i64, i64, String)> {
+            report["lines"]
+                .as_object()
+                .unwrap()
+                .values()
+                .map(|line| {
+                    let mut a = (
+                        line["a"][0].as_i64().unwrap(),
+                        line["a"][1].as_i64().unwrap(),
+                    );
+                    let mut b = (
+                        line["b"][0].as_i64().unwrap(),
+                        line["b"][1].as_i64().unwrap(),
+                    );
+                    if b < a {
+                        std::mem::swap(&mut a, &mut b);
+                    }
+                    (
+                        a.0,
+                        a.1,
+                        b.0,
+                        b.1,
+                        line["width"].as_i64().unwrap(),
+                        line["side"].as_str().unwrap().to_owned(),
+                    )
+                })
+                .collect()
+        };
+    assert_eq!(geometry(&before), geometry(&after));
+}
+
+#[test]
 fn imports_global_and_layer_scoped_polygonal_kicad_keepouts() {
     let dir = Workspace::new();
     let project = dir.project();

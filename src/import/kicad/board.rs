@@ -200,6 +200,17 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                 let mut values = node.list()?.to_vec();
                 values[0] = Expr::synthetic_atom(alias.into());
                 legend(&Expr::synthetic_list(values), side).map(|lines| {
+                    let end_shape = if tag == "gr_line" {
+                        "round"
+                    } else {
+                        "closed_path"
+                    };
+                    preview
+                        .objects
+                        .push(json!({"kind":"silkscreen_stroke","source_tag":tag,
+                        "side":side,"end_shape":end_shape,
+                        "width_um":lines.first().map(|line| line.width),
+                        "source_byte_range":node.span().map(|span| [span.start,span.end])}));
                     for line in lines {
                         markings += 1;
                         board.silk.insert(format!("KiCadSilk{markings}"), line);
