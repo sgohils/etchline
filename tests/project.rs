@@ -4184,3 +4184,52 @@ fn cli_reports_eco_identity_for_selected_revision() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_eco_lookup_keeps_project_local_keys_isolated() {
+    use etchline::model::ChangeRequestIdentity;
+    use serde_json::Value;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let left = workspace.join("left.etch");
+    let right = workspace.join("right.etch");
+    for (path, alternate) in [(&left, "left-only"), (&right, "right-only")] {
+        with_project(path, true, |project| {
+            project.apply(0, |board| {
+                board.change_request_identities = ["R7", alternate]
+                    .into_iter()
+                    .map(|request_key| ChangeRequestIdentity {
+                        board_id: "controller".into(),
+                        request_key: request_key.into(),
+                    })
+                    .collect();
+                Ok(())
+            })
+        })
+        .unwrap();
+    }
+
+    let lookup = |path: &std::path::Path, key: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(path)
+            .args(["eco-identity", "1", "controller", key])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    assert_eq!(lookup(&left, "R7"), lookup(&right, "R7"));
+    assert_eq!(lookup(&left, "left-only")["outcome"], "found");
+    assert_eq!(lookup(&right, "left-only")["outcome"], "missing");
+    assert_eq!(lookup(&right, "right-only")["outcome"], "found");
+    assert_eq!(lookup(&left, "right-only")["outcome"], "missing");
+    assert_eq!(lookup(&left, "left-only")["outcome"], "found");
+    std::fs::remove_dir_all(workspace).unwrap();
+}
