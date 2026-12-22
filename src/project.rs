@@ -7916,6 +7916,44 @@ mod tests {
     }
 
     #[test]
+    fn nested_upgrade_review_is_stable_across_independent_plan_order() {
+        let render = |reverse| {
+            let mut project = nested_upgrade_plan_fixture();
+            project
+                .apply(2, |board| {
+                    let mut plans = [
+                        ("child-only", "root/assembly/stage", "cell-v2"),
+                        ("parent-only", "root/assembly", "host-v2"),
+                    ];
+                    if reverse {
+                        plans.reverse();
+                    }
+                    for (id, path, template) in plans {
+                        let targets = BTreeMap::from([(path, template)]);
+                        let operation = serde_json::from_value(serde_json::json!({
+                            "op":"set_nested_upgrade_plan","id":id,"targets":targets,
+                        }))?;
+                        crate::model::edit(board, operation, crate::parts::get)?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.nested_upgrade_review(3).unwrap()
+        };
+        let forward = render(false);
+        assert_eq!(
+            serde_json::to_vec(&forward).unwrap(),
+            serde_json::to_vec(&render(true)).unwrap()
+        );
+        assert_eq!(forward["plans"][0]["plan_id"], "child-only");
+        assert_eq!(
+            forward["plans"][1]["steps"][0]["path"],
+            "root/assembly/stage"
+        );
+        assert_eq!(forward["plans"][2]["plan_id"], "parent-only");
+    }
+
+    #[test]
     fn nested_block_upgrade_plan_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-nested-upgrade-{}.etch",
