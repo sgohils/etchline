@@ -2964,6 +2964,15 @@ fn panel_instance_names_are_stable_and_unique_for_each_row_and_column() {
         names,
         ["R01C01", "R01C02", "R01C03", "R02C01", "R02C02", "R02C03"]
     );
+    assert_eq!(info["instances"][0]["assembly_frame"]["rotation_deg"], 0);
+    assert_eq!(
+        info["instances"][0]["assembly_frame"]["origin_um"],
+        json!([0, 0])
+    );
+    assert_eq!(
+        info["instances"][5]["assembly_frame"]["origin_um"],
+        json!([16000, 6000])
+    );
 }
 
 #[test]

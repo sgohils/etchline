@@ -173,6 +173,12 @@ impl Input {
                     row,
                     column,
                     offset_um: drawing,
+                    assembly_frame: AssemblyFrame {
+                        origin_um: drawing,
+                        rotation_deg: 0,
+                        source_origin_um: outline.min,
+                        source_size_um: extent,
+                    },
                     native_translation_um: [
                         drawing[0] - i64::from(outline.min[0]),
                         -drawing[1] - i64::from(outline.max[1]),
@@ -402,7 +408,51 @@ pub(super) struct Instance {
     row: u16,
     column: u16,
     pub(super) offset_um: [i64; 2],
+    pub(super) assembly_frame: AssemblyFrame,
     native_translation_um: [i64; 2],
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub(super) struct AssemblyFrame {
+    pub(super) origin_um: [i64; 2],
+    pub(super) rotation_deg: u16,
+    source_origin_um: crate::model::Point,
+    source_size_um: [i32; 2],
+}
+
+impl AssemblyFrame {
+    #[cfg(test)]
+    fn map_source_point(self, point: crate::model::Point) -> [i64; 2] {
+        let x = i64::from(point[0] - self.source_origin_um[0]);
+        let y = i64::from(point[1] - self.source_origin_um[1]);
+        let [width, height] = self.source_size_um.map(i64::from);
+        let local = match self.rotation_deg {
+            0 => [x, y],
+            90 => [height - y, x],
+            180 => [width - x, height - y],
+            270 => [y, width - x],
+            _ => unreachable!("assembly frame rotation must be a quarter turn"),
+        };
+        [self.origin_um[0] + local[0], self.origin_um[1] + local[1]]
+    }
+}
+
+#[cfg(test)]
+mod assembly_frame_tests {
+    use super::AssemblyFrame;
+
+    #[test]
+    fn assembly_frames_map_native_rotated_and_translated_board_points() {
+        let frame = |origin_um, rotation_deg| AssemblyFrame {
+            origin_um,
+            rotation_deg,
+            source_origin_um: [10, 20],
+            source_size_um: [8, 6],
+        };
+        assert_eq!(frame([0, 0], 0).map_source_point([10, 20]), [0, 0]);
+        assert_eq!(frame([0, 0], 90).map_source_point([10, 20]), [6, 0]);
+        assert_eq!(frame([100, 200], 0).map_source_point([18, 26]), [108, 206]);
+    }
 }
 
 #[derive(Debug, Deserialize)]
