@@ -701,6 +701,53 @@ pub enum AssemblyMarkingVisibility {
     DisallowedUnderBody,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LegendStrokeFinding {
+    pub source_id: String,
+    pub side: crate::model::Side,
+    pub witnesses_um: [crate::model::Point; 4],
+    pub reason: String,
+    pub actual_width_um: i32,
+}
+
+pub fn legend_stroke_findings(
+    board: &Board,
+    minimum_width_um: i32,
+) -> Result<Vec<LegendStrokeFinding>> {
+    if minimum_width_um < 0 {
+        return Err("legend minimum stroke width must be nonnegative".into());
+    }
+    let mut findings = Vec::new();
+    for marking in crate::silk::artwork(board) {
+        for (index, line) in marking.lines.iter().enumerate() {
+            let source_id = format!("silk/{}/stroke/{index}", marking.id);
+            if line.width < minimum_width_um {
+                findings.push(LegendStrokeFinding {
+                    source_id: source_id.clone(),
+                    side: line.side,
+                    witnesses_um: [line.a, line.b, line.a, line.b],
+                    reason: "thin_stroke".into(),
+                    actual_width_um: line.width,
+                });
+            }
+            for other in &marking.lines[..index] {
+                if line.side == other.side
+                    && crate::geometry::segment_distance(line.a, line.b, other.a, other.b) <= 1e-7
+                {
+                    findings.push(LegendStrokeFinding {
+                        source_id: source_id.clone(),
+                        side: line.side,
+                        witnesses_um: [line.a, line.b, other.a, other.b],
+                        reason: "intersecting_strokes".into(),
+                        actual_width_um: line.width.min(other.width),
+                    });
+                }
+            }
+        }
+    }
+    Ok(findings)
+}
+
 pub fn classify_assembly_marking(
     covered_by_component: bool,
     orientation_mark: bool,
@@ -2398,6 +2445,28 @@ mod tests {
         assert_eq!(
             classify_assembly_marking(true, false, false),
             AssemblyMarkingVisibility::DisallowedUnderBody
+        );
+    }
+
+    #[test]
+    fn legend_readability_finding_keeps_source_id_side_and_output_points() {
+        let mut board = Board::default();
+        board.silk.insert(
+            "legend-a".into(),
+            crate::model::SilkLine {
+                a: [1000, 2000],
+                b: [3000, 2000],
+                width: 80,
+                side: Side::Top,
+            },
+        );
+        let findings = legend_stroke_findings(&board, 100).unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0].source_id, "silk/legend-a/stroke/0");
+        assert_eq!(findings[0].side, Side::Top);
+        assert_eq!(
+            findings[0].witnesses_um,
+            [[1000, 2000], [3000, 2000], [1000, 2000], [3000, 2000]]
         );
     }
 }
