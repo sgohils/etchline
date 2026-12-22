@@ -1772,6 +1772,66 @@ impl Project {
         }))
     }
 
+    /// Detect a deleted via that the other branch newly connects to electrical copper.
+    pub fn via_deletion_report(&self, revision: u64, match_id: &str) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .via_deletion_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown via deletion match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate via deletion match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("via deletion match no longer has the recorded common ancestor".into());
+        }
+        let ancestor = self.board(record.ancestor_revision)?;
+        let base = ancestor
+            .vias
+            .get(&record.via_id)
+            .ok_or("ancestor via is missing")?;
+        let left = self.board(record.left_revision)?;
+        let right = self.board(record.right_revision)?;
+        let before = crate::route_edit::via_contacts(ancestor, &record.via_id);
+        let left_present = left.vias.contains_key(&record.via_id);
+        let right_present = right.vias.contains_key(&record.via_id);
+        let (deleted_side, retained) = match (left_present, right_present) {
+            (false, true) => (Some("left"), Some(right)),
+            (true, false) => (Some("right"), Some(left)),
+            _ => (None, None),
+        };
+        let added: BTreeSet<_> = retained.map_or_else(BTreeSet::new, |board| {
+            crate::route_edit::via_contacts(board, &record.via_id)
+                .difference(&before)
+                .cloned()
+                .collect()
+        });
+        let outcome = if !added.is_empty() {
+            "deletion_conflicts_with_new_contacts"
+        } else if retained.is_some_and(|board| board.vias.get(&record.via_id) != Some(base)) {
+            "deletion_conflicts_with_via_edit"
+        } else if deleted_side.is_some() {
+            "deleted_on_one_branch_without_new_contacts"
+        } else if left_present {
+            "retained_on_both_branches"
+        } else {
+            "deleted_on_both_branches"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,
+            "match":record,
+            "deleted_side":deleted_side,
+            "ancestor_contacts":before,
+            "added_contacts":added,
+            "outcome":outcome,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5272,6 +5332,23 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn via_deletion_conflicts_with_a_new_electrical_contact() {
+        let (project, record) = via_deletion_fixture();
+        let report = project.via_deletion_report(4, "signal-via").unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["deleted_side"], "left");
+        assert_eq!(
+            report["ancestor_contacts"],
+            serde_json::json!(["track/existing"])
+        );
+        assert_eq!(
+            report["added_contacts"],
+            serde_json::json!(["track/new-connection"])
+        );
+        assert_eq!(report["outcome"], "deletion_conflicts_with_new_contacts");
     }
 
     #[test]

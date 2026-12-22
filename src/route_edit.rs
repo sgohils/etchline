@@ -850,7 +850,7 @@ fn editable_via<'a>(board: &'a Board, id: &str) -> Result<&'a crate::model::Via>
         .ok_or_else(|| format!("unknown via {id}").into())
 }
 
-fn via_contacts(board: &Board, id: &str) -> std::collections::BTreeSet<String> {
+pub(crate) fn via_contacts(board: &Board, id: &str) -> std::collections::BTreeSet<String> {
     let object = format!("via/{id}");
     let items = crate::geometry::items(board);
     let via = items
