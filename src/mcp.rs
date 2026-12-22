@@ -587,6 +587,13 @@ fn build_full_tools() -> Value {
             "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
                 "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
         }), &["id","enable_dependencies"]),
+        edit("set_power_converter_stage",json!({
+            "budget_id":name,"id":name,"stage":{"type":"object","additionalProperties":false,
+                "required":["mode_id","output_mv","efficiency_ppm"],"properties":{
+                    "mode_id":name,"output_mv":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                    "efficiency_ppm":{"type":"integer","minimum":1,"maximum":1000000}
+                }}
+        }), &["budget_id","id","stage"]),
         edit("set_power_duty_profile",json!({
             "budget_id":name,"id":name,"profile":{"type":"object","additionalProperties":false,
                 "required":["mode_ppm"],"properties":{"mode_ppm":{

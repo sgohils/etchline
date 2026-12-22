@@ -2,7 +2,7 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, num::NonZeroU32};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -11,6 +11,8 @@ pub struct PowerBudgets {
     operating_modes: BTreeMap<String, BTreeMap<String, OperatingMode>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     duty_profiles: BTreeMap<String, BTreeMap<String, DutyProfile>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    converter_stages: BTreeMap<String, BTreeMap<String, ConverterStage>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -57,6 +59,26 @@ impl DutyProfile {
             }
         }
         Ok(used)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ConverterStage {
+    mode_id: String,
+    output_mv: NonZeroU32,
+    efficiency_ppm: NonZeroU32,
+}
+
+impl ConverterStage {
+    fn validate(&self, modes: &BTreeMap<String, OperatingMode>) -> Result<()> {
+        if !modes.contains_key(&self.mode_id) {
+            return Err(format!("converter names unknown mode {:?}", self.mode_id).into());
+        }
+        if u64::from(self.efficiency_ppm.get()) > FULL_DUTY_PPM {
+            return Err("converter efficiency exceeds 100 percent".into());
+        }
+        Ok(())
     }
 }
 
@@ -117,6 +139,10 @@ impl PowerBudgets {
         !self.duty_profiles.is_empty()
     }
 
+    pub(crate) fn has_converter_stages(&self) -> bool {
+        !self.converter_stages.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (budget, modes) in &self.operating_modes {
             id(budget)?;
@@ -130,6 +156,13 @@ impl PowerBudgets {
             for (profile_id, profile) in profiles {
                 id(profile_id)?;
                 profile.validate(modes)?;
+            }
+        }
+        for (budget, stages) in &self.converter_stages {
+            let modes = self.modes(budget)?;
+            for (stage_id, stage) in stages {
+                id(stage_id)?;
+                stage.validate(modes)?;
             }
         }
         Ok(())
@@ -180,6 +213,29 @@ impl SetPowerDutyProfile {
             .entry(self.budget_id)
             .or_default()
             .insert(self.id, self.profile);
+        Ok(())
+    }
+}
+
+/// Record the operating mode, output voltage and efficiency of a converter.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerConverterStage {
+    budget_id: String,
+    id: String,
+    stage: ConverterStage,
+}
+
+impl SetPowerConverterStage {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let budgets = &mut board.power_budgets;
+        self.stage.validate(budgets.modes(&self.budget_id)?)?;
+        budgets
+            .converter_stages
+            .entry(self.budget_id)
+            .or_default()
+            .insert(self.id, self.stage);
         Ok(())
     }
 }

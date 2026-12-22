@@ -121,6 +121,7 @@ const RAIL_SHUTDOWN_FORMAT: u32 = 99;
 const POWER_BROWNOUT_FORMAT: u32 = 100;
 const POWER_OPERATING_MODE_FORMAT: u32 = 101;
 const POWER_DUTY_PROFILE_FORMAT: u32 = 102;
+const POWER_CONVERTER_STAGE_FORMAT: u32 = 103;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -278,6 +279,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | POWER_BROWNOUT_FORMAT
             | POWER_OPERATING_MODE_FORMAT
             | POWER_DUTY_PROFILE_FORMAT
+            | POWER_CONVERTER_STAGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -300,7 +302,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 100] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 101] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -484,6 +486,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 100] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            POWER_CONVERTER_STAGE_FORMAT,
+            "power_budget_converter_stages",
+            board.power_budgets.has_converter_stages(),
         ),
         (
             POWER_DUTY_PROFILE_FORMAT,
@@ -3773,6 +3780,7 @@ impl Project {
                 | POWER_BROWNOUT_FORMAT
                 | POWER_OPERATING_MODE_FORMAT
                 | POWER_DUTY_PROFILE_FORMAT
+                | POWER_CONVERTER_STAGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4064,6 +4072,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < POWER_CONVERTER_STAGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_budgets.has_converter_stages())
+        {
+            return Err("power converter stages require Etchline project format 103".into());
         }
         if project.format < POWER_DUTY_PROFILE_FORMAT
             && project
@@ -10319,6 +10335,40 @@ mod tests {
         assert_eq!(restored["revision"], project.head());
         assert_eq!(restored["average_ua"], after["average_ua"]);
         assert_eq!(restored["contributions"], after["contributions"]);
+    }
+
+    fn power_converter_stage_fixture() -> Project {
+        let mut project = power_duty_profile_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_power_converter_stage","budget_id":"main","id":"regulator",
+                    "stage":{"mode_id":"tx","output_mv":5000,"efficiency_ppm":900000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn power_converter_efficiency_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-power-converter-{}.etch",
+            std::process::id()
+        ));
+        let project = power_converter_stage_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, POWER_CONVERTER_STAGE_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(2).unwrap().power_budgets).unwrap();
+        assert_eq!(
+            fields["converter_stages"],
+            serde_json::json!({
+                "main":{"regulator":{"mode_id":"tx","output_mv":5000,"efficiency_ppm":900000}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
