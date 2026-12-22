@@ -559,6 +559,30 @@ impl Project {
         Ok(result)
     }
 
+    /// Read the authored rationale history for a request at a revision.
+    pub fn change_request_rationale(
+        &self,
+        revision: u64,
+        board_id: &str,
+        request_key: &str,
+    ) -> Result<Option<&[crate::model::ChangeRationaleEntry]>> {
+        let Some(owner) = self.change_request_identity(revision, board_id, request_key)? else {
+            return Ok(None);
+        };
+        let mut histories = self
+            .board(revision)?
+            .change_request_rationales
+            .iter()
+            .filter(|rationale| &rationale.owner == owner);
+        let result = histories
+            .next()
+            .map(|rationale| rationale.entries.as_slice());
+        if histories.next().is_some() {
+            return Err("duplicate rationale history for the selected change request".into());
+        }
+        Ok(result)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2202,6 +2226,60 @@ mod tests {
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn superseded_change_rationale_retains_its_author() {
+        use crate::model::{ChangeRationaleEntry, ChangeRequestIdentity, ChangeRequestRationale};
+
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let original = ChangeRationaleEntry {
+            author: "Jo".into(),
+            reason: "Allow a larger connector.".into(),
+        };
+        let replacement = ChangeRationaleEntry {
+            author: "Sam".into(),
+            reason: "Keep the original connector and move it.".into(),
+        };
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities.push(owner.clone());
+                board
+                    .change_request_rationales
+                    .push(ChangeRequestRationale {
+                        owner,
+                        entries: vec![original.clone()],
+                    });
+                Ok(())
+            })
+            .unwrap();
+        project
+            .apply(1, |board| {
+                board.change_request_rationales[0]
+                    .entries
+                    .push(replacement.clone());
+                Ok(())
+            })
+            .unwrap();
+
+        let earlier = [original.clone()];
+        let later = [original, replacement];
+        assert_eq!(
+            project
+                .change_request_rationale(1, "controller", "R7")
+                .unwrap(),
+            Some(earlier.as_slice())
+        );
+        assert_eq!(
+            project
+                .change_request_rationale(2, "controller", "R7")
+                .unwrap(),
+            Some(later.as_slice())
+        );
     }
 
     #[test]
