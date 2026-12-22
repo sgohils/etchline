@@ -1573,6 +1573,15 @@ impl Preset {
     ) -> Value {
         let rules = board.dfm_rules.apply(self.rules());
         let issues = evaluate_snapshot(board, rules, items, fills);
+        let dispositions = disposition_report(board, self).unwrap_or_default();
+        let disposition_rules = dispositions
+            .iter()
+            .map(|entry| entry.disposition.code.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        let disposition_states = dispositions
+            .iter()
+            .map(|entry| format!("{:?}", entry.disposition.status).to_lowercase())
+            .collect::<std::collections::BTreeSet<_>>();
         let mut report = json!({
             "revision":revision,
             "preset":self,
@@ -1582,6 +1591,9 @@ impl Preset {
             "sources":self.sources(),
             "issue_count":issues.len(),
             "issues":issues,
+            "dispositions":dispositions,
+            "disposition_filters":{"rules":disposition_rules,"review_states":disposition_states,
+                "severities":["info","warning","error"]},
             "limitations":[
                 "Preset values cover only listed dimensions.",
                 "Check selected vendor process, stackup, board thickness, and order options before fabrication.",
@@ -2841,5 +2853,35 @@ mod tests {
             .unwrap();
         assert_eq!(group.attribute("data-item"), Some("track/T1"));
         assert!(svg.contains("420 um (minimum 500 um)"));
+    }
+
+    #[test]
+    fn dfm_report_exposes_common_disposition_filter_facets() {
+        let mut board = Board::default();
+        crate::model::edit(
+            &mut board,
+            crate::model::Edit::DfmDisposition {
+                disposition: ReviewDisposition {
+                    code: "trace_width".into(),
+                    items: vec!["track/T1".into()],
+                    status: DispositionStatus::Deferred,
+                    selected_revision: 3,
+                    reviewer_note: "awaiting supplier feedback".into(),
+                    profile_fingerprint: String::new(),
+                },
+            },
+            crate::parts::get,
+        )
+        .unwrap();
+        let report = board.dfm_preset.report(3, &board);
+        assert_eq!(report["disposition_filters"]["rules"][0], "trace_width");
+        assert_eq!(
+            report["disposition_filters"]["review_states"][0],
+            "deferred"
+        );
+        assert_eq!(
+            report["dispositions"][0]["disposition"]["reviewer_note"],
+            "awaiting supplier feedback"
+        );
     }
 }
