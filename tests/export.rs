@@ -26,6 +26,17 @@ fn gerber_arc_bounds_include_axis_crossing_extrema() {
     assert_eq!(bounds.max, [1000, 0]);
 }
 
+#[test]
+fn artwork_flash_comparison_names_the_mismatched_layer_coordinate() {
+    let expected = [([1000, 2000], 800), ([3000, 4000], 600)].into();
+    let actual = [([1000, 2000], 800), ([3000, 4000], 500)].into();
+    let mismatches = etchline::fab::compare_pad_flashes(&expected, &actual);
+    assert_eq!(mismatches.len(), 1);
+    assert_eq!(mismatches[0].position_um, [3000, 4000]);
+    assert_eq!(mismatches[0].expected_diameter_um, Some(600));
+    assert_eq!(mismatches[0].actual_diameter_um, Some(500));
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

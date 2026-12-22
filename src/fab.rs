@@ -83,6 +83,36 @@ pub struct GerberFeatureInventory {
     pub arcs: usize,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtworkFlashMismatch {
+    pub position_um: [i32; 2],
+    pub expected_diameter_um: Option<i32>,
+    pub actual_diameter_um: Option<i32>,
+}
+
+/// Compare resolved source pad flashes to those reconstructed from one layer.
+pub fn compare_pad_flashes(
+    expected: &BTreeMap<[i32; 2], i32>,
+    actual: &BTreeMap<[i32; 2], i32>,
+) -> Vec<ArtworkFlashMismatch> {
+    expected
+        .keys()
+        .chain(actual.keys())
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|position_um| {
+            let expected_diameter_um = expected.get(&position_um).copied();
+            let actual_diameter_um = actual.get(&position_um).copied();
+            (expected_diameter_um != actual_diameter_um).then_some(ArtworkFlashMismatch {
+                position_um,
+                expected_diameter_um,
+                actual_diameter_um,
+            })
+        })
+        .collect()
+}
+
 fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
     let mut inventory = GerberFeatureInventory {
         file: file.into(),
