@@ -2884,4 +2884,49 @@ mod tests {
             "awaiting supplier feedback"
         );
     }
+
+    #[test]
+    fn two_sided_fixture_disposes_only_the_approved_finding() {
+        let mut board = Board::default();
+        for (id, side) in [("top", Side::Top), ("bottom", Side::Bottom)] {
+            board.tracks.insert(
+                id.into(),
+                Track {
+                    a: [0, 0],
+                    b: [10_000, 0],
+                    arc: None,
+                    taper_end_width_um: None,
+                    layer: TrackLayer::Outer { side },
+                    width: 100,
+                    net: id.into(),
+                },
+            );
+        }
+        let identity = "trace_width:track/top";
+        crate::model::edit(
+            &mut board,
+            crate::model::Edit::DfmDisposition {
+                disposition: ReviewDisposition {
+                    code: "trace_width".into(),
+                    items: vec!["track/top".into()],
+                    status: DispositionStatus::Acknowledged,
+                    selected_revision: 5,
+                    reviewer_note: "top-side exception reviewed".into(),
+                    profile_fingerprint: String::new(),
+                },
+            },
+            crate::parts::get,
+        )
+        .unwrap();
+        let findings = evaluate(&board, board.dfm_preset);
+        let preview =
+            preview_disposition_scope(&findings, &board.dfm_dispositions[identity]).unwrap();
+        assert_eq!(preview.matched_findings, [identity]);
+        assert!(
+            preview
+                .unaffected_findings
+                .iter()
+                .any(|item| item == "trace_width:track/bottom")
+        );
+    }
 }
