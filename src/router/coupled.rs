@@ -1845,6 +1845,22 @@ mod tests {
     }
 
     #[test]
+    fn schematic_pair_manifest_preserves_explicit_terminal_polarity() {
+        let board = board();
+        let manifest = crate::schematic::Schematic::pair_terminal_manifest(&board).unwrap();
+        let pair = manifest
+            .iter()
+            .find(|entry| entry.pair_id == "BUS")
+            .unwrap();
+        assert_eq!(pair.positive_net, "DP");
+        assert_eq!(pair.negative_net, "DM");
+        assert_eq!(pair.start_positive, "J1.P");
+        assert_eq!(pair.start_negative, "J1.N");
+        assert_eq!(pair.goal_positive, "J2.P");
+        assert_eq!(pair.goal_negative, "J2.N");
+    }
+
+    #[test]
     fn paired_search_reports_one_expansion_at_a_one_node_limit() {
         let board = board();
         let pair = &board.differential_pairs["BUS"];

@@ -62,6 +62,41 @@ pub struct Schematic {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PairTerminalManifest {
+    pub pair_id: String,
+    pub positive_net: String,
+    pub negative_net: String,
+    pub start_positive: String,
+    pub start_negative: String,
+    pub goal_positive: String,
+    pub goal_negative: String,
+}
+
+impl Schematic {
+    pub fn pair_terminal_manifest(board: &Board) -> Result<Vec<PairTerminalManifest>> {
+        board
+            .differential_pairs
+            .iter()
+            .map(|(pair_id, pair)| {
+                let terminals = pair
+                    .terminals
+                    .as_ref()
+                    .ok_or_else(|| format!("pair {pair_id} has no explicit terminal mapping"))?;
+                Ok(PairTerminalManifest {
+                    pair_id: pair_id.clone(),
+                    positive_net: pair.nets[0].clone(),
+                    negative_net: pair.nets[1].clone(),
+                    start_positive: terminals.start.positive.clone(),
+                    start_negative: terminals.start.negative.clone(),
+                    goal_positive: terminals.goal.positive.clone(),
+                    goal_negative: terminals.goal.negative.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 struct ErcWaiver {
     reason: String,
     fingerprint: String,
