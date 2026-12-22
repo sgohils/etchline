@@ -464,6 +464,7 @@ pub struct CoupledPlan {
     pub common_sections: Vec<PairCommonSection>,
     pub start_breakout_um: [Vec<Point>; 2],
     pub goal_breakout_um: [Vec<Point>; 2],
+    pub discontinuities: Vec<PairDiscontinuity>,
     runs: Vec<PairRun>,
 }
 
@@ -471,6 +472,23 @@ pub struct CoupledPlan {
 pub struct PairCommonSection {
     pub layer: CopperLayer,
     pub paths_um: [Vec<Point>; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairDiscontinuityKind {
+    LayerChange,
+    GeometryGap,
+    PermittedBreakout,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PairDiscontinuity {
+    pub kind: PairDiscontinuityKind,
+    pub from_layer: CopperLayer,
+    pub to_layer: CopperLayer,
+    pub from_um: [Point; 2],
+    pub to_um: [Point; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -852,6 +870,15 @@ fn rebuild_plan(
             }
         }
     }
+    let discontinuities = pair_discontinuities(
+        &common_sections,
+        start.station.layer,
+        start.station.points_um,
+        start.contacts_um,
+        goal.station.layer,
+        goal.station.points_um,
+        goal.contacts_um,
+    );
     CoupledPlan {
         layer: at.layer,
         paths_um,
@@ -859,8 +886,62 @@ fn rebuild_plan(
         common_sections,
         start_breakout_um,
         goal_breakout_um,
+        discontinuities,
         runs,
     }
+}
+
+fn pair_discontinuities(
+    sections: &[PairCommonSection],
+    start_layer: CopperLayer,
+    start_station: [Point; 2],
+    start_contacts: [Point; 2],
+    goal_layer: CopperLayer,
+    goal_station: [Point; 2],
+    goal_contacts: [Point; 2],
+) -> Vec<PairDiscontinuity> {
+    let mut result = Vec::new();
+    if start_station != start_contacts {
+        result.push(PairDiscontinuity {
+            kind: PairDiscontinuityKind::PermittedBreakout,
+            from_layer: start_layer,
+            to_layer: start_layer,
+            from_um: start_contacts,
+            to_um: start_station,
+        });
+    }
+    for sections in sections.windows(2) {
+        let from = &sections[0];
+        let to = &sections[1];
+        let from_um = std::array::from_fn(|leg| *from.paths_um[leg].last().unwrap());
+        let to_um = std::array::from_fn(|leg| to.paths_um[leg][0]);
+        let kind = if from.layer != to.layer {
+            Some(PairDiscontinuityKind::LayerChange)
+        } else if from_um != to_um {
+            Some(PairDiscontinuityKind::GeometryGap)
+        } else {
+            None
+        };
+        if let Some(kind) = kind {
+            result.push(PairDiscontinuity {
+                kind,
+                from_layer: from.layer,
+                to_layer: to.layer,
+                from_um,
+                to_um,
+            });
+        }
+    }
+    if goal_station != goal_contacts {
+        result.push(PairDiscontinuity {
+            kind: PairDiscontinuityKind::PermittedBreakout,
+            from_layer: goal_layer,
+            to_layer: goal_layer,
+            from_um: goal_station,
+            to_um: goal_contacts,
+        });
+    }
+    result
 }
 
 pub fn plan_coupled_pair(board: &Board, pair: &DifferentialPair) -> Result<Option<CoupledPlan>> {
@@ -1557,6 +1638,13 @@ mod tests {
         assert_eq!(plan.layer, CopperLayer::Top);
         assert_eq!(plan.common_sections.len(), 1);
         assert_eq!(plan.common_sections[0].layer, CopperLayer::Top);
+        assert_eq!(
+            plan.discontinuities
+                .iter()
+                .filter(|item| item.kind == PairDiscontinuityKind::PermittedBreakout)
+                .count(),
+            2
+        );
         for (leg, path) in plan.paths_um.iter().enumerate() {
             assert_eq!(path[0], [4000, 4000 + 1000 * leg as i32]);
             assert_eq!(path[path.len() - 1], [24000, 4000 + 1000 * leg as i32]);
@@ -1787,9 +1875,39 @@ mod tests {
             plan.runs.iter().map(|run| run.layer).collect::<Vec<_>>(),
             [CopperLayer::Top, CopperLayer::Bottom, CopperLayer::Top]
         );
+        assert!(
+            plan.discontinuities
+                .iter()
+                .any(|item| item.kind == PairDiscontinuityKind::LayerChange)
+        );
         apply_coupled_plan(&mut board, "BUS", &plan).unwrap();
         assert_eq!(board.vias.len(), 4);
         assert!(crate::geometry::check(&board).is_empty());
+    }
+
+    #[test]
+    fn pair_discontinuities_identify_same_layer_geometry_gaps() {
+        let sections = [
+            PairCommonSection {
+                layer: CopperLayer::Top,
+                paths_um: [vec![[0, 0], [10, 0]], vec![[0, 1], [10, 1]]],
+            },
+            PairCommonSection {
+                layer: CopperLayer::Top,
+                paths_um: [vec![[12, 0], [20, 0]], vec![[12, 1], [20, 1]]],
+            },
+        ];
+        let found = pair_discontinuities(
+            &sections,
+            CopperLayer::Top,
+            [[0, 0], [0, 1]],
+            [[0, 0], [0, 1]],
+            CopperLayer::Top,
+            [[20, 0], [20, 1]],
+            [[20, 0], [20, 1]],
+        );
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, PairDiscontinuityKind::GeometryGap);
     }
 
     #[test]
