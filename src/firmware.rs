@@ -258,6 +258,20 @@ impl FirmwareInterface {
         !self.mux_tables.is_empty()
     }
 
+    pub(crate) fn map_comparison(&self, id: &str) -> Result<&MapComparison> {
+        self.map_comparisons
+            .get(id)
+            .ok_or_else(|| format!("unknown firmware map comparison {id:?}").into())
+    }
+
+    pub(crate) fn gpio_bindings(&self, id: &str) -> Result<(&str, &BTreeMap<String, String>)> {
+        let gpio = self
+            .gpio_maps
+            .get(id)
+            .ok_or_else(|| format!("unknown GPIO map {id:?}"))?;
+        Ok((&gpio.device, &gpio.signals))
+    }
+
     pub(crate) fn has_map_comparisons(&self) -> bool {
         !self.map_comparisons.is_empty()
     }

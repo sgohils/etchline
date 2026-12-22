@@ -3114,6 +3114,49 @@ impl Project {
             .mux_table_review(revision, device)
     }
 
+    /// Compare the authored signal-to-pin bindings at the saved revisions.
+    pub fn firmware_map_comparison_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        use std::collections::BTreeSet;
+
+        let comparison = self
+            .board(revision)?
+            .firmware_interface
+            .map_comparison(id)?;
+        if comparison.from_revision > revision || comparison.to_revision > revision {
+            return Err("firmware map comparison refers to a future revision".into());
+        }
+        let (old_device, old) = self
+            .board(comparison.from_revision)?
+            .firmware_interface
+            .gpio_bindings(&comparison.map_id)?;
+        let (new_device, new) = self
+            .board(comparison.to_revision)?
+            .firmware_interface
+            .gpio_bindings(&comparison.map_id)?;
+        if old_device != new_device {
+            return Err("firmware map changed device identity between revisions".into());
+        }
+        let signals: BTreeSet<_> = old.keys().chain(new.keys()).collect();
+        let mut changes = Vec::new();
+        for signal in signals {
+            let old_pin = old.get(signal);
+            let new_pin = new.get(signal);
+            if old_pin != new_pin {
+                changes.push(json!({"signal":signal,"old_pin":old_pin,"new_pin":new_pin}));
+            }
+        }
+        Ok(json!({
+            "revision":revision,"comparison_id":id,"comparison":comparison,"device":old_device,
+            "outcome":if changes.is_empty() {"unchanged"} else {"changed"},
+            "changes":changes,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9600,6 +9643,24 @@ mod tests {
                 .unwrap();
         }
         project
+    }
+
+    #[test]
+    fn moving_a_firmware_interrupt_changes_exactly_one_binding() {
+        use serde_json::json;
+        let project = firmware_map_comparison_fixture();
+        let report = project.firmware_map_comparison_report(3, "review").unwrap();
+        assert_eq!(report["outcome"], "changed");
+        assert_eq!(report["device"], "MCU1");
+        assert_eq!(
+            report["comparison"],
+            json!({"map_id":"control","from_revision":1,"to_revision":2})
+        );
+        assert_eq!(
+            report["changes"],
+            json!([{"signal":"irq","old_pin":"A3","new_pin":"B7"}])
+        );
+        assert!(project.firmware_map_comparison_report(2, "review").is_err());
     }
 
     #[test]
