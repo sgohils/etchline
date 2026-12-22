@@ -1708,13 +1708,14 @@ fn route_chain_follows_a_blind_via_and_stops_at_the_inner_fork() {
         .call("apply", json!({"revision":0,"edits":edits}))
         .unwrap();
     let before = std::fs::read(&project).unwrap();
-    let query = json!({"view":"route_chain","track_point":{"track":"top","at":[6,8]}});
+    let query = json!({"revision":1,"view":"route_chain","track_point":{"track":"top","at":[6,8]}});
     let actual = engine.call("inspect", query.clone()).unwrap();
+    assert_eq!(actual["revision"], 1);
     assert_eq!(
         actual["objects"],
         json!(["track/top", "via/blind", "track/signal"])
     );
-    assert_eq!(engine.call("inspect", query).unwrap(), actual);
+    assert_eq!(engine.call("inspect", query.clone()).unwrap(), actual);
     assert_eq!(std::fs::read(&project).unwrap(), before);
     engine
         .call(
@@ -1728,6 +1729,7 @@ fn route_chain_follows_a_blind_via_and_stops_at_the_inner_fork() {
             json!({"revision":2,"edits":[{"op":"lock_track_chain","track":"top","at":[6,8]}]}),
         )
         .unwrap();
+    assert_eq!(engine.call("inspect", query).unwrap(), actual);
     engine
         .call("tx", json!({"action":"undo","revision":3}))
         .unwrap();
