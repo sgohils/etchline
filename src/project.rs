@@ -1053,6 +1053,72 @@ impl Project {
         }))
     }
 
+    fn baseline_retirement(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+    ) -> Result<Option<&crate::model::BaselineRetirement>> {
+        let mut retirements = self
+            .board(revision)?
+            .baseline_retirements
+            .iter()
+            .filter(|record| record.baseline_id == baseline_id);
+        let record = retirements.next();
+        if retirements.next().is_some() {
+            return Err(format!("duplicate retirement record for baseline {baseline_id:?}").into());
+        }
+        Ok(record)
+    }
+
+    /// Report whether a requested retirement can proceed. Historical BOM data is retained.
+    pub fn baseline_retirement_report(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+    ) -> Result<serde_json::Value> {
+        let baseline = self
+            .frozen_assembly_snapshot(revision, baseline_id)?
+            .ok_or_else(|| format!("unknown assembly baseline {baseline_id:?}"))?;
+        let retirement = self.baseline_retirement(revision, baseline_id)?;
+        let (status, explanation) = match retirement {
+            None => (
+                "not_requested",
+                "No retirement is requested for this baseline.",
+            ),
+            Some(record) if record.active_requests.is_empty() => (
+                "retirement_allowed",
+                "No active change request requires this baseline. Its historical BOM remains readable.",
+            ),
+            Some(record) => {
+                for request in &record.active_requests {
+                    if self
+                        .change_request_identity(revision, &request.board_id, &request.request_key)?
+                        .is_none()
+                    {
+                        return Err(format!(
+                            "retirement for {baseline_id:?} references unknown request {}/{}",
+                            request.board_id, request.request_key
+                        )
+                        .into());
+                    }
+                }
+                (
+                    "retained_for_active_requests",
+                    "Active change requests still depend on this baseline, so retirement is blocked.",
+                )
+            }
+        };
+        Ok(serde_json::json!({
+            "revision": revision,
+            "baseline_id": baseline_id,
+            "source_revision": baseline.source_revision,
+            "source_snapshot_sha256": baseline.source_snapshot_sha256,
+            "status": status,
+            "explanation": explanation,
+            "retirement": retirement,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3613,6 +3679,59 @@ mod tests {
         assert!(reopened.board(1).unwrap().baseline_exclusions.is_empty());
         assert_eq!(reopened.board(2).unwrap().baseline_exclusions, [excluded]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn active_change_request_blocks_retirement_and_preserves_frozen_bom() {
+        use crate::model::{BaselineRetirement, ChangeRequestIdentity};
+
+        let mut project = Project::default();
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        let original = project
+            .frozen_assembly_snapshot(1, "pilot")
+            .unwrap()
+            .unwrap()
+            .clone();
+        let request = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        project
+            .apply(1, |board| {
+                board.change_request_identities.push(request.clone());
+                board.baseline_retirements.push(BaselineRetirement {
+                    baseline_id: "pilot".into(),
+                    reason: "The production assembly baseline is available.".into(),
+                    active_requests: BTreeSet::from([request]),
+                });
+                Ok(())
+            })
+            .unwrap();
+        let protected = project.baseline_retirement_report(2, "pilot").unwrap();
+        assert_eq!(protected["status"], "retained_for_active_requests");
+        assert_eq!(
+            project.frozen_assembly_snapshot(2, "pilot").unwrap(),
+            Some(&original)
+        );
+
+        project
+            .apply(2, |board| {
+                board.baseline_retirements[0].active_requests.clear();
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            project.baseline_retirement_report(3, "pilot").unwrap()["status"],
+            "retirement_allowed"
+        );
+        assert_eq!(
+            project.frozen_assembly_snapshot(3, "pilot").unwrap(),
+            Some(&original)
+        );
+        assert_eq!(
+            project.baseline_retirement_report(2, "pilot").unwrap(),
+            protected
+        );
     }
 
     #[test]
