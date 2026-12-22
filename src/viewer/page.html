@@ -71,7 +71,11 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
     </select></label>
     <label><input id="finding-current-layer" type="checkbox"> Current layer</label>
     <output id="finding-count" aria-live="polite"></output>
-    <ul id="finding-results"></ul>
+    <table id="finding-results">
+      <caption>Board findings, locations, and rule references</caption>
+      <thead><tr><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Location (µm)</th><th scope="col">Objects</th><th scope="col">Navigation</th></tr></thead>
+      <tbody></tbody>
+    </table>
   </details>
   <div id="viewport-tools" hidden>
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
@@ -838,23 +842,33 @@ async function loadFindings() {
   if (serial !== findingsRequest || !boardActive()) return;
   const total = data.source_counts.error + data.source_counts.warning;
   findingCount.textContent = data.visible_count + " of " + total;
-  findingResults.replaceChildren();
+  findingResults.querySelector("tbody").replaceChildren();
   for (const finding of data.findings) {
-    const item = document.createElement("li");
     const issue = finding.issue;
-    item.textContent = finding.severity + " · " + issue.code.replaceAll("_"," ") + " · " + (issue.items ?? []).join(", ");
+    const row = document.createElement("tr");
+    for (const value of [finding.severity, issue.code.replaceAll("_"," "),
+      issue.at_um ? issue.at_um.join(", ") : "Not localized",
+      (issue.items ?? []).join(", ") || "—"]) {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.append(cell);
+    }
+    const navigation = document.createElement("td");
     if (issue.at_um) {
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = "Go to finding";
+      button.textContent = "Go to finding at " + issue.at_um.join(", ") + " µm";
+      button.setAttribute("aria-label", "Go to " + issue.code.replaceAll("_"," ")
+        + " finding at " + issue.at_um.join(", ") + " micrometers");
       button.addEventListener("click", () => {
         boardCenter = issue.at_um;
         paintBoard();
         viewport.focus();
       });
-      item.append(" ", button);
+      navigation.append(button);
     }
-    findingResults.append(item);
+    row.append(navigation);
+    findingResults.querySelector("tbody").append(row);
   }
 }
 

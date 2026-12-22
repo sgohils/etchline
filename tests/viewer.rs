@@ -364,6 +364,8 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));
     assert!(page.contains("hitOutput.focus({preventScroll:true})"));
+    assert!(page.contains("button.textContent = \"Go to finding at \" + issue.at_um.join(\", \")"));
+    assert!(page.contains("button.setAttribute(\"aria-label\", \"Go to \" + issue.code"));
     client.tool("viewer", json!({"action":"stop"}));
     client.close();
 }
