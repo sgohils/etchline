@@ -3068,6 +3068,20 @@ impl Project {
             .startup_direction_report(revision, map_id)
     }
 
+    /// Compare startup directions and output levels between revisions.
+    pub fn compare_firmware_startup_directions(
+        &self,
+        from: u64,
+        to: u64,
+        map_id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.firmware_startup_direction_report(from, map_id)?,
+            "new":self.firmware_startup_direction_report(to, map_id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9395,6 +9409,29 @@ mod tests {
                 .firmware_startup_direction_report(1, "control")
                 .is_err()
         );
+    }
+
+    #[test]
+    fn firmware_startup_comparison_swaps_direction_and_level() {
+        let mut project = firmware_startup_fixture();
+        project.apply(2, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_firmware_startup_mode","map_id":"control","signal":"reset-n","mode":"drive_low",
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let forward = project
+            .compare_firmware_startup_directions(2, 3, "control")
+            .unwrap();
+        let reverse = project
+            .compare_firmware_startup_directions(3, 2, "control")
+            .unwrap();
+        assert_eq!(forward["old"]["rows"][0]["direction"], "input");
+        assert!(forward["old"]["rows"][0]["output_level"].is_null());
+        assert_eq!(forward["new"]["rows"][0]["direction"], "output");
+        assert_eq!(forward["new"]["rows"][0]["output_level"], 0);
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
