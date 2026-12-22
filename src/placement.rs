@@ -10,8 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) mod constraints;
 pub(crate) mod groups;
 pub use groups::{
-    PlacementGroupFrame, PlacementGroupManifest, coordinate_frame, copper_membership,
-    manifest as placement_group_manifest, validate_group_locks,
+    GroupTrackTransform, PlacementGroupFrame, PlacementGroupManifest, coordinate_frame,
+    copper_membership, manifest as placement_group_manifest, transform_group_track,
+    validate_group_locks,
 };
 mod metrics;
 pub(crate) mod trials;

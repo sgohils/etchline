@@ -1,6 +1,47 @@
 use crate::model::{Board, Result, id};
 use std::collections::BTreeSet;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupTrackTransform {
+    pub track: crate::model::Track,
+    pub external_endpoints: Vec<usize>,
+}
+
+pub fn transform_group_track(
+    track: &crate::model::Track,
+    before: &crate::model::Component,
+    after: &crate::model::Component,
+    attached_endpoints: [bool; 2],
+) -> Result<GroupTrackTransform> {
+    let old = crate::model::ComponentTransform::from_component(before);
+    let new = crate::model::ComponentTransform::from_component(after);
+    let mut transformed = track.clone();
+    let mut external_endpoints = Vec::new();
+    for (index, point) in [&mut transformed.a, &mut transformed.b]
+        .into_iter()
+        .enumerate()
+    {
+        if attached_endpoints[index] {
+            *point = new.checked_point(old.local_point(*point)?)?;
+        } else {
+            external_endpoints.push(index);
+        }
+    }
+    if let Some(arc) = &mut transformed.arc {
+        if attached_endpoints != [true, true] {
+            return Err(
+                "arc track with an external endpoint requires manual review before group motion"
+                    .into(),
+            );
+        }
+        arc.mid = new.checked_point(old.local_point(arc.mid)?)?;
+    }
+    Ok(GroupTrackTransform {
+        track: transformed,
+        external_endpoints,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PlacementGroupManifest {
     pub id: String,
