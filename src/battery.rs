@@ -24,7 +24,23 @@ struct BatteryCapacity {
     derating_ppm: u32,
 }
 
+#[derive(Serialize)]
+struct DeratedCapacity {
+    available_capacity_uah: u64,
+    available_energy_uwh: u64,
+}
+
 impl BatteryCapacity {
+    fn derated(&self) -> Result<DeratedCapacity> {
+        let nominal = u128::from(self.nominal_capacity_uah.get());
+        let weighted_capacity = nominal * u128::from(self.derating_ppm);
+        let energy = weighted_capacity * u128::from(self.nominal_voltage_mv.get());
+        Ok(DeratedCapacity {
+            available_capacity_uah: u64::try_from(weighted_capacity / u128::from(ONE_MILLION))?,
+            available_energy_uwh: u64::try_from(energy / (u128::from(ONE_MILLION) * 1000))?,
+        })
+    }
+
     fn validate(&self) -> Result<()> {
         if self.derating_ppm > ONE_MILLION {
             return Err("battery capacity derating exceeds 100 percent".into());
@@ -34,6 +50,20 @@ impl BatteryCapacity {
 }
 
 impl BatteryEstimates {
+    fn capacity(&self, id: &str) -> Result<&BatteryCapacity> {
+        self.capacities
+            .get(id)
+            .ok_or_else(|| format!("unknown battery {id:?}").into())
+    }
+
+    pub(crate) fn capacity_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        let capacity = self.capacity(id)?;
+        Ok(serde_json::json!({
+            "revision":revision,"battery_id":id,"capacity":capacity,
+            "outcome":"calculated","derated":capacity.derated()?,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.capacities.is_empty()
     }

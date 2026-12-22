@@ -3469,6 +3469,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Estimate usable charge and energy from an authored battery derating factor.
+    pub fn battery_capacity_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .capacity_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10680,6 +10687,29 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn eighty_percent_of_two_amp_hours_yields_one_point_six() {
+        let mut project = battery_capacity_fixture();
+        let report = project.battery_capacity_report(1, "main").unwrap();
+        assert_eq!(report["capacity"]["derating_ppm"], 800000);
+        assert_eq!(report["derated"]["available_capacity_uah"], 1600000);
+        assert_eq!(report["derated"]["available_energy_uwh"], 5920000);
+
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_capacity","id":"main","capacity":{
+                        "nominal_capacity_uah":3,"nominal_voltage_mv":3500,"derating_ppm":500000,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let fractional = project.battery_capacity_report(2, "main").unwrap();
+        assert_eq!(fractional["derated"]["available_capacity_uah"], 1);
+        assert_eq!(fractional["derated"]["available_energy_uwh"], 5);
     }
 
     #[test]
