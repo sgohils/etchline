@@ -10764,6 +10764,39 @@ mod tests {
     }
 
     #[test]
+    fn battery_standby_draw_follows_undo_and_checkpoint_redo() {
+        let mut project = battery_standby_fixture();
+        let before = project.battery_standby_report(2, "main").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_standby_load","battery_id":"main","id":"converter",
+                    "load":{"enabled":true,"enabled_input_ua":1500,"disabled_quiescent_ua":140},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let after = project.battery_standby_report(3, "main").unwrap();
+        assert_eq!(before["total_ua"], 140);
+        assert_eq!(after["total_ua"], 1500);
+        project.checkpoint(3, "standby-reviewed".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .battery_standby_report(project.head(), "main")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["total_ua"], before["total_ua"]);
+        assert_eq!(undone["loads"], before["loads"]);
+        project.restore(project.head(), "standby-reviewed").unwrap();
+        let restored = project
+            .battery_standby_report(project.head(), "main")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["total_ua"], after["total_ua"]);
+        assert_eq!(restored["loads"], after["loads"]);
+    }
+
+    #[test]
     fn battery_standby_drain_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-battery-standby-{}.etch",
