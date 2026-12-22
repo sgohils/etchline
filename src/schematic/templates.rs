@@ -1122,6 +1122,69 @@ impl super::Schematic {
         Ok(template)
     }
 
+    pub(crate) fn block_isolation_report(
+        &self,
+        revision: u64,
+        policy_id: &str,
+    ) -> Result<serde_json::Value> {
+        let policy = self
+            .block_isolation_policies
+            .get(policy_id)
+            .ok_or_else(|| format!("unknown block isolation policy {policy_id:?}"))?;
+        let template = self.block_isolation_template(policy)?;
+        let first = String::from(policy.first.clone());
+        let second = String::from(policy.second.clone());
+        let resolved = self.resolved_template_nets()?;
+        let shared_nets: BTreeSet<_> = policy
+            .shared_ports
+            .iter()
+            .map(|port| template.ports[port].net.as_str())
+            .collect();
+        let mut groups = BTreeMap::<&str, (Vec<&str>, Vec<&str>)>::new();
+        for net in template.local_net_names() {
+            let left = resolved
+                .get(&format!("{first}/{net}"))
+                .ok_or("first block net is absent")?;
+            let right = resolved
+                .get(&format!("{second}/{net}"))
+                .ok_or("second block net is absent")?;
+            groups.entry(left).or_default().0.push(net);
+            groups.entry(right).or_default().1.push(net);
+        }
+        let mut findings = Vec::new();
+        let mut isolated_nets = Vec::new();
+        let mut only_declared_ports_shared = true;
+        for (resolved_net, (left, right)) in groups {
+            if left.is_empty() || right.is_empty() {
+                isolated_nets.extend(left.into_iter().map(|net| format!("{first}/{net}")));
+                isolated_nets.extend(right.into_iter().map(|net| format!("{second}/{net}")));
+                continue;
+            }
+            let declared = left
+                .iter()
+                .chain(&right)
+                .all(|net| shared_nets.contains(net));
+            only_declared_ports_shared &= declared;
+            findings.push(serde_json::json!({
+                "resolved_net":resolved_net,
+                "first_nets":left,
+                "second_nets":right,
+                "outcome":if declared { "declared_ports_shared" } else { "unexpected_shared_net" },
+                "explanation":if declared {
+                    "The instances share this electrical net through declared ports."
+                } else {
+                    "This electrical net shares an undeclared local connection between the instances."
+                },
+            }));
+        }
+        isolated_nets.sort_unstable();
+        Ok(serde_json::json!({
+            "revision":revision,"policy_id":policy_id,"policy":policy,
+            "only_declared_ports_shared":only_declared_ports_shared,
+            "isolated_nets":isolated_nets,"findings":findings,
+        }))
+    }
+
     pub(crate) fn has_block_isolation_policies(&self) -> bool {
         !self.block_isolation_policies.is_empty()
     }

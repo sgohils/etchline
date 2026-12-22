@@ -2556,6 +2556,17 @@ impl Project {
         }))
     }
 
+    /// Check two block copies against their declared shared-port policy.
+    pub fn block_isolation_report(
+        &self,
+        revision: u64,
+        policy_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_isolation_report(revision, policy_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7280,6 +7291,44 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn reusable_block_copies_share_only_declared_ports() {
+        let mut project = block_isolation_fixture();
+        let report = project.block_isolation_report(1, "pair-check").unwrap();
+        assert_eq!(report["only_declared_ports_shared"], true);
+        assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            report["findings"][0]["first_nets"],
+            serde_json::json!(["input"])
+        );
+        assert_eq!(
+            report["findings"][0]["second_nets"],
+            serde_json::json!(["input"])
+        );
+        assert_eq!(report["findings"][0]["outcome"], "declared_ports_shared");
+        assert_eq!(
+            report["isolated_nets"],
+            serde_json::json!(["root/pair/a/sense", "root/pair/b/sense"])
+        );
+
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_block_isolation","id":"pair-check","policy":{
+                        "first":"root/pair/a","second":"root/pair/b","shared_ports":[]
+                    },
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let undeclared = project.block_isolation_report(2, "pair-check").unwrap();
+        assert_eq!(undeclared["only_declared_ports_shared"], false);
+        assert_eq!(
+            undeclared["findings"][0]["outcome"],
+            "unexpected_shared_net"
+        );
     }
 
     #[test]
