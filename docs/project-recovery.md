@@ -92,3 +92,60 @@ The report explains why the cycle blocks approval. To resolve the cycle,
 remove or change a prerequisite in a later revision, then rerun
 `eco-dependencies` for that revision. Keep the earlier archive if you need to
 review the original decision.
+
+## Rehearse retiring a baseline
+
+Use an empty directory. This synthetic project records a frozen assembly BOM
+and an active change request that still depends on it. The retirement report
+explains the hold, and the evidence archive keeps a copy of the original BOM.
+
+```sh etchline-verify
+etchline tx retirement-demo.etch checkpoint 0 demo
+etchline tx retirement-demo.etch snapshot-identity 0 > source.json
+python3 - <<'PYTHON'
+from copy import deepcopy
+import json
+from pathlib import Path
+
+path = Path("retirement-demo.etch")
+project = json.loads(path.read_text())
+source = json.loads(Path("source.json").read_text())
+board = deepcopy(project["revisions"][0]["board"])
+request = {"board_id": "controller", "request_key": "R7"}
+board["frozen_assembly_snapshots"] = [{
+    "baseline_id": "pilot",
+    "source_revision": source["revision"],
+    "source_snapshot_sha256": source["snapshot_id"],
+    "bom_csv": "part,library_revision,package,mounting,quantity,references",
+}]
+board["change_request_identities"] = [request]
+board["baseline_retirements"] = [{
+    "baseline_id": "pilot",
+    "reason": "The production assembly baseline is ready.",
+    "active_requests": [request],
+}]
+project["revisions"].append({"parent": 0, "board": board})
+project["head"] = 1
+project["format"] = 55
+path.write_text(json.dumps(project))
+PYTHON
+etchline tx retirement-demo.etch baseline-retirement 1 pilot retirement.zip > retirement.json
+etchline tx retirement-demo.etch baseline-assembly 1 pilot > assembly.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+outcome = json.loads(Path("retirement.json").read_text())
+assembly = json.loads(Path("assembly.json").read_text())
+assert outcome["status"] == "retained_for_active_requests"
+assert outcome["retirement"]["active_requests"][0]["request_key"] == "R7"
+assert assembly["outcome"] == "found"
+with ZipFile("retirement.zip") as archive:
+    assert json.loads(archive.read("retirement-outcome.json")) == outcome
+    assert archive.read("bom.csv").decode() == assembly["assembly"]["bom_csv"]
+PYTHON
+```
+
+Once no active request depends on the baseline, the retirement report changes
+to `retirement_allowed`. Historical BOMs remain available for review.
