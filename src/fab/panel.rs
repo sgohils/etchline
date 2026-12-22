@@ -422,8 +422,14 @@ impl Input {
                     findings.push(KeepawayFinding {
                         region: region.name.clone(),
                         role: region.role,
+                        region_min_um: min_um,
+                        region_max_um: max_um,
                         feature: "board_instance".into(),
                         instance: Some(instance.id.clone()),
+                        feature_at_um: Some([
+                            instance.offset_um[0] as i32,
+                            instance.offset_um[1] as i32,
+                        ]),
                     });
                 }
             }
@@ -437,8 +443,11 @@ impl Input {
                     findings.push(KeepawayFinding {
                         region: region.name.clone(),
                         role: region.role,
+                        region_min_um: min_um,
+                        region_max_um: max_um,
                         feature: format!("tooling_hole_{}", index + 1),
                         instance: None,
+                        feature_at_um: Some(circle.at_um),
                     });
                 }
             }
@@ -1010,8 +1019,11 @@ enum KeepawayRole {
 struct KeepawayFinding {
     region: String,
     role: KeepawayRole,
+    region_min_um: crate::model::Point,
+    region_max_um: crate::model::Point,
     feature: String,
     instance: Option<String>,
+    feature_at_um: Option<crate::model::Point>,
 }
 
 #[derive(Debug, serde::Serialize)]

@@ -614,7 +614,7 @@ fn build_full_tools() -> Value {
         json!({"preview":boolean,"rows":{"type":"integer","minimum":1,"maximum":32},
         "columns":{"type":"integer","minimum":1,"maximum":32},"gap_mm":point,"maximum_size_mm":point,"silk_labels":boolean,"rail_mm":{"type":"number","minimum":0},"route_width_mm":dimension,
         "mouse_bites":object(json!({"diameter_mm":dimension,"pitch_mm":dimension,
-            "minimum_web_mm":dimension,"end_margin_mm":dimension}), &["diameter_mm","pitch_mm","minimum_web_mm","end_margin_mm"]),"tabs":{"type":"array","items":object(json!({"instance":name,"edge":{"enum":["top","right","bottom","left"]},"center_mm":dimension,"width_mm":dimension}), &["instance","edge","center_mm","width_mm"])},"tooling_holes":{"type":"array","items":object(json!({"at_mm":point,"diameter_mm":dimension}), &["at_mm","diameter_mm"])},"fiducials":{"type":"array","items":object(json!({"at_mm":point,"diameter_mm":dimension}), &["at_mm","diameter_mm"])}}),
+            "minimum_web_mm":dimension,"end_margin_mm":dimension}), &["diameter_mm","pitch_mm","minimum_web_mm","end_margin_mm"]),"tabs":{"type":"array","items":object(json!({"instance":name,"edge":{"enum":["top","right","bottom","left"]},"center_mm":dimension,"width_mm":dimension}), &["instance","edge","center_mm","width_mm"])},"tooling_holes":{"type":"array","items":object(json!({"at_mm":point,"diameter_mm":dimension}), &["at_mm","diameter_mm"])},"fiducials":{"type":"array","items":object(json!({"at_mm":point,"diameter_mm":dimension}), &["at_mm","diameter_mm"])},"keepaway_regions":{"type":"array","items":object(json!({"name":name,"role":{"enum":["outline","copper","assembly","tooling"]},"min_mm":point,"max_mm":point}), &["name","min_mm","max_mm"])}}),
         &["rows", "columns"],
     );
     let placement_trials = object(
@@ -821,6 +821,13 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                     tool["inputSchema"] = json!({"type":"object","properties":{
                         "revision":{"type":"integer"},"view":{"type":"string"},
                         "topic":{"type":"string"},"page":{"type":"object"},
+                        "panel":{"type":"object","properties":{
+                            "keepaway_regions":{"type":"array","items":{"type":"object","properties":{
+                                "name":{"type":"string"},"role":{"enum":["outline","copper","assembly","tooling"]},
+                                "min_mm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
+                                "max_mm":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}
+                            },"required":["name","min_mm","max_mm"],"additionalProperties":false}
+                        }}},
                         "signoff_checks":{"type":"array","items":{"type":"object","properties":{
                             "name":{"type":"string"},"status":{"enum":["pending","accepted","superseded"]},
                             "evidence_path":{"type":"string"}},"required":["name","status","evidence_path"],"additionalProperties":false}}

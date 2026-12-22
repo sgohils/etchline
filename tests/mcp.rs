@@ -1633,6 +1633,67 @@ fn signoff_gate_inspection_matches_cli_and_mcp_clients() {
 }
 
 #[test]
+fn panel_keepaway_warnings_preserve_region_role_and_location_in_cli_and_mcp() {
+    let dir = temporary("panel-warning-clients");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    std::fs::create_dir_all(&artifacts).unwrap();
+    let engine = etchline::engine::Engine::new(&project, Some(artifacts.clone()));
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let input = json!({
+        "view":"panel",
+        "panel":{
+            "rows":1,"columns":1,"rail_mm":3,
+            "keepaway_regions":[
+                {"name":"fixture-sweep","role":"assembly","min_mm":[3.5,3.5],"max_mm":[4,4]}
+            ]
+        }
+    });
+    let request = dir.join("panel-request.json");
+    std::fs::write(&request, serde_json::to_vec(&input).unwrap()).unwrap();
+    let cli = Command::new(BIN)
+        .args(["inspect", project.to_str().unwrap(), "--request"])
+        .arg(&request)
+        .arg(&artifacts)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_result: Value = serde_json::from_slice(&cli.stdout).unwrap();
+
+    let mut client = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (schema, _) = client.request("tools/list", json!({}));
+    let inspect = schema["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "inspect")
+        .unwrap();
+    assert!(
+        inspect["inputSchema"]["properties"]["panel"]["properties"]["keepaway_regions"].is_object()
+    );
+    let (mcp_result, _) = client.tool("inspect", input);
+    assert_eq!(mcp_result, cli_result);
+    let finding = &mcp_result["keepaway_findings"][0];
+    assert_eq!(finding["region"], "fixture-sweep");
+    assert_eq!(finding["role"], "assembly");
+    assert_eq!(finding["instance"], "R01C01");
+    assert_eq!(finding["region_min_um"], json!([3500, 3500]));
+    assert_eq!(finding["region_max_um"], json!([4000, 4000]));
+    assert_eq!(finding["feature_at_um"], json!([3000, 3000]));
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn previous_client_initialize_inspect_and_recovery_conversation_replays() {
     let dir = temporary("mcp-previous-client");
     let artifacts = dir.join("artifacts");
