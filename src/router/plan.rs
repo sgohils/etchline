@@ -12,6 +12,7 @@ use super::diagnostics::{Unresolved, unresolved};
 #[derive(Clone, Copy)]
 pub(crate) struct Options {
     pub nodes: usize,
+    pub corridor_probes: usize,
     pub retry: bool,
     pub manual: bool,
     pub trace_bytes: Option<usize>,
@@ -22,6 +23,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             nodes: SEARCH_LIMIT,
+            corridor_probes: SEARCH_LIMIT,
             retry: true,
             manual: false,
             trace_bytes: None,
@@ -57,6 +59,18 @@ impl Options {
                         return Err(
                             format!("search nodes must be between 1 and {SEARCH_LIMIT}").into()
                         );
+                    }
+                }
+                "--corridor-probes" => {
+                    options.corridor_probes = words
+                        .next()
+                        .ok_or("expected --corridor-probes N")?
+                        .parse()?;
+                    if !(1..=SEARCH_LIMIT).contains(&options.corridor_probes) {
+                        return Err(format!(
+                            "corridor probes must be between 1 and {SEARCH_LIMIT}"
+                        )
+                        .into());
                     }
                 }
                 _ => selector.push(word),
@@ -207,7 +221,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let budget = Budget::new(options.nodes, usize::MAX, dense)
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
     let obstacle_index = budget.obstacle_index.clone();
-    let order = pressure_order(board, &nets);
+    let (order, _) = pressure_order(board, &nets, options.corridor_probes);
     let mut reasons = route_selected(board, outline, order, waypoint, rerouting, &budget);
     let mut cleared = Vec::new();
     if rerouting {
@@ -497,27 +511,34 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
     Ok((Vec::new(), Vec::new(), stats))
 }
 
-fn pressure_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String> {
+fn pressure_order<'a>(
+    board: &Board,
+    nets: &'a BTreeSet<String>,
+    max_probes: usize,
+) -> (Vec<&'a String>, usize) {
     let copper = items(board);
     let pads: Vec<_> = copper
         .iter()
         .filter(|item| !item.id.contains('/'))
         .collect();
     let mut access = BTreeMap::new();
-    for pad in &pads {
+    let mut probes = 0;
+    'pads: for pad in &pads {
         let Some(net) = pad.net else { continue };
-        let clearance = pads
-            .iter()
-            .filter(|other| {
-                other.net != Some(net)
-                    && pad.copper.layers_overlap(&other.copper)
-                    && pad.copper.near(&other.copper, 1000.0)
-            })
-            .map(|other| pad.copper.gap(&other.copper).round() as i32)
-            .min()
-            .unwrap_or(1000);
-        let min = access.entry(net).or_insert(1000);
-        *min = (*min).min(clearance);
+        for other in &pads {
+            if probes == max_probes {
+                break 'pads;
+            }
+            probes += 1;
+            if other.net != Some(net)
+                && pad.copper.layers_overlap(&other.copper)
+                && pad.copper.near(&other.copper, 1000.0)
+            {
+                let clearance = pad.copper.gap(&other.copper).round() as i32;
+                let min = access.entry(net).or_insert(1000);
+                *min = (*min).min(clearance);
+            }
+        }
     }
     let mut order: Vec<_> = nets.iter().collect();
     order.sort_by_key(|net| {
@@ -530,7 +551,7 @@ fn pressure_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a Stri
         };
         (count <= 8, pressure, *net)
     });
-    order
+    (order, probes)
 }
 
 fn quality(board: &Board) -> (usize, BTreeSet<String>) {
@@ -650,8 +671,8 @@ mod tests {
     fn pressure_order_is_deterministic_and_keeps_links_within_the_search_budget() {
         let original = fixture();
         let nets: BTreeSet<_> = original.nets.keys().cloned().collect();
-        let pressure = pressure_order(&original, &nets);
-        assert_eq!(pressure, pressure_order(&original, &nets));
+        let (pressure, _) = pressure_order(&original, &nets, SEARCH_LIMIT);
+        assert_eq!(pressure, pressure_order(&original, &nets, SEARCH_LIMIT).0);
 
         let mut by_name: Vec<_> = nets.iter().collect();
         let mut pressured = original.clone();
@@ -679,5 +700,9 @@ mod tests {
             pressured_work, named_work,
             "both orderings should report the same bounded work on this fixture"
         );
+        assert!(Options::parse("route --corridor-probes nope").is_err());
+        assert!(Options::parse("route --corridor-probes 0").is_err());
+        let (_, bounded) = pressure_order(&fixture(), &nets, 7);
+        assert_eq!(bounded, 7);
     }
 }
