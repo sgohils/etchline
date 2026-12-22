@@ -1162,6 +1162,67 @@ impl Project {
         Ok(report)
     }
 
+    /// Check a declared symbol correspondence against the recorded branch snapshots.
+    pub fn symbol_rename_match_report(
+        &self,
+        revision: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        let mut inputs = self
+            .board(revision)?
+            .symbol_rename_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = inputs
+            .next()
+            .ok_or_else(|| format!("unknown symbol rename match {match_id:?}"))?;
+        if inputs.next().is_some() {
+            return Err(format!("duplicate symbol rename match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("symbol rename match no longer has the recorded common ancestor".into());
+        }
+        let exists = |board: &Board, reference: &str| {
+            board.components.contains_key(reference) || board.unplaced.contains_key(reference)
+        };
+        let base = record.ancestor_reference.as_str();
+        if !exists(self.board(record.ancestor_revision)?, base) {
+            return Err(format!("ancestor symbol {base:?} is missing").into());
+        }
+        let left = record.left_reference.as_str();
+        let right = record.right_reference.as_str();
+        for (branch, source_revision, reference) in [
+            ("left", record.left_revision, left),
+            ("right", record.right_revision, right),
+        ] {
+            let board = self.board(source_revision)?;
+            if !exists(board, reference) {
+                return Err(format!("{branch} branch symbol {reference:?} is missing").into());
+            }
+            if reference != base && exists(board, base) {
+                return Err(format!(
+                    "{branch} branch still contains ancestor symbol {base:?}; rename is ambiguous"
+                )
+                .into());
+            }
+        }
+        let (outcome, proposed_reference) = match (left == base, right == base, left == right) {
+            (true, true, _) => ("unchanged", Some(base)),
+            (false, true, _) => ("renamed_left", Some(left)),
+            (true, false, _) => ("renamed_right", Some(right)),
+            (false, false, true) => ("renamed_both", Some(left)),
+            (false, false, false) => ("conflicting_renames", None),
+        };
+        Ok(serde_json::json!({
+            "revision":revision,
+            "match":record,
+            "outcome":outcome,
+            "proposed_reference": proposed_reference,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3856,6 +3917,33 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn symbol_rename_is_matched_on_only_one_branch() {
+        let (mut project, record) = symbol_rename_fixture();
+        let report = project.symbol_rename_match_report(4, "resistor").unwrap();
+        assert_eq!(report["revision"], 4);
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["outcome"], "renamed_left");
+        assert_eq!(report["proposed_reference"], "R9");
+        assert!(project.board(2).unwrap().components.contains_key("R9"));
+        assert!(!project.board(2).unwrap().components.contains_key("R1"));
+        assert!(project.board(3).unwrap().components.contains_key("R1"));
+
+        project
+            .apply(4, |board| {
+                board.symbol_rename_matches[0].left_reference = "R99".into();
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            project
+                .symbol_rename_match_report(5, "resistor")
+                .unwrap_err()
+                .to_string()
+                .contains("missing")
+        );
     }
 
     #[test]
