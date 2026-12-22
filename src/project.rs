@@ -2712,6 +2712,15 @@ impl Project {
             .nested_upgrade_review(revision)
     }
 
+    /// Evaluate an upgrade batch against an isolated copy of the selected revision.
+    pub fn block_upgrade_batch_report(
+        &self,
+        revision: u64,
+        batch_id: &str,
+    ) -> Result<serde_json::Value> {
+        crate::schematic::block_upgrade_batch_report(self.board(revision)?, revision, batch_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8018,6 +8027,47 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn failed_third_upgrade_preserves_every_original_child() {
+        use serde_json::json;
+        let mut project = block_upgrade_batch_fixture();
+        let before = project.board(2).unwrap().clone();
+        let report = project
+            .block_upgrade_batch_report(2, "upgrade-all")
+            .unwrap();
+        assert_eq!(report["outcome"], "rolled_back");
+        assert_eq!(
+            report["prepared_on_copy"],
+            json!(["power-upgrade", "backup-upgrade"])
+        );
+        assert_eq!(report["failed_migration"], "spare-upgrade");
+        assert_eq!(report["persisted"], false);
+        let input = || {
+            serde_json::from_value(json!({"op":"apply_block_upgrade_batch","id":"upgrade-all"}))
+                .unwrap()
+        };
+
+        let mut raw = before.clone();
+        assert!(crate::model::edit(&mut raw, input(), crate::parts::get).is_err());
+        assert_eq!(raw, before);
+        let failed = project
+            .apply(2, |board| {
+                crate::model::edit(board, input(), crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(failed.to_string().contains("spare-upgrade"));
+        assert_eq!(project.head(), 2);
+        assert_eq!(project.board(2).unwrap(), &before);
+        for child in ["stage", "backup", "spare"] {
+            assert_eq!(
+                project
+                    .block_port_report(2, &format!("root/assembly/{child}"))
+                    .unwrap()["template_id"],
+                "cell-v1"
+            );
+        }
     }
 
     #[test]

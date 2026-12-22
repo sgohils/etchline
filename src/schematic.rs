@@ -6,19 +6,20 @@ mod symbols;
 mod templates;
 
 pub use templates::{
-    ApplyBlockPortMigration, DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance,
-    DetachSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion,
-    RenameSheetTemplate, SetBlockInstanceException, SetBlockIsolation, SetBlockParameterMigration,
-    SetBlockPortMigration, SetBlockUpgradeBatch, SetHarnessTermination, SetHarnessVariant,
-    SetNestedBlockSelection, SetNestedUpgradePlan, SetSheetTemplateBindings,
-    SetSheetTemplateChildren, SetSheetTemplateContactKeys, SetSheetTemplateNetClasses,
-    SetSheetTemplateNets, SetSheetTemplateParameters, SetSheetTemplatePins,
-    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    ApplyBlockPortMigration, ApplyBlockUpgradeBatch, DefineHarness, DefineSheetTemplate,
+    DeleteSheetTemplateInstance, DetachSheetTemplate, ExpandedTemplatePin,
+    InstantiateSheetTemplate, PinBlockVersion, RenameSheetTemplate, SetBlockInstanceException,
+    SetBlockIsolation, SetBlockParameterMigration, SetBlockPortMigration, SetBlockUpgradeBatch,
+    SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection, SetNestedUpgradePlan,
+    SetSheetTemplateBindings, SetSheetTemplateChildren, SetSheetTemplateContactKeys,
+    SetSheetTemplateNetClasses, SetSheetTemplateNets, SetSheetTemplateParameters,
+    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 pub(crate) use templates::{
-    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, harness_variant_evidence,
-    preview_mating_connector_map, preview_template_changes, project_templates,
-    select_harness_report, template_definition_changes, template_report,
+    ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle,
+    block_upgrade_batch_report, harness_variant_evidence, preview_mating_connector_map,
+    preview_template_changes, project_templates, select_harness_report,
+    template_definition_changes, template_report,
 };
 
 use crate::model::{Board, Point, Result, id};

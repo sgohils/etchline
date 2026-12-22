@@ -868,6 +868,102 @@ impl SetBlockUpgradeBatch {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ApplyBlockUpgradeBatch {
+    id: String,
+}
+
+enum BlockUpgradeEvaluation {
+    Ready {
+        board: Box<Board>,
+        prepared: Vec<String>,
+    },
+    RolledBack {
+        prepared: Vec<String>,
+        failed_migration: String,
+        error: String,
+    },
+}
+
+fn evaluate_block_upgrade(board: &Board, batch_id: &str) -> Result<BlockUpgradeEvaluation> {
+    let batch = board
+        .schematic
+        .block_upgrade_batches
+        .get(batch_id)
+        .ok_or_else(|| format!("unknown block upgrade batch {batch_id:?}"))?;
+    if batch.migrations.is_empty() || batch.migrations.len() > MAX_EXPANDED_INSTANCES {
+        return Err("block upgrade batch requires between 1 and 512 migrations".into());
+    }
+    let mut candidate = Box::new(board.clone());
+    let mut prepared = Vec::new();
+    for migration in &batch.migrations {
+        if let Err(error) = (ApplyBlockPortMigration {
+            id: migration.clone(),
+        })
+        .put(&mut candidate)
+        {
+            return Ok(BlockUpgradeEvaluation::RolledBack {
+                prepared,
+                failed_migration: migration.clone(),
+                error: error.to_string(),
+            });
+        }
+        prepared.push(migration.clone());
+    }
+    Ok(BlockUpgradeEvaluation::Ready {
+        board: candidate,
+        prepared,
+    })
+}
+
+impl ApplyBlockUpgradeBatch {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        match evaluate_block_upgrade(board, &self.id)? {
+            BlockUpgradeEvaluation::Ready {
+                board: candidate, ..
+            } => {
+                *board = *candidate;
+                Ok(())
+            }
+            BlockUpgradeEvaluation::RolledBack {
+                failed_migration,
+                error,
+                ..
+            } => {
+                Err(format!("batch rolled back at migration {failed_migration:?}: {error}").into())
+            }
+        }
+    }
+}
+
+pub(crate) fn block_upgrade_batch_report(
+    board: &Board,
+    revision: u64,
+    batch_id: &str,
+) -> Result<serde_json::Value> {
+    let migrations = &board
+        .schematic
+        .block_upgrade_batches
+        .get(batch_id)
+        .ok_or_else(|| format!("unknown block upgrade batch {batch_id:?}"))?
+        .migrations;
+    let result = evaluate_block_upgrade(board, batch_id)?;
+    let (outcome, prepared, failed_migration, error) = match result {
+        BlockUpgradeEvaluation::Ready { prepared, .. } => ("ready", prepared, None, None),
+        BlockUpgradeEvaluation::RolledBack {
+            prepared,
+            failed_migration,
+            error,
+        } => ("rolled_back", prepared, Some(failed_migration), Some(error)),
+    };
+    Ok(serde_json::json!({
+        "revision":revision,"batch_id":batch_id,"migrations":migrations,
+        "outcome":outcome,"prepared_on_copy":prepared,"failed_migration":failed_migration,
+        "error":error,"persisted":false,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
     path: QualifiedSheetPath,
     template: String,

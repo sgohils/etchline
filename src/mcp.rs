@@ -514,6 +514,7 @@ fn build_full_tools() -> Value {
                 "shared_ports":{"type":"array","items":name,"uniqueItems":true}
             }), &["first","second","shared_ports"])
         }), &["id","policy"]),
+        edit("apply_block_upgrade_batch",json!({"id":name}), &["id"]),
         edit("set_block_upgrade_batch",json!({
             "id":name,"migrations":{"type":"array","minItems":1,"maxItems":512,"uniqueItems":true,"items":name}
         }), &["id","migrations"]),
