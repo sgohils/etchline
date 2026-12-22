@@ -1400,6 +1400,13 @@ fn component(
         let pin = if id(number).is_ok() && seen.insert(number) {
             number.to_owned()
         } else {
+            if id(number).is_ok() {
+                preview
+                    .endpoint_aliases
+                    .push(json!({"kind":"pin_id_conflict",
+                    "reference":reference,"source_number":number,"source_selector":ordinal,
+                    "source_byte_range":pad.span().map(|range| [range.start,range.end])}));
+            }
             let mut pin = format!("KiCadPad{}", i + 1);
             while !used.insert(pin.clone()) {
                 pin.push('_');

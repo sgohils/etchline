@@ -2103,6 +2103,55 @@ fn conversion_manifest_keeps_source_net_labels_and_native_contact_ids() {
 }
 
 #[test]
+fn kicad_preview_collects_pin_id_conflicts_across_components_in_source_order() {
+    let dir = Workspace::new();
+    let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
+    let base = original.trim_end().strip_suffix(')').unwrap();
+    let duplicate_component = |reference: &str, x: u32| {
+        format!(
+            r#"
+      (footprint "Test:Duplicate" (layer "F.Cu") (at {x} 10)
+        (property "Reference" "{reference}" (at 0 0 0) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+        (pad "1" smd rect (at 0 0) (size 0.6 0.6) (layers "F.Cu" "F.Paste" "F.Mask"))
+        (pad "1" smd rect (at 1 0) (size 0.6 0.6) (layers "F.Cu" "F.Paste" "F.Mask")))
+    "#
+        )
+    };
+    let input = dir.asset(
+        "pin-conflicts.kicad_pcb",
+        &format!(
+            "{base}{}{})",
+            duplicate_component("A", 5),
+            duplicate_component("B", 15)
+        ),
+    );
+    let preview = report::read(
+        Engine::new(dir.project(), None)
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    let conflicts: Vec<_> = preview["preview"]["endpoint_aliases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["kind"] == "pin_id_conflict")
+        .collect();
+    assert_eq!(conflicts.len(), 2);
+    assert_eq!(
+        conflicts
+            .iter()
+            .map(|entry| entry["reference"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["A", "B"]
+    );
+    let starts: Vec<_> = conflicts
+        .iter()
+        .map(|entry| entry["source_byte_range"][0].as_u64().unwrap())
+        .collect();
+    assert!(starts[0] < starts[1]);
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
