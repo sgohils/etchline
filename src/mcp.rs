@@ -506,6 +506,12 @@ fn build_full_tools() -> Value {
                     "reserved_for":name,"requested_use":{"enum":["configuration","gpio"]}
                 }}
         }), &["device","pin","reservation"]),
+        edit("set_pin_clock_input",json!({
+            "device":name,"pin":name,"input":{"type":"object","additionalProperties":false,
+                "required":["clock_capable","requested_signal"],"properties":{
+                    "clock_capable":{"type":"boolean"},"requested_signal":{"enum":["clock","data"]}
+                }}
+        }), &["device","pin","input"]),
         edit("set_pin_bank_voltage",json!({
             "device":name,"bank":name,"voltage":{"type":"object","additionalProperties":false,
                 "required":["supply_mv","requests_mv"],"properties":{

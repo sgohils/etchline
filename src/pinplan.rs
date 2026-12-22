@@ -11,6 +11,8 @@ pub struct PinPlan {
     voltage_banks: BTreeMap<String, BTreeMap<String, BankVoltage>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     configuration_pins: BTreeMap<String, BTreeMap<String, ConfigurationPin>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    clock_inputs: BTreeMap<String, BTreeMap<String, ClockInput>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -41,6 +43,20 @@ struct ConfigurationPin {
 enum PinUse {
     Configuration,
     Gpio,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ClockInput {
+    clock_capable: bool,
+    requested_signal: InputSignal,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum InputSignal {
+    Clock,
+    Data,
 }
 
 impl PinPlan {
@@ -81,7 +97,7 @@ impl PinPlan {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_voltage_banks() && !self.has_configuration_pins()
+        !self.has_voltage_banks() && !self.has_configuration_pins() && !self.has_clock_inputs()
     }
 
     pub(crate) fn has_voltage_banks(&self) -> bool {
@@ -112,6 +128,10 @@ impl PinPlan {
         !self.configuration_pins.is_empty()
     }
 
+    pub(crate) fn has_clock_inputs(&self) -> bool {
+        !self.clock_inputs.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (device, banks) in &self.voltage_banks {
             id(device)?;
@@ -125,6 +145,12 @@ impl PinPlan {
             for (pin, reservation) in pins {
                 id(pin)?;
                 id(&reservation.reserved_for)?;
+            }
+        }
+        for (device, inputs) in &self.clock_inputs {
+            id(device)?;
+            for pin in inputs.keys() {
+                id(pin)?;
             }
         }
         Ok(())
@@ -175,6 +201,29 @@ impl SetConfigurationPin {
             .entry(self.device)
             .or_default()
             .insert(self.pin, self.reservation);
+        Ok(())
+    }
+}
+
+/// Record clock capability and the proposed signal for one device pin.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPinClockInput {
+    device: String,
+    pin: String,
+    input: ClockInput,
+}
+
+impl SetPinClockInput {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.device)?;
+        id(&self.pin)?;
+        board
+            .pin_plan
+            .clock_inputs
+            .entry(self.device)
+            .or_default()
+            .insert(self.pin, self.input);
         Ok(())
     }
 }
