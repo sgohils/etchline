@@ -91,6 +91,14 @@ fn drill_roles_keep_equal_diameter_plated_and_mechanical_tools_separate() {
     assert_eq!(report["tools"][1]["kind"], "mechanical");
 }
 
+#[test]
+fn drill_verifier_reports_unmatched_hit_tools_before_geometry_checks() {
+    assert_eq!(
+        etchline::fab::drill::unmatched_tool_references(&[300, 500], &[300, 700, 700]),
+        [700]
+    );
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

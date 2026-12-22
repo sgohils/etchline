@@ -12,6 +12,22 @@ pub struct DrillHitExtent {
     pub bounds_um: crate::model::Rect,
 }
 
+/// Return sorted unique tool diameters referenced by hits but absent from the
+/// declared tool table, so malformed inputs fail before geometry comparison.
+pub fn unmatched_tool_references(declared_um: &[i32], hit_tools_um: &[i32]) -> Vec<i32> {
+    let declared = declared_um
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>();
+    hit_tools_um
+        .iter()
+        .copied()
+        .filter(|tool| !declared.contains(tool))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 pub fn reconstruct_hit_extent(
     ends_um: [Point; 2],
     diameter_um: i32,
