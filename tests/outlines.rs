@@ -1036,6 +1036,22 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
     );
     assert_eq!(fs::read(&project).unwrap(), before);
     mcp.close();
+    let mut reopened = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp-reopened"), None);
+    let restored = report::read(
+        reopened
+            .tool("inspect", json!({"revision":1,"view":"profile"}))
+            .0,
+    );
+    assert_eq!(restored["arc_count"], 2);
+    assert_eq!(
+        restored["cutout_segments_um"]["0"][0]["start"],
+        json!([8000, 6000])
+    );
+    assert_eq!(
+        restored["cutout_segments_um"]["0"][1]["end"],
+        json!([8000, 6000])
+    );
+    reopened.close();
 }
 
 #[test]
