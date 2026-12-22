@@ -6125,3 +6125,50 @@ fn pin_package_archive_reopens_with_revision_and_reassignment() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_firmware_gpio_fixture(path: &std::path::Path, signals: serde_json::Value) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+        let input = serde_json::from_value(serde_json::json!({
+            "op":"set_firmware_gpio_map","id":"control","map":{"device":"MCU1","signals":signals},
+        }))?;
+        edit(board, input, etchline::parts::get)
+    })
+    })
+    .unwrap();
+}
+
+fn inspect_firmware_gpio(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["firmware-gpio", "1", "control"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_firmware_gpio_report_identifies_colliding_signals() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("controller.etch");
+    write_firmware_gpio_fixture(&path, json!({"wake-up":"A1","wake_up":"B2"}));
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_firmware_gpio(&path),
+        json!({
+            "revision":1,"map_id":"control","device":"MCU1","outcome":"name_collision",
+            "bindings":[],"collisions":[{"name":"GPIO_WAKE_UP","candidates":[
+                {"signal":"wake-up","pin":"A1"},{"signal":"wake_up","pin":"B2"}
+            ]}],
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
