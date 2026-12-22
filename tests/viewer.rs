@@ -962,6 +962,10 @@ fn review_findings_counts_reconcile_with_board_and_fabrication_reports() {
     assert!(page.contains("<table id=\"finding-results\">"));
     assert!(page.contains("Location (µm)"));
     assert!(page.contains("issue.at_um ? issue.at_um.join(\", \") : \"Not localized\""));
+    assert!(page.contains(
+        "candidate.kind === selectedObject.kind && candidate.net === selectedObject.net"
+    ));
+    assert!(page.contains("Selection cleared: object identity is unavailable or changed"));
     let work = Workspace::new();
     let engine = Engine::new(work.project(), None);
     engine.call("apply",json!({"revision":0,"edits":[

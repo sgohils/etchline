@@ -1391,9 +1391,28 @@ async function refreshHistory() {
 }
 
 revisionSelect.addEventListener("change", () => {
+  const selectedObject = boardHits[hitIndex];
   selectedRevision = Number(revisionSelect.value);
   indicateNewerRevision();
-  loadLayers(selectedRevision).catch(() => {});
+  const revision = selectedRevision;
+  loadLayers(revision).then(async () => {
+    if (!selectedObject || revision !== selectedRevision || !boardActive()) return;
+    const query = new URLSearchParams({revision,layer:layer.value,id:selectedObject.id});
+    const response = await fetch("/review-target.json?" + query);
+    if (revision !== selectedRevision) return;
+    const candidate = response.ok ? (await response.json()).target : null;
+    if (candidate && candidate.kind === selectedObject.kind && candidate.net === selectedObject.net) {
+      boardHits = [candidate];
+      hitIndex = 0;
+      showHit();
+      hitOutput.focus({preventScroll:true});
+    } else {
+      boardHits = [];
+      hitIndex = 0;
+      showHit();
+      announceStatus(reviewQueueStatus, "Selection cleared: object identity is unavailable or changed at revision " + revision);
+    }
+  }).catch(() => {});
 });
 
 document.getElementById("show-sheet").addEventListener("click", () => selectSheet(sheet.value));
