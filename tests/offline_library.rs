@@ -2555,6 +2555,32 @@ fn pack_v6_deduplicates_identical_land_geometry_and_restores_exact_parts() {
 }
 
 #[test]
+fn pack_shares_repeated_model_payloads_by_content_digest() {
+    let root = Workspace::new(None);
+    let catalog = root.path("catalog.json");
+    let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/library/uart-wire-model.json");
+    uart_revision(&root, &catalog, 1, fixture(), Some(&model));
+    let mut revised = fixture();
+    revised[1]["description"] = json!("Same model bytes, updated description");
+    uart_revision(&root, &catalog, 2, revised, Some(&model));
+
+    let source = Catalog::open(&catalog).unwrap();
+    let keys: Vec<_> = source.parts().iter().map(|part| part.key.clone()).collect();
+    let pack = root.path("shared-models.zip");
+    source.export_pack(&keys, &pack, false).unwrap();
+    let mut zip = zip::ZipArchive::new(File::open(&pack).unwrap()).unwrap();
+    assert_eq!(
+        zip.file_names()
+            .filter(|name| name.starts_with("models/"))
+            .count(),
+        1
+    );
+    let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["models"].as_array().unwrap().len(), 1);
+    assert_eq!(Catalog::read_pack(&pack).unwrap().parts(), source.parts());
+}
+
+#[test]
 fn unused_revision_lookup_protects_parts_used_by_retained_history() {
     let root = Workspace::new(None);
     let catalog = root.path("catalog.json");
