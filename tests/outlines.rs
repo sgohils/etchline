@@ -1003,7 +1003,8 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
         {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[4,6],"rotation":0,"side":"top"},
         {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[16,6],"rotation":0,"side":"top"},
         {"op":"connect","net":"TEST","pads":["R1.2","R2.1"]},
-        {"op":"track","id":"crossing","net":"TEST","side":"top","from":[5,6],"to":[15,6],"width":0.2}
+        {"op":"track","id":"crossing","net":"TEST","side":"top","from":[5,6],"to":[15,6],"width":0.2},
+        {"op":"track","id":"near-curve","net":"TEST","side":"top","from":[9,8.1],"to":[11,8.1],"width":0.2}
     ]})).0["revision"], 1);
     let detail = report::read(
         mcp.tool("inspect", json!({"revision":1,"view":"profile"}))
@@ -1020,6 +1021,9 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
     let drc = report::read(mcp.tool("inspect", json!({"revision":1})).0);
     assert!(drc["issues"].as_array().unwrap().iter().any(|issue| {
         issue["code"] == "board_edge" && issue["items"] == json!(["track/crossing"])
+    }));
+    assert!(drc["issues"].as_array().unwrap().iter().any(|issue| {
+        issue["code"] == "board_edge" && issue["items"] == json!(["track/near-curve"])
     }));
     let svg = mcp.tool("export", json!({"revision":1,"format":"svg"})).0;
     let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
