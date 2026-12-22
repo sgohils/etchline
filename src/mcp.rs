@@ -483,6 +483,9 @@ fn build_full_tools() -> Value {
         edit("set_sparse_bus_members",json!({
             "id":name,"members":{"type":"object","propertyNames":{"pattern":"^(0|[1-9][0-9]{0,4})$"},"additionalProperties":name}
         }), &["id","members"]),
+        edit("define_bus_concatenation",json!({
+            "id":name,"sources":{"type":"array","minItems":1,"maxItems":4096,"items":name}
+        }), &["id","sources"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

@@ -125,6 +125,54 @@ impl SetSparseBusMembers {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BusConcatenation {
+    sources: Vec<String>,
+}
+
+impl BusConcatenation {
+    fn validate(&self, ranges: &BTreeMap<String, BusRange>) -> Result<()> {
+        if self.sources.is_empty() {
+            return Err("bus concatenation needs at least one source range".into());
+        }
+        let mut width = 0;
+        for source in &self.sources {
+            let range = ranges
+                .get(source)
+                .ok_or_else(|| format!("unknown bus source range {source:?}"))?;
+            width += usize::from(range.first.abs_diff(range.last)) + 1;
+            if width > MAX_RANGE_WIDTH {
+                return Err("bus concatenation exceeds 4096 members".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Save an ordered list of source ranges under a project-local ID.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefineBusConcatenation {
+    id: String,
+    sources: Vec<String>,
+}
+
+impl DefineBusConcatenation {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let concatenation = BusConcatenation {
+            sources: self.sources,
+        };
+        concatenation.validate(&board.schematic.bus_ranges)?;
+        board
+            .schematic
+            .bus_concatenations
+            .insert(self.id, concatenation);
+        Ok(())
+    }
+}
+
 impl super::Schematic {
     pub(crate) fn bus_range_report(
         &self,
@@ -187,6 +235,10 @@ impl super::Schematic {
         !self.sparse_bus_members.is_empty()
     }
 
+    pub(crate) fn has_bus_concatenations(&self) -> bool {
+        !self.bus_concatenations.is_empty()
+    }
+
     pub(super) fn validate_bus_ranges(&self) -> Result<()> {
         for (name, range) in &self.bus_ranges {
             id(name)?;
@@ -198,6 +250,10 @@ impl super::Schematic {
                 .get(name)
                 .ok_or_else(|| format!("sparse bus {name:?} has no range"))?;
             members.validate(range)?;
+        }
+        for (name, concatenation) in &self.bus_concatenations {
+            id(name)?;
+            concatenation.validate(&self.bus_ranges)?;
         }
         Ok(())
     }
