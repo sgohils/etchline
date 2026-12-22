@@ -30,6 +30,8 @@ pub(crate) struct Input {
     datums: Vec<DatumInput>,
     #[serde(default)]
     fixture_envelopes: Vec<FixtureEnvelopeInput>,
+    #[serde(default)]
+    keepaway_regions: Vec<KeepawayInput>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -303,6 +305,55 @@ impl Input {
         Ok(envelopes)
     }
 
+    fn keepaway_findings(
+        &self,
+        layout: &Layout,
+        tooling: &[PanelCircle],
+    ) -> Result<Vec<KeepawayFinding>> {
+        let mut findings = Vec::new();
+        for region in &self.keepaway_regions {
+            let min_um = crate::model::point(region.min_mm)?;
+            let max_um = crate::model::point(region.max_mm)?;
+            if region.name.trim().is_empty()
+                || (0..2).any(|axis| min_um[axis] >= max_um[axis])
+                || min_um.iter().any(|value| *value < 0)
+                || i64::from(max_um[0]) > layout.size_um[0]
+                || i64::from(max_um[1]) > layout.size_um[1]
+            {
+                return Err("panel keepaway must be named and lie within the panel".into());
+            }
+            for instance in &layout.instances {
+                let overlaps = (0..2).all(|axis| {
+                    let start = instance.offset_um[axis];
+                    let end = start + i64::from(layout.source_um[axis]);
+                    i64::from(max_um[axis]) > start && i64::from(min_um[axis]) < end
+                });
+                if overlaps {
+                    findings.push(KeepawayFinding {
+                        region: region.name.clone(),
+                        feature: "board_instance".into(),
+                        instance: Some(instance.id.clone()),
+                    });
+                }
+            }
+            for (index, circle) in tooling.iter().enumerate() {
+                let closest = std::array::from_fn::<_, 2, _>(|axis| {
+                    circle.at_um[axis].clamp(min_um[axis], max_um[axis])
+                });
+                let distance = f64::from(circle.at_um[0] - closest[0])
+                    .hypot(f64::from(circle.at_um[1] - closest[1]));
+                if distance < f64::from(circle.diameter_um) / 2.0 {
+                    findings.push(KeepawayFinding {
+                        region: region.name.clone(),
+                        feature: format!("tooling_hole_{}", index + 1),
+                        instance: None,
+                    });
+                }
+            }
+        }
+        Ok(findings)
+    }
+
     fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
         let mut output = Vec::new();
         for input in &self.fiducials {
@@ -502,9 +553,10 @@ impl Input {
         rail_features.extend(fiducials.iter().copied());
         rail_features.extend(mouse_bites.iter().copied());
         let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
+        let keepaway_findings = self.keepaway_findings(&layout, &tooling)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -596,6 +648,21 @@ struct FixtureEnvelope {
     name: String,
     min_um: crate::model::Point,
     max_um: crate::model::Point,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KeepawayInput {
+    name: String,
+    min_mm: [f64; 2],
+    max_mm: [f64; 2],
+}
+
+#[derive(Debug, serde::Serialize)]
+struct KeepawayFinding {
+    region: String,
+    feature: String,
+    instance: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize)]

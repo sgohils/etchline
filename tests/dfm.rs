@@ -3097,6 +3097,35 @@ fn panel_fiducial_population_follows_top_and_bottom_assembly_faces() {
 }
 
 #[test]
+fn panel_keepaway_reports_derived_instance_conflict_without_board_edit() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let before = engine.call("tx", json!({"action":"status"})).unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":3,
+                "keepaway_regions":[{"name":"clamp-sweep","min_mm":[3.5,3.5],"max_mm":[4,4]}]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(panel["keepaway_findings"][0]["region"], "clamp-sweep");
+    assert_eq!(panel["keepaway_findings"][0]["feature"], "board_instance");
+    assert_eq!(panel["keepaway_findings"][0]["instance"], "R01C01");
+    assert_eq!(
+        engine.call("tx", json!({"action":"status"})).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
