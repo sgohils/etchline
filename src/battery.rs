@@ -3,7 +3,7 @@
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     num::{NonZeroU32, NonZeroU64},
 };
 
@@ -16,6 +16,8 @@ pub struct BatteryEstimates {
     capacities: BTreeMap<String, BatteryCapacity>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     standby_loads: BTreeMap<String, BTreeMap<String, StandbyLoad>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    missions: BTreeMap<String, BTreeMap<String, MissionProfile>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -69,6 +71,36 @@ impl StandbyLoad {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MissionPhase {
+    id: String,
+    duration_ms: NonZeroU64,
+    current_ua: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct MissionProfile {
+    phases: Vec<MissionPhase>,
+}
+
+impl MissionProfile {
+    fn validate(&self) -> Result<()> {
+        if self.phases.is_empty() {
+            return Err("battery mission needs at least one phase".into());
+        }
+        let mut ids = BTreeSet::new();
+        for phase in &self.phases {
+            id(&phase.id)?;
+            if !ids.insert(&phase.id) {
+                return Err(format!("duplicate battery mission phase {:?}", phase.id).into());
+            }
+        }
+        Ok(())
+    }
+}
+
 impl BatteryEstimates {
     fn capacity(&self, id: &str) -> Result<&BatteryCapacity> {
         self.capacities
@@ -107,6 +139,10 @@ impl BatteryEstimates {
         !self.standby_loads.is_empty()
     }
 
+    pub(crate) fn has_missions(&self) -> bool {
+        !self.missions.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (battery, capacity) in &self.capacities {
             id(battery)?;
@@ -116,6 +152,13 @@ impl BatteryEstimates {
             self.capacity(battery)?;
             for load in loads.keys() {
                 id(load)?;
+            }
+        }
+        for (battery, missions) in &self.missions {
+            self.capacity(battery)?;
+            for (mission_id, mission) in missions {
+                id(mission_id)?;
+                mission.validate()?;
             }
         }
         Ok(())
@@ -161,6 +204,30 @@ impl SetBatteryStandbyLoad {
             .entry(self.battery_id)
             .or_default()
             .insert(self.id, self.load);
+        Ok(())
+    }
+}
+
+/// Save the ordered, battery-side current and duration of each mission phase.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBatteryMission {
+    battery_id: String,
+    id: String,
+    mission: MissionProfile,
+}
+
+impl SetBatteryMission {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.battery_estimates;
+        estimates.capacity(&self.battery_id)?;
+        self.mission.validate()?;
+        estimates
+            .missions
+            .entry(self.battery_id)
+            .or_default()
+            .insert(self.id, self.mission);
         Ok(())
     }
 }

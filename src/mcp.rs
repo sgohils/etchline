@@ -621,6 +621,14 @@ fn build_full_tools() -> Value {
                     "type":"object","propertyNames":name,"additionalProperties":{"type":"integer","minimum":0}
                 }}}
         }), &["budget_id","mode_id","mode"]),
+        edit("set_battery_mission",json!({
+            "battery_id":name,"id":name,"mission":{"type":"object","additionalProperties":false,
+                "required":["phases"],"properties":{"phases":{"type":"array","minItems":1,"items":{
+                    "type":"object","additionalProperties":false,"required":["id","duration_ms","current_ua"],
+                    "properties":{"id":name,"duration_ms":{"type":"integer","minimum":1},
+                        "current_ua":{"type":"integer","minimum":0}}
+                }}}}
+        }), &["battery_id","id","mission"]),
         edit("set_battery_standby_load",json!({
             "battery_id":name,"id":name,"load":{"type":"object","additionalProperties":false,
                 "required":["enabled","enabled_input_ua","disabled_quiescent_ua"],"properties":{
