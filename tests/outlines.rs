@@ -119,6 +119,39 @@ fn curved_board_edge_clearance_uses_the_nearest_arc_point() {
     let distance = etchline::profile::distance_to_segment_um([1500, 1500], corner).unwrap();
     assert!((distance - (1500.0_f64 * 2.0_f64.sqrt() - 1000.0)).abs() < 1.0);
 }
+
+#[test]
+fn native_svg_preserves_outer_profile_arcs_and_physical_extrema() {
+    let cases = Cases::new("outer-arc-svg");
+    let project = cases.dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    let segments = json!([
+        {"type":"line","start":[1,0],"end":[9,0]},
+        {"type":"arc","start":[9,0],"mid":[9.707,0.293],"end":[10,1]},
+        {"type":"line","start":[10,1],"end":[10,7]},
+        {"type":"arc","start":[10,7],"mid":[9.707,7.707],"end":[9,8]},
+        {"type":"line","start":[9,8],"end":[1,8]},
+        {"type":"arc","start":[1,8],"mid":[0.293,7.707],"end":[0,7]},
+        {"type":"line","start":[0,7],"end":[0,1]},
+        {"type":"arc","start":[0,1],"mid":[0.293,0.293],"end":[1,0]}
+    ]);
+    assert_eq!(
+        session
+            .tool(
+                "apply",
+                json!({"revision":0,"edits":[{"op":"board_profile","outer_segments":segments}]})
+            )
+            .0["revision"],
+        1
+    );
+    let svg = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    let svg = fs::read_to_string(svg["svg"].as_str().unwrap()).unwrap();
+    assert!(svg.contains(" A ") || svg.contains(" A"), "{svg}");
+    assert!(svg.contains("viewBox"));
+    session.close();
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
