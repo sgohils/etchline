@@ -1039,6 +1039,13 @@ function renderReviewQueue() {
     open.textContent = "r" + entry.revision + " · " + entry.target;
     open.addEventListener("click", () => restoreBookmark(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
     item.append(open);
+    if (entry.association) {
+      const symbol = document.createElement("button");
+      symbol.type = "button";
+      symbol.textContent = "Open symbol pin " + entry.association.pin;
+      symbol.addEventListener("click", () => openQueuedSymbolPin(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
+      item.append(symbol);
+    }
     for (const [label,delta] of [["Move up",-1],["Move down",1]]) {
       const button = document.createElement("button");
       button.type = "button";
@@ -1060,6 +1067,47 @@ function renderReviewQueue() {
   });
 }
 
+async function resolveReviewAssociation(revision, target) {
+  const endpoint = target.startsWith("pad/") ? target.slice(4) : null;
+  if (!endpoint || !endpoint.includes(".")) return null;
+  const localReference = endpoint.slice(0, endpoint.indexOf("."));
+  const referencesResponse = await fetch("/references.json?revision=" + revision);
+  if (!referencesResponse.ok) return null;
+  const references = (await referencesResponse.json()).references;
+  for (const reference of references.filter(item => item.local_reference === localReference
+      || item.reference === localReference)) {
+    const response = await fetch("/symbol-pins.json?revision=" + revision
+      + "&reference=" + encodeURIComponent(reference.qualified_reference));
+    if (!response.ok) continue;
+    const pin = (await response.json()).pins.find(item => item.board_pad === endpoint);
+    if (pin) return {path:reference.path,qualified_reference:reference.qualified_reference,
+      pin:pin.pin,board_pad:endpoint};
+  }
+  return null;
+}
+
+async function openQueuedSymbolPin(entry) {
+  revisionSelect.value = String(entry.revision);
+  revisionSelect.dispatchEvent(new Event("change"));
+  if (selectedRevision !== entry.revision) throw Error("Saved revision is unavailable");
+  selectSheet(entry.association.path);
+  const response = await fetch("/symbol-pins.json?revision=" + entry.revision
+    + "&reference=" + encodeURIComponent(entry.association.qualified_reference));
+  if (!response.ok) throw Error("Associated schematic pin is unavailable");
+  const pins = (await response.json()).pins;
+  const pin = pins.find(item => item.board_pad === entry.association.board_pad);
+  if (!pin) throw Error("Associated schematic pin no longer maps to this board pad");
+  probePin.replaceChildren();
+  const option = document.createElement("option");
+  option.value = pin.board_pad;
+  option.dataset.net = pin.net || "";
+  option.textContent = pin.pin + " · " + pin.label;
+  probePin.append(option);
+  pinPicker.hidden = false;
+  probePin.focus();
+  reviewQueueStatus.textContent = "Associated physical pad " + pin.board_pad + " and schematic pin " + pin.pin;
+}
+
 document.getElementById("queue-add").addEventListener("click", async () => {
   try {
     if (!boardActive()) throw Error("Open a board revision first");
@@ -1067,6 +1115,7 @@ document.getElementById("queue-add").addEventListener("click", async () => {
     if (!target) throw Error("Select an object before adding it");
     queueIdentity = await reviewProjectIdentity();
     const entry = currentBookmark(queueIdentity);
+    entry.association = await resolveReviewAssociation(entry.revision, entry.target);
     if (!queueEntries.some(item => item.revision === entry.revision && item.target === entry.target)) {
       queueEntries.push(entry);
       persistReviewQueue();

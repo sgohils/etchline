@@ -401,6 +401,9 @@ fn repeated_symbols_are_searchable_by_distinct_qualified_references() {
 
 #[test]
 fn repeated_template_pins_cross_probe_their_own_placed_pads() {
+    let page = include_str!("../src/viewer/page.html");
+    assert!(page.contains("resolveReviewAssociation(entry.revision, entry.target)"));
+    assert!(page.contains("openQueuedSymbolPin(entry)"));
     let work = Workspace::new();
     let mut client = mcp::Session::spawn(BIN, &work.project(), &work.0.join("probe"), None);
     client.tool(
