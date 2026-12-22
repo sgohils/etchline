@@ -3057,6 +3057,17 @@ impl Project {
             .signal_polarity_report(revision, map_id, signal)
     }
 
+    /// Resolve initial pin directions and driven levels for one GPIO map.
+    pub fn firmware_startup_direction_report(
+        &self,
+        revision: u64,
+        map_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .firmware_interface
+            .startup_direction_report(revision, map_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9363,6 +9374,27 @@ mod tests {
             crate::model::edit(board, edit, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn high_impedance_firmware_pin_starts_as_input() {
+        let project = firmware_startup_fixture();
+        let report = project
+            .firmware_startup_direction_report(2, "control")
+            .unwrap();
+        assert_eq!(
+            report,
+            serde_json::json!({
+                "revision":2,"map_id":"control","device":"MCU1","rows":[
+                    {"signal":"reset-n","pin":"A3","mode":"high_impedance","direction":"input","output_level":null},
+                ],
+            })
+        );
+        assert!(
+            project
+                .firmware_startup_direction_report(1, "control")
+                .is_err()
+        );
     }
 
     #[test]

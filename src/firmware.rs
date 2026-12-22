@@ -144,6 +144,36 @@ impl FirmwareInterface {
         !self.signal_polarities.is_empty()
     }
 
+    pub(crate) fn startup_direction_report(
+        &self,
+        revision: u64,
+        map_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let gpio = self
+            .gpio_maps
+            .get(map_id)
+            .ok_or_else(|| format!("unknown GPIO map {map_id:?}"))?;
+        let modes = self
+            .startup_modes
+            .get(map_id)
+            .ok_or_else(|| format!("GPIO map {map_id:?} has no startup modes"))?;
+        let rows = modes.iter().map(|(signal, mode)| {
+            let (direction, output_level) = match mode {
+                StartupMode::HighImpedance => ("input", None),
+                StartupMode::DriveLow => ("output", Some(0)),
+                StartupMode::DriveHigh => ("output", Some(1)),
+            };
+            let pin = gpio.signals.get(signal)
+                .ok_or_else(|| format!("unknown startup signal {signal:?} in {map_id:?}"))?;
+            Ok(json!({
+                "signal":signal,"pin":pin,"mode":mode,"direction":direction,"output_level":output_level,
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(json!({"revision":revision,"map_id":map_id,"device":gpio.device,"rows":rows}))
+    }
+
     pub(crate) fn has_startup_modes(&self) -> bool {
         !self.startup_modes.is_empty()
     }
