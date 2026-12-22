@@ -48,6 +48,36 @@ pub struct PairTerminalConflict {
     pub shared_contact: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PairSpacingMeasurement {
+    pub expected_um: f64,
+    pub measured_um: f64,
+    pub tolerance_um: f64,
+}
+
+impl PairSpacingMeasurement {
+    pub fn validate(self) -> Result<f64> {
+        if !self.expected_um.is_finite()
+            || !self.measured_um.is_finite()
+            || !self.tolerance_um.is_finite()
+            || self.expected_um < 0.0
+            || self.measured_um < 0.0
+            || self.tolerance_um < 0.0
+        {
+            return Err("pair spacing measurement values must be finite and nonnegative".into());
+        }
+        let deviation = (self.measured_um - self.expected_um).abs();
+        if deviation > self.tolerance_um + 1e-9 {
+            return Err(format!(
+                "pair spacing deviation {deviation:.3} um exceeds tolerance {:.3} um",
+                self.tolerance_um
+            )
+            .into());
+        }
+        Ok(deviation)
+    }
+}
+
 pub fn terminal_conflicts(pairs: &BTreeMap<String, DifferentialPair>) -> Vec<PairTerminalConflict> {
     let entries = pairs.iter().collect::<Vec<_>>();
     let mut conflicts = Vec::new();

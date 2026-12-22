@@ -1891,6 +1891,24 @@ mod tests {
     }
 
     #[test]
+    fn physical_pair_spacing_uses_the_declared_measurement_tolerance() {
+        let measurement = crate::pairs::PairSpacingMeasurement {
+            expected_um: 500.0,
+            measured_um: 500.08,
+            tolerance_um: 0.1,
+        };
+        assert!((measurement.validate().unwrap() - 0.08).abs() < 1e-9);
+        assert!(
+            crate::pairs::PairSpacingMeasurement {
+                measured_um: 500.11,
+                ..measurement
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
     fn paired_search_reports_one_expansion_at_a_one_node_limit() {
         let board = board();
         let pair = &board.differential_pairs["BUS"];
