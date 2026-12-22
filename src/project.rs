@@ -2991,6 +2991,32 @@ impl Project {
             .pin_package_migration_report(board, revision, device, id)
     }
 
+    /// Publish the source snapshot identity and package migration review.
+    pub fn export_pin_package_migration_evidence(
+        &self,
+        revision: u64,
+        device: &str,
+        id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let outcome = self.pin_package_migration_report(revision, device, id)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "pinplan-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "pinplan-outcome.json".into(),
+                    serde_json::to_string_pretty(&outcome)?,
+                ),
+            ]),
+        )?;
+        Ok(outcome)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

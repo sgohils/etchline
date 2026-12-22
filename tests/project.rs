@@ -6066,3 +6066,62 @@ fn offline_pin_pair_finding_identifies_the_pair_and_banks() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn pin_package_archive_reopens_with_revision_and_reassignment() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("pinplan.etch");
+    with_project(&path, true, |project| project.apply(0, |board| {
+        for (id, pin) in [("OLD","A1"),("NEW","B1")] {
+            let source = json!({"op":"footprint","id":id,"revision":1,"description":id,"source":"Fixture",
+                "pads":{(pin):{"at":[0,0],"diameter":1}}});
+            edit(board, serde_json::from_value(source)?, etchline::parts::get)?;
+        }
+        let input = json!({"op":"set_pin_package_migration","device":"FPGA1","id":"updated",
+            "migration":{"source":{"part":"OLD","library_revision":1},
+                "target":{"part":"NEW","library_revision":1},"balls":{"A1":"A1"}}});
+        edit(board, serde_json::from_value(input)?, etchline::parts::get)
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let zip_path = workspace.join("pinplan.zip");
+    let run_tx = |args: &[&str], destination: Option<&std::path::Path>| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"));
+        command.arg("tx").arg(&path).args(args);
+        if let Some(output) = destination {
+            command.arg(output);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let report = run_tx(
+        &["pin-package-migration", "1", "FPGA1", "updated"],
+        Some(&zip_path),
+    );
+    let identity = run_tx(&["snapshot-identity", "1"], None);
+    let copied = offline.join("copy.zip");
+    fs::copy(zip_path, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(&copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    assert_eq!(read("pinplan-source.json"), identity);
+    assert_eq!(read("pinplan-outcome.json"), report);
+    assert_eq!(report["revision"], identity["revision"]);
+    assert_eq!(report["migration_id"], "updated");
+    assert_eq!(report["outcome"], "reassignment_required");
+    assert_eq!(report["mappings"][0]["outcome"], "missing_target_ball");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
