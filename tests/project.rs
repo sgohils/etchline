@@ -4610,3 +4610,83 @@ fn baseline_retirement_archive_reopens_with_the_recorded_outcome() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_symbol_merge_fixture(path: &std::path::Path, renamed_to: &str) {
+    use etchline::model::SymbolRenameMatch;
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let operation = serde_json::from_value(json!({
+                "op":"place","id":"R1","part":"R-0805","library_revision":1,
+                "at":[5,5],"rotation":0,"side":"top",
+            }))?;
+            edit(board, operation, etchline::parts::get)
+        })?;
+        project.apply(1, |board| {
+            edit(
+                board,
+                Edit::RenameComponentReference {
+                    from: "R1".into(),
+                    to: renamed_to.into(),
+                },
+                etchline::parts::get,
+            )
+        })?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            board.symbol_rename_matches.push(SymbolRenameMatch {
+                match_id: "resistor".into(),
+                ancestor_revision: 1,
+                left_revision: 2,
+                right_revision: 3,
+                ancestor_reference: "R1".into(),
+                left_reference: renamed_to.into(),
+                right_reference: "R1".into(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+    let mut fixture: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    // Turn the restored copy into a sibling in this synthetic three-way fixture.
+    fixture["revisions"][3]["parent"] = json!(1);
+    std::fs::write(path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+}
+
+fn inspect_symbol_merge(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["merge-symbol", "4", "resistor"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_symbol_rename_reports_source_revisions_and_outcome() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("symbols.etch");
+    write_symbol_merge_fixture(&path, "R9");
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_symbol_merge(&path);
+    assert_eq!(
+        report,
+        serde_json::json!({
+            "revision":4,
+            "match":{
+                "match_id":"resistor","ancestor_revision":1,"left_revision":2,"right_revision":3,
+                "ancestor_reference":"R1","left_reference":"R9","right_reference":"R1",
+            },
+            "outcome":"renamed_left","proposed_reference":"R9",
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
