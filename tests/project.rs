@@ -5388,3 +5388,23 @@ fn cli_block_ports_report_template_instance_and_unbound_supply() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_block_ports_are_isolated_between_projects() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_block_ports_fixture(&controller, "VIN", "input");
+    write_block_ports_fixture(&power, "VBUS", "usb-power");
+
+    let first = inspect_block_ports(&controller);
+    let second = inspect_block_ports(&power);
+    assert_eq!(first["template_id"], second["template_id"]);
+    assert_eq!(first["instance"], second["instance"]);
+    assert_eq!(first["ports"][0]["port"], "VIN");
+    assert_eq!(first["ports"][0]["resolved_net"], "root/source/input");
+    assert_eq!(second["ports"][0]["port"], "VBUS");
+    assert_eq!(second["ports"][0]["resolved_net"], "root/source/usb-power");
+    assert_eq!(inspect_block_ports(&controller), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
