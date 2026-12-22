@@ -679,6 +679,51 @@ impl ApplyBlockPortMigration {
     }
 }
 
+/// Parameter changes and existing overrides to review before upgrading a block.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockParameterMigration {
+    source_template: String,
+    target_template: String,
+    renames: BTreeMap<String, String>,
+    overrides: BTreeMap<String, i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBlockParameterMigration {
+    id: String,
+    migration: BlockParameterMigration,
+}
+
+impl SetBlockParameterMigration {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let record = &self.migration;
+        if record.source_template == record.target_template {
+            return Err("parameter migration target must differ from the source".into());
+        }
+        for name in [&record.source_template, &record.target_template] {
+            if !board.schematic.templates.contains_key(name) {
+                return Err(format!("unknown schematic template {name:?}").into());
+            }
+        }
+        for name in record
+            .renames
+            .keys()
+            .chain(record.renames.values())
+            .chain(record.overrides.keys())
+        {
+            id(name)?;
+        }
+        board
+            .schematic
+            .block_parameter_migrations
+            .insert(self.id, self.migration);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1471,6 +1516,10 @@ impl super::Schematic {
             "current_template":current,"outcome":outcome,
             "current_bindings":parent.child_port_bindings.get(&migration.child).cloned().unwrap_or_default(),
         }))
+    }
+
+    pub(crate) fn has_block_parameter_migrations(&self) -> bool {
+        !self.block_parameter_migrations.is_empty()
     }
 
     pub(crate) fn has_block_port_migrations(&self) -> bool {

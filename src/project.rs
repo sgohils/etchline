@@ -95,6 +95,7 @@ const NESTED_BLOCK_SELECTION_FORMAT: u32 = 73;
 const BLOCK_ISOLATION_POLICY_FORMAT: u32 = 74;
 const BLOCK_VERSION_PIN_FORMAT: u32 = 75;
 const BLOCK_PORT_MIGRATION_FORMAT: u32 = 76;
+const BLOCK_PARAMETER_MIGRATION_FORMAT: u32 = 77;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -226,6 +227,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BLOCK_ISOLATION_POLICY_FORMAT
             | BLOCK_VERSION_PIN_FORMAT
             | BLOCK_PORT_MIGRATION_FORMAT
+            | BLOCK_PARAMETER_MIGRATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -248,7 +250,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 74] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 75] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -432,6 +434,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 74] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BLOCK_PARAMETER_MIGRATION_FORMAT,
+            "block_parameter_migrations",
+            board.schematic.has_block_parameter_migrations(),
         ),
         (
             BLOCK_PORT_MIGRATION_FORMAT,
@@ -3024,6 +3031,7 @@ impl Project {
                 | BLOCK_ISOLATION_POLICY_FORMAT
                 | BLOCK_VERSION_PIN_FORMAT
                 | BLOCK_PORT_MIGRATION_FORMAT
+                | BLOCK_PARAMETER_MIGRATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3315,6 +3323,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BLOCK_PARAMETER_MIGRATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_parameter_migrations())
+        {
+            return Err("block parameter migrations require Etchline project format 77".into());
         }
         if project.format < BLOCK_PORT_MIGRATION_FORMAT
             && project
@@ -7548,6 +7564,56 @@ mod tests {
             serde_json::json!({
                 "parent_template":"host","child":"stage","source_template":"cell-v1","target_template":"cell-v2",
                 "port_map":{"VIN":"VCC"},
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn parameter_migration_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for input in [
+                    json!({"op":"define_sheet_template","id":"cell-v1","name":"Cell v1"}),
+                    json!({"op":"define_sheet_template","id":"cell-v2","name":"Cell v2"}),
+                    json!({"op":"set_sheet_template_parameters","id":"cell-v1","parameters":{
+                        "legacy_trim":{"unit":"ohm","default":100},
+                        "resistance":{"unit":"ohm","default":10000}
+                    }}),
+                    json!({"op":"set_sheet_template_parameters","id":"cell-v2","parameters":{
+                        "input_resistance":{"unit":"ohm","default":22000}
+                    }}),
+                    json!({"op":"set_block_parameter_migration","id":"param-upgrade","migration":{
+                        "source_template":"cell-v1","target_template":"cell-v2",
+                        "renames":{"resistance":"input_resistance"},
+                        "overrides":{"resistance":15000,"legacy_trim":125}
+                    }}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn block_parameter_migration_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-parameter-migration-{}.etch",
+            std::process::id()
+        ));
+        let project = parameter_migration_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BLOCK_PARAMETER_MIGRATION_FORMAT);
+        let data = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["block_parameter_migrations"]["param-upgrade"],
+            serde_json::json!({
+                "source_template":"cell-v1","target_template":"cell-v2",
+                "renames":{"resistance":"input_resistance"},"overrides":{"resistance":15000,"legacy_trim":125},
             })
         );
         fs::remove_file(path).unwrap();

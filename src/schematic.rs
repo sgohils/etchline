@@ -8,11 +8,11 @@ mod templates;
 pub use templates::{
     ApplyBlockPortMigration, DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance,
     DetachSheetTemplate, ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion,
-    RenameSheetTemplate, SetBlockIsolation, SetBlockPortMigration, SetHarnessTermination,
-    SetHarnessVariant, SetNestedBlockSelection, SetSheetTemplateBindings, SetSheetTemplateChildren,
-    SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
-    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
-    TemplateSymbolIdentity,
+    RenameSheetTemplate, SetBlockIsolation, SetBlockParameterMigration, SetBlockPortMigration,
+    SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection, SetSheetTemplateBindings,
+    SetSheetTemplateChildren, SetSheetTemplateContactKeys, SetSheetTemplateNetClasses,
+    SetSheetTemplateNets, SetSheetTemplateParameters, SetSheetTemplatePins,
+    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 pub(crate) use templates::{
     ConflictingTemplateRules, IncompatibleTemplateDrivers, TemplateCycle, harness_variant_evidence,
@@ -63,6 +63,8 @@ pub struct Schematic {
     block_version_pins: BTreeMap<String, templates::BlockVersionPin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     block_port_migrations: BTreeMap<String, templates::BlockPortMigration>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    block_parameter_migrations: BTreeMap<String, templates::BlockParameterMigration>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
