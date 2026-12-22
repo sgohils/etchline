@@ -10018,6 +10018,41 @@ mod tests {
     }
 
     #[test]
+    fn rail_shutdown_review_is_stable_when_constraints_are_reversed() {
+        fn review(rails: [&str; 2]) -> serde_json::Value {
+            use serde_json::json;
+            let mut project = Project::default();
+            project.apply(0, |board| {
+                let plan = serde_json::from_value(json!({
+                    "op":"set_rail_enable_dependencies","id":"boot",
+                    "enable_dependencies":{"cpu":[],"storage":[],"io":[]},
+                }))?;
+                crate::model::edit(board, plan, crate::parts::get)?;
+                for rail in rails {
+                    let input = serde_json::from_value(json!({
+                        "op":"set_rail_shutdown_constraint","sequence_id":"boot","rail":rail,
+                        "constraint":{"after":["cpu"],"reason":"Power CPU down before this rail."},
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+            project.rail_shutdown_report(1, "boot").unwrap()
+        }
+        let first = review(["io", "storage"]);
+        let second = review(["storage", "io"]);
+        assert_eq!(
+            first["shutdown_order"],
+            serde_json::json!(["cpu", "io", "storage"])
+        );
+        assert_eq!(first["findings"][0]["rail"], "io");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn rail_shutdown_constraints_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-shutdown-{}.etch", std::process::id()));
