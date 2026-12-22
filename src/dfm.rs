@@ -676,6 +676,24 @@ pub struct MaskCornerFinding {
     pub minimum_um: i32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TestPointAccess {
+    Covered,
+    Accessible,
+    BlockedApproach,
+}
+
+pub fn classify_test_point_access(exposed_copper: bool, approach_clear: bool) -> TestPointAccess {
+    if !exposed_copper {
+        TestPointAccess::Covered
+    } else if approach_clear {
+        TestPointAccess::Accessible
+    } else {
+        TestPointAccess::BlockedApproach
+    }
+}
+
 fn shortest_contour_edge_um(contour: &[[i32; 2]]) -> Option<i32> {
     if contour.len() < 3 {
         return None;
@@ -2244,5 +2262,21 @@ mod tests {
     fn mask_corner_detail_uses_the_resolved_contour_edges() {
         let contour = [[0, 0], [1000, 0], [1000, 1000], [950, 950], [0, 1000]];
         assert_eq!(shortest_contour_edge_um(&contour), Some(71));
+    }
+
+    #[test]
+    fn test_point_access_distinguishes_cover_from_probe_obstruction() {
+        assert_eq!(
+            classify_test_point_access(false, true),
+            TestPointAccess::Covered
+        );
+        assert_eq!(
+            classify_test_point_access(true, false),
+            TestPointAccess::BlockedApproach
+        );
+        assert_eq!(
+            classify_test_point_access(true, true),
+            TestPointAccess::Accessible
+        );
     }
 }
