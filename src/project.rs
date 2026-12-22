@@ -76,6 +76,7 @@ const BASELINE_EXCLUSION_FORMAT: u32 = 54;
 const BASELINE_RETIREMENT_FORMAT: u32 = 55;
 const SYMBOL_RENAME_MATCH_FORMAT: u32 = 56;
 const PIN_RECONNECT_MATCH_FORMAT: u32 = 57;
+const SHEET_DELETION_MATCH_FORMAT: u32 = 58;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -188,6 +189,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BASELINE_RETIREMENT_FORMAT
             | SYMBOL_RENAME_MATCH_FORMAT
             | PIN_RECONNECT_MATCH_FORMAT
+            | SHEET_DELETION_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -210,7 +212,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 55] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 56] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -394,6 +396,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 55] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SHEET_DELETION_MATCH_FORMAT,
+            "sheet_deletion_matches",
+            !board.sheet_deletion_matches.is_empty(),
         ),
         (
             PIN_RECONNECT_MATCH_FORMAT,
@@ -1666,6 +1673,7 @@ impl Project {
                 | BASELINE_RETIREMENT_FORMAT
                 | SYMBOL_RENAME_MATCH_FORMAT
                 | PIN_RECONNECT_MATCH_FORMAT
+                | SHEET_DELETION_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1957,6 +1965,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SHEET_DELETION_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.sheet_deletion_matches.is_empty())
+        {
+            return Err("sheet deletion matches require Etchline project format 58".into());
         }
         if project.format < PIN_RECONNECT_MATCH_FORMAT
             && project
@@ -4159,6 +4175,61 @@ mod tests {
         assert_eq!(reopened.format, PIN_RECONNECT_MATCH_FORMAT);
         assert!(reopened.board(3).unwrap().pin_reconnect_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().pin_reconnect_matches, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn sheet_deletion_fixture() -> (Project, crate::model::SheetDeletionMatch) {
+        use crate::model::SheetDeletionMatch;
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                crate::schematic::add_sheet(board, "interface".into(), "Interface".into())?;
+                let placement = serde_json::from_value(serde_json::json!({
+                    "op":"place","id":"R1","part":"R-0805","library_revision":1,
+                    "at":[5,5],"rotation":0,"side":"top",
+                }))?;
+                crate::model::edit(board, placement, crate::parts::get)
+            })
+            .unwrap();
+        let original = project.board(1).unwrap().clone();
+        let mut deleted = original.clone();
+        crate::schematic::delete_sheet(&mut deleted, "interface").unwrap();
+        project.append(deleted, Some(1));
+
+        let mut edited = original;
+        crate::schematic::assign_symbol_sheet(&mut edited, "R1", "interface").unwrap();
+        crate::schematic::move_label(&mut edited, "R1.1".into(), Some([120, 80])).unwrap();
+        project.append(edited, Some(1));
+
+        let record = SheetDeletionMatch {
+            match_id: "interface-review".into(),
+            sheet_id: "interface".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+        };
+        project
+            .apply(3, |board| {
+                board.sheet_deletion_matches.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn sheet_deletion_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-sheet-deletion-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = sheet_deletion_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SHEET_DELETION_MATCH_FORMAT);
+        assert!(reopened.board(3).unwrap().sheet_deletion_matches.is_empty());
+        assert_eq!(reopened.board(4).unwrap().sheet_deletion_matches, [record]);
         fs::remove_file(path).unwrap();
     }
 

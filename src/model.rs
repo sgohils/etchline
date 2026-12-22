@@ -1161,6 +1161,17 @@ pub struct PinReconnectMatch {
     pub right_pin: String,
 }
 
+/// One schematic sheet to compare across an ancestor and two branch snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SheetDeletionMatch {
+    pub match_id: String,
+    pub sheet_id: String,
+    pub ancestor_revision: u64,
+    pub left_revision: u64,
+    pub right_revision: u64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1187,6 +1198,8 @@ pub struct Board {
     pub symbol_rename_matches: Vec<SymbolRenameMatch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pin_reconnect_matches: Vec<PinReconnectMatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheet_deletion_matches: Vec<SheetDeletionMatch>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
