@@ -1985,6 +1985,7 @@ pub enum Edit {
     },
     GenerateSchematic,
     RelayoutSchematic,
+    DefineBusRange(crate::schematic::DefineBusRange),
     DefineSheetTemplate(crate::schematic::DefineSheetTemplate),
     RenameSheetTemplate(crate::schematic::RenameSheetTemplate),
     SetSheetTemplateChildren(crate::schematic::SetSheetTemplateChildren),
@@ -2528,6 +2529,7 @@ pub(crate) fn edit_with_report(
         }
         Edit::ViaStitch(edit) => edit.apply(board)?,
         Edit::RelayoutSchematic => crate::schematic::relayout(board),
+        Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineSheetTemplate(template) => template.put(board)?,
         Edit::RenameSheetTemplate(template) => template.put(board)?,
         Edit::SetSheetTemplateChildren(children) => children.put(board)?,

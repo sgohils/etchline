@@ -99,6 +99,7 @@ const BLOCK_PARAMETER_MIGRATION_FORMAT: u32 = 77;
 const BLOCK_INSTANCE_EXCEPTION_FORMAT: u32 = 78;
 const NESTED_UPGRADE_PLAN_FORMAT: u32 = 79;
 const BLOCK_UPGRADE_BATCH_FORMAT: u32 = 80;
+const BUS_RANGE_FORMAT: u32 = 81;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -234,6 +235,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BLOCK_INSTANCE_EXCEPTION_FORMAT
             | NESTED_UPGRADE_PLAN_FORMAT
             | BLOCK_UPGRADE_BATCH_FORMAT
+            | BUS_RANGE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -256,7 +258,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 78] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 79] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -440,6 +442,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 78] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BUS_RANGE_FORMAT,
+            "schematic_bus_ranges",
+            board.schematic.has_bus_ranges(),
         ),
         (
             BLOCK_UPGRADE_BATCH_FORMAT,
@@ -3143,6 +3150,7 @@ impl Project {
                 | BLOCK_INSTANCE_EXCEPTION_FORMAT
                 | NESTED_UPGRADE_PLAN_FORMAT
                 | BLOCK_UPGRADE_BATCH_FORMAT
+                | BUS_RANGE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3434,6 +3442,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BUS_RANGE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_bus_ranges())
+        {
+            return Err("schematic bus ranges require Etchline project format 81".into());
         }
         if project.format < BLOCK_UPGRADE_BATCH_FORMAT
             && project
@@ -8113,6 +8129,38 @@ mod tests {
             data["schematic"]["block_upgrade_batches"]["upgrade-all"],
             serde_json::json!({
                 "migrations":["power-upgrade","backup-upgrade","spare-upgrade"],
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn bus_range_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let operation = serde_json::from_value(serde_json::json!({
+                    "op":"define_bus_range","id":"data","prefix":"D","first":7,"last":0,
+                }))?;
+                crate::model::edit(board, operation, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn descending_bus_range_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-bus-range-{}.etch", std::process::id()));
+        let project = bus_range_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BUS_RANGE_FORMAT);
+        assert!(!reopened.board(0).unwrap().schematic.has_bus_ranges());
+        let data = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["bus_ranges"]["data"],
+            serde_json::json!({
+                "prefix":"D","first":7,"last":0,
             })
         );
         fs::remove_file(path).unwrap();

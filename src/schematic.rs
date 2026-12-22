@@ -1,3 +1,5 @@
+mod bus;
+pub use bus::DefineBusRange;
 mod erc;
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};
@@ -29,6 +31,8 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Schematic {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bus_ranges: BTreeMap<String, bus::BusRange>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     layout: BTreeMap<String, Pose>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -419,6 +423,7 @@ impl Schematic {
     }
 
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
+        self.validate_bus_ranges()?;
         for (reference, boundary) in &self.level_shifters {
             let symbol = symbols::get(board, reference)?;
             let input = symbol
