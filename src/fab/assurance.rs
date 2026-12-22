@@ -17,6 +17,14 @@ struct BundleContents {
 
 impl BundleContents {
     fn read(path: &Path) -> Result<Self> {
+        Self::read_with_limits(path, MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES)
+    }
+
+    fn read_with_limits(
+        path: &Path,
+        max_entry_bytes: usize,
+        max_expanded_bytes: usize,
+    ) -> Result<Self> {
         let mut archive = Vec::new();
         File::open(path)?
             .take(64 * 1024 * 1024 + 1)
@@ -42,8 +50,8 @@ impl BundleContents {
                 continue;
             }
             let expected = usize::try_from(file.size())?;
-            let remaining = MAX_EXPANDED_BYTES - expanded;
-            if expected > MAX_ENTRY_BYTES || expected > remaining {
+            let remaining = max_expanded_bytes.saturating_sub(expanded);
+            if expected > max_entry_bytes || expected > remaining {
                 return Err(format!(
                     "expanded fabrication archive would exceed its limit at {name}"
                 )
@@ -691,4 +699,48 @@ fn copper_operations(members: &[(&str, &[u8])]) -> Result<BTreeSet<String>> {
         }
     }
     Ok(signatures)
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn archive(path: &Path, payload_bytes: usize) {
+        let mut output = zip::ZipWriter::new(File::create(path).unwrap());
+        let options = zip::write::SimpleFileOptions::default();
+        output.start_file(MANIFEST, options).unwrap();
+        output.write_all(br#"{"member_sha256":{}}"#).unwrap();
+        output.start_file("payload.bin", options).unwrap();
+        output.write_all(&vec![0; payload_bytes]).unwrap();
+        output.finish().unwrap();
+    }
+
+    #[test]
+    fn report_archive_budget_accepts_small_and_rejects_oversized_payloads() {
+        let root = std::env::temp_dir().join(format!(
+            "etchline-report-budget-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let small = root.join("small.zip");
+        archive(&small, 512);
+        assert!(BundleContents::read_with_limits(&small, 1024, 1024).is_ok());
+
+        let large = root.join("large.zip");
+        archive(&large, 2048);
+        let error = BundleContents::read_with_limits(&large, 1024, 1024)
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("expanded fabrication archive would exceed its limit at payload.bin")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
