@@ -52,7 +52,17 @@ def resolve(manifest_path):
             log = by_role.get(target.get("log_role"))
             if not artifact or artifact["kind"] != "artifact" or not log or log["kind"] != "log":
                 raise ValueError(f"available target {name} needs artifact and log evidence roles")
-            targets.append({"target": name, "status": status, "artifact_role": artifact["role"], "log_role": log["role"]})
+            outcome = {"target": name, "status": status, "artifact_role": artifact["role"], "log_role": log["role"]}
+            executable_role = target.get("executable_role")
+            if executable_role is not None:
+                executable = by_role.get(executable_role)
+                if not executable or executable["kind"] != "artifact":
+                    raise ValueError(f"available target {name} has no executable artifact role")
+                if target.get("smoke_executable_sha256") != executable["sha256"]:
+                    raise ValueError(f"smoke executable digest does not match package for target {name}")
+                outcome["executable_role"] = executable_role
+                outcome["smoke_executable_sha256"] = executable["sha256"]
+            targets.append(outcome)
         elif status == "pending" and isinstance(target.get("reason"), str) and target["reason"].strip():
             targets.append({"target": name, "status": status, "reason": target["reason"]})
         else:

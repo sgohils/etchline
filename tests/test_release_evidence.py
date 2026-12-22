@@ -57,6 +57,36 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.assertEqual([item["status"] for item in result["targets"]], ["available", "pending"])
             self.assertFalse((root / "index.json").exists())
 
+    def test_smoke_result_must_match_the_exact_executable_digest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            executable = b"packaged executable"
+            (root / "etchline").write_bytes(executable)
+            (root / "candidate.zip").write_bytes(b"release archive")
+            (root / "smoke.json").write_text("{}", encoding="utf-8")
+            manifest = {
+                "schema_version": 1,
+                "candidate": "linux-candidate",
+                "evidence": [
+                    {"role": "linux-archive", "kind": "artifact", "path": "candidate.zip"},
+                    {"role": "linux-executable", "kind": "artifact", "path": "etchline"},
+                    {"role": "linux-smoke", "kind": "log", "path": "smoke.json"},
+                ],
+                "targets": [{
+                    "target": "x86_64-unknown-linux-gnu", "status": "available",
+                    "artifact_role": "linux-archive", "executable_role": "linux-executable",
+                    "log_role": "linux-smoke", "smoke_executable_sha256": "0" * 64,
+                }],
+            }
+            path = root / "candidate.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "does not match package"):
+                evidence.resolve(path)
+            manifest["targets"][0]["smoke_executable_sha256"] = hashlib.sha256(executable).hexdigest()
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            self.assertEqual(evidence.resolve(path)["targets"][0]["smoke_executable_sha256"],
+                             hashlib.sha256(executable).hexdigest())
+
     def test_rejects_artifact_digest_mismatch_and_path_escape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
