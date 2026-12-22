@@ -305,10 +305,21 @@ impl PowerSequencing {
         let sequence = self.sequence(id)?;
         let dependencies = sequence.shutdown_dependencies();
         let order = dependency_order(&dependencies)?;
+        let findings: Vec<_> = sequence
+            .shutdown_constraints
+            .iter()
+            .map(|(rail, constraint)| {
+                serde_json::json!({
+                    "code":"shutdown_dependency","rail":rail,"after":constraint.after,
+                    "explanation":constraint.reason,
+                })
+            })
+            .collect();
         Ok(serde_json::json!({
             "revision":revision,"sequence_id":id,"constraints":sequence.shutdown_constraints,
             "outcome":if order.cycle.is_empty() {"ordered"} else {"shutdown_cycle"},
             "shutdown_order":order.ready_order,"blocked_rails":order.blocked,"cycle_rails":order.cycle,
+            "findings":findings,
         }))
     }
 

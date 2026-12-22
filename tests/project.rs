@@ -6387,3 +6387,50 @@ fn cli_power_sequence_reports_follow_the_open_project() {
     assert_eq!(inspect_power_sequence(&cyclic), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_shutdown_finding_references_the_rail_constraint_and_reason() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("shutdown.etch");
+    write_power_sequence_fixture(&path, json!({"cpu":[],"storage":[]}));
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_rail_shutdown_constraint","sequence_id":"boot","rail":"storage",
+            "constraint":{"after":["cpu"],"reason":"Retain storage until CPU shutdown completes."},
+        }))?;
+        edit(board, input, etchline::parts::get)
+    })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["power-shutdown-review", "2", "boot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("shutdown.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(finding["rail"], "storage");
+    assert_eq!(finding["after"], report["constraints"]["storage"]["after"]);
+    assert_eq!(
+        finding["explanation"],
+        "Retain storage until CPU shutdown completes."
+    );
+    assert_eq!(
+        finding["explanation"],
+        report["constraints"]["storage"]["reason"]
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
