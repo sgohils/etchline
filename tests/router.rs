@@ -469,6 +469,35 @@ fn congested_reroute_reports_and_retains_locked_copper() {
 }
 
 #[test]
+fn diagnostics_separate_blocked_pad_access_from_mid_corridor_congestion() {
+    let mut access_blocked = board(CROSSING);
+    change(
+        &mut access_blocked,
+        r#"{"op":"track","id":"over-pad","net":"FIXED","side":"top","from":[2,5],"to":[4,5],"width":0.2}"#,
+    );
+    change(
+        &mut access_blocked,
+        r#"{"op":"lock_copper","objects":["track/over-pad"]}"#,
+    );
+    let access = router::route(&mut access_blocked, "route B").unwrap();
+    assert_eq!(access[0].connections[0].reason, "locked_copper");
+    assert!(
+        access[0].connections[0]
+            .nearby_objects
+            .contains(&"track/over-pad".into())
+    );
+
+    let mut corridor_blocked = board(TEST_BOARD);
+    change(
+        &mut corridor_blocked,
+        r#"{"op":"keepout","id":"wall","min":[10,0],"max":[11,16]}"#,
+    );
+    let corridor = router::route(&mut corridor_blocked, "route SDA").unwrap();
+    assert_eq!(corridor[0].connections[0].reason, "keepout");
+    assert_eq!(corridor[0].connections[0].nearby_objects, ["keepout/wall"]);
+}
+
+#[test]
 fn cleanup_window_bounds_new_routes_and_preserves_external_copper() {
     let mut board = board(TEST_BOARD);
     change(
