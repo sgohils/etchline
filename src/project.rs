@@ -2037,6 +2037,38 @@ impl Project {
         }))
     }
 
+    /// Export the lock comparison inputs and outcome as standalone evidence.
+    pub fn export_layout_lock_evidence(
+        &self,
+        revision: u64,
+        match_id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.layout_lock_report(revision, match_id)?;
+        let input = serde_json::json!({
+            "revision":revision,
+            "snapshot_sha256":snapshot_digest(self.board(revision)?)?,
+            "match":report["match"],
+            "ancestor":report["ancestor"],
+            "left":report["left"],
+            "right":report["right"],
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "lock-inputs.json".into(),
+                    serde_json::to_string_pretty(&input)?,
+                ),
+                (
+                    "lock-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

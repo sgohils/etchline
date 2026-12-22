@@ -5035,3 +5035,69 @@ fn outline_review_links_an_overlap_to_its_corner_record() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn layout_lock_archive_reopens_with_input_revision_and_blocked_rotation() {
+    use etchline::model::LayoutLockMatch;
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("lock.etch");
+    let archive = workspace.join("layout-lock.zip");
+    let operation = |board: &mut etchline::model::Board, input| {
+        edit(board, serde_json::from_value(input)?, etchline::parts::get)
+    };
+    with_project(&path, true, |project| {
+        project.apply(0, |board| operation(board, json!({"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"})))?;
+        project.apply(1, |board| operation(board, json!({"op":"set_component_lock","id":"R1","locked":true})))?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            operation(board, json!({"op":"move_component","id":"R1","at":[5,5],"rotation":90,"side":"top"}))?;
+            board.layout_lock_matches.push(LayoutLockMatch {
+                match_id: "rotation-review".into(), reference: "R1".into(),
+                ancestor_revision: 1, left_revision: 2, right_revision: 4,
+            });
+            Ok(())
+        })
+    }).unwrap();
+    let mut fixture: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    fixture["revisions"][3]["parent"] = json!(1);
+    fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["layout-lock", "4", "rotation-review"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let copy = offline.join("copied.zip");
+    fs::copy(&archive, &copy).unwrap();
+    zip::ZipArchive::new(fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let inputs = read("lock-inputs.json");
+    let outcome = read("lock-outcome.json");
+    assert_eq!(inputs["revision"], 4);
+    assert_eq!(inputs["match"]["reference"], "R1");
+    assert_eq!(inputs["snapshot_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(inputs["left"]["locked"], true);
+    assert_eq!(inputs["right"]["rotation_mdeg"], 90000);
+    assert_eq!(outcome, stdout);
+    assert_eq!(outcome["revision"], inputs["revision"]);
+    assert_eq!(outcome["match"], inputs["match"]);
+    assert_eq!(outcome["outcome"], "rotation_blocked_by_lock");
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
