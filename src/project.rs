@@ -633,6 +633,41 @@ impl Project {
         Ok(result)
     }
 
+    /// Produce a standalone review report with identifiers for locating each request.
+    pub fn change_request_review_report(&self, revision: u64) -> Result<serde_json::Value> {
+        let requests = &self.board(revision)?.change_request_identities;
+        let mut identities: Vec<_> = requests.iter().collect();
+        identities.sort_by_key(|identity| (&identity.board_id, &identity.request_key));
+        let findings = identities
+            .into_iter()
+            .map(|identity| {
+                let due_on = self.change_request_review_deadline(
+                    revision,
+                    &identity.board_id,
+                    &identity.request_key,
+                )?;
+                let (status, explanation) = if due_on.is_some() {
+                    (
+                        "scheduled",
+                        "A review deadline is configured for this request.",
+                    )
+                } else {
+                    (
+                        "unscheduled",
+                        "No review deadline is configured for this request.",
+                    )
+                };
+                Ok(serde_json::json!({
+                    "request": identity,
+                    "status": status,
+                    "due_on": due_on,
+                    "explanation": explanation,
+                }))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision": revision, "findings": findings}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

@@ -4233,3 +4233,64 @@ fn cli_eco_lookup_keeps_project_local_keys_isolated() {
     assert_eq!(lookup(&left, "left-only")["outcome"], "found");
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn eco_review_report_links_deadline_to_request_identity() {
+    use etchline::model::{ChangeRequestIdentity, ChangeRequestReviewDeadline, ReviewDate};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("board.etch");
+    let owner = ChangeRequestIdentity {
+        board_id: "controller".into(),
+        request_key: "R7".into(),
+    };
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.change_request_identities.push(owner.clone());
+            board
+                .change_request_review_deadlines
+                .push(ChangeRequestReviewDeadline {
+                    owner: owner.clone(),
+                    due_on: ReviewDate::try_from("2028-08-10".to_owned()).unwrap(),
+                });
+            Ok(())
+        })
+    })
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["eco-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = workspace.join("review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    let request: ChangeRequestIdentity =
+        serde_json::from_value(finding["request"].clone()).unwrap();
+    assert_eq!(report["revision"], 1);
+    assert_eq!(request, owner);
+    assert_eq!(finding["status"], "scheduled");
+    assert_eq!(finding["due_on"], "2028-08-10");
+    assert_eq!(
+        finding["explanation"],
+        "A review deadline is configured for this request."
+    );
+    with_project(&path, false, |project| {
+        assert_eq!(
+            project.change_request_identity(1, &request.board_id, &request.request_key)?,
+            Some(&owner)
+        );
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+}
