@@ -2492,6 +2492,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Report all block ports, including supply ports without a parent binding.
+    pub fn block_port_report(&self, revision: u64, instance: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_port_report(revision, instance)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6862,6 +6869,37 @@ mod tests {
         assert!(reopened.board(1).unwrap().approval_transfers.is_empty());
         assert_eq!(reopened.board(2).unwrap().approval_transfers, [record]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn unbound_block_supply_port_is_visible_in_the_instance_report() {
+        use serde_json::json;
+
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"wrapper","name":"Wrapper",
+                    "ports":[{"name":"INPUT","net":"feed","direction":"input"}]}),
+                json!({"op":"define_sheet_template","id":"power","name":"Power",
+                    "ports":[{"name":"VIN","net":"input","direction":"input","supply":true}]}),
+                json!({"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"stage","template":"power"}]}),
+                json!({"op":"set_sheet_template_bindings","id":"wrapper",
+                    "bindings":[{"child":"stage","port":"VIN","parent_net":"feed"}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/standalone","template":"power"}),
+                json!({"op":"instantiate_sheet_template","path":"root/system","template":"wrapper"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        let unbound = project.block_port_report(1, "root/standalone").unwrap();
+        assert_eq!(unbound["template_id"], "power");
+        assert_eq!(unbound["ports"][0]["port"], "VIN");
+        assert_eq!(unbound["ports"][0]["status"], "unbound_supply");
+        assert!(unbound["ports"][0]["parent_net"].is_null());
+        let bound = project.block_port_report(1, "root/system/stage").unwrap();
+        assert_eq!(bound["ports"][0]["status"], "bound");
+        assert_eq!(bound["ports"][0]["parent_net"], "feed");
     }
 
     #[test]

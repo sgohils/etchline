@@ -923,6 +923,57 @@ impl super::Schematic {
             .any(|template| !template.supply_ports.is_empty())
     }
 
+    pub(crate) fn block_port_report(&self, revision: u64, path: &str) -> Result<serde_json::Value> {
+        let navigation = super::navigation::instance_targets(self)?;
+        let target = navigation
+            .get(path)
+            .ok_or_else(|| format!("unknown block instance {path:?}"))?;
+        let template_id = target
+            .template
+            .as_deref()
+            .ok_or("select a block instance rather than the project root")?;
+        let template = &self.templates[template_id];
+        let parent_bindings = target.parent.as_deref().and_then(|parent| {
+            let parent_template = navigation[parent].template.as_deref()?;
+            let (_, child) = path.rsplit_once('/')?;
+            self.templates[parent_template]
+                .child_port_bindings
+                .get(child)
+        });
+        let resolved = self.resolved_template_nets()?;
+        let ports: Vec<_> = template
+            .ports
+            .iter()
+            .map(|(name, port)| {
+                let parent_net = parent_bindings.and_then(|bindings| {
+                    bindings.iter().find_map(|(port_name, net)| {
+                        (template.ports[port_name].net == port.net).then_some(net)
+                    })
+                });
+                let supply = template.supply_ports.contains(name);
+                let status = if parent_net.is_some() {
+                    "bound"
+                } else if supply {
+                    "unbound_supply"
+                } else {
+                    "unbound"
+                };
+                serde_json::json!({
+                    "port":name,
+                    "local_net":port.net,
+                    "direction":port.direction,
+                    "supply":supply,
+                    "resolved_net":resolved.get(&format!("{path}/{}",port.net)),
+                    "parent_net":parent_net,
+                    "status":status,
+                })
+            })
+            .collect();
+        Ok(
+            serde_json::json!({"revision":revision,"instance":path,"template_id":template_id,"ports":ports}),
+        )
+    }
+
     pub fn resolved_template_nets(&self) -> Result<BTreeMap<String, String>> {
         let nets = self
             .expanded_template_nets()?
