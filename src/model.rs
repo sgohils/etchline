@@ -1325,6 +1325,7 @@ pub enum Edit {
     SetHeightRegion(crate::mechanical::HeightRegionEdit),
     SetMatingClearance(crate::mechanical::MatingClearanceEdit),
     SetEnclosureEnvelope(crate::mechanical::EnclosureEnvelopeEdit),
+    SetMatingApproach(crate::mechanical::MatingApproachEdit),
     RemoveMatingClearance {
         id: String,
     },
@@ -2085,6 +2086,7 @@ pub(crate) fn edit_with_report(
     match edit {
         Edit::SetMatingClearance(clearance) => clearance.put(board)?,
         Edit::SetEnclosureEnvelope(envelope) => envelope.put(board)?,
+        Edit::SetMatingApproach(approach) => approach.put(board)?,
         Edit::RemoveMatingClearance { id } => {
             if board.mechanical.mating_clearances.remove(&id).is_none() {
                 return Err(format!("unknown mating clearance {id}").into());

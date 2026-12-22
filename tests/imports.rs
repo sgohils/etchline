@@ -4926,7 +4926,8 @@ fn mechanical_review_names_the_neighbor_blocking_connector_mating() {
         {"op":"place","id":"J1","part":"POWER-2","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
         {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"},
         {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"bottom"},
-        {"op":"set_mating_clearance","id":"PLUG","component":"J1","min":[2,-1,0.1],"max":[5,1,2]}
+        {"op":"set_mating_clearance","id":"PLUG","component":"J1","min":[2,-1,0.1],"max":[5,1,2]},
+        {"op":"set_mating_approach","id":"J1-approach","clearance":"PLUG","offsets_mm":[[-4,0,0],[-2,0,0],[0,0,0]]}
     ]})).unwrap();
     let detail = report::read(
         engine
@@ -4944,6 +4945,22 @@ fn mechanical_review_names_the_neighbor_blocking_connector_mating() {
     assert_eq!(blocks[0]["components"], json!(["J1", "R1"]));
     assert_eq!(detail["service_access_blocks"], json!([blocks[0].clone()]));
     assert_eq!(detail["body_interferences"], json!([]));
+    assert_eq!(
+        detail["insertion_approach_blocks"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(detail["insertion_approach_blocks"][0]["step"], 1);
+    assert_eq!(
+        detail["insertion_approach_blocks"][0]["offset_um"],
+        json!([-2000, 0, 0])
+    );
+    assert_eq!(
+        detail["insertion_approach_blocks"][0]["blockers"],
+        json!(["R1"])
+    );
 }
 
 #[test]

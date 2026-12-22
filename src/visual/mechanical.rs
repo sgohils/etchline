@@ -467,6 +467,78 @@ fn blocked_mating_volumes(
     issues
 }
 
+fn insertion_approach_issues(
+    board: &Board,
+    assembly: &Assembly,
+    envelopes: &BTreeMap<&str, Bounds>,
+) -> Vec<Value> {
+    let mut issues = Vec::new();
+    for (path, approach) in &board.mechanical.mating_approaches {
+        let Some(volume) = board.mechanical.mating_clearances.get(&approach.clearance) else {
+            continue;
+        };
+        let Some(owner) = board.components.get(&volume.component) else {
+            continue;
+        };
+        let Some(&base) = envelopes.get(approach.clearance.as_str()) else {
+            continue;
+        };
+        let face = if owner.side == Side::Top { 1.0 } else { -1.0 };
+        for (step, offset) in approach.offsets_um.iter().enumerate() {
+            let [dx, dy] = crate::model::ComponentTransform::from_component(owner)
+                .vector([offset[0], offset[1]]);
+            let shift = [f64::from(dx), f64::from(dy), face * f64::from(offset[2])];
+            let world = Bounds {
+                min_um: std::array::from_fn(|axis| base.min_um[axis] + shift[axis]),
+                max_um: std::array::from_fn(|axis| base.max_um[axis] + shift[axis]),
+            };
+            let local = |[x, y, z]: [f64; 3]| {
+                let [x, y] = crate::pad_geometry::rotated(
+                    [x - f64::from(owner.at[0]), y - f64::from(owner.at[1])],
+                    -owner.pose_rotation_mdeg(),
+                );
+                [
+                    face * x - f64::from(offset[0]),
+                    y - f64::from(offset[1]),
+                    face * z - f64::from(offset[2]) - f64::from(board.thickness_um()) * 0.5,
+                ]
+            };
+            let mut blockers = Vec::new();
+            for (reference, body) in &assembly.triangles {
+                if reference == &volume.component
+                    || !assembly.components[reference]
+                        .bounds
+                        .is_some_and(|bounds| overlaps(world, bounds))
+                {
+                    continue;
+                }
+                let intersects = body.iter().any(|triangle| {
+                    let mut contour = Vec::from(triangle.points.map(local));
+                    for axis in 0..3 {
+                        contour =
+                            clip_polygon(&contour, axis, f64::from(volume.min_um[axis]), true);
+                        contour =
+                            clip_polygon(&contour, axis, f64::from(volume.max_um[axis]), false);
+                        if contour.is_empty() {
+                            return false;
+                        }
+                    }
+                    true
+                });
+                if intersects {
+                    blockers.push(reference.clone());
+                }
+            }
+            if !blockers.is_empty() {
+                issues.push(json!({"id":format!("mating_approach/{path}"),"code":"mating_approach_blocked",
+                    "approach":path,"clearance":approach.clearance,"step":step,"offset_um":offset,"components":[volume.component],"blockers":blockers}));
+                break;
+            }
+        }
+    }
+    issues
+}
+
 fn assembly_dimensions(
     board: &Board,
     components: &BTreeMap<String, ComponentEnvelope>,
@@ -499,6 +571,8 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     issues.extend(substrate_issues(board, &assembly));
     let clearances = mating_bounds(board);
     issues.extend(blocked_mating_volumes(board, &assembly, &clearances));
+    let insertion_approach_blocks = insertion_approach_issues(board, &assembly, &clearances);
+    issues.extend(insertion_approach_blocks.iter().cloned());
     let body_interferences: Vec<_> = issues
         .iter()
         .filter(|issue| {
@@ -522,6 +596,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
         "issues":issues,
         "body_interferences":body_interferences,
         "service_access_blocks":service_access_blocks,
+        "insertion_approach_blocks":insertion_approach_blocks,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
         "mating_clearances":clearances,

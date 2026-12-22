@@ -59,6 +59,8 @@ const BOTTOM_PLACEMENT_FORMAT: u32 = 37;
 const PLACEMENT_GROUP_FORMAT: u32 = 38;
 const PLACEMENT_CONSTRAINT_FORMAT: u32 = 39;
 const DEDUPLICATED_SNAPSHOT_FORMAT: u32 = 40;
+const ENCLOSURE_ENVELOPE_FORMAT: u32 = 41;
+const MATING_APPROACH_FORMAT: u32 = 42;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -108,7 +110,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 38] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 40] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -273,6 +275,16 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 38] {
             MATING_CLEARANCES_FORMAT,
             "mating_clearances",
             !board.mechanical.mating_clearances.is_empty(),
+        ),
+        (
+            ENCLOSURE_ENVELOPE_FORMAT,
+            "enclosure_envelopes",
+            !board.mechanical.enclosure_envelopes.is_empty(),
+        ),
+        (
+            MATING_APPROACH_FORMAT,
+            "mating_approaches",
+            !board.mechanical.mating_approaches.is_empty(),
         ),
         (
             PHYSICAL_STACKUP_FORMAT,
@@ -742,6 +754,8 @@ impl Project {
                 | PLACEMENT_CONSTRAINT_FORMAT
                 | PAIR_TERMINALS_FORMAT
                 | DEDUPLICATED_SNAPSHOT_FORMAT
+                | ENCLOSURE_ENVELOPE_FORMAT
+                | MATING_APPROACH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -998,6 +1012,22 @@ impl Project {
         {
             return Err("mating clearances require Etchline project format 28".into());
         }
+        if project.format < ENCLOSURE_ENVELOPE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.enclosure_envelopes.is_empty())
+        {
+            return Err("enclosure envelopes require Etchline project format 41".into());
+        }
+        if project.format < MATING_APPROACH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.mechanical.mating_approaches.is_empty())
+        {
+            return Err("mating approaches require Etchline project format 42".into());
+        }
         if project.format < PHYSICAL_STACKUP_FORMAT
             && project
                 .revisions
@@ -1135,6 +1165,15 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     }
     board.imported_models.validate(board)?;
     board.mechanical.validate()?;
+    for approach in board.mechanical.mating_approaches.values() {
+        if !board
+            .mechanical
+            .mating_clearances
+            .contains_key(&approach.clearance)
+        {
+            return Err(format!("unknown saved mating clearance {}", approach.clearance).into());
+        }
+    }
     for envelope in board.mechanical.enclosure_envelopes.values() {
         if !board.assembly_datums.contains_key(&envelope.datum) {
             return Err(format!("unknown saved enclosure datum {}", envelope.datum).into());

@@ -11,6 +11,62 @@ pub(crate) struct Rules {
     pub(crate) mating_clearances: BTreeMap<String, MatingClearance>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) enclosure_envelopes: BTreeMap<String, EnclosureEnvelope>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) mating_approaches: BTreeMap<String, MatingApproach>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MatingApproach {
+    pub(crate) clearance: String,
+    pub(crate) offsets_um: Vec<[i32; 3]>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MatingApproachEdit {
+    id: String,
+    clearance: String,
+    offsets_mm: Vec<[f64; 3]>,
+}
+
+impl MatingApproachEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        id(&self.clearance)?;
+        if !board
+            .mechanical
+            .mating_clearances
+            .contains_key(&self.clearance)
+        {
+            return Err(format!("unknown mating clearance {}", self.clearance).into());
+        }
+        if self.offsets_mm.is_empty() || self.offsets_mm.len() > 64 {
+            return Err("a mating approach requires 1 to 64 ordered offsets".into());
+        }
+        let offsets_um = self
+            .offsets_mm
+            .into_iter()
+            .map(|offset| {
+                Ok([
+                    crate::model::um(offset[0])?,
+                    crate::model::um(offset[1])?,
+                    crate::model::um(offset[2])?,
+                ])
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let mut rules = board.mechanical.clone();
+        rules.mating_approaches.insert(
+            self.id,
+            MatingApproach {
+                clearance: self.clearance,
+                offsets_um,
+            },
+        );
+        rules.validate()?;
+        board.mechanical = rules;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -111,6 +167,7 @@ impl Rules {
         self.height_regions.is_empty()
             && self.mating_clearances.is_empty()
             && self.enclosure_envelopes.is_empty()
+            && self.mating_approaches.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -169,6 +226,23 @@ impl Rules {
         }
         for (name, envelope) in &self.enclosure_envelopes {
             envelope.validate(name)?;
+        }
+        if self.mating_approaches.len() > 128 {
+            return Err("a board supports at most 128 mating approaches".into());
+        }
+        for (name, approach) in &self.mating_approaches {
+            id(name)?;
+            id(&approach.clearance)?;
+            if approach.offsets_um.is_empty()
+                || approach.offsets_um.len() > 64
+                || approach
+                    .offsets_um
+                    .iter()
+                    .flatten()
+                    .any(|value| !(-crate::model::LIMIT..=crate::model::LIMIT).contains(value))
+            {
+                return Err(format!("invalid mating approach {name}").into());
+            }
         }
         Ok(())
     }
