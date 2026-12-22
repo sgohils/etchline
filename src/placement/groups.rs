@@ -80,6 +80,35 @@ pub fn flip_with_consent(
     flip(board, group_id, pivot_x_mm)
 }
 
+pub fn repeated_translation_offsets(
+    delta_mm: [f64; 2],
+    repetitions: usize,
+    grid_um: i32,
+) -> Result<Vec<crate::model::Point>> {
+    if repetitions == 0 || repetitions > 10_000 || grid_um <= 0 {
+        return Err(
+            "repeated group translations require 1 to 10000 steps and a positive grid".into(),
+        );
+    }
+    let delta = crate::model::point(delta_mm)?;
+    if delta.iter().any(|value| value.rem_euclid(grid_um) != 0) {
+        return Err("group translation delta must lie on the selected placement grid".into());
+    }
+    (1..=repetitions)
+        .map(|step| {
+            let step = i32::try_from(step).map_err(|_| "translation step outside native range")?;
+            Ok([
+                delta[0]
+                    .checked_mul(step)
+                    .ok_or("translation exceeds native range")?,
+                delta[1]
+                    .checked_mul(step)
+                    .ok_or("translation exceeds native range")?,
+            ])
+        })
+        .collect()
+}
+
 pub fn preview_translate(
     board: &Board,
     group_id: &str,
@@ -336,6 +365,15 @@ mod tests {
                 .contains("U2")
         );
         assert!(validate_group_locks(&BTreeSet::new(), &selected).is_ok());
+    }
+
+    #[test]
+    fn repeated_translation_offsets_stay_on_the_requested_grid() {
+        assert_eq!(
+            repeated_translation_offsets([1.0, -0.5], 3, 250).unwrap(),
+            [[1000, -500], [2000, -1000], [3000, -1500]]
+        );
+        assert!(repeated_translation_offsets([0.3, 0.0], 2, 250).is_err());
     }
 }
 
