@@ -486,6 +486,10 @@ fn build_full_tools() -> Value {
                 "role":{"enum":["source","destination","bidirectional"]},"supply":boolean
             }), &["name","net","direction"])}
         }), &["id","name"]),
+        edit("set_nested_block_selection",json!({
+            "id":name,"paths":{"type":"array","minItems":1,"uniqueItems":true,
+                "items":{"type":"string","pattern":"^root(/[A-Za-z0-9_-]{1,64})+$"}}
+        }), &["id","paths"]),
         edit("set_sheet_template_parameters",json!({
             "id":name,
             "parameters":{"type":"object","propertyNames":name,"additionalProperties":object(json!({

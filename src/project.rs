@@ -91,6 +91,7 @@ const REJECTION_HISTORY_FORMAT: u32 = 69;
 const APPROVAL_TRANSFER_FORMAT: u32 = 70;
 const TEMPLATE_SUPPLY_PORT_FORMAT: u32 = 71;
 const TEMPLATE_PARAMETER_FORMAT: u32 = 72;
+const NESTED_BLOCK_SELECTION_FORMAT: u32 = 73;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -218,6 +219,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | APPROVAL_TRANSFER_FORMAT
             | TEMPLATE_SUPPLY_PORT_FORMAT
             | TEMPLATE_PARAMETER_FORMAT
+            | NESTED_BLOCK_SELECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -240,7 +242,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 70] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 71] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -424,6 +426,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 70] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            NESTED_BLOCK_SELECTION_FORMAT,
+            "nested_block_selections",
+            board.schematic.has_nested_block_selections(),
         ),
         (
             TEMPLATE_PARAMETER_FORMAT,
@@ -2903,6 +2910,7 @@ impl Project {
                 | APPROVAL_TRANSFER_FORMAT
                 | TEMPLATE_SUPPLY_PORT_FORMAT
                 | TEMPLATE_PARAMETER_FORMAT
+                | NESTED_BLOCK_SELECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3194,6 +3202,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < NESTED_BLOCK_SELECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_nested_block_selections())
+        {
+            return Err("nested block selections require Etchline project format 73".into());
         }
         if project.format < TEMPLATE_PARAMETER_FORMAT
             && project
@@ -7061,6 +7077,55 @@ mod tests {
         assert_eq!(
             stored["schematic"]["templates"]["divider"]["parameters"]["resistance"],
             serde_json::json!({"unit":"ohm","default":10000})
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn nested_block_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"cell","name":"Cell"}),
+                json!({"op":"define_sheet_template","id":"wrapper","name":"Wrapper"}),
+                json!({"op":"set_sheet_template_symbols","id":"cell","symbols":[
+                    {"local_ref":"R1","part":"R-0805","library_revision":1}
+                ]}),
+                json!({"op":"set_sheet_template_children","id":"wrapper",
+                    "children":[{"name":"stage","template":"cell"}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/A","template":"wrapper"}),
+                json!({"op":"instantiate_sheet_template","path":"root/B","template":"wrapper"}),
+                json!({"op":"set_nested_block_selection","id":"resistors","paths":["root/A/stage","root/B/stage"]}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn nested_block_selection_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-nested-block-{}.etch", std::process::id()));
+        let project = nested_block_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, NESTED_BLOCK_SELECTION_FORMAT);
+        assert!(
+            !reopened
+                .board(0)
+                .unwrap()
+                .schematic
+                .has_nested_block_selections()
+        );
+        let board = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            board["schematic"]["nested_block_selections"]["resistors"],
+            serde_json::json!({
+                "paths":["root/A/stage","root/B/stage"],
+            })
         );
         fs::remove_file(path).unwrap();
     }

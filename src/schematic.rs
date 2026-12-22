@@ -13,7 +13,7 @@ pub(crate) use templates::{
 pub use templates::{
     DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,
     ExpandedTemplatePin, InstantiateSheetTemplate, RenameSheetTemplate, SetHarnessTermination,
-    SetHarnessVariant, SetSheetTemplateBindings, SetSheetTemplateChildren,
+    SetHarnessVariant, SetNestedBlockSelection, SetSheetTemplateBindings, SetSheetTemplateChildren,
     SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
     SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
     TemplateSymbolIdentity,
@@ -54,6 +54,8 @@ pub struct Schematic {
     templates: BTreeMap<String, templates::SheetTemplate>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_instances: BTreeMap<templates::QualifiedSheetPath, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    nested_block_selections: BTreeMap<String, templates::NestedBlockSelection>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

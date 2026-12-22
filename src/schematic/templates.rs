@@ -397,6 +397,47 @@ impl From<QualifiedSheetPath> for String {
     }
 }
 
+/// The nested instance paths selected for a saved block inspection.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct NestedBlockSelection {
+    paths: BTreeSet<QualifiedSheetPath>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetNestedBlockSelection {
+    id: String,
+    paths: BTreeSet<QualifiedSheetPath>,
+}
+
+impl SetNestedBlockSelection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.paths.is_empty() {
+            return Err("select at least one nested block instance".into());
+        }
+        let available: BTreeSet<_> = board
+            .schematic
+            .expand_template_instances()?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        for path in &self.paths {
+            if !available.contains(path) {
+                return Err(
+                    format!("unknown block instance {:?}", String::from(path.clone())).into(),
+                );
+            }
+        }
+        board
+            .schematic
+            .nested_block_selections
+            .insert(self.id, NestedBlockSelection { paths: self.paths });
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -980,6 +1021,10 @@ impl super::Schematic {
         Ok(serde_json::json!({
             "revision":revision,"template_id":template_id,"parameters":template.parameters,
         }))
+    }
+
+    pub(crate) fn has_nested_block_selections(&self) -> bool {
+        !self.nested_block_selections.is_empty()
     }
 
     pub(crate) fn has_template_parameters(&self) -> bool {
