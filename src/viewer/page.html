@@ -24,6 +24,10 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #comparison-pane { position:absolute; inset:0; pointer-events:none }
 #comparison-divider { position:absolute; top:0; bottom:0; width:1rem; transform:translateX(-50%); cursor:ew-resize; touch-action:none }
 #comparison-divider::after { content:""; position:absolute; inset:0 auto 0 50%; width:2px; background:#5895c5 }
+#finding-results { border-collapse:collapse; width:100%; text-align:left; background:white }
+#finding-results caption { text-align:left; font-weight:600; padding:.4rem 0 }
+#finding-results th, #finding-results td { border:1px solid #b8c5cf; padding:.35rem .55rem; vertical-align:top }
+#finding-results tbody tr:nth-child(even) { background:#f2f6f8 }
 </style>
 <header>
   <strong>Etchline</strong>
