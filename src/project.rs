@@ -93,6 +93,7 @@ const TEMPLATE_SUPPLY_PORT_FORMAT: u32 = 71;
 const TEMPLATE_PARAMETER_FORMAT: u32 = 72;
 const NESTED_BLOCK_SELECTION_FORMAT: u32 = 73;
 const BLOCK_ISOLATION_POLICY_FORMAT: u32 = 74;
+const BLOCK_VERSION_PIN_FORMAT: u32 = 75;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -222,6 +223,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | TEMPLATE_PARAMETER_FORMAT
             | NESTED_BLOCK_SELECTION_FORMAT
             | BLOCK_ISOLATION_POLICY_FORMAT
+            | BLOCK_VERSION_PIN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -244,7 +246,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 72] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 73] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -428,6 +430,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 72] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BLOCK_VERSION_PIN_FORMAT,
+            "block_version_pins",
+            board.schematic.has_block_version_pins(),
         ),
         (
             BLOCK_ISOLATION_POLICY_FORMAT,
@@ -2962,6 +2969,7 @@ impl Project {
                 | TEMPLATE_PARAMETER_FORMAT
                 | NESTED_BLOCK_SELECTION_FORMAT
                 | BLOCK_ISOLATION_POLICY_FORMAT
+                | BLOCK_VERSION_PIN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3253,6 +3261,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BLOCK_VERSION_PIN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_version_pins())
+        {
+            return Err("block version pins require Etchline project format 75".into());
         }
         if project.format < BLOCK_ISOLATION_POLICY_FORMAT
             && project

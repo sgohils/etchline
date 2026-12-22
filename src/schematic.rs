@@ -59,6 +59,8 @@ pub struct Schematic {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     block_isolation_policies: BTreeMap<String, templates::BlockIsolationPolicy>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    block_version_pins: BTreeMap<String, templates::BlockVersionPin>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     template_references: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     template_projection: Option<templates::TemplateProjection>,

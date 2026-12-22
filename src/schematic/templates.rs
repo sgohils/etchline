@@ -466,6 +466,16 @@ impl SetBlockIsolation {
     }
 }
 
+/// A frozen template graph and its source-library revision.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockVersionPin {
+    source_template: String,
+    library_revision: u32,
+    instance: QualifiedSheetPath,
+    captured_template: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1192,6 +1202,10 @@ impl super::Schematic {
             .map(|id| self.block_isolation_report(revision, id))
             .collect::<Result<Vec<_>>>()?;
         Ok(serde_json::json!({"revision":revision,"policies":policies}))
+    }
+
+    pub(crate) fn has_block_version_pins(&self) -> bool {
+        !self.block_version_pins.is_empty()
     }
 
     pub(crate) fn has_block_isolation_policies(&self) -> bool {
@@ -2968,5 +2982,50 @@ impl super::Schematic {
                 .values()
                 .map(|symbol| (symbol.part.as_str(), symbol.library_revision))
         })
+    }
+}
+
+#[cfg(test)]
+mod block_version_tests {
+    use super::*;
+    use crate::project::with_project;
+    use serde_json::json;
+
+    #[test]
+    fn block_version_pin_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-block-version-{}.etch",
+            std::process::id()
+        ));
+        let pin = BlockVersionPin {
+            source_template: "cell".into(),
+            library_revision: 7,
+            instance: QualifiedSheetPath::try_from("root/pinned".to_owned()).unwrap(),
+            captured_template: "captured-cell".into(),
+        };
+        with_project(&path, true, |project| project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"cell","name":"Cell"}),
+                json!({"op":"define_sheet_template","id":"captured-cell","name":"Captured cell"}),
+                json!({"op":"instantiate_sheet_template","path":"root/pinned","template":"captured-cell"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            board.schematic.block_version_pins.insert("cell-v7".into(), pin.clone());
+            Ok(())
+        })).unwrap();
+
+        with_project(&path, false, |project| {
+            assert_eq!(project.format_report()["format"], 75);
+            assert!(project.board(0)?.schematic.block_version_pins.is_empty());
+            assert_eq!(
+                project.board(1)?.schematic.block_version_pins["cell-v7"],
+                pin
+            );
+            Ok(())
+        })
+        .unwrap();
+        std::fs::remove_file(path.with_extension("etch.lock")).unwrap();
+        std::fs::remove_file(path).unwrap();
     }
 }
