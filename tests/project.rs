@@ -5764,3 +5764,47 @@ fn block_upgrade_archive_reopens_with_the_failed_step_and_revision() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_bus_range_fixture(path: &std::path::Path, prefix: &str, first: u16, last: u16) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let operation = serde_json::from_value(serde_json::json!({
+                "op":"define_bus_range","id":"data","prefix":prefix,"first":first,"last":last,
+            }))?;
+            edit(board, operation, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_bus_range(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["bus-range", "1", "data"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_bus_range_reports_the_source_and_descending_members() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("bus.etch");
+    write_bus_range_fixture(&path, "D", 7, 0);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_bus_range(&path),
+        serde_json::json!({
+            "revision":1,"bus_id":"data","range":{"prefix":"D","first":7,"last":0},
+            "direction":"descending","indices":[7,6,5,4,3,2,1,0],"members":["D7","D6","D5","D4","D3","D2","D1","D0"],
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
