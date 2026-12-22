@@ -1169,6 +1169,14 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
             return Err("assembly datum is outside the native coordinate range".into());
         }
     }
+    for (name, axis) in &board.assembly_datum_x_axes_deg {
+        if !board.assembly_datums.contains_key(name) || !matches!(axis, 90 | 180 | 270) {
+            return Err(
+                "assembly datum axes must reference a named datum and use a cardinal direction"
+                    .into(),
+            );
+        }
+    }
     if let Some(name) = &board.assembly_datum
         && !board.assembly_datums.contains_key(name)
     {

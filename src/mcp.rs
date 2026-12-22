@@ -374,7 +374,7 @@ fn build_full_tools() -> Value {
         edit("set_bottom_placement",json!({"convention":{"anyOf":[object(json!({
             "mirror":{"enum":["x","y","none"]},"clockwise":boolean
         }), &["mirror","clockwise"]),{"type":"null"}]}}), &["convention"]),
-        edit("set_assembly_datum",json!({"name":name,"at":point}), &["name","at"]),
+        edit("set_assembly_datum",json!({"name":name,"at":point,"x_axis_deg":{"type":"integer","enum":[0,90,180,270],"default":0}}), &["name","at"]),
         edit("select_assembly_datum",json!({"name":{"anyOf":[name,{"type":"null"}]}}), &["name"]),
         edit("set_assembly_variant_value",json!({"variant":name,"component":name,"value":{"anyOf":[text,{"type":"null"}]}}),
             &["variant","component","value"]),

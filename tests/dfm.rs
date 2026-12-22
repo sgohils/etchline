@@ -2030,6 +2030,48 @@ fn placement_uses_the_named_fixture_datum_and_keeps_fabrication_origin() {
 }
 
 #[test]
+fn named_assembly_datum_axes_round_trip_and_transform_placement_exactly() {
+    let dir = Workspace::new();
+    let project = dir.path("board.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[2,3],"max":[20,12]},
+        {"op":"place","id":"R","part":"R-0805","library_revision":1,"at":[8,7],"rotation":0,"side":"top"},
+        {"op":"set_assembly_datum","name":"jig","at":[4,2],"x_axis_deg":90}
+    ]})).unwrap();
+    let reopened = Engine::new(&project, None);
+    let inspected = reopened
+        .call("inspect", json!({"view":"assembly"}))
+        .unwrap();
+    assert_eq!(inspected["assembly_datums"]["jig"], json!([4000, 2000]));
+    assert_eq!(
+        inspected["assembly_datum_frames"],
+        json!([
+            {"name":"jig","origin_um":[4000,2000],"x_axis":[0,1],"y_axis":[-1,0]}
+        ])
+    );
+    let result = reopened.call("export", json!({"format":"fab"})).unwrap();
+    let data = fs::read(result["zip"].as_str().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(Cursor::new(data)).unwrap();
+    let mut placement = String::new();
+    zip.by_name("placement.csv")
+        .unwrap()
+        .read_to_string(&mut placement)
+        .unwrap();
+    assert!(placement.contains(",5.000,4.000,top,90"), "{placement}");
+    assert!(
+        reopened
+            .call(
+                "apply",
+                json!({"revision":1,"edits":[
+                    {"op":"set_assembly_datum","name":"bad","at":[0,0],"x_axis_deg":45}
+                ]})
+            )
+            .is_err()
+    );
+}
+
+#[test]
 fn bottom_placement_mirrors_fixture_coordinates_before_converting_rotation_direction() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

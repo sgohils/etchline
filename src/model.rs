@@ -1032,6 +1032,8 @@ pub struct Board {
     pub(crate) assembly_variant_alternates: BTreeMap<String, BTreeMap<String, PartRef>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) assembly_datums: BTreeMap<String, Point>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) assembly_datum_x_axes_deg: BTreeMap<String, u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) assembly_datum: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1524,6 +1526,8 @@ pub enum Edit {
     SetAssemblyDatum {
         name: String,
         at: [f64; 2],
+        #[serde(default)]
+        x_axis_deg: u16,
     },
     SelectAssemblyDatum {
         name: Option<String>,
@@ -2823,9 +2827,23 @@ pub(crate) fn edit_with_report(
             alternate,
         } => crate::fab::assembly::set_variant_alternate(board, variant, component, alternate)?,
         Edit::SetBottomPlacement { convention } => board.bottom_placement = convention,
-        Edit::SetAssemblyDatum { name, at } => {
+        Edit::SetAssemblyDatum {
+            name,
+            at,
+            x_axis_deg,
+        } => {
             id(&name)?;
+            if !matches!(x_axis_deg, 0 | 90 | 180 | 270) {
+                return Err("assembly datum X axis must be 0, 90, 180, or 270 degrees".into());
+            }
             board.assembly_datums.insert(name.clone(), point(at)?);
+            if x_axis_deg == 0 {
+                board.assembly_datum_x_axes_deg.remove(&name);
+            } else {
+                board
+                    .assembly_datum_x_axes_deg
+                    .insert(name.clone(), x_axis_deg);
+            }
             board.assembly_datum = Some(name);
         }
         Edit::SelectAssemblyDatum { name } => {

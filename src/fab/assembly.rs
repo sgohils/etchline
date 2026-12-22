@@ -567,13 +567,36 @@ pub(crate) fn placement_coordinates(
         .and_then(|name| board.assembly_datums.get(name))
         .map_or_else(
             || frame.point(at),
-            |origin| Frame { origin: *origin }.point(at),
+            |origin| {
+                let [dx, dy] = [at[0] - origin[0], at[1] - origin[1]];
+                match board
+                    .assembly_datum
+                    .as_ref()
+                    .and_then(|name| board.assembly_datum_x_axes_deg.get(name))
+                    .copied()
+                    .unwrap_or(0)
+                {
+                    0 => [i64::from(dx), -i64::from(dy)],
+                    90 => [i64::from(dy), i64::from(dx)],
+                    180 => [-i64::from(dx), i64::from(dy)],
+                    270 => [-i64::from(dy), -i64::from(dx)],
+                    _ => unreachable!("assembly datum axes are validated"),
+                }
+            },
         )
 }
 
 fn placement_pose(board: &Board, frame: Frame, component: &Component) -> ([String; 2], String) {
     let xy = placement_coordinates(board, frame, component.at);
-    let ccw = -component.pose_rotation_mdeg();
+    let ccw = -component.pose_rotation_mdeg()
+        + i32::from(
+            board
+                .assembly_datum
+                .as_ref()
+                .and_then(|name| board.assembly_datum_x_axes_deg.get(name))
+                .copied()
+                .unwrap_or(0),
+        ) * 1000;
     let (xy, angle) = if component.side == Side::Bottom {
         board
             .bottom_placement

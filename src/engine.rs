@@ -1533,6 +1533,12 @@ impl Engine {
                             if !board.assembly_datums.is_empty() {
                                 report["assembly_datums"] = json!(board.assembly_datums);
                                 report["selected_datum"] = json!(board.assembly_datum);
+                                report["assembly_datum_frames"] = json!(board.assembly_datums.iter().map(|(name, origin)| {
+                                    let rotation_deg = board.assembly_datum_x_axes_deg.get(name).copied().unwrap_or(0);
+                                    let x_axis = match rotation_deg { 0 => [1, 0], 90 => [0, 1], 180 => [-1, 0], 270 => [0, -1], _ => unreachable!("validated datum axis") };
+                                    let y_axis = [-x_axis[1], x_axis[0]];
+                                    json!({"name":name,"origin_um":origin,"x_axis":x_axis,"y_axis":y_axis})
+                                }).collect::<Vec<_>>());
                             }
                             if let Some(convention) = board.bottom_placement {
                                 report["bottom_convention"] = json!(convention);
