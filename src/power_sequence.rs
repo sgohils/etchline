@@ -136,6 +136,48 @@ impl RailSequence {
     }
 }
 
+#[derive(Serialize)]
+struct RailTiming<'a> {
+    rail: &'a str,
+    enable_us: u64,
+    settling_us: u64,
+    stable_us: u64,
+}
+
+impl RailSequence {
+    fn settling_schedule(&self) -> Result<Vec<RailTiming<'_>>> {
+        let order = self.enable_order()?;
+        if !order.cycle.is_empty() {
+            return Err(format!(
+                "cannot schedule rails in enable cycle: {}",
+                order.cycle.join(", ")
+            )
+            .into());
+        }
+        let mut stable_times = BTreeMap::new();
+        let mut rails = Vec::new();
+        for rail in order.ready_order {
+            let enable_us = self.enable_dependencies[rail]
+                .iter()
+                .map(|prerequisite| stable_times[prerequisite.as_str()])
+                .max()
+                .unwrap_or(0u64);
+            let settling_us = self.settling_us.get(rail).copied().unwrap_or(0);
+            let stable_us = enable_us
+                .checked_add(settling_us)
+                .ok_or_else(|| format!("settling time overflows for rail {rail:?}"))?;
+            stable_times.insert(rail, stable_us);
+            rails.push(RailTiming {
+                rail,
+                enable_us,
+                settling_us,
+                stable_us,
+            });
+        }
+        Ok(rails)
+    }
+}
+
 impl PowerSequencing {
     fn sequence(&self, id: &str) -> Result<&RailSequence> {
         self.rail_sequences
@@ -162,33 +204,33 @@ impl PowerSequencing {
         revision: u64,
         id: &str,
     ) -> Result<serde_json::Value> {
-        use serde_json::json;
+        let rails = self.sequence(id)?.settling_schedule()?;
+        Ok(serde_json::json!({"revision":revision,"sequence_id":id,"rails":rails}))
+    }
 
+    pub(crate) fn reset_release_report(
+        &self,
+        revision: u64,
+        id: &str,
+        reset: &str,
+    ) -> Result<serde_json::Value> {
         let sequence = self.sequence(id)?;
-        let order = sequence.enable_order()?;
-        if !order.cycle.is_empty() {
-            return Err(format!(
-                "cannot schedule rails in enable cycle: {}",
-                order.cycle.join(", ")
-            )
-            .into());
-        }
-        let mut stable_times = BTreeMap::new();
-        let mut rails = Vec::new();
-        for rail in order.ready_order {
-            let enable_us = sequence.enable_dependencies[rail]
-                .iter()
-                .map(|prerequisite| stable_times[prerequisite.as_str()])
-                .max()
-                .unwrap_or(0u64);
-            let settling_us = sequence.settling_us.get(rail).copied().unwrap_or(0);
-            let stable_us = enable_us
-                .checked_add(settling_us)
-                .ok_or_else(|| format!("settling time overflows for rail {rail:?}"))?;
-            stable_times.insert(rail, stable_us);
-            rails.push(json!({"rail":rail,"enable_us":enable_us,"settling_us":settling_us,"stable_us":stable_us}));
-        }
-        Ok(json!({"revision":revision,"sequence_id":id,"rails":rails}))
+        let release = sequence
+            .reset_releases
+            .get(reset)
+            .ok_or_else(|| format!("unknown reset {reset:?} in sequence {id:?}"))?;
+        let schedule = sequence.settling_schedule()?;
+        let stable_us = schedule
+            .iter()
+            .find(|timing| timing.rail == release.rail)
+            .ok_or_else(|| format!("rail {:?} has no stable time", release.rail))?
+            .stable_us;
+        let early_by_us = stable_us.saturating_sub(release.release_us);
+        Ok(serde_json::json!({
+            "revision":revision,"sequence_id":id,"reset":reset,"release":release,
+            "earliest_release_us":stable_us,"early_by_us":early_by_us,
+            "outcome":if early_by_us == 0 {"within_window"} else {"released_before_power_stable"},
+        }))
     }
 
     pub(crate) fn has_reset_releases(&self) -> bool {

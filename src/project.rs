@@ -3230,6 +3230,18 @@ impl Project {
             .rail_settling_report(revision, id)
     }
 
+    /// Check requested reset release against the first stable tick of the controlling rail.
+    pub fn reset_release_report(
+        &self,
+        revision: u64,
+        sequence: &str,
+        reset: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_sequencing
+            .reset_release_report(revision, sequence, reset)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9879,6 +9891,16 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn reset_release_one_tick_before_stable_power_is_flagged() {
+        let project = reset_release_fixture();
+        let report = project.reset_release_report(2, "boot", "rst-n").unwrap();
+        assert_eq!(report["earliest_release_us"], 5000);
+        assert_eq!(report["release"]["release_us"], 4999);
+        assert_eq!(report["early_by_us"], 1);
+        assert_eq!(report["outcome"], "released_before_power_stable");
     }
 
     #[test]
