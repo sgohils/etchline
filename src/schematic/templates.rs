@@ -724,6 +724,60 @@ impl SetBlockParameterMigration {
     }
 }
 
+/// An authored component value scoped to one instance and local symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BlockInstanceException {
+    instance: QualifiedSheetPath,
+    local_ref: String,
+    value: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBlockInstanceException {
+    id: String,
+    exception: BlockInstanceException,
+}
+
+impl SetBlockInstanceException {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let entry = &self.exception;
+        id(&entry.local_ref)?;
+        if entry.value.trim().is_empty() || entry.value.len() > 256 {
+            return Err("instance exception value requires 1 to 256 bytes of nonblank text".into());
+        }
+        let instance = String::from(entry.instance.clone());
+        if board
+            .schematic
+            .template_reference(&instance, &entry.local_ref)
+            .is_none()
+        {
+            return Err(format!("unknown block symbol {instance}/{}", entry.local_ref).into());
+        }
+        if board
+            .schematic
+            .block_instance_exceptions
+            .iter()
+            .any(|(id, existing)| {
+                id != &self.id
+                    && existing.instance == entry.instance
+                    && existing.local_ref == entry.local_ref
+            })
+        {
+            return Err(
+                "another exception already supplies a value for this instance symbol".into(),
+            );
+        }
+        board
+            .schematic
+            .block_instance_exceptions
+            .insert(self.id, self.exception);
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
@@ -1572,6 +1626,10 @@ impl super::Schematic {
             "ready":proposed.len() == record.overrides.len(),
             "proposed_overrides":proposed,"findings":findings,
         }))
+    }
+
+    pub(crate) fn has_block_instance_exceptions(&self) -> bool {
+        !self.block_instance_exceptions.is_empty()
     }
 
     pub(crate) fn has_block_parameter_migrations(&self) -> bool {

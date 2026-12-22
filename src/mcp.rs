@@ -491,6 +491,10 @@ fn build_full_tools() -> Value {
             "instance":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"}
         }), &["id","template","library_revision","instance"]),
         edit("apply_block_port_migration",json!({"id":name}), &["id"]),
+        edit("set_block_instance_exception",json!({
+            "id":name,"exception":object(json!({"instance":text,"local_ref":name,"value":text}),
+                &["instance","local_ref","value"])
+        }), &["id","exception"]),
         edit("set_block_parameter_migration",json!({
             "id":name,"migration":object(json!({
                 "source_template":name,"target_template":name,

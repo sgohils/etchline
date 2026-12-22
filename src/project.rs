@@ -96,6 +96,7 @@ const BLOCK_ISOLATION_POLICY_FORMAT: u32 = 74;
 const BLOCK_VERSION_PIN_FORMAT: u32 = 75;
 const BLOCK_PORT_MIGRATION_FORMAT: u32 = 76;
 const BLOCK_PARAMETER_MIGRATION_FORMAT: u32 = 77;
+const BLOCK_INSTANCE_EXCEPTION_FORMAT: u32 = 78;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -228,6 +229,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BLOCK_VERSION_PIN_FORMAT
             | BLOCK_PORT_MIGRATION_FORMAT
             | BLOCK_PARAMETER_MIGRATION_FORMAT
+            | BLOCK_INSTANCE_EXCEPTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -250,7 +252,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 75] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 76] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -434,6 +436,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 75] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BLOCK_INSTANCE_EXCEPTION_FORMAT,
+            "block_instance_exceptions",
+            board.schematic.has_block_instance_exceptions(),
         ),
         (
             BLOCK_PARAMETER_MIGRATION_FORMAT,
@@ -3043,6 +3050,7 @@ impl Project {
                 | BLOCK_VERSION_PIN_FORMAT
                 | BLOCK_PORT_MIGRATION_FORMAT
                 | BLOCK_PARAMETER_MIGRATION_FORMAT
+                | BLOCK_INSTANCE_EXCEPTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3334,6 +3342,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BLOCK_INSTANCE_EXCEPTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_block_instance_exceptions())
+        {
+            return Err("block instance exceptions require Etchline project format 78".into());
         }
         if project.format < BLOCK_PARAMETER_MIGRATION_FORMAT
             && project
@@ -7682,6 +7698,45 @@ mod tests {
             serde_json::json!({
                 "source_template":"cell-v1","target_template":"cell-v2",
                 "renames":{"resistance":"input_resistance"},"overrides":{"resistance":15000,"legacy_trim":125},
+            })
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn block_instance_exception_fixture() -> Project {
+        use serde_json::json;
+        let mut project = block_port_migration_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_sheet_template_symbols","id":"cell-v1","symbols":[{"local_ref":"C1","part":"C-0805","library_revision":1}]}),
+                json!({"op":"set_sheet_template_symbols","id":"cell-v2","symbols":[{"local_ref":"C1","part":"C-0805","library_revision":1}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/second","template":"host"}),
+                json!({"op":"set_block_instance_exception","id":"local-cap","exception":{
+                    "instance":"root/assembly/stage","local_ref":"C1","value":"220 nF"
+                }}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn block_instance_exception_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-instance-exception-{}.etch",
+            std::process::id()
+        ));
+        let project = block_instance_exception_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BLOCK_INSTANCE_EXCEPTION_FORMAT);
+        let data = serde_json::to_value(reopened.board(2).unwrap()).unwrap();
+        assert_eq!(
+            data["schematic"]["block_instance_exceptions"]["local-cap"],
+            serde_json::json!({
+                "instance":"root/assembly/stage","local_ref":"C1","value":"220 nF",
             })
         );
         fs::remove_file(path).unwrap();
