@@ -410,6 +410,18 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
 }
 
 #[test]
+fn keyboard_review_path_reaches_layers_findings_and_back_navigation() {
+    let page = include_str!("../src/viewer/page.html");
+    assert!(page.contains("<div id=\"viewport\" tabindex=\"0\""));
+    assert!(page.contains("id=\"board-keyboard-help\""));
+    assert!(page.contains("key === \"[\" || key === \"]\""));
+    assert!(page.contains("key === \"f\" || key === \"F\""));
+    assert!(page.contains("button.textContent = \"Go to finding at \""));
+    assert!(page.contains("viewport.focus()"));
+    assert!(page.contains("event.key === \"Escape\" && mode === \"probe\""));
+}
+
+#[test]
 fn repeated_symbols_are_searchable_by_distinct_qualified_references() {
     let work = Workspace::new();
     work.initialize();
