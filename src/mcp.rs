@@ -621,6 +621,14 @@ fn build_full_tools() -> Value {
                     "type":"object","propertyNames":name,"additionalProperties":{"type":"integer","minimum":0}
                 }}}
         }), &["budget_id","mode_id","mode"]),
+        edit("set_battery_capacity",json!({
+            "id":name,"capacity":{"type":"object","additionalProperties":false,
+                "required":["nominal_capacity_uah","nominal_voltage_mv","derating_ppm"],"properties":{
+                    "nominal_capacity_uah":{"type":"integer","minimum":1},
+                    "nominal_voltage_mv":{"type":"integer","minimum":1,"maximum":4294967295u64},
+                    "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
+                }}
+        }), &["id","capacity"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

@@ -1388,6 +1388,11 @@ pub struct Board {
         skip_serializing_if = "crate::power_budget::PowerBudgets::is_empty"
     )]
     pub power_budgets: crate::power_budget::PowerBudgets,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::battery::BatteryEstimates::is_empty"
+    )]
+    pub battery_estimates: crate::battery::BatteryEstimates,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2024,6 +2029,7 @@ pub enum Edit {
     SetPowerConverterStage(crate::power_budget::SetPowerConverterStage),
     SetPowerLoadGroup(crate::power_budget::SetPowerLoadGroup),
     SetPowerSupplyLimit(crate::power_budget::SetPowerSupplyLimit),
+    SetBatteryCapacity(crate::battery::SetBatteryCapacity),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2592,6 +2598,7 @@ pub(crate) fn edit_with_report(
         Edit::SetPowerConverterStage(stage) => stage.put(board)?,
         Edit::SetPowerLoadGroup(group) => group.put(board)?,
         Edit::SetPowerSupplyLimit(supply) => supply.put(board)?,
+        Edit::SetBatteryCapacity(capacity) => capacity.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

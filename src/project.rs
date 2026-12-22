@@ -124,6 +124,7 @@ const POWER_DUTY_PROFILE_FORMAT: u32 = 102;
 const POWER_CONVERTER_STAGE_FORMAT: u32 = 103;
 const POWER_LOAD_GROUP_FORMAT: u32 = 104;
 const POWER_SUPPLY_LIMIT_FORMAT: u32 = 105;
+const BATTERY_CAPACITY_FORMAT: u32 = 106;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -284,6 +285,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | POWER_CONVERTER_STAGE_FORMAT
             | POWER_LOAD_GROUP_FORMAT
             | POWER_SUPPLY_LIMIT_FORMAT
+            | BATTERY_CAPACITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -306,7 +308,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 103] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 104] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -490,6 +492,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 103] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BATTERY_CAPACITY_FORMAT,
+            "battery_capacities",
+            !board.battery_estimates.is_empty(),
         ),
         (
             POWER_SUPPLY_LIMIT_FORMAT,
@@ -3496,6 +3503,7 @@ impl Project {
         board.firmware_interface.validate()?;
         board.power_sequencing.validate()?;
         board.power_budgets.validate()?;
+        board.battery_estimates.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -3885,6 +3893,7 @@ impl Project {
                 | POWER_CONVERTER_STAGE_FORMAT
                 | POWER_LOAD_GROUP_FORMAT
                 | POWER_SUPPLY_LIMIT_FORMAT
+                | BATTERY_CAPACITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4176,6 +4185,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BATTERY_CAPACITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.battery_estimates.is_empty())
+        {
+            return Err("battery capacities require Etchline project format 106".into());
         }
         if project.format < POWER_SUPPLY_LIMIT_FORMAT
             && project
@@ -4887,6 +4904,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.firmware_interface.validate()?;
     board.power_sequencing.validate()?;
     board.power_budgets.validate()?;
+    board.battery_estimates.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -10649,6 +10667,45 @@ mod tests {
         assert_eq!(at_limit["outcome"], "within_rating");
         assert_eq!(at_limit["shortfall_ua"], 0);
         assert_eq!(at_limit["headroom_ua"], 0);
+    }
+
+    fn battery_capacity_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_battery_capacity","id":"main","capacity":{
+                    "nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":800000,
+                },
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn battery_capacity_derating_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-battery-capacity-{}.etch",
+            std::process::id()
+        ));
+        let legacy = serde_json::to_vec(&Project::default()).unwrap();
+        fs::write(&path, &legacy).unwrap();
+        let reopened_legacy = Project::read(&path).unwrap();
+        assert_eq!(reopened_legacy.format, TWO_LAYER_FORMAT);
+        assert_eq!(serde_json::to_vec(&reopened_legacy).unwrap(), legacy);
+
+        let project = battery_capacity_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BATTERY_CAPACITY_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().battery_estimates).unwrap();
+        assert_eq!(
+            fields["capacities"],
+            serde_json::json!({
+                "main":{"nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":800000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
