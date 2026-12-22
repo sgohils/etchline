@@ -28,13 +28,18 @@ struct CopperBranch {
 }
 
 impl CopperBranch {
-    fn resistance_nano_ohms(&self) -> Result<u64> {
+    fn resistance_terms(&self) -> (u128, u128) {
         let area_um2 = u128::from(self.width_um.get()) * u128::from(self.thickness_um.get());
-        // Length divided by section area gives inverse micrometers, which scale by 10^6 to inverse meters.
+        // Convert inverse micrometers to inverse meters.
         let numerator = u128::from(self.resistivity_nano_ohm_m.get())
             * u128::from(self.length_um.get())
             * 1_000_000;
-        Ok(u64::try_from(numerator.div_ceil(area_um2))?)
+        (numerator, area_um2)
+    }
+
+    fn resistance_nano_ohms(&self) -> Result<u64> {
+        let (numerator, denominator) = self.resistance_terms();
+        Ok(u64::try_from(numerator.div_ceil(denominator))?)
     }
 
     fn validate(&self) -> Result<()> {
@@ -88,6 +93,33 @@ impl DcNetworks {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.copper_branches.is_empty()
+    }
+
+    pub(crate) fn parallel_group_report(
+        &self,
+        revision: u64,
+        network: &str,
+        group_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let group = self
+            .parallel_groups
+            .get(network)
+            .and_then(|groups| groups.get(group_id))
+            .ok_or_else(|| format!("unknown parallel group {group_id:?} in network {network:?}"))?;
+        self.validate_parallel_group(network, group)?;
+        let mut resistances = BTreeMap::new();
+        for id in &group.branches {
+            let (numerator, denominator) = self.copper_branch(network, id)?.resistance_terms();
+            resistances.insert(id, numerator as f64 / denominator as f64);
+        }
+        let minimum = resistances.values().copied().fold(f64::INFINITY, f64::min);
+        let conductance_ratio: f64 = resistances.values().map(|value| minimum / value).sum();
+        Ok(json!({
+            "revision":revision,"network_id":network,"group_id":group_id,
+            "branch_resistances_nano_ohms":resistances,"equivalent_nano_ohms":minimum/conductance_ratio,
+        }))
     }
 
     pub(crate) fn has_parallel_groups(&self) -> bool {

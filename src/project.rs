@@ -3625,6 +3625,18 @@ impl Project {
             .copper_branch_report(revision, network, branch)
     }
 
+    /// Combine unrounded copper resistances by adding the corresponding conductances.
+    pub fn dc_parallel_group_report(
+        &self,
+        revision: u64,
+        network: &str,
+        group: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .parallel_group_report(revision, network, group)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11219,6 +11231,23 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn two_equal_parallel_copper_paths_halve_resistance() {
+        let project = dc_parallel_group_fixture();
+        let report = project
+            .dc_parallel_group_report(2, "source", "shared")
+            .unwrap();
+        assert_eq!(
+            report["branch_resistances_nano_ohms"]["feed"].as_f64(),
+            Some(10000000.0)
+        );
+        assert_eq!(
+            report["branch_resistances_nano_ohms"]["return-feed"].as_f64(),
+            Some(10000000.0)
+        );
+        assert_eq!(report["equivalent_nano_ohms"].as_f64(), Some(5000000.0));
     }
 
     #[test]
