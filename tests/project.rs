@@ -6322,3 +6322,49 @@ fn firmware_map_archive_reopens_with_source_snapshots_and_changed_interrupt() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_power_sequence_fixture(path: &std::path::Path, dependencies: serde_json::Value) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_rail_enable_dependencies","id":"boot","enable_dependencies":dependencies,
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_power_sequence(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["power-sequence", "1", "boot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_power_sequence_report_identifies_the_input_and_cycle() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("rails.etch");
+    let dependencies = json!({"avdd":["dvdd"],"dvdd":["avdd"]});
+    write_power_sequence_fixture(&path, dependencies.clone());
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_power_sequence(&path),
+        json!({
+            "revision":1,"sequence_id":"boot","enable_dependencies":dependencies,"outcome":"enable_cycle",
+            "enable_order":[],"blocked_rails":["avdd","dvdd"],"cycle_rails":["avdd","dvdd"],
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
