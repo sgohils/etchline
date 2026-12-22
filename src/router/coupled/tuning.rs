@@ -287,6 +287,35 @@ pub struct RankedTuning {
     pub residual_skew_um: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairGroupPriorityReport {
+    pub ordered_pair_ids: Vec<String>,
+    pub skipped_pair_ids: Vec<String>,
+}
+
+pub fn rank_pair_group_priorities(
+    priorities: &std::collections::BTreeMap<String, i32>,
+    eligible_pair_ids: &std::collections::BTreeSet<String>,
+) -> PairGroupPriorityReport {
+    let mut eligible = priorities
+        .iter()
+        .filter(|(id, _)| eligible_pair_ids.contains(*id))
+        .map(|(id, priority)| (id.clone(), *priority))
+        .collect::<Vec<_>>();
+    eligible.sort_by(|(a_id, a_priority), (b_id, b_priority)| {
+        b_priority.cmp(a_priority).then_with(|| a_id.cmp(b_id))
+    });
+    let skipped_pair_ids = priorities
+        .keys()
+        .filter(|id| !eligible_pair_ids.contains(*id))
+        .cloned()
+        .collect();
+    PairGroupPriorityReport {
+        ordered_pair_ids: eligible.into_iter().map(|(id, _)| id).collect(),
+        skipped_pair_ids,
+    }
+}
+
 fn pair_lengths(board: &Board, pair: &DifferentialPair) -> [f64; 2] {
     let lengths = crate::route_edit::centerline_lengths(board);
     pair.nets.each_ref().map(|net| {
@@ -655,6 +684,17 @@ mod tests {
             pair_member_lengths_um(&board, &board.differential_pairs["BUS"]),
             [11000.0, 10000.0]
         );
+    }
+
+    #[test]
+    fn pair_groups_follow_priority_then_stable_id_and_report_ineligible() {
+        let priorities = [("video".into(), 2), ("clock".into(), 5), ("usb".into(), 5)]
+            .into_iter()
+            .collect();
+        let eligible = ["video".into(), "clock".into()].into_iter().collect();
+        let report = rank_pair_group_priorities(&priorities, &eligible);
+        assert_eq!(report.ordered_pair_ids, ["clock", "video"]);
+        assert_eq!(report.skipped_pair_ids, ["usb"]);
     }
 
     #[test]

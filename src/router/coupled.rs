@@ -3,9 +3,10 @@ mod tuning;
 pub(crate) use tuning::PairTuningQuery;
 pub(crate) use tuning::uncoupled_intervals;
 pub use tuning::{
-    ApplyPairTuning, RankedTuning, TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow,
-    pair_member_lengths_um, pair_trombone_candidate, pair_tuning_alternatives,
-    pair_tuning_amplitude, pair_tuning_windows, rank_pair_tunings, search_pair_tunings,
+    ApplyPairTuning, PairGroupPriorityReport, RankedTuning, TromboneCandidate, TuningAmplitude,
+    TuningSearch, TuningWindow, pair_member_lengths_um, pair_trombone_candidate,
+    pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows,
+    rank_pair_group_priorities, rank_pair_tunings, search_pair_tunings,
 };
 
 use super::{Budget, DIRECTIONS, SEARCH_LIMIT, STEP, Space, ViaTransitions, items, pad_access};
