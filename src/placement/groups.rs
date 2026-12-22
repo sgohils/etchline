@@ -37,6 +37,38 @@ pub struct PlacementBoundsPreview {
     pub outside_region: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementKeepoutException {
+    pub id: String,
+    pub keepout_id: String,
+    pub geometry_key: String,
+    pub review: String,
+}
+
+pub fn keepout_geometry_key(id: &str, bounds: crate::model::Rect) -> String {
+    format!(
+        "{id}:{}:{}:{}:{}",
+        bounds.min[0], bounds.min[1], bounds.max[0], bounds.max[1]
+    )
+}
+
+pub fn validate_keepout_exception(
+    exception: &PlacementKeepoutException,
+    keepout_id: &str,
+    current_bounds: crate::model::Rect,
+) -> Result<()> {
+    if exception.id.trim().is_empty() || exception.review.trim().is_empty() {
+        return Err("placement keepout exceptions require an ID and review note".into());
+    }
+    if exception.keepout_id != keepout_id
+        || exception.geometry_key != keepout_geometry_key(keepout_id, current_bounds)
+    {
+        return Err("placement keepout exception is stale for the current geometry".into());
+    }
+    Ok(())
+}
+
 pub fn preview_group_bounds(
     body_bounds: &std::collections::BTreeMap<String, crate::model::Rect>,
     delta_um: crate::model::Point,
@@ -569,6 +601,32 @@ mod tests {
                 .unwrap()
                 .outside_region,
             ["U1"]
+        );
+    }
+
+    #[test]
+    fn keepout_exception_expires_when_its_geometry_changes() {
+        let bounds = crate::model::Rect {
+            min: [100, 200],
+            max: [500, 700],
+        };
+        let exception = PlacementKeepoutException {
+            id: "review-1".into(),
+            keepout_id: "connector-zone".into(),
+            geometry_key: keepout_geometry_key("connector-zone", bounds),
+            review: "approved overlap".into(),
+        };
+        validate_keepout_exception(&exception, "connector-zone", bounds).unwrap();
+        assert!(
+            validate_keepout_exception(
+                &exception,
+                "connector-zone",
+                crate::model::Rect {
+                    max: [501, 700],
+                    ..bounds
+                }
+            )
+            .is_err()
         );
     }
 }
