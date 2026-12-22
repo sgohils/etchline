@@ -630,6 +630,7 @@ fn route_tie_breaking_is_stable_when_net_and_obstacle_inputs_are_permuted() {
         json!({"op":"keepout","id":"right","min":[13,6],"max":[15,10]}),
     ];
     let mut baseline = None;
+    let mut baseline_copper = None;
     for _ in 0..extra.len() {
         let mut edits = setup.as_array().unwrap().clone();
         edits.extend(extra.iter().cloned());
@@ -645,6 +646,12 @@ fn route_tie_breaking_is_stable_when_net_and_obstacle_inputs_are_permuted() {
                     |track| track.a[1].min(track.b[1]) < 6000 || track.a[1].max(track.b[1]) > 10000
                 )
         );
+        let saved_copper = serde_json::to_vec(&(&sample.tracks, &sample.vias)).unwrap();
+        if let Some(expected) = &baseline_copper {
+            assert_eq!(&saved_copper, expected, "serialized saved copper changed");
+        } else {
+            baseline_copper = Some(saved_copper);
+        }
         if let Some(expected) = &baseline {
             assert_eq!(&sample, expected);
         } else {
