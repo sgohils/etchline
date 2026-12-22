@@ -4,6 +4,45 @@ use crate::parts;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlotRole {
+    MechanicalClearance,
+    Fastening,
+    EdgeCutout,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SlotDrawingCallout {
+    pub id: String,
+    pub role: SlotRole,
+    pub ends_um: [crate::model::Point; 2],
+    pub width_um: i32,
+}
+
+pub fn slot_drawing_callouts(
+    board: &Board,
+    roles: &BTreeMap<String, SlotRole>,
+) -> Result<Vec<SlotDrawingCallout>> {
+    roles
+        .iter()
+        .map(|(id, role)| {
+            let hole = board
+                .holes
+                .get(id)
+                .ok_or_else(|| format!("slot role references unknown mechanical feature {id}"))?;
+            let mut ends_um = hole.slot.map_or([hole.center(); 2], |slot| slot.ends());
+            ends_um.sort_unstable();
+            Ok(SlotDrawingCallout {
+                id: id.clone(),
+                role: *role,
+                ends_um,
+                width_um: hole.slot.map_or(hole.diameter, |slot| slot.width),
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(transparent)]
 pub struct Variant(BTreeMap<String, bool>);

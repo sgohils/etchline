@@ -339,6 +339,47 @@ fn curved_gerber_output_is_deterministic_in_both_directions() {
     assert!(first.contains("G03*"));
 }
 
+#[test]
+fn assembly_slot_callouts_carry_clearance_fastening_and_edge_cut_roles() {
+    use etchline::fab::assembly::SlotRole;
+    let mut board = etchline::model::Board::default();
+    for id in ["clearance", "fastener", "edge"] {
+        board.holes.insert(
+            id.into(),
+            etchline::model::MechanicalHole {
+                at: [1000, 2000],
+                diameter: 800,
+                drill_offset: None,
+                slot: Some(etchline::pad_geometry::Slot {
+                    center: [1000, 2000],
+                    width: 800,
+                    length: 2200,
+                    rotation_mdeg: 90_000,
+                }),
+            },
+        );
+    }
+    let roles = std::collections::BTreeMap::from([
+        ("clearance".into(), SlotRole::MechanicalClearance),
+        ("fastener".into(), SlotRole::Fastening),
+        ("edge".into(), SlotRole::EdgeCutout),
+    ]);
+    let callouts = etchline::fab::assembly::slot_drawing_callouts(&board, &roles).unwrap();
+    assert_eq!(
+        callouts
+            .iter()
+            .map(|callout| callout.role)
+            .collect::<Vec<_>>(),
+        [
+            SlotRole::MechanicalClearance,
+            SlotRole::EdgeCutout,
+            SlotRole::Fastening
+        ]
+    );
+    assert_eq!(callouts[0].width_um, 800);
+    assert_ne!(callouts[0].ends_um[0], callouts[0].ends_um[1]);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
