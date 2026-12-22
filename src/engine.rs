@@ -385,6 +385,11 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    FirmwareSignalPolarity {
+        revision: u64,
+        map_id: String,
+        signal: String,
+    },
     ConfigurationPin {
         revision: u64,
         device: String,
@@ -1755,6 +1760,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::FirmwareSignalPolarity { .. }
                             | Transaction::ConfigurationPin { .. }
                             | Transaction::BusSparseMembers { .. }
                             | Transaction::Annotation { .. }
@@ -1822,6 +1828,14 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::FirmwareSignalPolarity {
+                                revision,
+                                map_id,
+                                signal,
+                            } => {
+                                return p
+                                    .firmware_signal_polarity_report(revision, &map_id, &signal);
                             }
                             Transaction::ConfigurationPin {
                                 revision,

@@ -2855,3 +2855,35 @@ fn mcp_configuration_pin_reports_are_revision_scoped() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_firmware_polarity_reports_follow_each_revision() {
+    let dir = temporary("firmware-polarity");
+    let path = dir.join("map.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"set_firmware_gpio_map","id":"control","map":{"device":"MCU1","signals":{"reset-n":"A3"}}},
+        {"op":"set_firmware_signal_polarity","map_id":"control","signal":"reset-n","polarity":"active_low"},
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[
+        {"op":"set_firmware_signal_polarity","map_id":"control","signal":"reset-n","polarity":"active_high"},
+    ]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, polarity, assert_level) in [(1, "active_low", 0), (2, "active_high", 1)] {
+        let (report, _) = session.tool("tx", json!({
+            "action":"firmware_signal_polarity","revision":revision,"map_id":"control","signal":"reset-n",
+        }));
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["map_id"], "control");
+        assert_eq!(report["pin"], "A3");
+        assert_eq!(report["polarity"], polarity);
+        assert_eq!(report["assert_level"], assert_level);
+        assert_eq!(
+            report["macros"][0],
+            format!("#define GPIO_RESET_N_ASSERT_LEVEL {assert_level}")
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
