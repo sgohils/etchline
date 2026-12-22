@@ -2976,6 +2976,35 @@ fn panel_instance_names_are_stable_and_unique_for_each_row_and_column() {
 }
 
 #[test]
+fn reordered_panel_instances_keep_geometry_and_tab_references_by_identity() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let info = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":2,"gap_mm":[2,0],"rail_mm":3,"route_width_mm":1,
+                "instance_order":["R01C02","R01C01"],
+                "tabs":[{"instance":"R01C01","edge":"top","center_mm":5,"width_mm":2}],
+                "tooling_holes":[{"at_mm":[1.5,1.5],"diameter_mm":2}]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(info["instances"][0]["id"], "R01C02");
+    assert_eq!(info["instances"][0]["offset_um"], json!([15000, 3000]));
+    assert_eq!(info["instances"][1]["id"], "R01C01");
+    assert_eq!(info["instances"][1]["offset_um"], json!([3000, 3000]));
+    assert_eq!(info["channels"]["tabs"][0]["instance"], "R01C01");
+    assert_eq!(info["tooling_holes"][0]["at_um"], json!([1500, 1500]));
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

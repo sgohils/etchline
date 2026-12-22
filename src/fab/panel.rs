@@ -24,6 +24,8 @@ pub(crate) struct Input {
     tooling_holes: Vec<CircleInput>,
     #[serde(default)]
     fiducials: Vec<CircleInput>,
+    #[serde(default)]
+    instance_order: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -184,6 +186,25 @@ impl Input {
                         -drawing[1] - i64::from(outline.max[1]),
                     ],
                 });
+            }
+        }
+        if !self.instance_order.is_empty() {
+            if self.instance_order.len() != instances.len() {
+                return Err("panel instance_order must list every instance exactly once".into());
+            }
+            let mut by_id = instances
+                .drain(..)
+                .map(|instance| (instance.id.clone(), instance))
+                .collect::<std::collections::BTreeMap<_, _>>();
+            for id in &self.instance_order {
+                instances.push(
+                    by_id
+                        .remove(id)
+                        .ok_or("panel instance_order contains an unknown or repeated instance")?,
+                );
+            }
+            if !by_id.is_empty() {
+                return Err("panel instance_order must list every instance exactly once".into());
             }
         }
         Ok(Layout {
