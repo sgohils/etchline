@@ -355,6 +355,40 @@ impl PowerSequencing {
         }))
     }
 
+    pub(crate) fn brownout_report(
+        &self,
+        revision: u64,
+        id: &str,
+        case_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let sequence = self.sequence(id)?;
+        let case = sequence
+            .brownout_cases
+            .get(case_id)
+            .ok_or_else(|| format!("unknown brownout case {case_id:?} in sequence {id:?}"))?;
+        sequence.validate_brownout_case(case_id, case)?;
+        let rail = &sequence.reset_releases[&case.reset].rail;
+        let required_recovery_us = sequence.settling_us[rail];
+        let remaining_us = required_recovery_us.saturating_sub(case.recovery_us);
+        let mut transitions = vec![json!({"time_us":0,"reset":"asserted"})];
+        if remaining_us == 0 {
+            let released_at = case
+                .dip_us
+                .get()
+                .checked_add(required_recovery_us)
+                .ok_or("brownout release timestamp overflows")?;
+            transitions.push(json!({"time_us":released_at,"reset":"released"}));
+        }
+        Ok(json!({
+            "revision":revision,"sequence_id":id,"case_id":case_id,"case":case,
+            "rail":rail,"required_recovery_us":required_recovery_us,"remaining_us":remaining_us,
+            "outcome":if remaining_us == 0 {"reset_released"} else {"reset_asserted"},
+            "transitions":transitions,
+        }))
+    }
+
     pub(crate) fn has_brownout_cases(&self) -> bool {
         self.rail_sequences
             .values()

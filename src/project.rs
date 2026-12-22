@@ -3278,6 +3278,18 @@ impl Project {
             .shutdown_report(revision, id)
     }
 
+    /// Resolve the reset transitions of an authored below-threshold dip and recovery.
+    pub fn power_brownout_report(
+        &self,
+        revision: u64,
+        sequence: &str,
+        case: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_sequencing
+            .brownout_report(revision, sequence, case)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10080,6 +10092,37 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn short_brownout_dip_leaves_reset_asserted_until_stable_recovery() {
+        use serde_json::json;
+        let mut project = brownout_case_fixture();
+        let report = project.power_brownout_report(3, "boot", "short").unwrap();
+        assert_eq!(report["rail"], "core");
+        assert_eq!(report["required_recovery_us"], 5000);
+        assert_eq!(report["remaining_us"], 4700);
+        assert_eq!(report["outcome"], "reset_asserted");
+        assert_eq!(
+            report["transitions"],
+            json!([{"time_us":0,"reset":"asserted"}])
+        );
+
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(json!({
+                    "op":"set_brownout_case","sequence_id":"boot","id":"short",
+                    "case":{"reset":"rst-n","dip_us":50,"recovery_us":5000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let recovered = project.power_brownout_report(4, "boot", "short").unwrap();
+        assert_eq!(recovered["outcome"], "reset_released");
+        assert_eq!(
+            recovered["transitions"][1],
+            json!({"time_us":5050,"reset":"released"})
+        );
     }
 
     #[test]
