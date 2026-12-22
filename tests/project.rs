@@ -4690,3 +4690,24 @@ fn cli_symbol_rename_reports_source_revisions_and_outcome() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_symbol_merge_reports_are_scoped_to_each_project() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_symbol_merge_fixture(&controller, "R9");
+    write_symbol_merge_fixture(&power, "R17");
+
+    let first = inspect_symbol_merge(&controller);
+    let second = inspect_symbol_merge(&power);
+    assert_eq!(first["match"]["match_id"], second["match"]["match_id"]);
+    assert_eq!(
+        first["match"]["ancestor_revision"],
+        second["match"]["ancestor_revision"]
+    );
+    assert_eq!(first["proposed_reference"], "R9");
+    assert_eq!(second["proposed_reference"], "R17");
+    assert_eq!(inspect_symbol_merge(&controller), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
