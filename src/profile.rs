@@ -543,6 +543,41 @@ pub fn validate_tangent_join(
     Ok(())
 }
 
+pub fn arc_bounds_violation(segment: Segment, bounds: Rect) -> Result<Option<Point>> {
+    let Segment::Arc { start, mid, end } = segment else {
+        return Err("curve-bound validation requires an arc segment".into());
+    };
+    let arc = circular_arc(start, mid, end)?;
+    let mut candidates = vec![start, end];
+    for angle in [
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+        3.0 * std::f64::consts::FRAC_PI_2,
+    ] {
+        let traveled = if arc.sweep > 0.0 {
+            (angle - arc.start_angle).rem_euclid(std::f64::consts::TAU)
+        } else {
+            (arc.start_angle - angle).rem_euclid(std::f64::consts::TAU)
+        };
+        if traveled <= arc.sweep.abs() + 1e-10 {
+            let point = arc.sample(traveled / arc.sweep.abs());
+            candidates.push([point[0].round() as i32, point[1].round() as i32]);
+        }
+    }
+    let distance = |point: Point| {
+        let dx = (i64::from(bounds.min[0]) - i64::from(point[0])).max(0)
+            + (i64::from(point[0]) - i64::from(bounds.max[0])).max(0);
+        let dy = (i64::from(bounds.min[1]) - i64::from(point[1])).max(0)
+            + (i64::from(point[1]) - i64::from(bounds.max[1])).max(0);
+        (dx as f64).hypot(dy as f64)
+    };
+    Ok(candidates
+        .into_iter()
+        .filter(|point| distance(*point) > 0.0)
+        .max_by(|a, b| distance(*a).total_cmp(&distance(*b))))
+}
+
 pub(crate) struct CircularArc {
     center: [f64; 2],
     pub radius: f64,

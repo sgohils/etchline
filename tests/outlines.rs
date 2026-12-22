@@ -90,6 +90,24 @@ fn contour_ids_keep_manufacturing_associations_when_cutouts_reorder() {
         .collect::<std::collections::BTreeMap<_, _>>();
     assert_eq!(before, after);
 }
+
+#[test]
+fn arc_bounds_report_the_farthest_invalid_sweep_point() {
+    let arc = etchline::profile::Segment::Arc {
+        start: [-1000, 0],
+        mid: [0, -1000],
+        end: [1000, 0],
+    };
+    let violation = etchline::profile::arc_bounds_violation(
+        arc,
+        etchline::model::Rect {
+            min: [-1000, -500],
+            max: [1000, 500],
+        },
+    )
+    .unwrap();
+    assert_eq!(violation, Some([0, -1000]));
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
