@@ -3372,6 +3372,21 @@ impl Project {
             .converter_stage_report(revision, budget, stage)
     }
 
+    /// Compare converter inputs and calculated powers between revisions.
+    pub fn compare_power_converter_stage(
+        &self,
+        from: u64,
+        to: u64,
+        budget: &str,
+        stage: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.power_converter_stage_report(from, budget, stage)?,
+            "new":self.power_converter_stage_report(to, budget, stage)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10373,6 +10388,31 @@ mod tests {
         assert_eq!(report["output_nw"], 100000000);
         assert_eq!(report["input_nw"], 111111112);
         assert_eq!(report["loss_nw"], 11111112);
+    }
+
+    #[test]
+    fn converter_efficiency_comparison_swaps_old_and_new_input_power() {
+        let mut project = power_converter_stage_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_power_converter_stage","budget_id":"main","id":"regulator",
+                    "stage":{"mode_id":"tx","output_mv":5000,"efficiency_ppm":1000000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_power_converter_stage(2, 3, "main", "regulator")
+            .unwrap();
+        let reverse = project
+            .compare_power_converter_stage(3, 2, "main", "regulator")
+            .unwrap();
+        assert_eq!(forward["old"]["input_nw"], 111111112);
+        assert_eq!(forward["new"]["input_nw"], 100000000);
+        assert_eq!(forward["old"]["output_nw"], forward["new"]["output_nw"]);
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
