@@ -587,6 +587,14 @@ fn build_full_tools() -> Value {
             "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
                 "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
         }), &["id","enable_dependencies"]),
+        edit("set_power_duty_profile",json!({
+            "budget_id":name,"id":name,"profile":{"type":"object","additionalProperties":false,
+                "required":["mode_ppm"],"properties":{"mode_ppm":{
+                    "type":"object","propertyNames":name,"additionalProperties":{
+                        "type":"integer","minimum":0,"maximum":1000000
+                    }
+                }}}
+        }), &["budget_id","id","profile"]),
         edit("set_power_operating_mode",json!({
             "budget_id":name,"mode_id":name,"mode":{"type":"object","additionalProperties":false,
                 "required":["currents_ua"],"properties":{"currents_ua":{

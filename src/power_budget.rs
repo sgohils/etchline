@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct PowerBudgets {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     operating_modes: BTreeMap<String, BTreeMap<String, OperatingMode>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    duty_profiles: BTreeMap<String, BTreeMap<String, DutyProfile>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -31,6 +33,30 @@ impl OperatingMode {
             id(load)?;
         }
         Ok(())
+    }
+}
+
+const FULL_DUTY_PPM: u64 = 1_000_000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DutyProfile {
+    mode_ppm: BTreeMap<String, u32>,
+}
+
+impl DutyProfile {
+    fn validate(&self, operating_modes: &BTreeMap<String, OperatingMode>) -> Result<u64> {
+        let mut used = 0;
+        for (mode_id, &fraction) in &self.mode_ppm {
+            if !operating_modes.contains_key(mode_id) {
+                return Err(format!("duty profile names unknown mode {mode_id:?}").into());
+            }
+            used += u64::from(fraction);
+            if used > FULL_DUTY_PPM {
+                return Err("duty fractions exceed 100 percent".into());
+            }
+        }
+        Ok(used)
     }
 }
 
@@ -57,12 +83,23 @@ impl PowerBudgets {
         self.operating_modes.is_empty()
     }
 
+    pub(crate) fn has_duty_profiles(&self) -> bool {
+        !self.duty_profiles.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (budget, modes) in &self.operating_modes {
             id(budget)?;
             for (mode_id, mode) in modes {
                 id(mode_id)?;
                 mode.validate()?;
+            }
+        }
+        for (budget, profiles) in &self.duty_profiles {
+            let modes = self.modes(budget)?;
+            for (profile_id, profile) in profiles {
+                id(profile_id)?;
+                profile.validate(modes)?;
             }
         }
         Ok(())
@@ -89,6 +126,30 @@ impl SetPowerOperatingMode {
             .entry(self.budget_id)
             .or_default()
             .insert(self.mode_id, self.mode);
+        Ok(())
+    }
+}
+
+/// Record mutually exclusive operating-mode fractions in parts per million.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerDutyProfile {
+    budget_id: String,
+    id: String,
+    profile: DutyProfile,
+}
+
+impl SetPowerDutyProfile {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let budgets = &mut board.power_budgets;
+        let modes = budgets.modes(&self.budget_id)?;
+        self.profile.validate(modes)?;
+        budgets
+            .duty_profiles
+            .entry(self.budget_id)
+            .or_default()
+            .insert(self.id, self.profile);
         Ok(())
     }
 }
