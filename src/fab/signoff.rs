@@ -32,6 +32,22 @@ pub struct ChecklistEntry {
     pub evidence_path: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileGate {
+    pub provisional: bool,
+    pub acknowledged: bool,
+}
+
+impl ProfileGate {
+    pub fn preview_allowed(self) -> bool {
+        true
+    }
+
+    pub fn release_allowed(self) -> bool {
+        !self.provisional || self.acknowledged
+    }
+}
+
 pub fn render_go_through_checklist(entries: &[ChecklistEntry]) -> String {
     let mut output = String::from("# Manufacturing review checklist\n\n");
     for entry in entries {

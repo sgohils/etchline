@@ -348,6 +348,23 @@ fn go_through_checklist_renders_status_and_evidence_reference() {
 }
 
 #[test]
+fn provisional_profile_requires_acknowledgment_only_for_release() {
+    let gate = etchline::fab::signoff::ProfileGate {
+        provisional: true,
+        acknowledged: false,
+    };
+    assert!(gate.preview_allowed());
+    assert!(!gate.release_allowed());
+    assert!(
+        etchline::fab::signoff::ProfileGate {
+            provisional: true,
+            acknowledged: true,
+        }
+        .release_allowed()
+    );
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
