@@ -4771,3 +4771,78 @@ fn offline_property_review_names_the_input_record_and_explains_the_merge() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn merge_replay_archive_reopens_with_input_revision_and_stale_outcome() {
+    use etchline::model::SymbolResolutionReplay;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("symbols.etch");
+    write_symbol_merge_fixture(&path, "R9");
+    let digest = with_project(&path, true, |project| {
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(project.board(1)?)?)
+        );
+        project.apply(4, |board| {
+            board
+                .symbol_resolution_replays
+                .push(SymbolResolutionReplay {
+                    decision_id: "approved-rename".into(),
+                    match_id: "resistor".into(),
+                    ancestor_revision: 1,
+                    ancestor_snapshot_sha256: digest.clone(),
+                    selected_reference: "R9".into(),
+                    reviewer: "Jo".into(),
+                });
+            Ok(())
+        })?;
+        Ok(digest)
+    })
+    .unwrap();
+    let archive = workspace.join("replay.zip");
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["merge-replay", "5", "approved-rename", "0"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let copy = offline.join("copied.zip");
+    fs::copy(&archive, &copy).unwrap();
+    zip::ZipArchive::new(fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read = |name| {
+        serde_json::from_slice::<serde_json::Value>(&fs::read(offline.join(name)).unwrap()).unwrap()
+    };
+    let input = read("replay-inputs.json");
+    let outcome = read("replay-outcome.json");
+    assert_eq!(input["revision"], 5);
+    assert_eq!(input["decision"]["ancestor_revision"], 1);
+    assert_eq!(input["decision"]["ancestor_snapshot_sha256"], digest);
+    assert_eq!(input["candidate_ancestor_revision"], 0);
+    assert_ne!(
+        input["candidate_ancestor_snapshot_sha256"],
+        input["decision"]["ancestor_snapshot_sha256"]
+    );
+    assert_eq!(outcome, stdout);
+    assert_eq!(outcome["revision"], input["revision"]);
+    assert_eq!(outcome["decision"], input["decision"]);
+    assert_eq!(outcome["status"], "stale_ancestor");
+    assert!(outcome["replay_reference"].is_null());
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

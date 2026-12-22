@@ -1572,6 +1572,39 @@ impl Project {
         }))
     }
 
+    /// Preserve the saved decision, candidate identity, and replay outcome in a fresh archive.
+    pub fn export_symbol_resolution_replay(
+        &self,
+        revision: u64,
+        decision_id: &str,
+        candidate_ancestor: u64,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report =
+            self.symbol_resolution_replay_report(revision, decision_id, candidate_ancestor)?;
+        let inputs = serde_json::json!({
+            "revision":revision,
+            "snapshot_sha256":snapshot_digest(self.board(revision)?)?,
+            "decision":self.symbol_resolution_replay(revision, decision_id)?,
+            "candidate_ancestor_revision":candidate_ancestor,
+            "candidate_ancestor_snapshot_sha256":report["candidate_ancestor_snapshot_sha256"],
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "replay-inputs.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "replay-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
