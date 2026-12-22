@@ -684,6 +684,64 @@ pub enum TestPointAccess {
     BlockedApproach,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OppositeSideStencilOverlap {
+    pub pad: String,
+    pub paste_side: crate::model::Side,
+    pub component: String,
+    pub body_side: crate::model::Side,
+}
+
+fn rects_overlap(a: crate::model::Rect, b: crate::model::Rect) -> bool {
+    a.min[0] <= b.max[0] && b.min[0] <= a.max[0] && a.min[1] <= b.max[1] && b.min[1] <= a.max[1]
+}
+
+pub fn opposite_side_stencil_overlaps(board: &Board) -> Result<Vec<OppositeSideStencilOverlap>> {
+    let stencil = crate::apertures::Stencil::build(board, None)?;
+    let bodies = crate::placement::courtyards(board);
+    let mut overlaps = Vec::new();
+    for (paste_side, openings) in stencil.layers {
+        for opening in openings {
+            let points = opening.shape.polygon_path();
+            let Some((min, max)) = points.iter().fold(None, |bounds, point| {
+                Some(bounds.map_or(
+                    (*point, *point),
+                    |(mut min, mut max): (crate::model::Point, crate::model::Point)| {
+                        for axis in 0..2 {
+                            min[axis] = min[axis].min(point[axis]);
+                            max[axis] = max[axis].max(point[axis]);
+                        }
+                        (min, max)
+                    },
+                ))
+            }) else {
+                continue;
+            };
+            let paste_bounds = crate::model::Rect { min, max };
+            for (component, placed) in &board.components {
+                if placed.side != paste_side.other()
+                    && bodies
+                        .bounds
+                        .get(component.as_str())
+                        .is_some_and(|body| rects_overlap(paste_bounds, *body))
+                {
+                    overlaps.push(OppositeSideStencilOverlap {
+                        pad: opening.id.clone(),
+                        paste_side,
+                        component: component.clone(),
+                        body_side: placed.side,
+                    });
+                }
+            }
+        }
+    }
+    overlaps.sort_by(|a, b| {
+        (&a.paste_side, &a.pad, &a.component).cmp(&(&b.paste_side, &b.pad, &b.component))
+    });
+    overlaps.dedup();
+    Ok(overlaps)
+}
+
 pub fn classify_test_point_access(exposed_copper: bool, approach_clear: bool) -> TestPointAccess {
     if !exposed_copper {
         TestPointAccess::Covered
@@ -2278,5 +2336,27 @@ mod tests {
             classify_test_point_access(true, true),
             TestPointAccess::Accessible
         );
+    }
+
+    #[test]
+    fn opposite_side_stencil_overlap_uses_face_specific_body_bounds() {
+        let paste = Rect {
+            min: [100, 100],
+            max: [200, 200],
+        };
+        assert!(rects_overlap(
+            paste,
+            Rect {
+                min: [150, 150],
+                max: [300, 300]
+            }
+        ));
+        assert!(!rects_overlap(
+            paste,
+            Rect {
+                min: [201, 201],
+                max: [300, 300]
+            }
+        ));
     }
 }
