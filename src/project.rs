@@ -4113,6 +4113,41 @@ mod tests {
     }
 
     #[test]
+    fn pin_reconnect_inputs_follow_undo_and_checkpoint_redo() {
+        let (mut project, _) = pin_reconnect_fixture();
+        let before = project.pin_reconnect_report(4, "input-four").unwrap();
+        project
+            .apply(4, |board| {
+                board.pin_reconnect_matches[0].right_revision = 1;
+                Ok(())
+            })
+            .unwrap();
+        let after = project.pin_reconnect_report(5, "input-four").unwrap();
+        assert_eq!(before["outcome"], "conflicting_reconnects");
+        assert_eq!(after["outcome"], "reconnected_left");
+        project.checkpoint(5, "updated-reconnect".into()).unwrap();
+
+        project.undo(5).unwrap();
+        let undone = project
+            .pin_reconnect_report(project.head(), "input-four")
+            .unwrap();
+        assert_eq!(undone["match"], before["match"]);
+        assert_eq!(undone["outcome"], before["outcome"]);
+        assert_eq!(undone["right_net"], before["right_net"]);
+
+        project
+            .restore(project.head(), "updated-reconnect")
+            .unwrap();
+        let redone = project
+            .pin_reconnect_report(project.head(), "input-four")
+            .unwrap();
+        assert_eq!(redone["match"], after["match"]);
+        assert_eq!(redone["outcome"], after["outcome"]);
+        assert_eq!(redone["right_net"], after["right_net"]);
+        assert_eq!(redone["proposed_net"], "LEFT");
+    }
+
+    #[test]
     fn pin_reconnect_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-pin-reconnect-{}.etch",
