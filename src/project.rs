@@ -2122,6 +2122,68 @@ impl Project {
         Ok(assignments)
     }
 
+    /// Evaluate independently required approvals for the selected package and revision.
+    pub fn approval_quorum_report(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<serde_json::Value> {
+        let assignments = self.reviewer_assignments(revision, package_id)?;
+        let mut policies = self
+            .board(revision)?
+            .approval_quorums
+            .iter()
+            .filter(|policy| policy.package_id == package_id);
+        let policy = policies
+            .next()
+            .ok_or_else(|| format!("unknown quorum policy for {package_id:?}"))?;
+        if policies.next().is_some() {
+            return Err(format!("duplicate quorum policy for {package_id:?}").into());
+        }
+        if policy.required.is_empty() || policy.required.values().any(|&threshold| threshold == 0) {
+            return Err(
+                "quorum policy requires at least one discipline with a positive approval threshold"
+                    .into(),
+            );
+        }
+        let mut votes = BTreeMap::<&str, Vec<&str>>::new();
+        for approval in &policy.approvals {
+            if !policy.required.contains_key(&approval.discipline)
+                || !assignments
+                    .get(&approval.reviewer_id)
+                    .is_some_and(|disciplines| disciplines.contains(&approval.discipline))
+            {
+                return Err(format!(
+                    "reviewer {:?} cannot approve discipline {:?} for this policy",
+                    approval.reviewer_id, approval.discipline
+                )
+                .into());
+            }
+            votes
+                .entry(&approval.discipline)
+                .or_default()
+                .push(&approval.reviewer_id);
+        }
+        let mut pending = Vec::new();
+        let mut reviews = Vec::new();
+        for (discipline, &required) in &policy.required {
+            id(discipline)?;
+            let reviewers = votes.remove(discipline.as_str()).unwrap_or_default();
+            let approved = reviewers.len();
+            let missing = usize::from(required).saturating_sub(approved);
+            if missing > 0 {
+                pending.push(discipline);
+            }
+            reviews.push(serde_json::json!({
+                "discipline":discipline,"required":required,"approved":approved,"pending":missing,"reviewers":reviewers,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"package_id":package_id,"satisfied":pending.is_empty(),
+            "pending_disciplines":pending,"reviews":reviews,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6048,6 +6110,37 @@ mod tests {
             })
             .unwrap();
         (project, policy)
+    }
+
+    #[test]
+    fn quorum_reports_one_of_two_required_disciplines_pending() {
+        use crate::model::DisciplineApproval;
+
+        let (mut project, _) = approval_quorum_fixture();
+        let report = project.approval_quorum_report(1, "pilot").unwrap();
+        assert_eq!(report["revision"], 1);
+        assert_eq!(report["satisfied"], false);
+        assert_eq!(
+            report["pending_disciplines"],
+            serde_json::json!(["manufacturing"])
+        );
+        assert_eq!(report["reviews"][0]["approved"], 1);
+        assert_eq!(report["reviews"][1]["pending"], 1);
+
+        project
+            .apply(1, |board| {
+                board.approval_quorums[0]
+                    .approvals
+                    .insert(DisciplineApproval {
+                        discipline: "manufacturing".into(),
+                        reviewer_id: "jo".into(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+        let complete = project.approval_quorum_report(2, "pilot").unwrap();
+        assert_eq!(complete["satisfied"], true);
+        assert_eq!(complete["pending_disciplines"], serde_json::json!([]));
     }
 
     #[test]
