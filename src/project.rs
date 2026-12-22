@@ -675,6 +675,83 @@ impl Project {
         Ok(serde_json::json!({"revision": revision, "findings": findings}))
     }
 
+    /// Evaluate prerequisite order before allowing a request approval to proceed.
+    pub fn change_request_dependency_report(&self, revision: u64) -> Result<serde_json::Value> {
+        use crate::model::ChangeRequestIdentity;
+
+        let board = self.board(revision)?;
+        let mut pending: BTreeMap<&ChangeRequestIdentity, usize> = board
+            .change_request_identities
+            .iter()
+            .map(|identity| (identity, 0))
+            .collect();
+        if pending.len() != board.change_request_identities.len() {
+            return Err("duplicate change request identity in dependency graph".into());
+        }
+        let mut dependents: BTreeMap<&ChangeRequestIdentity, Vec<&ChangeRequestIdentity>> =
+            BTreeMap::new();
+        let mut owners = BTreeSet::new();
+        for record in &board.change_request_dependencies {
+            if !owners.insert(&record.owner) {
+                return Err("duplicate dependency record for a change request".into());
+            }
+            for prerequisite in &record.prerequisites {
+                if !pending.contains_key(prerequisite) {
+                    return Err(format!(
+                        "unknown prerequisite {}/{}",
+                        prerequisite.board_id, prerequisite.request_key
+                    )
+                    .into());
+                }
+                dependents
+                    .entry(prerequisite)
+                    .or_default()
+                    .push(&record.owner);
+            }
+            let Some(count) = pending.get_mut(&record.owner) else {
+                return Err(format!(
+                    "unknown dependency owner {}/{}",
+                    record.owner.board_id, record.owner.request_key
+                )
+                .into());
+            };
+            *count = record.prerequisites.len();
+        }
+        let mut ready: BTreeSet<_> = pending
+            .iter()
+            .filter_map(|(&request, &count)| (count == 0).then_some(request))
+            .collect();
+        let mut order = Vec::new();
+        while let Some(request) = ready.pop_first() {
+            order.push(request);
+            for &dependent in dependents.get(request).into_iter().flatten() {
+                let count = pending
+                    .get_mut(dependent)
+                    .expect("dependency owner was validated");
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert(dependent);
+                }
+            }
+        }
+        let blocked: Vec<_> = pending
+            .into_iter()
+            .filter_map(|(request, count)| (count != 0).then_some(request))
+            .collect();
+        let approval_allowed = blocked.is_empty();
+        Ok(serde_json::json!({
+            "revision": revision,
+            "approval_allowed": approval_allowed,
+            "prerequisite_order": order,
+            "blocked_requests": blocked,
+            "explanation": if approval_allowed {
+                "The dependency graph is acyclic."
+            } else {
+                "Approval is blocked by a dependency cycle. Requests in or depending on the cycle remain blocked."
+            },
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -2679,6 +2756,50 @@ mod tests {
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn three_change_request_dependency_cycle_blocks_approval() {
+        use crate::model::{ChangeRequestDependencies, ChangeRequestIdentity};
+
+        let identity = |key: &str| ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: key.into(),
+        };
+        let requests = [identity("A"), identity("B"), identity("C")];
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities = requests.to_vec();
+                for (owner, prerequisite) in [(0, 1), (1, 2), (2, 0)] {
+                    board
+                        .change_request_dependencies
+                        .push(ChangeRequestDependencies {
+                            owner: requests[owner].clone(),
+                            prerequisites: BTreeSet::from([requests[prerequisite].clone()]),
+                        });
+                }
+                Ok(())
+            })
+            .unwrap();
+        let blocked = project.change_request_dependency_report(1).unwrap();
+        assert_eq!(blocked["revision"], 1);
+        assert_eq!(blocked["approval_allowed"], false);
+        assert_eq!(blocked["blocked_requests"], serde_json::json!(requests));
+        assert!(blocked["explanation"].as_str().unwrap().contains("cycle"));
+
+        project
+            .apply(1, |board| {
+                board.change_request_dependencies.pop();
+                Ok(())
+            })
+            .unwrap();
+        let allowed = project.change_request_dependency_report(2).unwrap();
+        assert_eq!(allowed["approval_allowed"], true);
+        assert_eq!(
+            allowed["prerequisite_order"],
+            serde_json::json!([&requests[2], &requests[1], &requests[0]])
+        );
     }
 
     #[test]
