@@ -6678,3 +6678,48 @@ fn supply_headroom_archive_reopens_with_revision_and_shortfall() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_battery_capacity_fixture(path: &std::path::Path, derating_ppm: u32) {
+    with_project(path, true, |project| project.apply(0, |board| {
+        let edit_input = serde_json::from_value(serde_json::json!({
+            "op":"set_battery_capacity","id":"main","capacity":{
+                "nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":derating_ppm,
+            },
+        }))?;
+        edit(board, edit_input, etchline::parts::get)
+    })).unwrap();
+}
+
+fn inspect_battery_capacity(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["battery-capacity", "1", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_battery_capacity_report_identifies_inputs_and_estimate() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("battery.etch");
+    write_battery_capacity_fixture(&path, 800000);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_battery_capacity(&path),
+        json!({
+            "revision":1,"battery_id":"main","outcome":"calculated",
+            "capacity":{"nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":800000},
+            "derated":{"available_capacity_uah":1600000,"available_energy_uwh":5920000},
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
