@@ -40,7 +40,25 @@ def resolve(manifest_path):
         raise ValueError("at least one artifact evidence role is required")
     if not any(item["kind"] == "log" for item in resolved):
         raise ValueError("at least one log evidence role is required")
-    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "evidence": resolved}
+    by_role = {item["role"]: item for item in resolved}
+    targets = []
+    seen_targets = set()
+    for target in data.get("targets", []):
+        name, status = target.get("target"), target.get("status")
+        if not isinstance(name, str) or not name or name in seen_targets:
+            raise ValueError("target names must be nonempty and unique")
+        if status == "available":
+            artifact = by_role.get(target.get("artifact_role"))
+            log = by_role.get(target.get("log_role"))
+            if not artifact or artifact["kind"] != "artifact" or not log or log["kind"] != "log":
+                raise ValueError(f"available target {name} needs artifact and log evidence roles")
+            targets.append({"target": name, "status": status, "artifact_role": artifact["role"], "log_role": log["role"]})
+        elif status == "pending" and isinstance(target.get("reason"), str) and target["reason"].strip():
+            targets.append({"target": name, "status": status, "reason": target["reason"]})
+        else:
+            raise ValueError(f"invalid target outcome for {name}")
+        seen_targets.add(name)
+    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "targets": targets, "evidence": resolved}
 
 
 def main():

@@ -33,6 +33,30 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.assertEqual(result["evidence"][0]["sha256"], hashlib.sha256(b"package").hexdigest())
             self.assertEqual(result["evidence"][1]["bytes"], len(b"smoke passed\n"))
 
+    def test_partial_candidate_reports_available_and_pending_targets_without_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "linux.zip").write_bytes(b"package")
+            (root / "linux.log").write_text("smoke passed\n", encoding="utf-8")
+            manifest = {
+                "schema_version": 1,
+                "candidate": "partial-local-run",
+                "evidence": [
+                    {"role": "linux-archive", "kind": "artifact", "path": "linux.zip"},
+                    {"role": "linux-smoke", "kind": "log", "path": "linux.log"},
+                ],
+                "targets": [
+                    {"target": "x86_64-unknown-linux-gnu", "status": "available",
+                     "artifact_role": "linux-archive", "log_role": "linux-smoke"},
+                    {"target": "aarch64-apple-darwin", "status": "pending", "reason": "native runner unavailable"},
+                ],
+            }
+            path = root / "partial.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = evidence.resolve(path)
+            self.assertEqual([item["status"] for item in result["targets"]], ["available", "pending"])
+            self.assertFalse((root / "index.json").exists())
+
     def test_rejects_artifact_digest_mismatch_and_path_escape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
