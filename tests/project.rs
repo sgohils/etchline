@@ -5408,3 +5408,64 @@ fn cli_block_ports_are_isolated_between_projects() {
     assert_eq!(inspect_block_ports(&controller), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_block_isolation_finding_links_to_the_named_policy() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("pair.etch");
+    with_project(&path, true, |project| project.apply(0, |board| {
+        for operation in [
+            json!({"op":"define_sheet_template","id":"cell","name":"Cell","ports":[
+                {"name":"VIN","net":"input","direction":"input"}
+            ]}),
+            json!({"op":"define_sheet_template","id":"wrapper","name":"Wrapper","ports":[
+                {"name":"SUPPLY","net":"feed","direction":"input"}
+            ]}),
+            json!({"op":"set_sheet_template_children","id":"wrapper","children":[
+                {"name":"a","template":"cell"},{"name":"b","template":"cell"}
+            ]}),
+            json!({"op":"set_sheet_template_bindings","id":"wrapper","bindings":[
+                {"child":"a","port":"VIN","parent_net":"feed"},{"child":"b","port":"VIN","parent_net":"feed"}
+            ]}),
+            json!({"op":"instantiate_sheet_template","path":"root/pair","template":"wrapper"}),
+            json!({"op":"set_block_isolation","id":"pair-check",
+                "policy":{"first":"root/pair/a","second":"root/pair/b","shared_ports":[]}}),
+        ] {
+            edit(board, serde_json::from_value(operation)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["block-isolation", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("isolation-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let record = &report["policies"][0];
+    assert_eq!(record["policy_id"], "pair-check");
+    assert_eq!(record["findings"][0]["outcome"], "unexpected_shared_net");
+    assert_eq!(
+        record["findings"][0]["explanation"],
+        "This electrical net shares an undeclared local connection between the instances."
+    );
+    with_project(&path, false, |project| {
+        assert_eq!(
+            *record,
+            project.block_isolation_report(1, record["policy_id"].as_str().unwrap())?
+        );
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

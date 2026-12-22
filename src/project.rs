@@ -2567,6 +2567,13 @@ impl Project {
             .block_isolation_report(revision, policy_id)
     }
 
+    /// Produce an offline report for each named block-isolation policy.
+    pub fn block_isolation_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_isolation_review(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

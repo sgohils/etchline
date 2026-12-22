@@ -1185,6 +1185,15 @@ impl super::Schematic {
         }))
     }
 
+    pub(crate) fn block_isolation_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let policies = self
+            .block_isolation_policies
+            .keys()
+            .map(|id| self.block_isolation_report(revision, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"policies":policies}))
+    }
+
     pub(crate) fn has_block_isolation_policies(&self) -> bool {
         !self.block_isolation_policies.is_empty()
     }
