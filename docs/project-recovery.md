@@ -149,3 +149,73 @@ PYTHON
 
 Once no active request depends on the baseline, the retirement report changes
 to `retirement_allowed`. Historical BOMs remain available for review.
+
+## Rehearse replaying a schematic resolution
+
+Run this in an empty directory. The synthetic fixture records a decision to
+rename R1 to R9. It checks the decision against its reviewed ancestor, then
+tries the same decision against a different ancestor.
+
+```sh etchline-verify
+cat > place.json <<'JSON'
+[{"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}]
+JSON
+cat > rename.json <<'JSON'
+[{"op":"rename_component_reference","from":"R1","to":"R9"}]
+JSON
+etchline apply merge-demo.etch 0 place.json
+etchline apply merge-demo.etch 1 rename.json
+etchline tx merge-demo.etch undo 2
+etchline tx merge-demo.etch snapshot-identity 1 > ancestor.json
+python3 - <<'PYTHON'
+from copy import deepcopy
+import json
+from pathlib import Path
+
+path = Path("merge-demo.etch")
+project = json.loads(path.read_text())
+ancestor = json.loads(Path("ancestor.json").read_text())
+project["revisions"][3]["parent"] = 1
+board = deepcopy(project["revisions"][3]["board"])
+board["symbol_rename_matches"] = [{
+    "match_id": "resistor",
+    "ancestor_revision": 1,
+    "left_revision": 2,
+    "right_revision": 3,
+    "ancestor_reference": "R1",
+    "left_reference": "R9",
+    "right_reference": "R1",
+}]
+board["symbol_resolution_replays"] = [{
+    "decision_id": "approved-rename",
+    "match_id": "resistor",
+    "ancestor_revision": ancestor["revision"],
+    "ancestor_snapshot_sha256": ancestor["snapshot_id"],
+    "selected_reference": "R9",
+    "reviewer": "Example reviewer",
+}]
+project["revisions"].append({"parent": 3, "board": board})
+project["head"] = 4
+project["format"] = 60
+path.write_text(json.dumps(project))
+PYTHON
+etchline tx merge-demo.etch merge-replay 4 approved-rename 1 > reviewed.json
+etchline tx merge-demo.etch merge-replay 4 approved-rename 0 stale.zip > stale.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+reviewed = json.loads(Path("reviewed.json").read_text())
+stale = json.loads(Path("stale.json").read_text())
+assert reviewed["status"] == "replayable"
+assert reviewed["replay_reference"] == "R9"
+assert stale["status"] == "stale_ancestor"
+assert stale["replay_reference"] is None
+with ZipFile("stale.zip") as archive:
+    assert json.loads(archive.read("replay-outcome.json")) == stale
+PYTHON
+```
+
+A stale decision needs review against the new ancestor. The report explains
+the difference and leaves the saved project unchanged.
