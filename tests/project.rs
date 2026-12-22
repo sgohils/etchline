@@ -481,6 +481,37 @@ fn trace_profile_dry_run_lists_existing_tracks_and_rejects_invalid_profiles_atom
 }
 
 #[test]
+fn portable_route_measurement_fixture_preserves_units_identity_and_spans() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let project = workspace.join("route-measurement.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"CLOCK","pads":["P.POS"]},
+        {"op":"net_class","name":"timing","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":9,"layer":"top","trace_width_mm":0.45,"tolerance_mm":0.05,"permissible_layers":["top"]}},
+        {"op":"assign_net_class","net":"CLOCK","class":"timing"},
+        {"op":"track","id":"clock-segment","net":"CLOCK","side":"top","from":[2,8],"to":[6,8],"width":0.4}
+    ]})).unwrap();
+    let inspection = engine
+        .call("inspect", json!({"view":"rules","revision":1}))
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let fixture: Value =
+        serde_json::from_str(include_str!("../fixtures/route-measurement-report.json")).unwrap();
+    assert_eq!(report["route_measurement_report"], fixture);
+    assert_eq!(fixture["coordinate_unit"], "um");
+    assert_eq!(fixture["tracks"][0]["track_id"], "clock-segment");
+    assert_eq!(fixture["tracks"][0]["from_um"], json!([2000, 8000]));
+    assert_eq!(fixture["tracks"][0]["to_um"], json!([6000, 8000]));
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();

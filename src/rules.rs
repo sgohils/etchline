@@ -1231,6 +1231,11 @@ pub(crate) fn report(
         "rule_regions":board.rule_regions,"portable_resolved_rules":portable_rule_table(board),
         "regional_clearance_violations":regional_clearance_violations(board),
         "trace_profile_measurements":trace_profile_measurements(board)});
+    value["route_measurement_report"] = json!({
+        "schema_version":1,
+        "coordinate_unit":"um",
+        "tracks":value["trace_profile_measurements"]
+    });
     let profile_exceptions = trace_profile_exceptions(board, revision);
     let active_escape_tracks: std::collections::BTreeSet<_> = profile_exceptions
         .iter()

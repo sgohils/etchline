@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "coordinate_unit": "um",
+  "tracks": [
+    {
+      "track_id": "clock-segment",
+      "net": "CLOCK",
+      "class": "timing",
+      "profile_revision": 9,
+      "layer": "top",
+      "from_um": [2000, 8000],
+      "mid_um": null,
+      "to_um": [6000, 8000],
+      "target_width_um": 450,
+      "tolerance_um": 50,
+      "endpoint_widths_um": [400, 400],
+      "within_tolerance": true
+    }
+  ]
+}
