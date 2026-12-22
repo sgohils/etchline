@@ -561,6 +561,41 @@ fn assembly_dimensions(
         "above_top_face_um":bounds.max_um[2]-half,"below_bottom_face_um":-bounds.min_um[2]-half}))
 }
 
+fn mounting_fastener_clearances(
+    board: &Board,
+    components: &BTreeMap<String, ComponentEnvelope>,
+) -> Value {
+    let clearances: Vec<_> = board
+        .holes
+        .iter()
+        .filter_map(|(hole_id, hole)| {
+            let center = hole.center();
+            components
+                .iter()
+                .filter_map(|(reference, component)| {
+                    let body = component.bounds?;
+                    let closest = [
+                        f64::from(center[0]).clamp(body.min_um[0], body.max_um[0]),
+                        f64::from(center[1]).clamp(body.min_um[1], body.max_um[1]),
+                    ];
+                    let center_distance_um = (f64::from(center[0]) - closest[0])
+                        .hypot(f64::from(center[1]) - closest[1]);
+                    let surface_clearance_um = center_distance_um - f64::from(hole.diameter) / 2.0;
+                    Some((
+                        surface_clearance_um,
+                        json!({"hole":hole_id,"component":reference,
+                "hole_center_um":center,"hole_diameter_um":hole.diameter,
+                "nearest_body_point_um":closest,"center_distance_um":center_distance_um,
+                "surface_clearance_um":surface_clearance_um}),
+                    ))
+                })
+                .min_by(|first, second| first.0.total_cmp(&second.0))
+                .map(|(_, result)| result)
+        })
+        .collect();
+    json!(clearances)
+}
+
 pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>) -> Result<Value> {
     let selected = crate::fab::assembly::Variant::select(board, variant)?;
     let mut selected_board = board.clone();
@@ -627,5 +662,6 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
         "mating_clearances":clearances,
+        "mounting_fastener_clearances":mounting_fastener_clearances(board, components),
     }))
 }

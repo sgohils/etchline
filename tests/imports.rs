@@ -4902,6 +4902,29 @@ fn mechanical_compatibility_findings_follow_the_selected_population_variant() {
 }
 
 #[test]
+fn mounting_fastener_clearance_names_the_nearest_package_body() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[25,15]},
+        {"op":"hole","id":"mount-a","at":[5,5],"diameter":2},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[8,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[14,5],"rotation":0,"side":"top"}
+    ]})).unwrap();
+    let detail = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical"}))
+            .unwrap(),
+    );
+    assert_eq!(detail["mounting_fastener_clearances"][0]["hole"], "mount-a");
+    assert_eq!(detail["mounting_fastener_clearances"][0]["component"], "R1");
+    assert_eq!(
+        detail["mounting_fastener_clearances"][0]["surface_clearance_um"],
+        1000.0
+    );
+}
+
+#[test]
 fn mechanical_review_separates_board_intrusion_from_a_model_inside_its_plated_bore() {
     let dir = Workspace::new();
     dir.asset(
