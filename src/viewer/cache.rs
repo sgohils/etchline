@@ -139,6 +139,66 @@ mod tests {
     }
 
     #[test]
+    fn alternating_revision_renders_evict_without_reusing_wrong_payloads() {
+        let project = std::env::temp_dir().join(format!(
+            "etchline-viewer-alternating-revisions-{}",
+            std::process::id()
+        ));
+        std::fs::write(&project, "project-a").unwrap();
+        let mut cache = Responses::default();
+        for revision in 0..MAX_ENTRIES + 8 {
+            let key = format!("revision:{revision}:copper:top");
+            let payload = [revision as u8, 0x54];
+            assert_eq!(
+                cache
+                    .get(&project, &key, || Ok(payload.to_vec()))
+                    .unwrap()
+                    .as_ref(),
+                payload
+            );
+            assert!(cache.stored.len() <= MAX_ENTRIES);
+        }
+
+        let newest = format!("revision:{}:copper:top", MAX_ENTRIES + 7);
+        assert_eq!(
+            cache
+                .get(&project, &newest, || panic!("newest render was evicted"))
+                .unwrap()
+                .as_ref(),
+            [MAX_ENTRIES as u8 + 7, 0x54]
+        );
+        let mut evicted_revision_rendered = false;
+        assert_eq!(
+            cache
+                .get(&project, "revision:0:copper:top", || {
+                    evicted_revision_rendered = true;
+                    Ok(vec![0, 0x54])
+                })
+                .unwrap()
+                .as_ref(),
+            [0, 0x54]
+        );
+        assert!(
+            evicted_revision_rendered,
+            "the evicted revision should be rebuilt"
+        );
+
+        std::fs::write(&project, "project-b").unwrap();
+        let mut rebuilt_for_project = false;
+        cache
+            .get(&project, &newest, || {
+                rebuilt_for_project = true;
+                Ok(vec![0xff, 0x54])
+            })
+            .unwrap();
+        assert!(
+            rebuilt_for_project,
+            "same revision number in another project must not reuse payload"
+        );
+        std::fs::remove_file(project).unwrap();
+    }
+
+    #[test]
     fn equivalent_snapshot_keys_reuse_immutable_renders_but_keep_layer_overlays_distinct() {
         let project = std::env::temp_dir().join(format!(
             "etchline-viewer-snapshot-cache-{}",
