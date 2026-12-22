@@ -7806,6 +7806,28 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_block_instance_exception_names_the_missing_field() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-exception-incomplete-{}.etch",
+            std::process::id()
+        ));
+        let project = block_instance_exception_fixture();
+        let original = serde_json::to_value(project).unwrap();
+        for field in ["instance", "local_ref", "value"] {
+            let mut stored = original.clone();
+            assert!(stored["revisions"][2]["board"]["schematic"]["block_instance_exceptions"]["local-cap"]
+                .as_object_mut().unwrap().remove(field).is_some());
+            fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+            let error = Project::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn block_instance_exception_survives_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-instance-exception-{}.etch",
