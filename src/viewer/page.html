@@ -102,6 +102,7 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
     <span id="measure-controls" hidden>
       <button id="measure" type="button" aria-pressed="false">Measure distance</button>
       <label><input id="snap-drill" type="checkbox"> Snap to drill</label>
+      <label>Measurement units <select id="measure-unit"><option value="mm">mm</option><option value="in">in</option><option value="mil">mil</option></select></label>
       <output id="distance" aria-live="polite"></output>
     </span>
     <span id="bookmark-controls" hidden>
@@ -431,6 +432,7 @@ let hitRequest = 0;
 const measureControls = document.getElementById("measure-controls");
 const measureToggle = document.getElementById("measure");
 const distanceOutput = document.getElementById("distance");
+const measureUnit = document.getElementById("measure-unit");
 const snapDrill = document.getElementById("snap-drill");
 let rulerStart = null;
 let rulerStartRevision = null;
@@ -452,13 +454,26 @@ function distanceMillimeters(first, last) {
   return Math.hypot(last[0] - first[0], last[1] - first[1]) / 1000;
 }
 
+function renderMeasurement(distanceUm) {
+  const settings = {mm:[1000,3],in:[25400,4],mil:[25.4,1]};
+  const [micrometersPerUnit, digits] = settings[measureUnit.value] || settings.mm;
+  distanceOutput.dataset.distanceUm = String(distanceUm);
+  distanceOutput.textContent = (distanceUm / micrometersPerUnit).toFixed(digits) + " " + measureUnit.value;
+}
+
+measureUnit.addEventListener("change", () => {
+  const exact = Number(distanceOutput.dataset.distanceUm);
+  if (Number.isFinite(exact)) renderMeasurement(exact);
+});
+
 function measurePoint(point) {
   if (rulerStart) {
-    distanceOutput.textContent = distanceMillimeters(rulerStart, point).toFixed(3) + " mm";
+    renderMeasurement(distanceMillimeters(rulerStart, point) * 1000);
     rulerStart = null;
   } else {
     rulerStart = point;
     rulerStartRevision = selectedRevision;
+    delete distanceOutput.dataset.distanceUm;
     distanceOutput.textContent = "Select the second point";
   }
 }

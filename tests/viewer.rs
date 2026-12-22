@@ -376,6 +376,9 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(
         page.contains("Selected object: double outline; identity appears in the object status")
     );
+    assert!(page.contains("id=\"measure-unit\""));
+    assert!(page.contains("const settings = {mm:[1000,3],in:[25400,4],mil:[25.4,1]}"));
+    assert!(page.contains("distanceOutput.dataset.distanceUm = String(distanceUm)"));
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));
