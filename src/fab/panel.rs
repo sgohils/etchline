@@ -390,6 +390,7 @@ impl Input {
                 if overlaps {
                     findings.push(KeepawayFinding {
                         region: region.name.clone(),
+                        role: region.role,
                         feature: "board_instance".into(),
                         instance: Some(instance.id.clone()),
                     });
@@ -404,6 +405,7 @@ impl Input {
                 if distance < f64::from(circle.diameter_um) / 2.0 {
                     findings.push(KeepawayFinding {
                         region: region.name.clone(),
+                        role: region.role,
                         feature: format!("tooling_hole_{}", index + 1),
                         instance: None,
                     });
@@ -766,13 +768,29 @@ struct FixtureEnvelope {
 #[serde(deny_unknown_fields)]
 struct KeepawayInput {
     name: String,
+    #[serde(default = "default_keepaway_role")]
+    role: KeepawayRole,
     min_mm: [f64; 2],
     max_mm: [f64; 2],
+}
+
+fn default_keepaway_role() -> KeepawayRole {
+    KeepawayRole::Assembly
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum KeepawayRole {
+    Outline,
+    Copper,
+    Assembly,
+    Tooling,
 }
 
 #[derive(Debug, serde::Serialize)]
 struct KeepawayFinding {
     region: String,
+    role: KeepawayRole,
     feature: String,
     instance: Option<String>,
 }

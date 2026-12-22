@@ -3118,10 +3118,46 @@ fn panel_keepaway_reports_derived_instance_conflict_without_board_edit() {
         .unwrap();
     assert_eq!(panel["keepaway_findings"][0]["region"], "clamp-sweep");
     assert_eq!(panel["keepaway_findings"][0]["feature"], "board_instance");
+    assert_eq!(panel["keepaway_findings"][0]["role"], "assembly");
     assert_eq!(panel["keepaway_findings"][0]["instance"], "R01C01");
     assert_eq!(
         engine.call("tx", json!({"action":"status"})).unwrap(),
         before
+    );
+}
+
+#[test]
+fn panel_handling_zones_keep_outline_copper_and_assembly_roles() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"rail_mm":3,
+                "keepaway_regions":[
+                    {"name":"edge-profile","role":"outline","min_mm":[3.5,3.5],"max_mm":[4,4]},
+                    {"name":"copper-no-touch","role":"copper","min_mm":[4,4],"max_mm":[4.5,4.5]},
+                    {"name":"hand-clearance","role":"assembly","min_mm":[5,5],"max_mm":[5.5,5.5]}
+                ]
+            }}),
+        )
+        .unwrap();
+    let roles = panel["keepaway_findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| finding["role"].as_str().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        roles,
+        std::collections::BTreeSet::from(["assembly", "copper", "outline"])
     );
 }
 
