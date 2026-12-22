@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Run repeatable interactive and report workloads and emit a versioned result."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_VERSION = 1
+DEFAULT_FIXTURE = "fixtures/dense-render.json"
+
+
+def run(binary, fixture_path):
+    fixture = fixture_path.read_bytes()
+    with tempfile.TemporaryDirectory(prefix="etchline-scale-benchmark-") as temporary:
+        root = Path(temporary)
+        project = root / "board.etch"
+        artifacts = root / "artifacts"
+
+        def cli(*arguments):
+            result = subprocess.run(
+                [str(binary), *map(str, arguments)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            return result.stdout
+
+        cli("apply", project, "0", fixture_path)
+        viewer = subprocess.run(
+            [str(binary), "view", str(project), "0", str(artifacts)],
+            check=True,
+            capture_output=True,
+            text=True,
+            input="\n",
+        ).stdout
+        if not json.loads(viewer.splitlines()[0]).startswith("http://127.0.0.1:"):
+            raise RuntimeError(f"interactive viewer did not report its loopback URL: {viewer!r}")
+        report_request = root / "inspect.json"
+        report_request.write_text(
+            json.dumps({"revision": 1, "view": "components"}), encoding="utf-8"
+        )
+        report = json.loads(cli("inspect", project, "--request", report_request, str(artifacts)))
+        svg = json.loads(cli("export", project, "1", str(artifacts), "--svg"))
+        return {
+            "viewer": {"revision": 1, "running": True},
+            "report": {
+                "revision": report["revision"],
+                "total": report["total"],
+                "response_bytes": len(json.dumps(report, separators=(",", ":")).encode()),
+            },
+            "svg": {"bytes": Path(svg["svg"]).stat().st_size},
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--fixture", default=DEFAULT_FIXTURE)
+    args = parser.parse_args()
+    binary = args.binary.resolve()
+    fixture_path = (ROOT / args.fixture).resolve()
+    if not fixture_path.is_relative_to(ROOT) or not fixture_path.is_file():
+        parser.error("fixture must name a file inside the repository")
+    first = run(binary, fixture_path)
+    second = run(binary, fixture_path)
+    if first != second:
+        raise SystemExit("repeat benchmark runs produced different workload counters")
+    print(json.dumps({
+        "schema_version": SCHEMA_VERSION,
+        "input": {
+            "path": fixture_path.relative_to(ROOT).as_posix(),
+            "sha256": hashlib.sha256(fixture_path.read_bytes()).hexdigest(),
+            "bytes": fixture_path.stat().st_size,
+        },
+        "status": "repeatable",
+        "units": {"bytes": "byte", "revision": "revision", "total": "row"},
+        "runs": 2,
+        "workloads": first,
+    }, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
