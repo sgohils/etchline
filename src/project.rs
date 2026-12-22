@@ -2367,6 +2367,54 @@ mod tests {
     }
 
     #[test]
+    fn project_rejects_change_rationale_without_required_fields() {
+        use crate::model::{ChangeRationaleEntry, ChangeRequestIdentity, ChangeRequestRationale};
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-eco-incomplete-{}.etch",
+            std::process::id()
+        ));
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.change_request_identities.push(owner.clone());
+                board
+                    .change_request_rationales
+                    .push(ChangeRequestRationale {
+                        owner,
+                        entries: vec![ChangeRationaleEntry {
+                            author: "Jo".into(),
+                            reason: "Move the connector.".into(),
+                        }],
+                    });
+                Ok(())
+            })
+            .unwrap();
+        let complete = serde_json::to_value(&project).unwrap();
+        for field in ["author", "reason"] {
+            let mut incomplete = complete.clone();
+            assert!(
+                incomplete["revisions"][1]["board"]["change_request_rationales"][0]["entries"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .is_some()
+            );
+            fs::write(&path, serde_json::to_vec(&incomplete).unwrap()).unwrap();
+            let error = Project::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn change_request_rationale_survives_project_round_trip() {
         use crate::model::{ChangeRationaleEntry, ChangeRequestIdentity, ChangeRequestRationale};
 
