@@ -680,9 +680,18 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>)
         .filter(|issue| issue["code"] == "mating_clearance_blocked")
         .cloned()
         .collect();
+    let assembly_datums: Vec<_> = board
+        .assembly_datums
+        .iter()
+        .map(|(name, origin)| {
+            json!({"name":name,"origin_um":origin,
+                "x_axis_deg":board.assembly_datum_x_axes_deg.get(name).copied().unwrap_or(0)})
+        })
+        .collect();
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "variant":variant,
+        "assembly_datums":assembly_datums,
         "face_elevations_um":{"top":half,"bottom":-half},
         "assembly_dimensions":assembly_dimensions(board,components),
         "components":components,

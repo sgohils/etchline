@@ -4902,6 +4902,55 @@ fn mechanical_compatibility_findings_follow_the_selected_population_variant() {
 }
 
 #[test]
+fn mechanical_review_findings_match_across_cli_and_mcp_clients() {
+    let dir = Workspace::new();
+    let project = dir.project();
+    Engine::new(&project, None)
+        .call("apply", json!({"revision":0,"edits":[
+            {"op":"outline","min":[0,0],"max":[20,15]},
+            {"op":"set_assembly_datum","name":"fixture","at":[4,3],"x_axis_deg":90},
+            {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+            {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+        ]}))
+        .unwrap();
+
+    let cli = Command::new(BIN)
+        .arg("inspect")
+        .arg(&project)
+        .arg("1")
+        .arg(dir.0.join("cli-artifacts"))
+        .arg("--mechanical")
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_reply: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let cli_report = report::read(cli_reply);
+
+    let mut session = mcp::Session::spawn(BIN, &project, &dir.0.join("mcp-artifacts"), None);
+    let (reply, _) = session.tool("inspect", json!({"revision":1,"view":"mechanical"}));
+    let mcp_report = report::read(reply);
+    for report in [&cli_report, &mcp_report] {
+        assert_eq!(report["assembly_datums"][0]["name"], "fixture");
+        assert_eq!(
+            report["assembly_datums"][0]["origin_um"],
+            json!([4000, 3000])
+        );
+        assert_eq!(report["assembly_datums"][0]["x_axis_deg"], 90);
+        assert_eq!(
+            report["body_interferences"][0]["components"],
+            json!(["R1", "R2"])
+        );
+        assert_eq!(report["body_interferences"][0]["code"], "body_intersection");
+    }
+    assert_eq!(cli_report, mcp_report);
+    session.close();
+}
+
+#[test]
 fn mounting_fastener_clearance_names_the_nearest_package_body() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.project(), None);
