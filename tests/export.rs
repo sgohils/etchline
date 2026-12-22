@@ -399,6 +399,19 @@ fn packaging_provenance_serializes_only_portable_local_identities() {
 }
 
 #[test]
+fn release_audit_reports_all_three_completeness_gaps_together() {
+    use std::collections::BTreeSet;
+    let members = BTreeSet::from(["copper-top.gbr".into(), "outline.gbr".into()]);
+    let checked = BTreeSet::from(["copper-top.gbr".into()]);
+    let audit =
+        etchline::fab::signoff::audit_release_completeness(&members, &checked, false, false);
+    assert!(audit.missing_provenance);
+    assert_eq!(audit.unchecked_members, vec!["outline.gbr"]);
+    assert!(audit.outdated_disposition);
+    assert!(!audit.is_complete());
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

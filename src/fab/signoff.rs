@@ -54,6 +54,32 @@ pub struct PackagingProvenance {
     pub reviewer_ids: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReleaseAudit {
+    pub missing_provenance: bool,
+    pub unchecked_members: Vec<String>,
+    pub outdated_disposition: bool,
+}
+
+impl ReleaseAudit {
+    pub fn is_complete(&self) -> bool {
+        !self.missing_provenance && self.unchecked_members.is_empty() && !self.outdated_disposition
+    }
+}
+
+pub fn audit_release_completeness(
+    members: &std::collections::BTreeSet<String>,
+    checked_members: &std::collections::BTreeSet<String>,
+    has_provenance: bool,
+    disposition_current: bool,
+) -> ReleaseAudit {
+    ReleaseAudit {
+        missing_provenance: !has_provenance,
+        unchecked_members: members.difference(checked_members).cloned().collect(),
+        outdated_disposition: !disposition_current,
+    }
+}
+
 impl PackagingProvenance {
     pub fn new(packaged_by: impl Into<String>, reviewer_ids: Vec<String>) -> Self {
         Self {
