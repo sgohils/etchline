@@ -1472,6 +1472,22 @@ pub fn pair_pad_accesses(
         .terminals
         .as_ref()
         .ok_or("coupled routing requires explicit pair terminals")?;
+    if let Some((pair_id, _)) = board
+        .differential_pairs
+        .iter()
+        .find(|(_, candidate)| *candidate == pair)
+        && let Some(conflict) = crate::pairs::terminal_conflicts(&board.differential_pairs)
+            .into_iter()
+            .find(|conflict| {
+                conflict.first_pair_id == *pair_id || conflict.second_pair_id == *pair_id
+            })
+    {
+        return Err(format!(
+            "differential pairs {} and {} both claim contact {}",
+            conflict.first_pair_id, conflict.second_pair_id, conflict.shared_contact
+        )
+        .into());
+    }
     terminals.validate(board, &pair.nets)?;
     let copper = items(board);
     let widths = pair_widths(board, pair);
@@ -1858,6 +1874,20 @@ mod tests {
         assert_eq!(pair.start_negative, "J1.N");
         assert_eq!(pair.goal_positive, "J2.P");
         assert_eq!(pair.goal_negative, "J2.N");
+    }
+
+    #[test]
+    fn pair_routing_reports_both_ids_and_shared_terminal_before_search() {
+        let mut board = board();
+        let duplicate = board.differential_pairs["BUS"].clone();
+        board.differential_pairs.insert("AUX".into(), duplicate);
+        let error = pair_pad_accesses(&board, &board.differential_pairs["BUS"]).unwrap_err();
+        let message = error.to_string();
+        assert!(
+            message.contains("BUS") && message.contains("AUX"),
+            "{message}"
+        );
+        assert!(message.contains("J1.P"), "{message}");
     }
 
     #[test]

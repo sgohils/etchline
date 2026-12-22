@@ -4,7 +4,7 @@ pub use terminals::{PairEnd, PairTerminals};
 
 use crate::model::{Board, LIMIT, Result, id, size};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +39,50 @@ pub struct DifferentialPairEdit {
     max_skew_mm: Option<f64>,
     terminals: Option<PairTerminals>,
     max_breakout_mm: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairTerminalConflict {
+    pub first_pair_id: String,
+    pub second_pair_id: String,
+    pub shared_contact: String,
+}
+
+pub fn terminal_conflicts(pairs: &BTreeMap<String, DifferentialPair>) -> Vec<PairTerminalConflict> {
+    let entries = pairs.iter().collect::<Vec<_>>();
+    let mut conflicts = Vec::new();
+    for (index, (first_id, first)) in entries.iter().enumerate() {
+        let Some(first_terminals) = &first.terminals else {
+            continue;
+        };
+        let first_contacts = [
+            &first_terminals.start.positive,
+            &first_terminals.start.negative,
+            &first_terminals.goal.positive,
+            &first_terminals.goal.negative,
+        ];
+        for (second_id, second) in entries.iter().skip(index + 1) {
+            let Some(second_terminals) = &second.terminals else {
+                continue;
+            };
+            let second_contacts = [
+                &second_terminals.start.positive,
+                &second_terminals.start.negative,
+                &second_terminals.goal.positive,
+                &second_terminals.goal.negative,
+            ];
+            for contact in first_contacts {
+                if second_contacts.contains(&contact) {
+                    conflicts.push(PairTerminalConflict {
+                        first_pair_id: (*first_id).clone(),
+                        second_pair_id: (*second_id).clone(),
+                        shared_contact: (*contact).clone(),
+                    });
+                }
+            }
+        }
+    }
+    conflicts
 }
 
 impl DifferentialPairEdit {
