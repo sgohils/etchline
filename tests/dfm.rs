@@ -3265,6 +3265,26 @@ fn panel_recipe_comparison_attributes_changes_by_manufacturing_category() {
 }
 
 #[test]
+fn panel_coordinate_lookup_round_trips_native_point_and_reference() {
+    let frame = etchline::fab::panel::AssemblyFrame {
+        origin_um: [5000, 7000],
+        rotation_deg: 90,
+        source_origin_um: [2000, 3000],
+        source_size_um: [10_000, 8_000],
+    };
+    let lookup =
+        etchline::fab::panel::lookup_instance_coordinate("R02C03", "U7", frame, [3000, 4000])
+            .unwrap();
+    assert_eq!(lookup.panel_at_um, [12_000, 8000]);
+    assert_eq!(lookup.reference, "U7");
+    assert_eq!(lookup.instance, "R02C03");
+    assert_eq!(
+        frame.panel_to_board(lookup.panel_at_um),
+        Some(lookup.board_at_um)
+    );
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

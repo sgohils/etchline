@@ -763,17 +763,16 @@ pub(super) struct Instance {
     native_translation_um: [i64; 2],
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub(super) struct AssemblyFrame {
-    pub(super) origin_um: [i64; 2],
-    pub(super) rotation_deg: u16,
-    source_origin_um: crate::model::Point,
-    source_size_um: [i32; 2],
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct AssemblyFrame {
+    pub origin_um: [i64; 2],
+    pub rotation_deg: u16,
+    pub source_origin_um: crate::model::Point,
+    pub source_size_um: [i32; 2],
 }
 
 impl AssemblyFrame {
-    #[cfg(test)]
-    fn map_source_point(self, point: crate::model::Point) -> [i64; 2] {
+    pub fn board_to_panel(self, point: crate::model::Point) -> Option<[i32; 2]> {
         let x = i64::from(point[0] - self.source_origin_um[0]);
         let y = i64::from(point[1] - self.source_origin_um[1]);
         let [width, height] = self.source_size_um.map(i64::from);
@@ -782,10 +781,56 @@ impl AssemblyFrame {
             90 => [height - y, x],
             180 => [width - x, height - y],
             270 => [y, width - x],
-            _ => unreachable!("assembly frame rotation must be a quarter turn"),
+            _ => return None,
         };
-        [self.origin_um[0] + local[0], self.origin_um[1] + local[1]]
+        let mapped = [self.origin_um[0] + local[0], self.origin_um[1] + local[1]];
+        Some([
+            i32::try_from(mapped[0]).ok()?,
+            i32::try_from(mapped[1]).ok()?,
+        ])
     }
+
+    pub fn panel_to_board(self, point: crate::model::Point) -> Option<crate::model::Point> {
+        let x = i64::from(point[0]) - self.origin_um[0];
+        let y = i64::from(point[1]) - self.origin_um[1];
+        let [width, height] = self.source_size_um.map(i64::from);
+        let local = match self.rotation_deg {
+            0 => [x, y],
+            90 => [y, height - x],
+            180 => [width - x, height - y],
+            270 => [width - y, x],
+            _ => return None,
+        };
+        if local[0] < 0 || local[1] < 0 || local[0] > width || local[1] > height {
+            return None;
+        }
+        Some([
+            self.source_origin_um[0] + i32::try_from(local[0]).ok()?,
+            self.source_origin_um[1] + i32::try_from(local[1]).ok()?,
+        ])
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct InstanceCoordinateLookup {
+    pub instance: String,
+    pub reference: String,
+    pub panel_at_um: crate::model::Point,
+    pub board_at_um: crate::model::Point,
+}
+
+pub fn lookup_instance_coordinate(
+    instance: impl Into<String>,
+    reference: impl Into<String>,
+    frame: AssemblyFrame,
+    board_at_um: crate::model::Point,
+) -> Option<InstanceCoordinateLookup> {
+    Some(InstanceCoordinateLookup {
+        instance: instance.into(),
+        reference: reference.into(),
+        panel_at_um: frame.board_to_panel(board_at_um)?,
+        board_at_um,
+    })
 }
 
 #[cfg(test)]
@@ -800,9 +845,12 @@ mod assembly_frame_tests {
             source_origin_um: [10, 20],
             source_size_um: [8, 6],
         };
-        assert_eq!(frame([0, 0], 0).map_source_point([10, 20]), [0, 0]);
-        assert_eq!(frame([0, 0], 90).map_source_point([10, 20]), [6, 0]);
-        assert_eq!(frame([100, 200], 0).map_source_point([18, 26]), [108, 206]);
+        assert_eq!(frame([0, 0], 0).board_to_panel([10, 20]), Some([0, 0]));
+        assert_eq!(frame([0, 0], 90).board_to_panel([10, 20]), Some([6, 0]));
+        assert_eq!(
+            frame([100, 200], 0).board_to_panel([18, 26]),
+            Some([108, 206])
+        );
     }
 }
 
