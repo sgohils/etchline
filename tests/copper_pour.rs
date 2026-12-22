@@ -1123,6 +1123,40 @@ fn inner_layer_pours_fill_inspect_and_export_without_cross_layer_aliasing() {
     assert_eq!(fs::read(&cli_project).unwrap(), cli_before);
 }
 
+#[test]
+fn changing_one_pour_preserves_an_independent_layers_fill_output() {
+    let run = Run::new("fill-layer-recompute");
+    let project = run.dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &run.dir.join("artifacts"), None);
+    let mut edits: Vec<Value> =
+        serde_json::from_str(include_str!("../fixtures/copper-pour.json")).unwrap();
+    edits.extend([
+        json!({"op":"set_copper_layers","inner":["plane-gnd"]}),
+        json!({"op":"copper_pour","id":"top","net":"GND","layer":"top",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+        json!({"op":"copper_pour","id":"inner","net":"GND","layer":"plane-gnd",
+            "min":[1,1],"max":[14,14],"connection":"solid"}),
+    ]);
+    let (first_commit, _) = session.tool("apply", json!({"revision":0,"edits":edits}));
+    assert_eq!(first_commit["revision"], 1, "{first_commit}");
+    let (before, _) = session.tool("inspect", json!({"revision":1,"view":"pour"}));
+    let before = report(&before);
+
+    let (second_commit, _) = session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"copper_pour","id":"top","net":"GND","layer":"top",
+                "min":[2,2],"max":[12,12],"connection":"solid"}
+        ]}),
+    );
+    assert_eq!(second_commit["revision"], 2, "{second_commit}");
+    let (after, _) = session.tool("inspect", json!({"revision":2,"view":"pour"}));
+    let after = report(&after);
+    assert_ne!(before["fills"]["top"], after["fills"]["top"]);
+    assert_eq!(before["fills"]["inner"], after["fills"]["inner"]);
+    session.close();
+}
+
 fn pixel(data: &[u8], board: &Board, side: Side, [x, y]: Point) -> [u8; 3] {
     let mut reader = png::Decoder::new(Cursor::new(data)).read_info().unwrap();
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
