@@ -69,6 +69,7 @@ const CHANGE_REQUEST_OBJECTS_FORMAT: u32 = 47;
 const CHANGE_REQUEST_RATIONALE_FORMAT: u32 = 48;
 const CHANGE_REQUEST_DEADLINE_FORMAT: u32 = 49;
 const CHANGE_REQUEST_DEPENDENCIES_FORMAT: u32 = 50;
+const FROZEN_ASSEMBLY_SNAPSHOT_FORMAT: u32 = 51;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -174,6 +175,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANGE_REQUEST_RATIONALE_FORMAT
             | CHANGE_REQUEST_DEADLINE_FORMAT
             | CHANGE_REQUEST_DEPENDENCIES_FORMAT
+            | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -196,7 +198,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 48] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 49] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -380,6 +382,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 48] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FROZEN_ASSEMBLY_SNAPSHOT_FORMAT,
+            "frozen_assembly_snapshots",
+            !board.frozen_assembly_snapshots.is_empty(),
         ),
         (
             CHANGE_REQUEST_DEPENDENCIES_FORMAT,
@@ -1150,6 +1157,7 @@ impl Project {
                 | CHANGE_REQUEST_RATIONALE_FORMAT
                 | CHANGE_REQUEST_DEADLINE_FORMAT
                 | CHANGE_REQUEST_DEPENDENCIES_FORMAT
+                | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1441,6 +1449,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.frozen_assembly_snapshots.is_empty())
+        {
+            return Err("frozen assembly snapshots require Etchline project format 51".into());
         }
         if project.format < CHANGE_REQUEST_DEPENDENCIES_FORMAT
             && project
@@ -2878,6 +2894,43 @@ mod tests {
             [record]
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn frozen_assembly_snapshot_survives_project_round_trip() {
+        use crate::model::FrozenAssemblySnapshot;
+
+        let path =
+            std::env::temp_dir().join(format!("etchline-baseline-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        let board = project.board(0).unwrap();
+        let recorded = FrozenAssemblySnapshot {
+            baseline_id: "pilot".into(),
+            source_revision: 0,
+            source_snapshot_sha256: snapshot_digest(board).unwrap(),
+            bom_csv: crate::fab::assembly::tables(board, crate::fab::Frame::new(board.outline)).bom,
+        };
+        project
+            .apply(0, |board| {
+                board.frozen_assembly_snapshots.push(recorded.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FROZEN_ASSEMBLY_SNAPSHOT_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .frozen_assembly_snapshots
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().frozen_assembly_snapshots,
+            [recorded]
+        );
         fs::remove_file(path).unwrap();
     }
 
