@@ -327,6 +327,27 @@ fn manual_stencil_inspection_can_remain_pending_after_geometry_passes() {
 }
 
 #[test]
+fn go_through_checklist_renders_status_and_evidence_reference() {
+    use etchline::fab::signoff::{ChecklistEntry, DecisionStatus, render_go_through_checklist};
+    let checklist = render_go_through_checklist(&[
+        ChecklistEntry {
+            name: "Profile geometry".into(),
+            status: DecisionStatus::Accepted,
+            evidence_path: "reports/profile.json".into(),
+        },
+        ChecklistEntry {
+            name: "Stencil foil condition".into(),
+            status: DecisionStatus::Pending,
+            evidence_path: "reports/stencil-notes.md".into(),
+        },
+    ]);
+    assert!(checklist.contains("[Accepted] Profile geometry"));
+    assert!(checklist.contains("[Outstanding] Stencil foil condition"));
+    assert!(checklist.contains("`reports/profile.json`"));
+    assert!(checklist.contains("`reports/stencil-notes.md`"));
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

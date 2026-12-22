@@ -26,6 +26,29 @@ pub struct MethodCheck {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChecklistEntry {
+    pub name: String,
+    pub status: DecisionStatus,
+    pub evidence_path: String,
+}
+
+pub fn render_go_through_checklist(entries: &[ChecklistEntry]) -> String {
+    let mut output = String::from("# Manufacturing review checklist\n\n");
+    for entry in entries {
+        let status = match entry.status {
+            DecisionStatus::Pending => "Outstanding",
+            DecisionStatus::Accepted => "Accepted",
+            DecisionStatus::Superseded => "Superseded",
+        };
+        output.push_str(&format!(
+            "- [{status}] {} — evidence: `{}`\n",
+            entry.name, entry.evidence_path
+        ));
+    }
+    output
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ReviewDecision {
     pub status: DecisionStatus,
     pub note: Option<ReviewerNote>,
