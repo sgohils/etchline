@@ -15,6 +15,14 @@ pub(super) struct BusRange {
 }
 
 impl BusRange {
+    fn indices(&self) -> Vec<u16> {
+        let mut indices: Vec<_> = (self.first.min(self.last)..=self.first.max(self.last)).collect();
+        if self.first > self.last {
+            indices.reverse();
+        }
+        indices
+    }
+
     fn validate(&self) -> Result<()> {
         id(&self.prefix)?;
         let largest = self.first.max(self.last);
@@ -129,11 +137,7 @@ impl super::Schematic {
             .ok_or_else(|| format!("unknown bus range {bus_id:?}"))?;
         range.validate()?;
         let descending = range.first > range.last;
-        let mut indices: Vec<_> =
-            (range.first.min(range.last)..=range.first.max(range.last)).collect();
-        if descending {
-            indices.reverse();
-        }
+        let indices = range.indices();
         let members: Vec<_> = indices
             .iter()
             .map(|index| format!("{}{index}", range.prefix))
@@ -147,6 +151,36 @@ impl super::Schematic {
 
     pub(crate) fn has_bus_ranges(&self) -> bool {
         !self.bus_ranges.is_empty()
+    }
+
+    pub(crate) fn sparse_bus_report(
+        &self,
+        revision: u64,
+        bus_id: &str,
+    ) -> Result<serde_json::Value> {
+        let range = self
+            .bus_ranges
+            .get(bus_id)
+            .ok_or_else(|| format!("unknown bus range {bus_id:?}"))?;
+        let sparse = self
+            .sparse_bus_members
+            .get(bus_id)
+            .ok_or_else(|| format!("bus {bus_id:?} has no sparse member declaration"))?;
+        range.validate()?;
+        sparse.validate(range)?;
+        let indices = range.indices();
+        let members: Vec<_> = indices
+            .iter()
+            .map(|index| sparse.members.get(index))
+            .collect();
+        let holes: Vec<_> = indices
+            .iter()
+            .zip(&members)
+            .filter_map(|(index, member)| member.is_none().then_some(index))
+            .collect();
+        Ok(
+            serde_json::json!({"revision":revision,"bus_id":bus_id,"indices":indices,"members":members,"holes":holes}),
+        )
     }
 
     pub(crate) fn has_sparse_bus_members(&self) -> bool {

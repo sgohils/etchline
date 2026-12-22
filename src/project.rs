@@ -2770,6 +2770,13 @@ impl Project {
             .bus_range_report(revision, bus_id)
     }
 
+    /// Resolve a sparse bus without changing the position of absent bits.
+    pub fn sparse_bus_report(&self, revision: u64, bus_id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .sparse_bus_report(revision, bus_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8222,6 +8229,35 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn sparse_bus_bits_zero_and_three_leave_two_holes() {
+        use serde_json::json;
+        let mut project = sparse_bus_fixture();
+        let report = project.sparse_bus_report(1, "status").unwrap();
+        assert_eq!(report["indices"], json!([0, 1, 2, 3]));
+        assert_eq!(report["members"], json!(["ready", null, null, "fault"]));
+        assert_eq!(report["holes"], json!([1, 2]));
+
+        let invalid = serde_json::from_value(
+            json!({"op":"define_bus_range","id":"status","prefix":"S","first":1,"last":3}),
+        )
+        .unwrap();
+        assert!(
+            project
+                .apply(1, |board| crate::model::edit(
+                    board,
+                    invalid,
+                    crate::parts::get
+                ))
+                .is_err()
+        );
+        assert_eq!(project.head(), 1);
+        assert_eq!(
+            project.sparse_bus_report(project.head(), "status").unwrap(),
+            report
+        );
     }
 
     #[test]
