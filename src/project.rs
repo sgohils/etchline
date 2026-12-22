@@ -67,6 +67,7 @@ const CABLE_APPROACH_FORMAT: u32 = 45;
 const CHANGE_REQUEST_IDENTITY_FORMAT: u32 = 46;
 const CHANGE_REQUEST_OBJECTS_FORMAT: u32 = 47;
 const CHANGE_REQUEST_RATIONALE_FORMAT: u32 = 48;
+const CHANGE_REQUEST_DEADLINE_FORMAT: u32 = 49;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -170,6 +171,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANGE_REQUEST_IDENTITY_FORMAT
             | CHANGE_REQUEST_OBJECTS_FORMAT
             | CHANGE_REQUEST_RATIONALE_FORMAT
+            | CHANGE_REQUEST_DEADLINE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -192,7 +194,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 46] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 47] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -376,6 +378,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 46] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANGE_REQUEST_DEADLINE_FORMAT,
+            "change_request_review_deadlines",
+            !board.change_request_review_deadlines.is_empty(),
         ),
         (
             CHANGE_REQUEST_RATIONALE_FORMAT,
@@ -966,6 +973,7 @@ impl Project {
                 | CHANGE_REQUEST_IDENTITY_FORMAT
                 | CHANGE_REQUEST_OBJECTS_FORMAT
                 | CHANGE_REQUEST_RATIONALE_FORMAT
+                | CHANGE_REQUEST_DEADLINE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1257,6 +1265,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANGE_REQUEST_DEADLINE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.change_request_review_deadlines.is_empty())
+        {
+            return Err(
+                "change request review deadlines require Etchline project format 49".into(),
+            );
         }
         if project.format < CHANGE_REQUEST_RATIONALE_FORMAT
             && project
@@ -2454,6 +2472,50 @@ mod tests {
         assert_eq!(
             reopened.board(1).unwrap().change_request_rationales,
             [requested]
+        );
+        fs::remove_file(sibling(&path, ".lock")).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn change_request_review_deadline_survives_project_round_trip() {
+        use crate::model::{ChangeRequestIdentity, ChangeRequestReviewDeadline, ReviewDate};
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-eco-review-date-{}.etch",
+            std::process::id()
+        ));
+        let deadline = ChangeRequestReviewDeadline {
+            owner: ChangeRequestIdentity {
+                board_id: "controller".into(),
+                request_key: "R7".into(),
+            },
+            due_on: ReviewDate::try_from("2028-02-29".to_owned()).unwrap(),
+        };
+        assert!(ReviewDate::try_from("2100-02-29".to_owned()).is_err());
+        assert!(ReviewDate::try_from("2028-04-31".to_owned()).is_err());
+        assert!(ReviewDate::try_from("2028-2-09".to_owned()).is_err());
+        with_project(&path, true, |project| {
+            project.apply(0, |board| {
+                board.change_request_identities.push(deadline.owner.clone());
+                board.change_request_review_deadlines.push(deadline.clone());
+                Ok(())
+            })
+        })
+        .unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANGE_REQUEST_DEADLINE_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .change_request_review_deadlines
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().change_request_review_deadlines,
+            [deadline]
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();

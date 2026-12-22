@@ -1027,6 +1027,61 @@ pub struct ChangeRequestRationale {
     pub entries: Vec<ChangeRationaleEntry>,
 }
 
+/// A timezone-independent Gregorian date for an engineering review.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ReviewDate(String);
+
+impl TryFrom<String> for ReviewDate {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
+        const ERROR: &str = "review date must be a valid YYYY-MM-DD date";
+        let (year, rest) = value.split_once('-').ok_or(ERROR)?;
+        let (month, day) = rest.split_once('-').ok_or(ERROR)?;
+        if year.len() != 4
+            || month.len() != 2
+            || day.len() != 2
+            || ![year, month, day]
+                .iter()
+                .all(|field| field.bytes().all(|b| b.is_ascii_digit()))
+        {
+            return Err(ERROR);
+        }
+        let year: u16 = year.parse().map_err(|_| ERROR)?;
+        let month: u8 = month.parse().map_err(|_| ERROR)?;
+        let day: u8 = day.parse().map_err(|_| ERROR)?;
+        let last_day = match month {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 if year.is_multiple_of(4)
+                && (!year.is_multiple_of(100) || year.is_multiple_of(400)) =>
+            {
+                29
+            }
+            2 => 28,
+            _ => return Err(ERROR),
+        };
+        if year == 0 || !(1..=last_day).contains(&day) {
+            return Err(ERROR);
+        }
+        Ok(Self(value))
+    }
+}
+
+impl From<ReviewDate> for String {
+    fn from(date: ReviewDate) -> Self {
+        date.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeRequestReviewDeadline {
+    pub owner: ChangeRequestIdentity,
+    pub due_on: ReviewDate,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1035,6 +1090,8 @@ pub struct Board {
     pub change_request_affected_objects: Vec<ChangeRequestAffectedObjects>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_request_rationales: Vec<ChangeRequestRationale>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_request_review_deadlines: Vec<ChangeRequestReviewDeadline>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
