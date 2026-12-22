@@ -499,12 +499,29 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
     issues.extend(substrate_issues(board, &assembly));
     let clearances = mating_bounds(board);
     issues.extend(blocked_mating_volumes(board, &assembly, &clearances));
+    let body_interferences: Vec<_> = issues
+        .iter()
+        .filter(|issue| {
+            matches!(
+                issue["code"].as_str(),
+                Some("body_intersection" | "substrate_intrusion" | "substrate_lead")
+            )
+        })
+        .cloned()
+        .collect();
+    let service_access_blocks: Vec<_> = issues
+        .iter()
+        .filter(|issue| issue["code"] == "mating_clearance_blocked")
+        .cloned()
+        .collect();
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
         "face_elevations_um":{"top":half,"bottom":-half},
         "assembly_dimensions":assembly_dimensions(board,components),
         "components":components,
         "issues":issues,
+        "body_interferences":body_interferences,
+        "service_access_blocks":service_access_blocks,
         "body_overlap_candidates":candidates,
         "height_regions":board.mechanical.height_regions,
         "mating_clearances":clearances,

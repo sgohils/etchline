@@ -4852,6 +4852,11 @@ fn mechanical_review_detects_nested_closed_bodies_without_surface_crossing() {
     );
     assert_eq!(detail["issues"][0]["mode"], "containment");
     assert_eq!(detail["issues"][0]["components"], json!(["A", "B"]));
+    assert_eq!(
+        detail["body_interferences"],
+        json!([detail["issues"][0].clone()])
+    );
+    assert_eq!(detail["service_access_blocks"], json!([]));
 }
 
 #[test]
@@ -4937,6 +4942,8 @@ fn mechanical_review_names_the_neighbor_blocking_connector_mating() {
     assert_eq!(blocks.len(), 1);
     assert_eq!(blocks[0]["id"], "mating_clearance/PLUG/R1");
     assert_eq!(blocks[0]["components"], json!(["J1", "R1"]));
+    assert_eq!(detail["service_access_blocks"], json!([blocks[0].clone()]));
+    assert_eq!(detail["body_interferences"], json!([]));
 }
 
 #[test]
