@@ -1,6 +1,70 @@
 use crate::model::{Board, Result, id};
 use std::collections::BTreeSet;
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementGroupManifest {
+    pub id: String,
+    pub components: BTreeSet<String>,
+    pub moving_copper: BTreeSet<String>,
+    pub fixed_copper: BTreeSet<String>,
+}
+
+pub fn copper_membership(
+    moving_copper: BTreeSet<String>,
+    fixed_copper: BTreeSet<String>,
+) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+    if moving_copper.iter().any(|item| item.trim().is_empty())
+        || fixed_copper.iter().any(|item| item.trim().is_empty())
+        || moving_copper.intersection(&fixed_copper).next().is_some()
+    {
+        return Err("placement group copper must be named once as moving or fixed".into());
+    }
+    Ok((moving_copper, fixed_copper))
+}
+
+pub fn manifest(
+    board: &Board,
+    group_id: &str,
+    moving_copper: BTreeSet<String>,
+    fixed_copper: BTreeSet<String>,
+) -> Result<PlacementGroupManifest> {
+    let (moving_copper, fixed_copper) = copper_membership(moving_copper, fixed_copper)?;
+    let components = members(board, group_id)?.clone();
+    for object in moving_copper.iter().chain(&fixed_copper) {
+        let exists = object
+            .strip_prefix("track/")
+            .is_some_and(|id| board.tracks.contains_key(id))
+            || object
+                .strip_prefix("via/")
+                .is_some_and(|id| board.vias.contains_key(id));
+        if !exists {
+            return Err(format!("unknown placement group copper object {object}").into());
+        }
+    }
+    Ok(PlacementGroupManifest {
+        id: group_id.into(),
+        components,
+        moving_copper,
+        fixed_copper,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_copper_has_one_explicit_motion_policy() {
+        let moving = ["track/inside".into()].into_iter().collect();
+        let fixed = ["via/anchor".into()].into_iter().collect();
+        let (moving, fixed) = copper_membership(moving, fixed).unwrap();
+        assert!(moving.contains("track/inside"));
+        assert!(fixed.contains("via/anchor"));
+        let overlap: BTreeSet<String> = ["track/shared".into()].into_iter().collect();
+        assert!(copper_membership(overlap.clone(), overlap).is_err());
+    }
+}
+
 pub(crate) fn set(board: &mut Board, name: String, members: BTreeSet<String>) -> Result<()> {
     id(&name)?;
     let mut candidate = board.clone();

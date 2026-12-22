@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) mod constraints;
 pub(crate) mod groups;
+pub use groups::{PlacementGroupManifest, copper_membership, manifest as placement_group_manifest};
 mod metrics;
 pub(crate) mod trials;
 pub(crate) use metrics::{cost_by_net, edge_distances};
