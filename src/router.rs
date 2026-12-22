@@ -16,7 +16,7 @@ pub(crate) use coupled::uncoupled_intervals;
 pub use coupled::{
     ApplyPairTuning, CompatiblePairVia, CoupledPlan, PairBlocker, PairBreakout, PairCommonSection,
     PairDiscontinuity, PairDiscontinuityKind, PairGroupPriorityReport, PairGroupWorkGrant,
-    PairMoveBlock, PairPadAccess, PairRoutePreview, PairSearch, PairSearchStop,
+    PairMoveBlock, PairPadAccess, PairPlanScore, PairRoutePreview, PairSearch, PairSearchStop,
     PairSeparationWindow, PairStation, PairTurn, PairViaFanout, RankedPairAccess, RankedTuning,
     TromboneCandidate, TuningAmplitude, TuningSearch, TuningWindow, allocate_pair_group_work,
     apply_coupled_plan, check_pair_straight, check_pair_turn, check_pair_via_fanout,
@@ -24,8 +24,8 @@ pub use coupled::{
     pair_pad_accesses, pair_separation_geometry_key, pair_trombone_candidate,
     pair_tuning_alternatives, pair_tuning_amplitude, pair_tuning_windows, pair_via_fanout,
     pair_via_pitch_um, paired_traversal_cost, plan_coupled_pair, preview_coupled_plan,
-    rank_pair_accesses, rank_pair_group_priorities, rank_pair_tunings, search_coupled_pair,
-    search_pair_tunings, validate_pair_separation_windows,
+    rank_pair_accesses, rank_pair_group_priorities, rank_pair_tunings, score_coupled_plan,
+    search_coupled_pair, search_pair_tunings, validate_pair_separation_windows,
 };
 pub use diagnostics::{BlockedConnection, Unresolved};
 pub(crate) use plan::{CoupledRouteBlocked, Options, RetryStats, run};

@@ -494,6 +494,39 @@ pub struct PairRoutePreview {
     pub accepted: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct PairPlanScore {
+    pub coupling_length_um: [f64; 2],
+    pub added_pair_vias: usize,
+    pub breakout_length_um: [f64; 2],
+}
+
+fn polyline_length_um(path: &[Point]) -> f64 {
+    path.windows(2)
+        .map(|segment| {
+            f64::from(segment[1][0] - segment[0][0]).hypot(f64::from(segment[1][1] - segment[0][1]))
+        })
+        .sum()
+}
+
+pub fn score_coupled_plan(plan: &CoupledPlan) -> PairPlanScore {
+    let coupling_length_um = std::array::from_fn(|leg| {
+        plan.common_sections
+            .iter()
+            .map(|section| polyline_length_um(&section.paths_um[leg]))
+            .sum()
+    });
+    let breakout_length_um = std::array::from_fn(|leg| {
+        polyline_length_um(&plan.start_breakout_um[leg])
+            + polyline_length_um(&plan.goal_breakout_um[leg])
+    });
+    PairPlanScore {
+        coupling_length_um,
+        added_pair_vias: plan.via_moves.len(),
+        breakout_length_um,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PairCommonSection {
     pub layer: CopperLayer,
@@ -2019,6 +2052,10 @@ mod tests {
             plan.runs.iter().map(|run| run.layer).collect::<Vec<_>>(),
             [CopperLayer::Top, CopperLayer::Bottom, CopperLayer::Top]
         );
+        let score = score_coupled_plan(&plan);
+        assert_eq!(score.added_pair_vias, 2);
+        assert!(score.coupling_length_um.iter().all(|length| *length > 0.0));
+        assert!(score.breakout_length_um.iter().all(|length| *length > 0.0));
         assert!(
             plan.discontinuities
                 .iter()
