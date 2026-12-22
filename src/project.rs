@@ -896,6 +896,64 @@ impl Project {
         Ok(serde_json::json!({"revision":revision,"branch_origins":rows}))
     }
 
+    /// Resolve a label to its frozen baseline in the selected revision.
+    pub fn resolve_baseline_label(
+        &self,
+        revision: u64,
+        label: &str,
+    ) -> Result<Option<&crate::model::FrozenAssemblySnapshot>> {
+        let mut labels = self
+            .board(revision)?
+            .baseline_labels
+            .iter()
+            .filter(|entry| entry.label == label);
+        let Some(binding) = labels.next() else {
+            return Ok(None);
+        };
+        if labels.next().is_some() {
+            return Err(format!("duplicate baseline label {label:?}").into());
+        }
+        let baseline = self
+            .frozen_assembly_snapshot(revision, &binding.baseline_id)?
+            .ok_or_else(|| format!("baseline label {label:?} targets an unknown baseline"))?;
+        Ok(Some(baseline))
+    }
+
+    /// Assign a new label. An identical retry keeps the current revision.
+    pub fn assign_baseline_label(
+        &mut self,
+        expected: u64,
+        label: &str,
+        baseline_id: &str,
+    ) -> Result<u64> {
+        self.check_head(expected)?;
+        id(label)?;
+        if let Some(existing) = self.resolve_baseline_label(expected, label)? {
+            if existing.baseline_id != baseline_id {
+                return Err(format!(
+                    "baseline label {label:?} already points to {:?}",
+                    existing.baseline_id
+                )
+                .into());
+            }
+            return Ok(expected);
+        }
+        if self
+            .frozen_assembly_snapshot(expected, baseline_id)?
+            .is_none()
+        {
+            return Err(format!("unknown assembly baseline {baseline_id:?}").into());
+        }
+        self.apply(expected, |board| {
+            board.baseline_labels.push(crate::model::BaselineLabel {
+                label: label.into(),
+                baseline_id: baseline_id.into(),
+            });
+            Ok(())
+        })?;
+        Ok(self.head())
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3196,6 +3254,48 @@ mod tests {
         assert!(reopened.board(0).unwrap().branch_origins.is_empty());
         assert_eq!(reopened.board(1).unwrap().branch_origins, [origin]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn baseline_label_cannot_be_silently_reassigned() {
+        let mut project = Project::default();
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .freeze_assembly_snapshot(1, 1, "production")
+            .unwrap();
+        let labeled = project
+            .assign_baseline_label(2, "approved", "pilot")
+            .unwrap();
+        assert_eq!(
+            project
+                .assign_baseline_label(labeled, "approved", "pilot")
+                .unwrap(),
+            labeled
+        );
+        let rejection = project
+            .assign_baseline_label(labeled, "approved", "production")
+            .unwrap_err();
+        assert!(rejection.to_string().contains("already points"));
+        assert_eq!(project.head(), labeled);
+        assert_eq!(
+            project
+                .resolve_baseline_label(labeled, "approved")
+                .unwrap()
+                .unwrap()
+                .baseline_id,
+            "pilot"
+        );
+        assert!(
+            project
+                .resolve_baseline_label(2, "approved")
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            project
+                .assign_baseline_label(labeled, "missing", "unknown")
+                .is_err()
+        );
     }
 
     #[test]
