@@ -2978,6 +2978,19 @@ impl Project {
             .planned_pin_pair_review(revision, device)
     }
 
+    /// Validate a package migration against both actual footprint revisions.
+    pub fn pin_package_migration_report(
+        &self,
+        revision: u64,
+        device: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .pin_plan
+            .pin_package_migration_report(board, revision, device, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9094,6 +9107,36 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn pin_package_migration_requires_reassignment_for_an_absent_ball() {
+        use serde_json::json;
+        let mut project = pin_package_migration_fixture();
+        let report = project
+            .pin_package_migration_report(1, "FPGA1", "smaller")
+            .unwrap();
+        assert_eq!(report["outcome"], "reassignment_required");
+        assert_eq!(
+            report["mappings"],
+            json!([
+                {"source_ball":"A3","target_ball":"A3","outcome":"mapped"},
+                {"source_ball":"B7","target_ball":"B7","outcome":"missing_target_ball"},
+            ])
+        );
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(json!({
+                "op":"set_pin_package_migration","device":"FPGA1","id":"smaller",
+                "migration":{"source":{"part":"PKG-OLD","library_revision":1},
+                    "target":{"part":"PKG-NEW","library_revision":1},"balls":{"A3":"A3","B7":"C6"}},
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let fixed = project
+            .pin_package_migration_report(2, "FPGA1", "smaller")
+            .unwrap();
+        assert_eq!(fixed["outcome"], "mapped");
+        assert_eq!(fixed["mappings"][1]["target_ball"], "C6");
     }
 
     #[test]

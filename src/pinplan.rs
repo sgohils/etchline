@@ -271,6 +271,58 @@ impl PinPlan {
         !self.pin_pairs.is_empty()
     }
 
+    pub(crate) fn pin_package_migration_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        device: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let migration = self
+            .package_migrations
+            .get(device)
+            .and_then(|migrations| migrations.get(id))
+            .ok_or_else(|| format!("unknown package migration {id:?} on device {device:?}"))?;
+        let source = &migration.source;
+        let target = &migration.target;
+        let source_footprint =
+            board.footprint(&source.part, source.library_revision, crate::parts::get)?;
+        let target_footprint =
+            board.footprint(&target.part, target.library_revision, crate::parts::get)?;
+        let electrical_ball = |footprint: &Footprint, ball: &str| {
+            footprint.pads.contains_key(ball) && !footprint.geometry.mechanical_pads.contains(ball)
+        };
+        let mut target_counts = BTreeMap::new();
+        for target_ball in migration.balls.values() {
+            *target_counts.entry(target_ball).or_insert(0usize) += 1;
+        }
+        let mut needs_reassignment = false;
+        let mappings: Vec<_> = migration
+            .balls
+            .iter()
+            .map(|(from, to)| {
+                let outcome = if !electrical_ball(&source_footprint, from) {
+                    "missing_source_ball"
+                } else if !electrical_ball(&target_footprint, to) {
+                    "missing_target_ball"
+                } else if target_counts[to] > 1 {
+                    "target_ball_reused"
+                } else {
+                    "mapped"
+                };
+                needs_reassignment |= outcome != "mapped";
+                json!({"source_ball":from,"target_ball":to,"outcome":outcome})
+            })
+            .collect();
+        Ok(json!({
+            "revision":revision,"device":device,"migration_id":id,
+            "source":source,"target":target,"mappings":mappings,
+            "outcome":if needs_reassignment {"reassignment_required"} else {"mapped"},
+        }))
+    }
+
     pub(crate) fn has_package_migrations(&self) -> bool {
         !self.package_migrations.is_empty()
     }
