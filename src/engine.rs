@@ -373,6 +373,10 @@ enum Transaction {
         revision: u64,
         match_id: String,
     },
+    ApprovalQuorum {
+        revision: u64,
+        package_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1731,6 +1735,7 @@ impl Engine {
                             | Transaction::BranchOrigins { .. }
                             | Transaction::PinReconnect { .. }
                             | Transaction::TraceReplacement { .. }
+                            | Transaction::ApprovalQuorum { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1778,6 +1783,12 @@ impl Engine {
                             }
                             Transaction::TraceReplacement { revision, match_id } => {
                                 return p.trace_replacement_report(revision, &match_id);
+                            }
+                            Transaction::ApprovalQuorum {
+                                revision,
+                                package_id,
+                            } => {
+                                return p.approval_quorum_report(revision, &package_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {

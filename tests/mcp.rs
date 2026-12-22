@@ -2653,3 +2653,57 @@ fn mcp_trace_replacement_reports_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_quorum_reports_expose_each_revision_policy() {
+    use etchline::model::{ApprovalQuorum, DisciplineApproval, ReviewerAssignment};
+    use etchline::project::with_project;
+
+    let dir = temporary("approval-quorum");
+    let path = dir.join("board.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.reviewer_assignments.push(ReviewerAssignment {
+                package_id: "pilot".into(),
+                reviewer_id: "jo".into(),
+                disciplines: ["electrical".into(), "manufacturing".into()].into(),
+            });
+            board.approval_quorums.push(ApprovalQuorum {
+                package_id: "pilot".into(),
+                required: [("electrical".into(), 1), ("manufacturing".into(), 1)].into(),
+                approvals: [DisciplineApproval {
+                    discipline: "electrical".into(),
+                    reviewer_id: "jo".into(),
+                }]
+                .into(),
+            });
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            board.approval_quorums[0]
+                .required
+                .insert("manufacturing".into(), 2);
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    for (revision, threshold) in [(1, 1), (2, 2)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"approval_quorum","revision":revision,"package_id":"pilot",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["package_id"], "pilot");
+        assert_eq!(report["pending_disciplines"], json!(["manufacturing"]));
+        assert_eq!(report["reviews"][1]["required"], threshold);
+        assert_eq!(report["reviews"][1]["pending"], threshold);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
