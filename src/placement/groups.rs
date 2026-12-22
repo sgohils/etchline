@@ -9,6 +9,34 @@ pub struct PlacementGroupManifest {
     pub fixed_copper: BTreeSet<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementGroupFrame {
+    pub origin_um: crate::model::Point,
+    pub local_positions_um: std::collections::BTreeMap<String, crate::model::Point>,
+}
+
+pub fn coordinate_frame(
+    members: &std::collections::BTreeMap<String, crate::model::Point>,
+) -> Result<PlacementGroupFrame> {
+    if !(2..=128).contains(&members.len()) {
+        return Err("placement group frames require 2 to 128 members".into());
+    }
+    let origin_um = *members.values().next().expect("validated nonempty group");
+    let local_positions_um = members
+        .iter()
+        .map(|(id, point)| {
+            (
+                id.clone(),
+                [point[0] - origin_um[0], point[1] - origin_um[1]],
+            )
+        })
+        .collect();
+    Ok(PlacementGroupFrame {
+        origin_um,
+        local_positions_um,
+    })
+}
+
 pub fn copper_membership(
     moving_copper: BTreeSet<String>,
     fixed_copper: BTreeSet<String>,
@@ -62,6 +90,22 @@ mod tests {
         assert!(fixed.contains("via/anchor"));
         let overlap: BTreeSet<String> = ["track/shared".into()].into_iter().collect();
         assert!(copper_membership(overlap.clone(), overlap).is_err());
+    }
+
+    #[test]
+    fn coordinate_frame_is_stable_and_keeps_world_positions_reconstructible() {
+        let members = [("A".into(), [1200, 800]), ("B".into(), [5200, 9800])]
+            .into_iter()
+            .collect();
+        let frame = coordinate_frame(&members).unwrap();
+        assert_eq!(frame.origin_um, [1200, 800]);
+        assert_eq!(frame.local_positions_um["B"], [4000, 9000]);
+        for (id, local) in &frame.local_positions_um {
+            assert_eq!(
+                [frame.origin_um[0] + local[0], frame.origin_um[1] + local[1]],
+                members[id]
+            );
+        }
     }
 }
 
