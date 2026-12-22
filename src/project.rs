@@ -5137,6 +5137,44 @@ mod tests {
     }
 
     #[test]
+    fn trace_replacement_reports_follow_undo_and_checkpoint_redo() {
+        let (mut project, _) = trace_replacement_fixture();
+        let original = project.trace_replacement_report(4, "signal-edit").unwrap();
+        project
+            .apply(4, |board| {
+                let record = &mut board.trace_replacement_matches[0];
+                record.right_revision = 1;
+                record.right_segment = Some("original".into());
+                Ok(())
+            })
+            .unwrap();
+        let edited = project.trace_replacement_report(5, "signal-edit").unwrap();
+        assert_eq!(original["outcome"], "conflicting_replacements");
+        assert_eq!(edited["outcome"], "replace_from_left");
+        project
+            .checkpoint(5, "trace-replacement-edited".into())
+            .unwrap();
+
+        project.undo(5).unwrap();
+        let undone = project
+            .trace_replacement_report(project.head(), "signal-edit")
+            .unwrap();
+        assert_eq!(undone["match"], original["match"]);
+        assert_eq!(undone["outcome"], original["outcome"]);
+        assert_eq!(undone["right_track"], original["right_track"]);
+
+        project
+            .restore(project.head(), "trace-replacement-edited")
+            .unwrap();
+        let redone = project
+            .trace_replacement_report(project.head(), "signal-edit")
+            .unwrap();
+        assert_eq!(redone["match"], edited["match"]);
+        assert_eq!(redone["outcome"], edited["outcome"]);
+        assert_eq!(redone["proposed_track"], edited["proposed_track"]);
+    }
+
+    #[test]
     fn trace_replacement_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-trace-replacement-{}.etch",
