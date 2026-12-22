@@ -1718,6 +1718,43 @@ impl super::Schematic {
         }))
     }
 
+    pub(crate) fn nested_upgrade_report(
+        &self,
+        revision: u64,
+        plan_id: &str,
+    ) -> Result<serde_json::Value> {
+        let plan = self
+            .nested_upgrade_plans
+            .get(plan_id)
+            .ok_or_else(|| format!("unknown nested upgrade plan {plan_id:?}"))?;
+        if plan.targets.is_empty() {
+            return Err("nested upgrade plan has no targets".into());
+        }
+        let instances: BTreeMap<_, _> = self.expand_template_instances()?.into_iter().collect();
+        let mut order: Vec<_> = plan.targets.iter().collect();
+        order.sort_by(|(a, _), (b, _)| b.0.len().cmp(&a.0.len()).then_with(|| a.cmp(b)));
+        let steps = order.into_iter().enumerate().map(|(position, (path, target))| {
+            let current = instances.get(path)
+                .ok_or_else(|| format!("planned instance {:?} no longer exists", String::from(path.clone())))?;
+            if !self.templates.contains_key(target) {
+                return Err(format!("planned target template {target:?} no longer exists").into());
+            }
+            let precedes: Vec<_> = plan.targets.keys()
+                .filter(|child| child.0.len() > path.0.len() && child.0.starts_with(&path.0))
+                .map(|child| String::from(child.clone())).collect();
+            let explanation = if precedes.is_empty() {
+                "This instance has no selected descendants."
+            } else {
+                "Upgrade the selected descendants before replacing their parent definition."
+            };
+            Ok(serde_json::json!({
+                "position":position + 1,"path":path,"source_template":current,"target_template":target,
+                "prerequisites":precedes,"explanation":explanation,
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"plan_id":plan_id,"plan":plan,"steps":steps}))
+    }
+
     pub(crate) fn has_nested_upgrade_plans(&self) -> bool {
         !self.nested_upgrade_plans.is_empty()
     }

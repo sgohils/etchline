@@ -2691,6 +2691,13 @@ impl Project {
         }))
     }
 
+    /// Review the upgrade order with descendants ahead of their parents.
+    pub fn nested_upgrade_report(&self, revision: u64, plan_id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .nested_upgrade_report(revision, plan_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7883,6 +7890,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn nested_upgrade_orders_a_child_before_its_parent() {
+        let project = nested_upgrade_plan_fixture();
+        let report = project.nested_upgrade_report(2, "host-upgrade").unwrap();
+        assert_eq!(report["steps"][0]["position"], 1);
+        assert_eq!(report["steps"][0]["path"], "root/assembly/stage");
+        assert_eq!(report["steps"][0]["target_template"], "cell-v2");
+        assert_eq!(report["steps"][1]["position"], 2);
+        assert_eq!(report["steps"][1]["path"], "root/assembly");
+        assert_eq!(
+            report["steps"][1]["prerequisites"],
+            serde_json::json!(["root/assembly/stage"])
+        );
+        assert_eq!(report["steps"][1]["target_template"], "host-v2");
     }
 
     #[test]
