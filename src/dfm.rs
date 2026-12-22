@@ -615,6 +615,57 @@ pub struct MeasuredIssue {
     pub witnesses: Vec<GeometricWitness>,
 }
 
+/// Render a standalone SVG of measurement witnesses, with each distance label
+/// tied to the finding and source item that produced it.
+pub fn measured_issue_overlay_svg(issues: &[MeasuredIssue]) -> Result<String> {
+    use std::fmt::Write as _;
+    let points = issues
+        .iter()
+        .flat_map(|issue| &issue.witnesses)
+        .flat_map(|witness| [witness.from_um, witness.to_um])
+        .collect::<Vec<_>>();
+    if points.is_empty() {
+        return Err("inspection overlay requires at least one geometric witness".into());
+    }
+    let min_x = points.iter().map(|point| point[0]).min().unwrap();
+    let min_y = points.iter().map(|point| point[1]).min().unwrap();
+    let max_x = points.iter().map(|point| point[0]).max().unwrap();
+    let max_y = points.iter().map(|point| point[1]).max().unwrap();
+    let width = (max_x - min_x).max(1000);
+    let height = (max_y - min_y).max(1000);
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{} {} {} {}"><title>Manufacturing measurement inspection</title>"#,
+        min_x, min_y, width, height
+    );
+    for issue in issues {
+        for witness in &issue.witnesses {
+            let item = witness
+                .item
+                .replace('&', "&amp;")
+                .replace('"', "&quot;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            writeln!(
+                svg,
+                r##"<g data-finding="{}" data-item="{}"><line x1="{}" y1="{}" x2="{}" y2="{}" stroke="#d22" stroke-width="80"/><text x="{}" y="{}">{}: {} um (minimum {} um)</text></g>"##,
+                issue.finding.code,
+                item,
+                witness.from_um[0],
+                witness.from_um[1],
+                witness.to_um[0],
+                witness.to_um[1],
+                witness.from_um[0],
+                witness.from_um[1],
+                issue.finding.code,
+                issue.finding.actual_um,
+                issue.finding.minimum_um
+            )?;
+        }
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RuleScope {
@@ -2765,5 +2816,30 @@ mod tests {
         );
         assert!(report[0].profile_stale);
         assert_eq!(report[0].identity, "trace_width:track/T1");
+    }
+
+    #[test]
+    fn inspection_overlay_labels_the_exact_measurement_witness() {
+        let issue = MeasuredIssue {
+            finding: Issue {
+                code: "edge_clearance",
+                items: vec!["track/T1".into()],
+                actual_um: 420,
+                minimum_um: 500,
+            },
+            witnesses: vec![GeometricWitness {
+                item: "track/T1".into(),
+                from_um: [100, 200],
+                to_um: [520, 200],
+            }],
+        };
+        let svg = measured_issue_overlay_svg(&[issue]).unwrap();
+        let parsed = roxmltree::Document::parse(&svg).unwrap();
+        let group = parsed
+            .descendants()
+            .find(|node| node.has_tag_name("g"))
+            .unwrap();
+        assert_eq!(group.attribute("data-item"), Some("track/T1"));
+        assert!(svg.contains("420 um (minimum 500 um)"));
     }
 }
