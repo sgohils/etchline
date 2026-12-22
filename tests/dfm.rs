@@ -3005,6 +3005,27 @@ fn reordered_panel_instances_keep_geometry_and_tab_references_by_identity() {
 }
 
 #[test]
+fn named_panel_datums_remain_panel_local_with_a_translated_board_origin() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[20,30],"max":[30,38]}]}),
+        )
+        .unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":1,"datums":[{"name":"A","at_mm":[3,4]}]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(panel["datums"], json!([{"name":"A","at_um":[3000,4000]}]));
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

@@ -26,6 +26,8 @@ pub(crate) struct Input {
     fiducials: Vec<CircleInput>,
     #[serde(default)]
     instance_order: Vec<String>,
+    #[serde(default)]
+    datums: Vec<DatumInput>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -227,6 +229,29 @@ impl Input {
             .collect()
     }
 
+    fn datums(&self, layout: &Layout) -> Result<Vec<PanelDatum>> {
+        let mut names = std::collections::BTreeSet::new();
+        self.datums
+            .iter()
+            .map(|datum| {
+                if datum.name.trim().is_empty() || !names.insert(datum.name.clone()) {
+                    return Err("panel datum names must be nonempty and unique".into());
+                }
+                let at_um = crate::model::point(datum.at_mm)?;
+                if at_um.iter().any(|coordinate| *coordinate < 0)
+                    || at_um[0] > layout.size_um[0] as i32
+                    || at_um[1] > layout.size_um[1] as i32
+                {
+                    return Err("panel datum must lie within the panel envelope".into());
+                }
+                Ok(PanelDatum {
+                    name: datum.name.clone(),
+                    at_um,
+                })
+            })
+            .collect()
+    }
+
     fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
         let mut output = Vec::new();
         for input in &self.fiducials {
@@ -416,9 +441,10 @@ impl Input {
         let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
+        let datums = self.datums(&layout)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -481,6 +507,19 @@ mod assembly_frame_tests {
 struct CircleInput {
     at_mm: [f64; 2],
     diameter_mm: f64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DatumInput {
+    name: String,
+    at_mm: [f64; 2],
+}
+
+#[derive(Debug, serde::Serialize)]
+struct PanelDatum {
+    name: String,
+    at_um: crate::model::Point,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize)]
