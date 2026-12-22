@@ -6399,6 +6399,38 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_conditional_approval_names_the_missing_input() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-approval-incomplete-{}.etch",
+            std::process::id()
+        ));
+        let (project, _) = conditional_approval_fixture();
+        let original = serde_json::to_value(project).unwrap();
+        for field in [
+            "package_id",
+            "reviewer_id",
+            "discipline",
+            "approved_bom_sha256",
+        ] {
+            let mut incomplete = original.clone();
+            assert!(
+                incomplete["revisions"][1]["board"]["conditional_approvals"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .is_some()
+            );
+            fs::write(&path, serde_json::to_vec(&incomplete).unwrap()).unwrap();
+            let error = Project::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn conditional_approval_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-conditional-approval-{}.etch",
