@@ -1539,7 +1539,8 @@ mod tests {
             {"op":"track","id":"locked","net":"FIXED","side":"top","from":[10,4],"to":[11,4],"width":0.25},
             {"op":"track","id":"ordinary","net":"FIXED","side":"top","from":[10,9],"to":[11,9],"width":0.25},
             {"op":"lock_copper","objects":["track/locked"]},
-            {"op":"keepout","id":"zone","min":[8,14],"max":[12,17]}
+            {"op":"keepout","id":"zone","min":[8,14],"max":[12,17]},
+            {"op":"rule_region","id":"regional-clearance","polygon":[[14,7],[17,7],[17,9],[14,9]],"layers":["top"],"clearance_mm":0.75}
         ])).unwrap();
         for change in edits {
             crate::model::edit(&mut board, change, crate::parts::get).unwrap();
@@ -1594,6 +1595,31 @@ mod tests {
         space.rule_clearance += 25;
         space.static_clearance(&probe, None);
         assert_eq!(budget.static_clearance.borrow().len(), cached + 2);
+        let regional = crate::rules::regional_clearance(
+            &board,
+            [15500, 8000],
+            Some("top"),
+            None,
+            Some("PROBE"),
+        );
+        assert_eq!(regional.clearance_um, Some(750));
+        let regional_probe = Copper {
+            land: None,
+            a: [15000, 8000],
+            b: [16000, 8000],
+            radius: 100.0,
+            layers: LayerSet::Single(CopperLayer::Top),
+        };
+        let before_region_probe = budget.static_clearance.borrow().len();
+        space.rule_clearance = regional.clearance_um.unwrap();
+        assert_eq!(
+            space.static_rejection(&regional_probe, None).is_none(),
+            space.static_clearance(&regional_probe, None).is_none()
+        );
+        assert_eq!(
+            budget.static_clearance.borrow().len(),
+            before_region_probe + 1
+        );
         assert!(space.trace([15000, 8000], [16000, 8000], CopperLayer::Top));
         assert_eq!(budget.rejections.get(), [1, 1, 1, 1]);
     }
