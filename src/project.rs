@@ -3118,6 +3118,42 @@ mod tests {
     }
 
     #[test]
+    fn undo_and_checkpoint_redo_restore_branch_origin_reports() {
+        use crate::model::BranchOrigin;
+
+        let mut project = Project::default();
+        let original = BranchOrigin {
+            branch_id: "mechanical".into(),
+            origin_revision: 0,
+            origin_snapshot_sha256: snapshot_digest(project.board(0).unwrap()).unwrap(),
+        };
+        project
+            .apply(0, |board| {
+                board.branch_origins.push(original);
+                Ok(())
+            })
+            .unwrap();
+        project
+            .apply(1, |board| {
+                board.branch_origins[0].branch_id = "mechanical-updated".into();
+                Ok(())
+            })
+            .unwrap();
+        let first = project.branch_origin_report(1).unwrap();
+        let edited = project.branch_origin_report(2).unwrap();
+        assert_ne!(first["branch_origins"], edited["branch_origins"]);
+        project.checkpoint(2, "with-origin-edit".into()).unwrap();
+
+        project.undo(2).unwrap();
+        let undone = project.branch_origin_report(project.head()).unwrap();
+        assert_eq!(undone["branch_origins"], first["branch_origins"]);
+        project.restore(project.head(), "with-origin-edit").unwrap();
+        let redone = project.branch_origin_report(project.head()).unwrap();
+        assert_eq!(redone["branch_origins"], edited["branch_origins"]);
+        assert_eq!(redone["branch_origins"][0]["verified"], true);
+    }
+
+    #[test]
     fn branch_origin_records_survive_project_round_trip() {
         use crate::model::BranchOrigin;
 
