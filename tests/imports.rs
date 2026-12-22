@@ -5815,6 +5815,33 @@ fn import_loss_policy_rejects_geometry_while_accepting_display_omissions() {
 }
 
 #[test]
+fn strict_import_rejects_source_changed_after_review_without_project_commit() {
+    let dir = Workspace::new();
+    let source = dir.asset(
+        "reviewed.kicad_pcb",
+        include_str!("../fixtures/imports/kicad-board.kicad_pcb"),
+    );
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &source, true))
+            .unwrap(),
+    );
+    let digest = preview["preview"]["source_sha256"].as_str().unwrap();
+    fs::write(
+        &source,
+        format!("{}\n", fs::read_to_string(&source).unwrap()),
+    )
+    .unwrap();
+    let mut apply = asset(0, "kicad_pcb", &source, false);
+    apply["options"] = json!({"expected_source_sha256":digest});
+    let error = engine.call("import", apply).unwrap_err();
+    assert!(error.to_string().contains("source changed after review"));
+    assert!(!project.exists());
+}
+
+#[test]
 fn coordinate_rounding_tolerance_accepts_equality_and_reports_excess() {
     let dir = Workspace::new();
     let source =

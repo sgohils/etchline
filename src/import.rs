@@ -2,6 +2,7 @@ use crate::model::{Board, Edit, Footprint, Result, edit};
 use crate::parts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::Digest;
 
 mod kicad;
 mod netlist;
@@ -107,6 +108,24 @@ impl Format {
             selected_path
         };
         let text = std::fs::read_to_string(&path)?;
+        let source_sha256 = format!("{:x}", sha2::Sha256::digest(text.as_bytes()));
+        let expected_source_sha256 = options
+            .as_mut()
+            .and_then(Value::as_object_mut)
+            .and_then(|options| options.remove("expected_source_sha256"))
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or("expected_source_sha256 must be a string")
+            })
+            .transpose()?;
+        if expected_source_sha256
+            .as_deref()
+            .is_some_and(|expected| expected != source_sha256)
+        {
+            return Err("import source changed after review; request a new preview".into());
+        }
         let reject = options
             .as_mut()
             .and_then(Value::as_object_mut)
@@ -196,6 +215,8 @@ impl Format {
                 .push(json!({"kind":"board_variant_selection",
                 "selected":selected,"unused_variants":unused}));
         }
+        plan.preview.source_sha256 = Some(source_sha256);
+        plan.expected_source_sha256 = expected_source_sha256;
         if let Some(sidecar_path) = net_alias_sidecar {
             plan.preview
                 .objects
@@ -286,6 +307,8 @@ impl Format {
 
 #[derive(Default, Serialize)]
 pub(crate) struct Preview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
     pub units: Option<&'static str>,
     pub objects: Vec<Value>,
     pub missing_mappings: Vec<String>,
@@ -348,6 +371,7 @@ pub(crate) struct Plan {
     pub lookup_pad_numbers: bool,
     pub reject_loss: std::collections::BTreeSet<LossCategory>,
     pub allow_loss: std::collections::BTreeSet<LossCategory>,
+    pub expected_source_sha256: Option<String>,
 }
 
 impl Preview {
