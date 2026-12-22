@@ -7,6 +7,58 @@ pub struct GroupTrackTransform {
     pub external_endpoints: Vec<usize>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementGroupBoundary {
+    pub group_id: String,
+    pub pads: Vec<String>,
+    pub external_tracks: Vec<String>,
+    pub external_vias: Vec<String>,
+}
+
+pub fn external_connections(board: &Board, group_id: &str) -> Result<PlacementGroupBoundary> {
+    let components = members(board, group_id)?;
+    let items = crate::geometry::items(board);
+    let connectivity = crate::geometry::Connectivity::new(&items);
+    let pad_indices = items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| {
+            !item.id.starts_with("track/")
+                && !item.id.starts_with("via/")
+                && components
+                    .iter()
+                    .any(|component| item.id.starts_with(&format!("{component}.")))
+        })
+        .map(|(index, _)| index)
+        .collect::<Vec<_>>();
+    let roots = pad_indices
+        .iter()
+        .map(|index| connectivity.root(*index))
+        .collect::<BTreeSet<_>>();
+    let pads = pad_indices
+        .iter()
+        .map(|index| items[*index].id.clone())
+        .collect();
+    let mut external_tracks = Vec::new();
+    let mut external_vias = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        if !roots.contains(&connectivity.root(index)) {
+            continue;
+        }
+        if item.id.starts_with("track/") {
+            external_tracks.push(item.id.clone());
+        } else if item.id.starts_with("via/") {
+            external_vias.push(item.id.clone());
+        }
+    }
+    Ok(PlacementGroupBoundary {
+        group_id: group_id.into(),
+        pads,
+        external_tracks,
+        external_vias,
+    })
+}
+
 pub fn transform_group_track(
     track: &crate::model::Track,
     before: &crate::model::Component,
