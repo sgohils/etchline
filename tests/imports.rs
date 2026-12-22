@@ -1092,6 +1092,24 @@ fn imports_supported_kicad_silkscreen_text_through_cli_and_mcp() {
             .iter()
             .any(|object| { object["kind"] == "silkscreen_text" && object["text"] == "TOP MARK" })
     );
+    assert_eq!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|object| object["kind"] == "silkscreen_text" && object["text"] == "TOP MARK")
+            .unwrap()["align"],
+        "left"
+    );
+    assert_eq!(
+        preview["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|object| object["kind"] == "silkscreen_text" && object["text"] == "BACK")
+            .unwrap()["align"],
+        "right"
+    );
     assert!(
         preview["preview"]["objects"]
             .as_array()
@@ -1149,6 +1167,46 @@ fn imports_supported_kicad_silkscreen_text_through_cli_and_mcp() {
             Ok(())
         })
         .unwrap();
+    }
+    let cli_engine = Engine::new(&cli_project, None);
+    let before = report::read(
+        cli_engine
+            .call("inspect", json!({"revision":1,"view":"silkscreen"}))
+            .unwrap(),
+    );
+    let (text_id, _) = before["text"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .find(|(_, text)| text["text"] == "TOP MARK")
+        .unwrap();
+    let expected_strokes = before["strokes"][text_id].as_array().unwrap();
+    let exported = cli_engine
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let round_trip_project = dir.0.join("text-round-trip.etch");
+    Engine::new(&round_trip_project, None)
+        .call(
+            "import",
+            asset(
+                0,
+                "kicad_pcb",
+                Path::new(exported["kicad_pcb"].as_str().unwrap()),
+                false,
+            ),
+        )
+        .unwrap();
+    let after = report::read(
+        Engine::new(&round_trip_project, None)
+            .call("inspect", json!({"revision":1,"view":"silkscreen"}))
+            .unwrap(),
+    );
+    let round_trip_lines = after["lines"].as_object().unwrap();
+    for stroke in expected_strokes {
+        assert!(
+            round_trip_lines.values().any(|line| line == stroke),
+            "source text stroke did not survive export: {stroke}"
+        );
     }
     server.close();
 
