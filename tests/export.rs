@@ -309,6 +309,36 @@ fn malformed_artwork_preflight_does_not_mutate_project_or_cached_source() {
     assert_eq!(cached_source, before_source);
 }
 
+#[test]
+fn curved_gerber_output_is_deterministic_in_both_directions() {
+    use etchline::model::{Side, Track, TrackArc, TrackLayer};
+    let mut board = etchline::model::Board::default();
+    board.outline = Some(etchline::model::Rect {
+        min: [0, 0],
+        max: [20_000, 20_000],
+    });
+    for (id, mid) in [("cw", [10_000, 5_000]), ("ccw", [10_000, 15_000])] {
+        board.tracks.insert(
+            id.into(),
+            Track {
+                a: [5_000, 10_000],
+                b: [15_000, 10_000],
+                arc: Some(TrackArc { mid }),
+                taper_end_width_um: None,
+                layer: TrackLayer::Outer { side: Side::Top },
+                width: 200,
+                net: id.into(),
+            },
+        );
+    }
+    let frame = etchline::fab::Frame::new(board.outline);
+    let first = etchline::fab::gerber::copper(&board, frame, Side::Top).unwrap();
+    let second = etchline::fab::gerber::copper(&board, frame, Side::Top).unwrap();
+    assert_eq!(first, second);
+    assert!(first.contains("G02*"));
+    assert!(first.contains("G03*"));
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
