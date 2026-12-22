@@ -491,6 +491,46 @@ pub struct PairDiscontinuity {
     pub to_um: [Point; 2],
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PairSeparationWindow {
+    pub id: String,
+    pub from_um: [Point; 2],
+    pub to_um: [Point; 2],
+    pub review: String,
+}
+
+pub fn validate_pair_separation_windows(
+    discontinuities: &[PairDiscontinuity],
+    windows: &[PairSeparationWindow],
+) -> Result<()> {
+    let mut ids = BTreeSet::new();
+    for window in windows {
+        if window.id.trim().is_empty()
+            || window.review.trim().is_empty()
+            || !ids.insert(window.id.as_str())
+            || window.from_um == window.to_um
+        {
+            return Err(
+                "pair separation windows require unique IDs, review notes, and nonzero geometry"
+                    .into(),
+            );
+        }
+    }
+    for gap in discontinuities
+        .iter()
+        .filter(|entry| entry.kind == PairDiscontinuityKind::GeometryGap)
+    {
+        if !windows.iter().any(|window| {
+            (window.from_um == gap.from_um && window.to_um == gap.to_um)
+                || (window.from_um == gap.to_um && window.to_um == gap.from_um)
+        }) {
+            return Err("unreviewed differential-pair separation".into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PairRun {
     layer: CopperLayer,
@@ -1908,6 +1948,29 @@ mod tests {
         );
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].kind, PairDiscontinuityKind::GeometryGap);
+    }
+
+    #[test]
+    fn separation_windows_require_and_preserve_a_named_review() {
+        let discontinuity = PairDiscontinuity {
+            kind: PairDiscontinuityKind::GeometryGap,
+            from_layer: CopperLayer::Top,
+            to_layer: CopperLayer::Top,
+            from_um: [[10, 0], [10, 1]],
+            to_um: [[12, 0], [12, 1]],
+        };
+        assert!(
+            validate_pair_separation_windows(std::slice::from_ref(&discontinuity), &[]).is_err()
+        );
+        let windows = [PairSeparationWindow {
+            id: "connector-escape".into(),
+            from_um: discontinuity.from_um,
+            to_um: discontinuity.to_um,
+            review: "approved connector fanout exception".into(),
+        }];
+        validate_pair_separation_windows(&[discontinuity], &windows).unwrap();
+        assert_eq!(windows[0].id, "connector-escape");
+        assert_eq!(windows[0].review, "approved connector fanout exception");
     }
 
     #[test]
