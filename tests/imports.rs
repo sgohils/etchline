@@ -1968,6 +1968,49 @@ fn kicad_preview_keeps_board_contour_roles_separate_from_drawing_geometry() {
 }
 
 #[test]
+fn kicad_rule_region_sidecar_and_board_keepout_keep_independent_scopes() {
+    let dir = Workspace::new();
+    let fixture = include_str!("../fixtures/imports/kicad-board.kicad_pcb");
+    let base = fixture.trim_end().strip_suffix(')').unwrap();
+    let zone = r#"(zone (net 0) (net_name "") (layer "F.Cu")
+        (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))
+        (polygon (pts (xy 10 10) (xy 14 10) (xy 14 14) (xy 10 14))))"#;
+    let input = dir.asset("independent-regions.kicad_pcb", &format!("{base}{zone})"));
+    let sidecar = input.with_extension("etchline-rules.json");
+    fs::write(&sidecar, r#"{"format":1,"rule_regions":{"quiet-zone":{"polygon":[[1000,1000],[5000,1000],[5000,5000],[1000,5000]],"layers":["top"],"clearance_um":400}}}"#).unwrap();
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let preview = report::read(
+        engine
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    let objects = preview["preview"]["objects"].as_array().unwrap();
+    assert!(objects.iter().any(|item| item["kind"] == "regional_rule"
+        && item["id"] == "quiet-zone"
+        && item["scope"] == "board_region"));
+    assert!(
+        objects
+            .iter()
+            .any(|item| item["kind"] == "copper_keepout" && item["layers"] == json!(["Top"]))
+    );
+    engine
+        .call("import", asset(0, "kicad_pcb", &input, false))
+        .unwrap();
+    let rules = report::read(
+        engine
+            .call("inspect", json!({"revision":1,"view":"rules"}))
+            .unwrap(),
+    );
+    assert_eq!(rules["rule_regions"]["quiet-zone"]["clearance_um"], 400);
+    with_project(&project, false, |saved| {
+        assert_eq!(saved.board(1)?.keepouts.len(), 1);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();

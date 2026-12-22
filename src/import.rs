@@ -98,6 +98,42 @@ impl Format {
                 imported.physical_stackup = Some(sidecar.physical_stackup);
                 plan.preview.objects.push(json!({"kind":"stackup_sidecar","path":crate::native_path::encode(&sidecar_path),"status":"loaded"}));
             }
+            let sidecar_path = path.with_extension("etchline-rules.json");
+            if sidecar_path.is_file() {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct RuleRegionsSidecar {
+                    format: u32,
+                    rule_regions: std::collections::BTreeMap<String, crate::rules::RuleRegion>,
+                }
+                let sidecar: RuleRegionsSidecar =
+                    serde_json::from_slice(&std::fs::read(&sidecar_path)?)?;
+                if sidecar.format != 1 {
+                    return Err("unsupported Etchline rule regions sidecar format".into());
+                }
+                let imported = plan
+                    .board
+                    .as_mut()
+                    .ok_or("KiCad board import produced no board")?;
+                for (name, region) in sidecar.rule_regions {
+                    region
+                        .validate()
+                        .map_err(|error| format!("rule region {name}: {error}"))?;
+                    if imported.rule_regions.insert(name.clone(), region).is_some() {
+                        return Err(
+                            format!("duplicate rule region {name} in import sidecar").into()
+                        );
+                    }
+                    plan.preview
+                        .objects
+                        .push(json!({"kind":"regional_rule","id":name,
+                        "scope":"board_region","purpose":"routing_constraint","status":"loaded"}));
+                }
+                plan.preview
+                    .objects
+                    .push(json!({"kind":"rule_regions_sidecar",
+                    "path":crate::native_path::encode(&sidecar_path),"status":"loaded"}));
+            }
         }
         plan.reject_loss = reject.unwrap_or_default();
         if let Some(limit) = tolerance
