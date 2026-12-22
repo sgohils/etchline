@@ -313,6 +313,34 @@ pub(crate) fn inspect_against(path: &Path, snapshot: super::Snapshot<'_>) -> Res
     let board = snapshot.board;
     let expected = super::Bundle::build_with_options(snapshot, options)?;
     let mut report = archive.report()?;
+    let designed = board.outline.map(|outline| {
+        let size = [
+            outline.max[0] - outline.min[0],
+            outline.max[1] - outline.min[1],
+        ];
+        json!({"min_um":outline.min,"max_um":outline.max,"size_um":size})
+    });
+    let observed = archive
+        .entries
+        .get("outline.gbr")
+        .map(|bytes| std::str::from_utf8(bytes).map(plot_coordinates))
+        .transpose()?
+        .filter(|points| !points.is_empty())
+        .map(|points| {
+            let mut min = [i64::MAX; 2];
+            let mut max = [i64::MIN; 2];
+            for point in points {
+                for axis in 0..2 {
+                    min[axis] = min[axis].min(point[axis]);
+                    max[axis] = max[axis].max(point[axis]);
+                }
+            }
+            let scale = |point: [i64; 2]| point.map(|value| value as f64 / 1000.0);
+            json!({"min_um":scale(min),"max_um":scale(max),
+                "size_um":[(max[0]-min[0]) as f64 / 1000.0,(max[1]-min[1]) as f64 / 1000.0]})
+        });
+    report["board_dimensions"] =
+        json!({"units":"um","designed_outline":designed,"observed_profile_file":observed});
     let digest = member_digest(&serde_json::to_vec(board)?);
     report["board_provenance"] = json!({"expected":digest,"actual":archive.manifest["board_sha256"],
         "matches":archive.manifest["board_sha256"].as_str().map(|actual|actual==digest)});

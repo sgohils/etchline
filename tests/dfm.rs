@@ -2424,6 +2424,53 @@ fn fabrication_comparison_locates_a_shifted_mask_frame() {
 }
 
 #[test]
+fn fabrication_report_separates_designed_outline_from_observed_profile_extents() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[14,12]}
+            ]}),
+        )
+        .unwrap();
+    let source = engine.call("export", json!({"format":"fab"})).unwrap();
+    let changed = dir.path("observed-profile.zip");
+    mutate_fabrication_zip(
+        source["zip"].as_str().unwrap(),
+        &changed,
+        "outline.gbr",
+        |text| text.replace("X14000000Y", "X15000000Y"),
+    );
+    let report = engine
+        .call(
+            "inspect",
+            json!({
+                "view":"fabrication_bundle","bundle":changed,"revision":1
+            }),
+        )
+        .unwrap();
+    assert_eq!(report["board_dimensions"]["units"], "um");
+    assert_eq!(
+        report["board_dimensions"]["designed_outline"]["size_um"],
+        json!([14000, 12000])
+    );
+    assert_eq!(
+        report["board_dimensions"]["observed_profile_file"]["size_um"][0].as_f64(),
+        Some(15000.0)
+    );
+    assert_eq!(
+        report["board_dimensions"]["observed_profile_file"]["size_um"][1].as_f64(),
+        Some(12000.0)
+    );
+    assert_ne!(
+        report["board_dimensions"]["designed_outline"],
+        report["board_dimensions"]["observed_profile_file"]
+    );
+}
+
+#[test]
 fn fabrication_comparison_reports_missing_restricted_via_hits_by_drill_program() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
