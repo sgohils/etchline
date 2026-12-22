@@ -422,6 +422,56 @@ fn keyboard_review_path_reaches_layers_findings_and_back_navigation() {
 }
 
 #[test]
+fn same_named_projects_keep_review_queues_isolated_by_project_identity() {
+    let first = Workspace::new();
+    let second = Workspace::new();
+    first.initialize();
+    second.initialize();
+    let mut first_client =
+        mcp::Session::spawn(BIN, &first.project(), &first.0.join("viewer"), None);
+    let mut second_client =
+        mcp::Session::spawn(BIN, &second.project(), &second.0.join("viewer"), None);
+    let first_url = first_client
+        .tool("viewer", json!({"action":"start","port":0}))
+        .0["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let second_url = second_client
+        .tool("viewer", json!({"action":"start","port":0}))
+        .0["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let identity = |url: &str| {
+        serde_json::from_str::<Value>(
+            request(
+                url,
+                &format!(
+                    "GET /review-project.json HTTP/1.1\r\nHost: {}\r\n\r\n",
+                    url.trim_start_matches("http://")
+                ),
+            )
+            .split_once("\r\n\r\n")
+            .unwrap()
+            .1,
+        )
+        .unwrap()["identity"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(first.project().file_name(), second.project().file_name());
+    assert_ne!(identity(&first_url), identity(&second_url));
+    let page = include_str!("../src/viewer/page.html");
+    assert!(page.contains("localStorage.getItem(\"etchline-review-queue:\" + identity)"));
+    first_client.tool("viewer", json!({"action":"stop"}));
+    second_client.tool("viewer", json!({"action":"stop"}));
+    first_client.close();
+    second_client.close();
+}
+
+#[test]
 fn repeated_symbols_are_searchable_by_distinct_qualified_references() {
     let work = Workspace::new();
     work.initialize();
