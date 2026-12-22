@@ -37,6 +37,18 @@ pub fn coordinate_frame(
     })
 }
 
+pub fn validate_group_locks(
+    locked_components: &BTreeSet<String>,
+    selected_members: &BTreeSet<String>,
+) -> Result<()> {
+    if let Some(locked) = selected_members.intersection(locked_components).next() {
+        return Err(
+            format!("placement group contains individually locked component {locked}").into(),
+        );
+    }
+    Ok(())
+}
+
 pub fn copper_membership(
     moving_copper: BTreeSet<String>,
     fixed_copper: BTreeSet<String>,
@@ -107,6 +119,19 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn group_transform_rejects_locked_component_members_before_mutation() {
+        let selected: BTreeSet<String> = ["U1".into(), "U2".into()].into_iter().collect();
+        let locked: BTreeSet<String> = ["U2".into()].into_iter().collect();
+        assert!(
+            validate_group_locks(&locked, &selected)
+                .unwrap_err()
+                .to_string()
+                .contains("U2")
+        );
+        assert!(validate_group_locks(&BTreeSet::new(), &selected).is_ok());
+    }
 }
 
 pub(crate) fn set(board: &mut Board, name: String, members: BTreeSet<String>) -> Result<()> {
@@ -165,6 +190,11 @@ pub(super) fn native_move(
 }
 
 pub(super) fn apply_moves(board: &mut Board, movements: &[super::Move]) -> Result<()> {
+    let selected = movements
+        .iter()
+        .map(|movement| movement.id.clone())
+        .collect();
+    validate_group_locks(&board.locked_components, &selected)?;
     let mut revised = board.clone();
     for movement in movements {
         (revised, _, _) = super::candidate(&revised, movement)?;
