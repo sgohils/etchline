@@ -2744,3 +2744,40 @@ fn mcp_block_parameter_report_follows_the_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_parameter_migration_reports_the_overrides_at_each_revision() {
+    let dir = temporary("parameter-migration");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let migration = |value| {
+        json!({"op":"set_block_parameter_migration","id":"upgrade","migration":{
+            "source_template":"old","target_template":"new","renames":{"r":"resistance"},"overrides":{"r":value}
+        }})
+    };
+    session.tool("apply", json!({"revision":0,"edits":[
+        {"op":"define_sheet_template","id":"old","name":"Old"},
+        {"op":"define_sheet_template","id":"new","name":"New"},
+        {"op":"set_sheet_template_parameters","id":"old","parameters":{"r":{"unit":"ohm","default":10000}}},
+        {"op":"set_sheet_template_parameters","id":"new","parameters":{"resistance":{"unit":"ohm","default":10000}}},
+        migration(15000),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[migration(20000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, value) in [(1, 15000), (2, 20000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"block_parameter_migration","revision":revision,"migration_id":"upgrade",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["migration_id"], "upgrade");
+        assert_eq!(report["ready"], true);
+        assert_eq!(report["migration"]["overrides"], json!({"r":value}));
+        assert_eq!(report["proposed_overrides"], json!({"resistance":value}));
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -381,6 +381,10 @@ enum Transaction {
         revision: u64,
         template_id: String,
     },
+    BlockParameterMigration {
+        revision: u64,
+        migration_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1741,6 +1745,7 @@ impl Engine {
                             | Transaction::TraceReplacement { .. }
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
+                            | Transaction::BlockParameterMigration { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1800,6 +1805,12 @@ impl Engine {
                                 template_id,
                             } => {
                                 return p.block_parameter_report(revision, &template_id);
+                            }
+                            Transaction::BlockParameterMigration {
+                                revision,
+                                migration_id,
+                            } => {
+                                return p.block_parameter_migration_report(revision, &migration_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {
