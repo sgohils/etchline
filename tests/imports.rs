@@ -2152,6 +2152,33 @@ fn kicad_preview_collects_pin_id_conflicts_across_components_in_source_order() {
 }
 
 #[test]
+fn kicad_preview_reports_source_locations_without_creating_a_project() {
+    let dir = Workspace::new();
+    let base = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .trim_end()
+        .strip_suffix(')')
+        .unwrap();
+    let input = dir.asset("diagnostic.kicad_pcb", &format!(
+        "{base}\n  (gr_line (start 2 2) (end 4 4) (stroke (width 0.1) (type solid)) (layer \"Dwgs.User\"))\n)"
+    ));
+    let project = dir.project();
+    let report = report::read(
+        Engine::new(&project, None)
+            .call("import", asset(0, "kicad_pcb", &input, true))
+            .unwrap(),
+    );
+    assert_eq!(report["ready"], true, "{report}");
+    let entry = &report["preview"]["syntax_omissions"]["/kicad_pcb/gr_line"];
+    assert_eq!(entry["count"], 1);
+    assert!(entry["first_byte_range"][0].as_u64().is_some());
+    assert!(
+        entry["first_byte_range"][1].as_u64().unwrap()
+            > entry["first_byte_range"][0].as_u64().unwrap()
+    );
+    assert!(!project.exists());
+}
+
+#[test]
 fn imported_round_strokes_and_closed_square_legend_keep_their_extents() {
     let dir = Workspace::new();
     let original = fs::read_to_string("fixtures/imports/kicad-board.kicad_pcb").unwrap();
