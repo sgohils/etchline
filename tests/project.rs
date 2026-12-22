@@ -5824,3 +5824,52 @@ fn cli_bus_ranges_are_isolated_between_projects() {
     assert_eq!(inspect_bus_range(&controller), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_bus_slice_finding_identifies_the_rejected_record() {
+    use serde_json::{Value, json};
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("bus.etch");
+    write_bus_range_fixture(&path, "D", 7, 0);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            let edit_input = serde_json::from_value(json!({
+                "op":"define_bus_slice_connection","id":"header","slice":{
+                    "source":"data","first":7,"last":4,"destinations":["J3","J2","J1","J0","Jextra"]
+                },
+            }))?;
+            edit(board, edit_input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["bus-slice-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_file = offline.join("bus-slice.json");
+    std::fs::write(&report_file, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_file).unwrap()).unwrap();
+    let rejected = &report["connections"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(rejected["connection_id"], "header");
+    assert_eq!(
+        rejected["finding"]["connection_id"],
+        rejected["connection_id"]
+    );
+    assert_eq!(rejected["finding"]["code"], "bus_slice_width_mismatch");
+    assert_eq!(
+        rejected["finding"]["explanation"],
+        "The slice has 4 bits but 5 destinations were supplied."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

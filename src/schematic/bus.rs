@@ -369,6 +369,15 @@ impl super::Schematic {
         Ok(report)
     }
 
+    pub(crate) fn bus_slice_connection_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let results = self
+            .bus_slice_connections
+            .keys()
+            .map(|id| self.bus_slice_connection_report(revision, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"connections":results}))
+    }
+
     pub(crate) fn has_bus_slice_connections(&self) -> bool {
         !self.bus_slice_connections.is_empty()
     }

@@ -2824,6 +2824,13 @@ impl Project {
             .bus_slice_connection_report(revision, id)
     }
 
+    /// Review all stored slice connections, sorted by their project-local IDs.
+    pub fn bus_slice_connection_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .bus_slice_connection_review(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
