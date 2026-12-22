@@ -3242,6 +3242,21 @@ impl Project {
             .reset_release_report(revision, sequence, reset)
     }
 
+    /// Compare the requested and earliest allowed reset release in two revisions.
+    pub fn compare_reset_release(
+        &self,
+        from: u64,
+        to: u64,
+        sequence: &str,
+        reset: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.reset_release_report(from, sequence, reset)?,
+            "new":self.reset_release_report(to, sequence, reset)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9901,6 +9916,31 @@ mod tests {
         assert_eq!(report["release"]["release_us"], 4999);
         assert_eq!(report["early_by_us"], 1);
         assert_eq!(report["outcome"], "released_before_power_stable");
+    }
+
+    #[test]
+    fn reset_release_comparison_swaps_old_and_new_windows() {
+        let mut project = reset_release_fixture();
+        project
+            .apply(2, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_reset_release","sequence_id":"boot","reset":"rst-n",
+                    "release":{"rail":"core","release_us":5000},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_reset_release(2, 3, "boot", "rst-n")
+            .unwrap();
+        let reverse = project
+            .compare_reset_release(3, 2, "boot", "rst-n")
+            .unwrap();
+        assert_eq!(forward["old"]["early_by_us"], 1);
+        assert_eq!(forward["new"]["early_by_us"], 0);
+        assert_eq!(forward["new"]["outcome"], "within_window");
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
