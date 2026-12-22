@@ -4292,6 +4292,28 @@ fn package_insertion_vector_transforms_through_a_rotated_bottom_component_frame(
 }
 
 #[test]
+fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_assembly_datum","name":"fixture","at":[4,2],"x_axis_deg":90},
+        {"op":"set_enclosure_envelope","id":"shell","datum":"fixture","min":[1,2,0],"max":[5,6,4]}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"assembly"})).unwrap();
+    assert_eq!(
+        report["enclosure_envelopes"],
+        json!([
+            {"id":"shell","datum":"fixture","local_min_um":[1000,2000,0],"local_max_um":[5000,6000,4000],
+             "board_min_um":[-2000,3000,0],"board_max_um":[2000,7000,4000]}
+        ])
+    );
+    assert!(engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_enclosure_envelope","id":"bad","datum":"fixture","min":[1,2,3],"max":[1,4,5]}
+    ]})).is_err());
+}
+
+#[test]
 fn placement_maximum_distance_uses_the_selected_transformed_pads() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

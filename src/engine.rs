@@ -1543,6 +1543,10 @@ impl Engine {
                             if let Some(convention) = board.bottom_placement {
                                 report["bottom_convention"] = json!(convention);
                             }
+                            if !board.mechanical.enclosure_envelopes.is_empty() {
+                                report["enclosure_envelopes"] =
+                                    crate::mechanical::enclosure_report(board);
+                            }
                             let selection =
                                 crate::fab::assembly::Variant::select(board, variant.as_deref())?;
                             if let Some(selected_variant) = variant.as_deref() {

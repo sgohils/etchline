@@ -1135,6 +1135,11 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     }
     board.imported_models.validate(board)?;
     board.mechanical.validate()?;
+    for envelope in board.mechanical.enclosure_envelopes.values() {
+        if !board.assembly_datums.contains_key(&envelope.datum) {
+            return Err(format!("unknown saved enclosure datum {}", envelope.datum).into());
+        }
+    }
     for (name, region) in &board.rule_regions {
         crate::model::id(name)?;
         region.validate()?;

@@ -9,6 +9,55 @@ pub(crate) struct Rules {
     pub(crate) height_regions: BTreeMap<String, HeightRegion>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) mating_clearances: BTreeMap<String, MatingClearance>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) enclosure_envelopes: BTreeMap<String, EnclosureEnvelope>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EnclosureEnvelope {
+    pub(crate) datum: String,
+    pub(crate) min_um: [i32; 3],
+    pub(crate) max_um: [i32; 3],
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnclosureEnvelopeEdit {
+    id: String,
+    datum: String,
+    min: [f64; 3],
+    max: [f64; 3],
+}
+
+impl EnclosureEnvelopeEdit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        id(&self.datum)?;
+        if !board.assembly_datums.contains_key(&self.datum) {
+            return Err(format!("unknown enclosure datum {}", self.datum).into());
+        }
+        let native = |values: [f64; 3]| -> Result<[i32; 3]> {
+            Ok([
+                crate::model::um(values[0])?,
+                crate::model::um(values[1])?,
+                crate::model::um(values[2])?,
+            ])
+        };
+        let envelope = EnclosureEnvelope {
+            datum: self.datum,
+            min_um: native(self.min)?,
+            max_um: native(self.max)?,
+        };
+        if (0..3).any(|axis| envelope.min_um[axis] >= envelope.max_um[axis]) {
+            return Err("enclosure envelope bounds must increase on every axis".into());
+        }
+        board
+            .mechanical
+            .enclosure_envelopes
+            .insert(self.id, envelope);
+        board.mechanical.validate()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -46,7 +95,9 @@ impl HeightRegionEdit {
 
 impl Rules {
     pub(crate) fn is_empty(&self) -> bool {
-        self.height_regions.is_empty() && self.mating_clearances.is_empty()
+        self.height_regions.is_empty()
+            && self.mating_clearances.is_empty()
+            && self.enclosure_envelopes.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
@@ -100,6 +151,22 @@ impl Rules {
                 return Err(format!("invalid mating clearance {name}").into());
             }
         }
+        if self.enclosure_envelopes.len() > 128 {
+            return Err("a board supports at most 128 enclosure envelopes".into());
+        }
+        for (name, envelope) in &self.enclosure_envelopes {
+            id(name)?;
+            id(&envelope.datum)?;
+            if (0..3).any(|axis| {
+                envelope.min_um[axis] >= envelope.max_um[axis]
+                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
+                        .contains(&envelope.min_um[axis])
+                    || !(-crate::model::LIMIT..=crate::model::LIMIT)
+                        .contains(&envelope.max_um[axis])
+            }) {
+                return Err(format!("invalid enclosure envelope {name}").into());
+            }
+        }
         Ok(())
     }
 }
@@ -146,4 +213,42 @@ impl MatingClearanceEdit {
         board.mechanical = rules;
         Ok(())
     }
+}
+
+pub(crate) fn enclosure_report(board: &Board) -> serde_json::Value {
+    let envelopes = board
+        .mechanical
+        .enclosure_envelopes
+        .iter()
+        .map(|(name, envelope)| {
+            let origin = board.assembly_datums[&envelope.datum];
+            let rotation = board
+                .assembly_datum_x_axes_deg
+                .get(&envelope.datum)
+                .copied()
+                .unwrap_or(0);
+            let mut points = Vec::with_capacity(8);
+            for x in [envelope.min_um[0], envelope.max_um[0]] {
+                for y in [envelope.min_um[1], envelope.max_um[1]] {
+                    for z in [envelope.min_um[2], envelope.max_um[2]] {
+                        let [x, y] = match rotation {
+                            0 => [x, y],
+                            90 => [-y, x],
+                            180 => [-x, -y],
+                            270 => [y, -x],
+                            _ => unreachable!("saved datum axes are validated"),
+                        };
+                        points.push([origin[0] + x, origin[1] + y, z]);
+                    }
+                }
+            }
+            let min_um: [i32; 3] =
+                std::array::from_fn(|axis| points.iter().map(|point| point[axis]).min().unwrap());
+            let max_um: [i32; 3] =
+                std::array::from_fn(|axis| points.iter().map(|point| point[axis]).max().unwrap());
+            serde_json::json!({"id":name,"datum":envelope.datum,"local_min_um":envelope.min_um,
+            "local_max_um":envelope.max_um,"board_min_um":min_um,"board_max_um":max_um})
+        })
+        .collect::<Vec<_>>();
+    serde_json::json!(envelopes)
 }
