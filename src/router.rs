@@ -33,6 +33,7 @@ pub(crate) use trace::{density_svg, pressure_svg};
 
 const STEP: i32 = 250;
 const TILE: i32 = 2000;
+const STATIC_CLEARANCE_CACHE_LIMIT: usize = 32_768;
 pub(crate) const SEARCH_LIMIT: usize = 12_000;
 pub(crate) const SEARCH_PAIRS: usize = 12;
 const RETRY_LIMIT: usize = 6;
@@ -730,7 +731,7 @@ impl<'a> Space<'a> {
             return result;
         }
         let result = self.static_rejection(copper, drill);
-        if cache.len() < 32_768 {
+        if cache.len() < STATIC_CLEARANCE_CACHE_LIMIT {
             cache.insert(key, result);
         }
         result
@@ -2133,6 +2134,69 @@ mod tests {
         let near = [5200, 5000];
         let intersecting = [(a, Top), (a, Inner(0)), (near, Inner(0)), (near, Inner(1))];
         assert!(!valid_drill_spacing(&intersecting, 300, &transitions));
+    }
+
+    #[test]
+    fn static_clearance_cache_stays_bounded_across_repeated_trial_probes() {
+        let board = Board::default();
+        let transitions = ViaTransitions {
+            through: true,
+            partial: BTreeSet::new(),
+        };
+        let budget = Budget::new(100, usize::MAX, false);
+        let space = Space {
+            outline: Rect {
+                min: [0, 0],
+                max: [20_000, 20_000],
+            },
+            profile: None,
+            keepouts: KeepoutIndex::new(&board.keepouts),
+            holes: &board.holes,
+            locked_copper: &board.locked_copper,
+            items: Vec::new(),
+            net_identity: "N".into(),
+            trace_width: 200,
+            permissible_layers: None,
+            rule_clearance: CLEARANCE as i32,
+            inner_count: 0,
+            inner_layers: &[],
+            via: [600, 300],
+            transitions: &transitions,
+            budget: &budget,
+            dense: false,
+        };
+        for index in 0..(STATIC_CLEARANCE_CACHE_LIMIT + 128) {
+            let coordinate = index as i32;
+            let probe = Copper {
+                land: None,
+                a: [coordinate, coordinate * 2],
+                b: [coordinate, coordinate * 2],
+                radius: 100.0,
+                layers: LayerSet::Single(CopperLayer::Top),
+            };
+            space.static_clearance(&probe, None);
+        }
+        assert_eq!(
+            budget.static_clearance.borrow().len(),
+            STATIC_CLEARANCE_CACHE_LIMIT
+        );
+        for _ in 0..4 {
+            for index in 0..128 {
+                let coordinate = index + 40_000;
+                let probe = Copper {
+                    land: None,
+                    a: [coordinate, coordinate * 2],
+                    b: [coordinate, coordinate * 2],
+                    radius: 100.0,
+                    layers: LayerSet::Single(CopperLayer::Top),
+                };
+                space.static_clearance(&probe, None);
+            }
+            assert_eq!(
+                budget.static_clearance.borrow().len(),
+                STATIC_CLEARANCE_CACHE_LIMIT
+            );
+        }
     }
 }
 
