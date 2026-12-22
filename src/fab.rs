@@ -2,7 +2,7 @@
 
 use crate::geometry::{self, Issue};
 use crate::model::{Board, Point, Rect, Result, Side};
-use crate::project::{Project, publish_atomic};
+use crate::project::{Project, publish_atomic, publish_fresh};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -686,19 +686,25 @@ impl Bundle {
 }
 
 pub(crate) fn publish_archive(path: &Path, files: &BTreeMap<String, String>) -> Result<()> {
-    publish_atomic(path, |out| {
-        let mut archive = zip::ZipWriter::new(out);
-        let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored)
-            .last_modified_time(zip::DateTime::default())
-            .unix_permissions(0o644);
-        for (name, contents) in files {
-            archive.start_file(name, options)?;
-            archive.write_all(contents.as_bytes())?;
-        }
-        archive.finish()?;
-        Ok(())
-    })
+    publish_atomic(path, |out| write_archive(out, files))
+}
+
+pub(crate) fn publish_fresh_archive(path: &Path, files: &BTreeMap<String, String>) -> Result<()> {
+    publish_fresh(path, |out| write_archive(out, files))
+}
+
+fn write_archive(out: impl Write + std::io::Seek, files: &BTreeMap<String, String>) -> Result<()> {
+    let mut archive = zip::ZipWriter::new(out);
+    let options = SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .last_modified_time(zip::DateTime::default())
+        .unix_permissions(0o644);
+    for (name, contents) in files {
+        archive.start_file(name, options)?;
+        archive.write_all(contents.as_bytes())?;
+    }
+    archive.finish()?;
+    Ok(())
 }
 
 pub(crate) fn variant_suffix(variant: Option<&str>) -> String {

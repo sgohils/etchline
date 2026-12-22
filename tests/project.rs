@@ -4294,3 +4294,72 @@ fn eco_review_report_links_deadline_to_request_identity() {
     .unwrap();
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn eco_dependency_archive_reopens_with_revision_inputs_and_outcome() {
+    use etchline::model::{ChangeRequestDependencies, ChangeRequestIdentity};
+    use serde_json::{Value, json};
+    use std::fs;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let reopened = cli_path_workspace();
+    let path = workspace.join("board.etch");
+    let archive = workspace.join("evidence.zip");
+    let identity = |key: &str| ChangeRequestIdentity {
+        board_id: "controller".into(),
+        request_key: key.into(),
+    };
+    let requests = [identity("A"), identity("B"), identity("C")];
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.change_request_identities = requests.to_vec();
+            for (owner, prerequisite) in [(0, 1), (1, 2), (2, 0)] {
+                board
+                    .change_request_dependencies
+                    .push(ChangeRequestDependencies {
+                        owner: requests[owner].clone(),
+                        prerequisites: [requests[prerequisite].clone()].into(),
+                    });
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["eco-dependencies", "1"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let copied = reopened.join("copied.zip");
+    fs::copy(archive, &copied).unwrap();
+    let mut archive = zip::ZipArchive::new(fs::File::open(copied).unwrap()).unwrap();
+    archive.extract(&reopened).unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(reopened.join(name)).unwrap()).unwrap();
+    let inputs = read("dependency-inputs.json");
+    let outcome = read("approval-outcome.json");
+    assert_eq!(inputs["revision"], 1);
+    assert_eq!(inputs["requests"], json!(requests));
+    assert_eq!(inputs["dependencies"][0]["owner"], json!(requests[0]));
+    assert_eq!(
+        inputs["dependencies"][0]["prerequisites"],
+        json!([&requests[1]])
+    );
+    assert_eq!(inputs["snapshot_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(outcome, report);
+    assert_eq!(outcome["revision"], inputs["revision"]);
+    assert_eq!(outcome["approval_allowed"], false);
+    assert_eq!(outcome["blocked_requests"], inputs["requests"]);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(reopened).unwrap();
+}

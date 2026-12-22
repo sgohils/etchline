@@ -752,6 +752,40 @@ impl Project {
         }))
     }
 
+    /// Export the selected revision's dependency inputs and its approval outcome.
+    pub fn export_change_request_dependency_evidence(
+        &self,
+        revision: u64,
+        path: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.change_request_dependency_report(revision)?;
+        let board = self.board(revision)?;
+        let mut requests: Vec<_> = board.change_request_identities.iter().collect();
+        requests.sort_unstable();
+        let mut dependencies: Vec<_> = board.change_request_dependencies.iter().collect();
+        dependencies.sort_by_key(|record| &record.owner);
+        let inputs = serde_json::json!({
+            "revision": revision,
+            "snapshot_sha256": snapshot_digest(board)?,
+            "requests": requests,
+            "dependencies": dependencies,
+        });
+        crate::fab::publish_fresh_archive(
+            path,
+            &BTreeMap::from([
+                (
+                    "dependency-inputs.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "approval-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
