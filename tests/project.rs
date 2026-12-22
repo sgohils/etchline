@@ -4936,3 +4936,28 @@ fn cli_layout_move_report_identifies_sources_and_both_proposals() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_layout_move_proposals_are_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_layout_move_fixture(&controller, 17);
+    write_layout_move_fixture(&power, 24);
+
+    let first = inspect_layout_moves(&controller);
+    let second = inspect_layout_moves(&power);
+    assert_eq!(first["match"], second["match"]);
+    assert_eq!(first["proposed_moves"][0]["reference"], "R1");
+    assert_eq!(second["proposed_moves"][0]["reference"], "R1");
+    assert_eq!(
+        first["proposed_moves"][0]["to"]["at_um"],
+        serde_json::json!([17000, 10000])
+    );
+    assert_eq!(
+        second["proposed_moves"][0]["to"]["at_um"],
+        serde_json::json!([24000, 10000])
+    );
+    assert_eq!(inspect_layout_moves(&controller), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
