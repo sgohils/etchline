@@ -5394,6 +5394,39 @@ mod tests {
     }
 
     #[test]
+    fn project_rejects_incomplete_via_deletion_inputs() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-via-incomplete-{}.etch",
+            std::process::id()
+        ));
+        let (project, _) = via_deletion_fixture();
+        let original = serde_json::to_value(project).unwrap();
+        for field in [
+            "match_id",
+            "via_id",
+            "ancestor_revision",
+            "left_revision",
+            "right_revision",
+        ] {
+            let mut incomplete = original.clone();
+            assert!(
+                incomplete["revisions"][4]["board"]["via_deletion_matches"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove(field)
+                    .is_some()
+            );
+            fs::write(&path, serde_json::to_vec(&incomplete).unwrap()).unwrap();
+            let error = Project::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn via_deletion_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-via-deletion-{}.etch", std::process::id()));
