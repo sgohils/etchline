@@ -2698,6 +2698,13 @@ impl Project {
             .nested_upgrade_report(revision, plan_id)
     }
 
+    /// Exportable report of all named nested upgrade plans in one revision.
+    pub fn nested_upgrade_review(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .nested_upgrade_review(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

@@ -5640,3 +5640,55 @@ fn cli_port_migrations_are_isolated_between_projects() {
     assert_eq!(inspect_block_migration(&controller, "2"), first);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_nested_upgrade_finding_links_to_the_saved_plan() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("upgrade.etch");
+    write_block_migration_fixture(&path, "VCC");
+    with_project(&path, true, |project| project.apply(2, |board| {
+        for input in [
+            json!({"op":"define_sheet_template","id":"host-v2","name":"Host v2"}),
+            json!({"op":"set_sheet_template_children","id":"host-v2","children":[{"name":"stage","template":"cell-v2"}]}),
+            json!({"op":"set_nested_upgrade_plan","id":"host-upgrade","targets":{
+                "root/assembly":"host-v2","root/assembly/stage":"cell-v2"
+            }}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["block-upgrade-review", "3"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("upgrade-review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let plan = &report["plans"][0];
+    let finding = &plan["steps"][1];
+    assert_eq!(report["revision"], 3);
+    assert_eq!(plan["plan_id"], "host-upgrade");
+    assert_eq!(finding["path"], "root/assembly");
+    assert_eq!(
+        finding["target_template"],
+        plan["plan"]["targets"]["root/assembly"]
+    );
+    assert_eq!(finding["prerequisites"], json!(["root/assembly/stage"]));
+    assert_eq!(
+        finding["explanation"],
+        "Upgrade the selected descendants before replacing their parent definition."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

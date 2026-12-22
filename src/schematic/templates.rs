@@ -1755,6 +1755,15 @@ impl super::Schematic {
         Ok(serde_json::json!({"revision":revision,"plan_id":plan_id,"plan":plan,"steps":steps}))
     }
 
+    pub(crate) fn nested_upgrade_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let plans = self
+            .nested_upgrade_plans
+            .keys()
+            .map(|id| self.nested_upgrade_report(revision, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"plans":plans}))
+    }
+
     pub(crate) fn has_nested_upgrade_plans(&self) -> bool {
         !self.nested_upgrade_plans.is_empty()
     }
