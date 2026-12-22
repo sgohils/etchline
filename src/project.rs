@@ -10288,6 +10288,40 @@ mod tests {
     }
 
     #[test]
+    fn power_duty_average_follows_undo_and_checkpoint_redo() {
+        let mut project = power_duty_profile_fixture();
+        let before = project
+            .power_duty_profile_report(1, "main", "half")
+            .unwrap();
+        project.apply(1, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_power_duty_profile","budget_id":"main","id":"half","profile":{"mode_ppm":{"tx":250000}},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        let after = project
+            .power_duty_profile_report(2, "main", "half")
+            .unwrap();
+        assert_eq!(before["average_ua"], 10000);
+        assert_eq!(after["average_ua"], 5000);
+        project.checkpoint(2, "budget-reviewed".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .power_duty_profile_report(project.head(), "main", "half")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["average_ua"], before["average_ua"]);
+        assert_eq!(undone["contributions"], before["contributions"]);
+        project.restore(project.head(), "budget-reviewed").unwrap();
+        let restored = project
+            .power_duty_profile_report(project.head(), "main", "half")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["average_ua"], after["average_ua"]);
+        assert_eq!(restored["contributions"], after["contributions"]);
+    }
+
+    #[test]
     fn power_duty_profile_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-power-duty-{}.etch", std::process::id()));
