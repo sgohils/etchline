@@ -602,6 +602,43 @@ pub struct Issue {
     pub minimum_um: i32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GeometricWitness {
+    pub item: String,
+    pub from_um: crate::model::Point,
+    pub to_um: crate::model::Point,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeasuredIssue {
+    pub finding: Issue,
+    pub witnesses: Vec<GeometricWitness>,
+}
+
+pub fn evaluate_with_witnesses(board: &Board, preset: Preset) -> Vec<MeasuredIssue> {
+    let items = geometry::items(board);
+    evaluate(board, preset)
+        .into_iter()
+        .map(|finding| {
+            let witnesses = finding
+                .items
+                .iter()
+                .filter_map(|id| {
+                    items
+                        .iter()
+                        .find(|item| item.id == *id)
+                        .map(|item| GeometricWitness {
+                            item: item.id.clone(),
+                            from_um: item.copper.a,
+                            to_um: item.copper.b,
+                        })
+                })
+                .collect();
+            MeasuredIssue { finding, witnesses }
+        })
+        .collect()
+}
+
 pub fn evaluate(board: &Board, preset: Preset) -> Vec<Issue> {
     let rules = board.dfm_rules.apply(preset.rules());
     let items = geometry::items(board);
@@ -1931,5 +1968,15 @@ mod tests {
         assert!(issues.iter().any(|issue| {
             issue.code == "trace_spacing" && issue.actual_um == 0 && issue.minimum_um == 127
         }));
+        let measured = evaluate_with_witnesses(&board, Preset::JlcpcbStandard);
+        let spacing = measured
+            .iter()
+            .find(|entry| entry.finding.code == "trace_spacing")
+            .unwrap();
+        assert_eq!(spacing.witnesses.len(), 2);
+        assert_eq!(spacing.witnesses[0].item, "track/first");
+        assert_eq!(spacing.witnesses[1].item, "track/second");
+        assert_eq!(spacing.witnesses[0].from_um, [1000, 1000]);
+        assert_eq!(spacing.witnesses[1].from_um, [1000, 1100]);
     }
 }
