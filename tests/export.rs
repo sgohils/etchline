@@ -62,6 +62,35 @@ fn rotated_drill_slot_extent_includes_tool_radius_on_both_axes() {
     assert_eq!(hit.bounds_um.max, [4300, 5300]);
 }
 
+#[test]
+fn drill_roles_keep_equal_diameter_plated_and_mechanical_tools_separate() {
+    let mut board = etchline::model::Board::default();
+    board.vias.insert(
+        "V1".into(),
+        etchline::model::Via {
+            at: [1000, 1000],
+            diameter: 700,
+            drill: 300,
+            net: "N".into(),
+            span: None,
+            tenting: Default::default(),
+        },
+    );
+    board.holes.insert(
+        "H1".into(),
+        etchline::model::MechanicalHole {
+            at: [3000, 1000],
+            diameter: 700,
+            drill_offset: None,
+            slot: None,
+        },
+    );
+    let report = etchline::fab::drill::Drills::from_board(&board).role_report(2);
+    assert_eq!(report["tools"].as_array().unwrap().len(), 2);
+    assert_eq!(report["tools"][0]["kind"], "plated");
+    assert_eq!(report["tools"][1]["kind"], "mechanical");
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

@@ -134,6 +134,11 @@ impl Drills {
         json!({"maximum":maximum,"issue_count":issue_count,"tools":tools})
     }
 
+    /// Return drill tools grouped by their plated or mechanical role.
+    pub fn role_report(&self, copper_layers: usize) -> serde_json::Value {
+        self.tool_hit_report(usize::MAX, copper_layers)
+    }
+
     pub(super) fn add_tooling_hit(&mut self, position: Point, diameter: i32) {
         self.non_plated
             .entry(diameter)
