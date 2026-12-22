@@ -1633,6 +1633,65 @@ fn signoff_gate_inspection_matches_cli_and_mcp_clients() {
 }
 
 #[test]
+fn conversion_manifest_is_identical_through_cli_and_mcp_import_preview() {
+    let dir = temporary("conversion-map-clients");
+    let source = dir.join("board.kicad_pcb");
+    std::fs::copy("fixtures/imports/kicad-board.kicad_pcb", &source).unwrap();
+    let options = dir.join("import-options.json");
+    std::fs::write(&options, r#"{"net_aliases":{"/USB/D-":"USB_D_MINUS"}}"#).unwrap();
+    let cli = Command::new(BIN)
+        .args([
+            "import",
+            dir.join("cli.etch").to_str().unwrap(),
+            "0",
+            "kicad-pcb",
+        ])
+        .arg(&source)
+        .arg("--options")
+        .arg(&options)
+        .arg("--preview")
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    let mut client = mcp::Session::spawn(BIN, &dir.join("mcp.etch"), &dir.join("artifacts"), None);
+    let (mcp, _) = client.tool(
+        "import",
+        json!({
+            "revision":0,"format":"kicad_pcb","path":source,"options":{"net_aliases":{"/USB/D-":"USB_D_MINUS"}},"preview":true
+        }),
+    );
+    let cli_report: Value =
+        serde_json::from_slice(&std::fs::read(cli["report"].as_str().unwrap()).unwrap()).unwrap();
+    let mcp_report: Value =
+        serde_json::from_slice(&std::fs::read(mcp["report"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(
+        cli_report["preview"]["conversion_manifest"],
+        mcp_report["preview"]["conversion_manifest"]
+    );
+    let nets = cli_report["preview"]["conversion_manifest"]["nets"]
+        .as_array()
+        .unwrap_or_else(|| {
+            panic!(
+                "CLI/MCP import response lacked conversion map: CLI={cli_report}, MCP={mcp_report}"
+            )
+        });
+    assert!(nets.iter().any(|entry| {
+        entry["logical_label"] == "/USB/D-"
+            && entry["native_id"] == "USB_D_MINUS"
+            && entry["contacts"]
+                .as_array()
+                .is_some_and(|contacts| contacts.contains(&json!("R1.2")))
+    }));
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn panel_keepaway_warnings_preserve_region_role_and_location_in_cli_and_mcp() {
     let dir = temporary("panel-warning-clients");
     let project = dir.join("board.etch");
