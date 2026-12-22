@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -86,6 +87,27 @@ class ReleaseEvidenceTests(unittest.TestCase):
             path.write_text(json.dumps(manifest), encoding="utf-8")
             self.assertEqual(evidence.resolve(path)["targets"][0]["smoke_executable_sha256"],
                              hashlib.sha256(executable).hexdigest())
+
+    def test_detached_evidence_copy_resolves_without_original_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original = root / "original"
+            detached = root / "detached"
+            original.mkdir()
+            (original / "candidate.zip").write_bytes(b"package")
+            (original / "smoke.log").write_text("passed\n", encoding="utf-8")
+            (original / "evidence.json").write_text(json.dumps({
+                "schema_version": 1,
+                "candidate": "detached-candidate",
+                "evidence": [
+                    {"role": "package", "kind": "artifact", "path": "candidate.zip"},
+                    {"role": "smoke", "kind": "log", "path": "smoke.log"},
+                ],
+            }), encoding="utf-8")
+            shutil.copytree(original, detached)
+            shutil.rmtree(original)
+            result = evidence.resolve(detached / "evidence.json")
+            self.assertEqual([item["role"] for item in result["evidence"]], ["package", "smoke"])
 
     def test_rejects_artifact_digest_mismatch_and_path_escape(self):
         with tempfile.TemporaryDirectory() as directory:
