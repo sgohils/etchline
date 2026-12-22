@@ -1230,6 +1230,71 @@ impl Project {
         }))
     }
 
+    /// Compare one schematic pin's electrical net across the ancestor and branches.
+    pub fn pin_reconnect_report(&self, revision: u64, match_id: &str) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .pin_reconnect_matches
+            .iter()
+            .filter(|entry| entry.match_id == match_id);
+        let inputs = matches
+            .next()
+            .ok_or_else(|| format!("unknown pin reconnect match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate pin reconnect match {match_id:?}").into());
+        }
+        if self.common_ancestor(inputs.left_revision, inputs.right_revision)?
+            != Some(inputs.ancestor_revision)
+        {
+            return Err("pin reconnect match no longer has the recorded common ancestor".into());
+        }
+
+        let net = |revision, pin: &str| -> Result<Option<String>> {
+            let board = self.board(revision)?;
+            let pads = crate::schematic::pad_endpoints(board, vec![pin.into()])?;
+            let [pad] = pads.as_slice() else {
+                return Err(format!("pin {pin:?} has no unique electrical pad").into());
+            };
+            let mut groups = board
+                .resolved_nets()
+                .into_iter()
+                .filter_map(|(name, endpoints)| endpoints.contains(pad).then_some(name));
+            let name = groups.next();
+            if groups.next().is_some() {
+                return Err(format!("pin {pin:?} belongs to multiple net groups").into());
+            }
+            Ok(name)
+        };
+        let ancestor = net(inputs.ancestor_revision, &inputs.ancestor_pin)?;
+        let left = net(inputs.left_revision, &inputs.left_pin)?;
+        let right = net(inputs.right_revision, &inputs.right_pin)?;
+        let (outcome, proposal) = if left == right {
+            (
+                if left == ancestor {
+                    "unchanged"
+                } else {
+                    "same_reconnect"
+                },
+                left.as_ref(),
+            )
+        } else if left == ancestor {
+            ("reconnected_right", right.as_ref())
+        } else if right == ancestor {
+            ("reconnected_left", left.as_ref())
+        } else {
+            ("conflicting_reconnects", None)
+        };
+        Ok(serde_json::json!({
+            "revision":revision,
+            "match":inputs,
+            "ancestor_net":ancestor,
+            "left_net":left,
+            "right_net":right,
+            "outcome":outcome,
+            "proposed_net":proposal,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4032,6 +4097,19 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn distinct_branch_nets_on_pin_four_are_a_reconnect_conflict() {
+        let (project, record) = pin_reconnect_fixture();
+        let report = project.pin_reconnect_report(4, "input-four").unwrap();
+        assert_eq!(report["revision"], 4);
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(report["ancestor_net"], "ORIGINAL");
+        assert_eq!(report["left_net"], "LEFT");
+        assert_eq!(report["right_net"], "RIGHT");
+        assert_eq!(report["outcome"], "conflicting_reconnects");
+        assert!(report["proposed_net"].is_null());
     }
 
     #[test]
