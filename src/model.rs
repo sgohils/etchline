@@ -988,7 +988,7 @@ impl MechanicalHole {
 }
 
 /// An engineering change request key scoped to a project-local board.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 pub struct ChangeRequestIdentity {
     pub board_id: String,
     pub request_key: String,
@@ -1082,6 +1082,14 @@ pub struct ChangeRequestReviewDeadline {
     pub due_on: ReviewDate,
 }
 
+/// Prerequisite requests that must be reviewed before their owner.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeRequestDependencies {
+    pub owner: ChangeRequestIdentity,
+    pub prerequisites: BTreeSet<ChangeRequestIdentity>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1092,6 +1100,8 @@ pub struct Board {
     pub change_request_rationales: Vec<ChangeRequestRationale>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_request_review_deadlines: Vec<ChangeRequestReviewDeadline>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_request_dependencies: Vec<ChangeRequestDependencies>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

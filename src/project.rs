@@ -68,6 +68,7 @@ const CHANGE_REQUEST_IDENTITY_FORMAT: u32 = 46;
 const CHANGE_REQUEST_OBJECTS_FORMAT: u32 = 47;
 const CHANGE_REQUEST_RATIONALE_FORMAT: u32 = 48;
 const CHANGE_REQUEST_DEADLINE_FORMAT: u32 = 49;
+const CHANGE_REQUEST_DEPENDENCIES_FORMAT: u32 = 50;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -172,6 +173,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANGE_REQUEST_OBJECTS_FORMAT
             | CHANGE_REQUEST_RATIONALE_FORMAT
             | CHANGE_REQUEST_DEADLINE_FORMAT
+            | CHANGE_REQUEST_DEPENDENCIES_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -194,7 +196,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 47] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 48] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -378,6 +380,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 47] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANGE_REQUEST_DEPENDENCIES_FORMAT,
+            "change_request_dependencies",
+            !board.change_request_dependencies.is_empty(),
         ),
         (
             CHANGE_REQUEST_DEADLINE_FORMAT,
@@ -1031,6 +1038,7 @@ impl Project {
                 | CHANGE_REQUEST_OBJECTS_FORMAT
                 | CHANGE_REQUEST_RATIONALE_FORMAT
                 | CHANGE_REQUEST_DEADLINE_FORMAT
+                | CHANGE_REQUEST_DEPENDENCIES_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1322,6 +1330,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANGE_REQUEST_DEPENDENCIES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.change_request_dependencies.is_empty())
+        {
+            return Err("change request dependencies require Etchline project format 50".into());
         }
         if project.format < CHANGE_REQUEST_DEADLINE_FORMAT
             && project
@@ -2660,6 +2676,51 @@ mod tests {
         assert_eq!(
             reopened.board(1).unwrap().change_request_review_deadlines,
             [deadline]
+        );
+        fs::remove_file(sibling(&path, ".lock")).unwrap();
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn change_request_dependencies_survive_project_round_trip() {
+        use crate::model::{ChangeRequestDependencies, ChangeRequestIdentity};
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-eco-dependencies-{}.etch",
+            std::process::id()
+        ));
+        let identity = |board_id: &str, request_key: &str| ChangeRequestIdentity {
+            board_id: board_id.into(),
+            request_key: request_key.into(),
+        };
+        let record = ChangeRequestDependencies {
+            owner: identity("controller", "R7"),
+            prerequisites: BTreeSet::from([identity("controller", "R6"), identity("power", "R7")]),
+        };
+        with_project(&path, true, |project| {
+            project.apply(0, |board| {
+                board.change_request_identities.push(record.owner.clone());
+                board
+                    .change_request_identities
+                    .extend(record.prerequisites.iter().cloned());
+                board.change_request_dependencies.push(record.clone());
+                Ok(())
+            })
+        })
+        .unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANGE_REQUEST_DEPENDENCIES_FORMAT);
+        assert!(
+            reopened
+                .board(0)
+                .unwrap()
+                .change_request_dependencies
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(1).unwrap().change_request_dependencies,
+            [record]
         );
         fs::remove_file(sibling(&path, ".lock")).unwrap();
         fs::remove_file(path).unwrap();
