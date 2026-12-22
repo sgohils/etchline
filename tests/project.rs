@@ -5808,3 +5808,19 @@ fn cli_bus_range_reports_the_source_and_descending_members() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_bus_ranges_are_isolated_between_projects() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_bus_range_fixture(&controller, "D", 7, 0);
+    write_bus_range_fixture(&power, "IO", 3, 1);
+    let first = inspect_bus_range(&controller);
+    let second = inspect_bus_range(&power);
+    assert_eq!(first["bus_id"], second["bus_id"]);
+    assert_eq!(first["members"][0], "D7");
+    assert_eq!(second["members"], serde_json::json!(["IO3", "IO2", "IO1"]));
+    assert_eq!(inspect_bus_range(&controller), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
