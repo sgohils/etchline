@@ -10997,6 +10997,32 @@ mod tests {
     }
 
     #[test]
+    fn battery_reserve_review_bytes_are_stable_when_inputs_are_reversed() {
+        fn review(records: [(&str, u32); 2]) -> serde_json::Value {
+            let mut project = battery_capacity_fixture();
+            project.apply(1, |board| {
+                for (id, reserve_ppm) in records {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_battery_reserve","battery_id":"main","id":id,"reserve_ppm":reserve_ppm,
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+            project.battery_reserve_review(2, "main").unwrap()
+        }
+        let records = [("field", 100000), ("lab", 50000)];
+        let first = review(records);
+        let second = review([records[1], records[0]]);
+        assert_eq!(first["reserves"][0]["reserve_id"], "field");
+        assert_eq!(first["findings"][1]["reserve_id"], "lab");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn battery_reserve_threshold_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-battery-reserve-{}.etch",
