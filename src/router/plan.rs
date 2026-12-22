@@ -207,11 +207,7 @@ pub(crate) fn run(board: &mut Board, command: &str, options: Options) -> Result<
     let budget = Budget::new(options.nodes, usize::MAX, dense)
         .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
     let obstacle_index = budget.obstacle_index.clone();
-    let order = if dense {
-        dense_order(board, &nets)
-    } else {
-        nets.iter().collect()
-    };
+    let order = pressure_order(board, &nets);
     let mut reasons = route_selected(board, outline, order, waypoint, rerouting, &budget);
     let mut cleared = Vec::new();
     if rerouting {
@@ -501,7 +497,7 @@ fn route_pair(board: &mut Board, outline: Rect, pair_id: &str, options: Options)
     Ok((Vec::new(), Vec::new(), stats))
 }
 
-fn dense_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String> {
+fn pressure_order<'a>(board: &Board, nets: &'a BTreeSet<String>) -> Vec<&'a String> {
     let copper = items(board);
     let pads: Vec<_> = copper
         .iter()
@@ -633,4 +629,55 @@ fn route_selected<'a>(
         }
     }
     unresolved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{model::edit, parts};
+
+    fn fixture() -> Board {
+        let mut board = Board::default();
+        let changes: Vec<crate::model::Edit> =
+            serde_json::from_str(include_str!("../../fixtures/usb-uart.json")).unwrap();
+        for change in changes {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        board
+    }
+
+    #[test]
+    fn pressure_order_is_deterministic_and_keeps_links_within_the_search_budget() {
+        let original = fixture();
+        let nets: BTreeSet<_> = original.nets.keys().cloned().collect();
+        let pressure = pressure_order(&original, &nets);
+        assert_eq!(pressure, pressure_order(&original, &nets));
+
+        let mut by_name: Vec<_> = nets.iter().collect();
+        let mut pressured = original.clone();
+        let mut named = original;
+        let outline = pressured.outline.unwrap();
+        let pressured_budget = Budget::new(SEARCH_LIMIT, usize::MAX, false);
+        let named_budget = Budget::new(SEARCH_LIMIT, usize::MAX, false);
+        let pressured_failures = route_selected(
+            &mut pressured,
+            outline,
+            pressure,
+            None,
+            false,
+            &pressured_budget,
+        );
+        by_name.sort();
+        let named_failures =
+            route_selected(&mut named, outline, by_name, None, false, &named_budget);
+        assert_eq!(pressured_failures, named_failures);
+        assert_eq!(quality(&pressured), quality(&named));
+        let pressured_work: usize = pressured_budget.per_net.borrow().values().sum();
+        let named_work: usize = named_budget.per_net.borrow().values().sum();
+        assert!(pressured_work > 0 && named_work > 0);
+        assert_eq!(
+            pressured_work, named_work,
+            "both orderings should report the same bounded work on this fixture"
+        );
+    }
 }
