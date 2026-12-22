@@ -3307,6 +3307,75 @@ fn panel_finding_provenance_recovers_board_object_and_instance() {
 }
 
 #[test]
+fn panel_manifest_identity_ignores_instance_display_order_and_tracks_profile() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let first = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"panel","panel":{"rows":1,"columns":2}}),
+        )
+        .unwrap();
+    let reordered = engine
+        .call(
+            "inspect",
+            json!({"revision":1,"view":"panel","panel":{
+                "rows":1,"columns":2,"instance_order":["R01C02","R01C01"]
+            }}),
+        )
+        .unwrap();
+    assert_eq!(first["recipe_sha256"], reordered["recipe_sha256"]);
+
+    let old = engine
+        .call(
+            "export",
+            json!({"revision":1,"format":"panel","panel":{"rows":1,"columns":2}}),
+        )
+        .unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[{"op":"outline","min":[0,0],"max":[11,8]}]}),
+        )
+        .unwrap();
+    let new = engine
+        .call(
+            "export",
+            json!({"revision":2,"format":"panel","panel":{"rows":1,"columns":2}}),
+        )
+        .unwrap();
+    let manifest = |path: &str| {
+        let bytes = fs::read(path).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut contents = String::new();
+        archive
+            .by_name("manifest.json")
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        serde_json::from_str::<Value>(&contents).unwrap()
+    };
+    let old_manifest = manifest(old["zip"].as_str().unwrap());
+    let new_manifest = manifest(new["zip"].as_str().unwrap());
+    assert_eq!(old_manifest["recipe_sha256"], first["recipe_sha256"]);
+    assert_eq!(
+        old_manifest["source_profile_sha256"],
+        first["source_profile_sha256"]
+    );
+    assert_ne!(
+        old_manifest["source_profile_sha256"],
+        new_manifest["source_profile_sha256"]
+    );
+    assert_ne!(old_manifest["recipe_sha256"], new_manifest["recipe_sha256"]);
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

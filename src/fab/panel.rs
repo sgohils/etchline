@@ -89,7 +89,7 @@ impl Edge {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct TabInput {
     instance: String,
@@ -478,6 +478,49 @@ impl Input {
         findings
     }
 
+    fn recipe_identity(&self, layout: &Layout, board: &Board) -> Result<(String, String)> {
+        let source_profile = serde_json::to_vec(&json!({
+            "outline": board.outline,
+            "profile": board.profile,
+        }))?;
+        let source_profile_sha256 = super::assurance::member_digest(&source_profile);
+        let mut instances = layout
+            .instances
+            .iter()
+            .map(|instance| {
+                json!({
+                    "id": instance.id,
+                    "origin_um": instance.assembly_frame.origin_um,
+                    "rotation_deg": instance.assembly_frame.rotation_deg,
+                })
+            })
+            .collect::<Vec<_>>();
+        instances.sort_by(|first, second| first["id"].as_str().cmp(&second["id"].as_str()));
+        let recipe = json!({
+            "rows": self.rows,
+            "columns": self.columns,
+            "gap_mm": self.gap_mm,
+            "rail_mm": self.rail_mm,
+            "maximum_size_mm": self.maximum_size_mm,
+            "silk_labels": self.silk_labels,
+            "route_width_mm": self.route_width_mm,
+            "tabs": serde_json::to_value(&self.tabs)?,
+            "mouse_bites": serde_json::to_value(&self.mouse_bites)?,
+            "tooling_holes": serde_json::to_value(&self.tooling_holes)?,
+            "fiducials": serde_json::to_value(&self.fiducials)?,
+            "datums": serde_json::to_value(&self.datums)?,
+            "fixture_envelopes": serde_json::to_value(&self.fixture_envelopes)?,
+            "keepaway_regions": serde_json::to_value(&self.keepaway_regions)?,
+            "instance_offsets_mm": self.instance_offsets_mm,
+            "instance_rotations": self.instance_rotations,
+            "allowed_assembly_rotations_deg": self.allowed_assembly_rotations_deg,
+            "instances": instances,
+            "source_profile_sha256": source_profile_sha256,
+        });
+        let recipe_sha256 = super::assurance::member_digest(&serde_json::to_vec(&recipe)?);
+        Ok((recipe_sha256, source_profile_sha256))
+    }
+
     fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
         let mut output = Vec::new();
         for input in &self.fiducials {
@@ -730,6 +773,7 @@ impl Input {
         let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
         let keepaway_findings = self.keepaway_findings(&layout, &tooling)?;
         let adjacency_findings = self.adjacency_findings(&layout);
+        let (recipe_sha256, source_profile_sha256) = self.recipe_identity(&layout, board)?;
         let assembly_orientation_findings = layout
             .instances
             .iter()
@@ -748,7 +792,7 @@ impl Input {
             .collect::<Vec<_>>();
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"assembly_orientation_findings":assembly_orientation_findings,"adjacency_findings":adjacency_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "recipe_sha256":recipe_sha256,"source_profile_sha256":source_profile_sha256,"channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"assembly_orientation_findings":assembly_orientation_findings,"adjacency_findings":adjacency_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -903,7 +947,7 @@ mod separation_tests {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct CircleInput {
     at_mm: [f64; 2],
@@ -911,7 +955,7 @@ struct CircleInput {
     side: Option<crate::model::Side>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct DatumInput {
     name: String,
@@ -924,7 +968,7 @@ struct PanelDatum {
     at_um: crate::model::Point,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct FixtureEnvelopeInput {
     name: String,
@@ -939,7 +983,7 @@ struct FixtureEnvelope {
     max_um: crate::model::Point,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct KeepawayInput {
     name: String,
@@ -997,7 +1041,7 @@ impl CircleInput {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct MouseBiteInput {
     diameter_mm: f64,
@@ -1039,6 +1083,8 @@ impl Input {
         rail_features.extend(fiducials.iter().copied());
         rail_features.extend(mouse_bites.iter().copied());
         let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
+        let (recipe_sha256, source_profile_sha256) =
+            self.recipe_identity(&layout, snapshot.board)?;
         let board = snapshot.board;
         let source = super::Bundle::build_with_options(
             snapshot,
@@ -1126,7 +1172,8 @@ impl Input {
             .chain(["manifest.json"])
             .collect();
         let manifest = json!({"format":1,"kind":"derived_panel","source_revision":revision,
-            "board_sha256":source_manifest["board_sha256"],"status":source_manifest["status"],
+            "board_sha256":source_manifest["board_sha256"],"recipe_sha256":recipe_sha256,
+            "source_profile_sha256":source_profile_sha256,"status":source_manifest["status"],
             "checks":source_manifest["checks"],"units":"um","axes":"x_right_y_up_top_view",
             "panel_size_um":layout.size_um,"rows":self.rows,"columns":self.columns,
             "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,
