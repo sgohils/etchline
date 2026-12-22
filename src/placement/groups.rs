@@ -26,6 +26,28 @@ pub struct PlacementGroupPreview {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementClientTransformPreview {
+    pub group_id: String,
+    pub inputs_um: std::collections::BTreeMap<String, crate::model::Point>,
+    pub calculated_um: std::collections::BTreeMap<String, crate::model::Point>,
+    pub rejected_members: Vec<String>,
+    pub result_ids: Vec<String>,
+}
+
+pub fn client_transform_preview(
+    preview: &PlacementGroupPreview,
+    rejected_members: Vec<String>,
+) -> PlacementClientTransformPreview {
+    PlacementClientTransformPreview {
+        group_id: preview.id.clone(),
+        inputs_um: preview.positions_before_um.clone(),
+        calculated_um: preview.positions_after_um.clone(),
+        rejected_members,
+        result_ids: preview.positions_after_um.keys().cloned().collect(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct PlacementDatum {
     pub key: String,
     pub at_um: crate::model::Point,
@@ -771,6 +793,35 @@ mod tests {
         assert!(svg.contains("data-member=\"U1\""));
         assert!(svg.contains("data-conflict=\"keepout:edge\""));
         assert!(svg.contains("data-bounds=\"group\""));
+    }
+
+    #[test]
+    fn native_client_transform_preview_keeps_inputs_rejections_and_result_ids() {
+        let before: std::collections::BTreeMap<String, crate::model::Point> =
+            [("U1".into(), [100, 200])].into_iter().collect();
+        let preview = PlacementGroupPreview {
+            id: "power".into(),
+            positions_before_um: before.clone(),
+            positions_after_um: [("U1".into(), [1100, 200])].into_iter().collect(),
+            boundary_before: PlacementGroupBoundary {
+                group_id: "power".into(),
+                pads: vec![],
+                external_tracks: vec![],
+                external_vias: vec![],
+            },
+            boundary_after: PlacementGroupBoundary {
+                group_id: "power".into(),
+                pads: vec![],
+                external_tracks: vec![],
+                external_vias: vec![],
+            },
+            detached_pads: vec![],
+        };
+        let report = client_transform_preview(&preview, vec!["U2".into()]);
+        assert_eq!(report.inputs_um, before);
+        assert_eq!(report.calculated_um["U1"], [1100, 200]);
+        assert_eq!(report.rejected_members, ["U2"]);
+        assert_eq!(report.result_ids, ["U1"]);
     }
 }
 
