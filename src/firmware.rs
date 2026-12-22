@@ -30,6 +30,38 @@ impl GpioMap {
 }
 
 impl FirmwareInterface {
+    pub(crate) fn gpio_map_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let map = self
+            .gpio_maps
+            .get(id)
+            .ok_or_else(|| format!("unknown GPIO map {id:?}"))?;
+        let mut names: BTreeMap<String, Vec<(&String, &String)>> = BTreeMap::new();
+        for (signal, pin) in &map.signals {
+            let name = format!("GPIO_{}", signal.replace('-', "_").to_ascii_uppercase());
+            names.entry(name).or_default().push((signal, pin));
+        }
+        let mut collisions = Vec::new();
+        let mut bindings = Vec::new();
+        for (name, sources) in names {
+            match sources.as_slice() {
+                [(signal, pin)] => bindings.push(json!({"name":name,"signal":signal,"pin":pin})),
+                _ => {
+                    let candidates: Vec<_> = sources
+                        .into_iter()
+                        .map(|(signal, pin)| json!({"signal":signal,"pin":pin}))
+                        .collect();
+                    collisions.push(json!({"name":name,"candidates":candidates}));
+                }
+            }
+        }
+        Ok(json!({
+            "revision":revision,"map_id":id,"device":map.device,
+            "outcome":if collisions.is_empty() {"resolved"} else {"name_collision"},
+            "bindings":bindings,"collisions":collisions,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.gpio_maps.is_empty()
     }

@@ -3024,6 +3024,13 @@ impl Project {
         Ok(outcome)
     }
 
+    /// Resolve GPIO identifiers and retain the original pins in collision findings.
+    pub fn firmware_gpio_map_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .firmware_interface
+            .gpio_map_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9196,6 +9203,26 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn sanitized_firmware_gpio_names_collide_without_selecting_a_pin() {
+        use serde_json::json;
+        let project = firmware_gpio_fixture();
+        let report = project.firmware_gpio_map_report(1, "control").unwrap();
+        assert_eq!(report["outcome"], "name_collision");
+        assert_eq!(
+            report["bindings"],
+            json!([{"name":"GPIO_IRQ","signal":"irq","pin":"C6"}])
+        );
+        assert_eq!(
+            report["collisions"],
+            json!([{
+                "name":"GPIO_RESET_N","candidates":[
+                    {"signal":"reset-n","pin":"A3"},{"signal":"reset_n","pin":"B7"}
+                ],
+            }])
+        );
     }
 
     #[test]
