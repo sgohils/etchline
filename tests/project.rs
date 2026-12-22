@@ -6434,3 +6434,68 @@ fn offline_shutdown_finding_references_the_rail_constraint_and_reason() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn brownout_archive_reopens_with_revision_and_asserted_reset() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("power.etch");
+    write_power_sequence_fixture(&path, json!({"core":[]}));
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":5000}}),
+                json!({"op":"set_reset_release","sequence_id":"boot","reset":"rst-n",
+                "release":{"rail":"core","release_us":5000}}),
+                json!({"op":"set_brownout_case","sequence_id":"boot","id":"short",
+                "case":{"reset":"rst-n","dip_us":50,"recovery_us":300}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("brownout.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["power-brownout", "2", "boot", "short"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("brownout-source.json");
+    let report = read("brownout-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["revision"], 2);
+    assert_eq!(report["case_id"], "short");
+    assert_eq!(report["outcome"], "reset_asserted");
+    assert_eq!(
+        report["transitions"],
+        json!([{"time_us":0,"reset":"asserted"}])
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

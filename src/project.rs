@@ -3290,6 +3290,32 @@ impl Project {
             .brownout_report(revision, sequence, case)
     }
 
+    /// Publish the source snapshot identity and the recorded brownout result.
+    pub fn export_power_brownout_evidence(
+        &self,
+        revision: u64,
+        sequence: &str,
+        case: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.power_brownout_report(revision, sequence, case)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "brownout-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "brownout-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
