@@ -7189,6 +7189,27 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_nested_block_selection_names_the_missing_paths() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-nested-incomplete-{}.etch",
+            std::process::id()
+        ));
+        let project = nested_block_fixture();
+        let mut stored = serde_json::to_value(project).unwrap();
+        assert!(
+            stored["revisions"][1]["board"]["schematic"]["nested_block_selections"]["resistors"]
+                .as_object_mut()
+                .unwrap()
+                .remove("paths")
+                .is_some()
+        );
+        fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+        let error = Project::read(&path).unwrap_err().to_string();
+        assert!(error.contains("missing field `paths`"), "{error}");
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn nested_block_selection_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-nested-block-{}.etch", std::process::id()));
