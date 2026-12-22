@@ -675,13 +675,27 @@ fn trace_regional_segments(board: &Board, id: &str) -> Result<Value> {
                     .iter()
                     .all(|width| (*width - profile.trace_width_um).abs() <= profile.tolerance_um)
             });
+            let escape_id = board.trace_profile_escapes.iter()
+                .find(|(_, escape)| escape.track_id == *id)
+                .map(|(escape_id, _)| escape_id.as_str());
             json!({"track_id":id,"from_um":point(pair[0]),"to_um":point(pair[1]),
                 "actual_trace_width_um":track.width,
                 "region":rule.selected_region,"clearance_um":rule.clearance_um,
                 "minimum_trace_width_um":minimum_trace_width_um,"source":rule.source,
                 "profile_target_width_um":profile.map(|profile| profile.trace_width_um),
                 "profile_tolerance_um":profile.map(|profile| profile.tolerance_um),
-                "profile_width_within_tolerance":profile_width_within_tolerance})
+                "profile_width_within_tolerance":profile_width_within_tolerance,
+                "policy_sources":{
+                    "profile":profile.map(|profile| json!({"kind":"net_class","class":class,
+                        "revision":profile.revision,"layer":match profile.layer {
+                            crate::geometry::CopperLayer::Top => "top",
+                            crate::geometry::CopperLayer::Bottom => "bottom",
+                            crate::geometry::CopperLayer::Inner(index) => board.inner_copper_layers[index].as_str()
+                        }})),
+                    "regional_minimum_width":minimum_trace_width_um.map(|_| json!({"kind":"rule_region","id":rule.selected_region})),
+                    "clearance":{"kind":rule.source,"region":rule.selected_region},
+                    "exception_id":escape_id
+                }})
         })
         .collect();
     Ok(json!(segments))

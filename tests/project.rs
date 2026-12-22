@@ -520,6 +520,20 @@ fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     assert_eq!(segments[1]["profile_target_width_um"], 500);
     assert_eq!(segments[1]["profile_tolerance_um"], 100);
     assert_eq!(segments[1]["profile_width_within_tolerance"], false);
+    assert_eq!(
+        segments[1]["policy_sources"]["profile"]["kind"],
+        "net_class"
+    );
+    assert_eq!(segments[1]["policy_sources"]["profile"]["class"], "clock");
+    assert_eq!(segments[1]["policy_sources"]["profile"]["layer"], "top");
+    assert_eq!(
+        segments[1]["policy_sources"]["regional_minimum_width"]["id"],
+        "tight-band"
+    );
+    assert_eq!(
+        segments[1]["policy_sources"]["clearance"]["region"],
+        "tight-band"
+    );
     assert_eq!(segments[1]["from_um"], json!([8000, 5000]));
     assert_eq!(segments[1]["to_um"], json!([12000, 5000]));
     assert_eq!(segments[2]["from_um"], json!([12000, 5000]));
