@@ -208,6 +208,53 @@ fn legacy_profile_tessellation_respects_the_selected_error_bound() {
 }
 
 #[test]
+fn polygonal_and_curved_profile_exports_keep_stable_prior_shapes() {
+    let cases = Cases::new("historical-profile-shapes");
+    let project = cases.dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &project, &cases.dir.join("mcp"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+    );
+    let polygon_svg = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    let polygon_bytes = fs::read(polygon_svg["svg"].as_str().unwrap()).unwrap();
+    let polygon_again = session
+        .tool("export", json!({"revision":1,"format":"svg"}))
+        .0;
+    assert_eq!(
+        polygon_bytes,
+        fs::read(polygon_again["svg"].as_str().unwrap()).unwrap()
+    );
+    let rounded = json!([{"op":"board_profile","outer_segments":[
+        {"type":"line","start":[2,0],"end":[8,0]},
+        {"type":"arc","start":[8,0],"mid":[9.2,0.4],"end":[10,2]},
+        {"type":"line","start":[10,2],"end":[10,6]},
+        {"type":"arc","start":[10,6],"mid":[9.2,7.6],"end":[8,8]},
+        {"type":"line","start":[8,8],"end":[2,8]},
+        {"type":"arc","start":[2,8],"mid":[0.8,7.6],"end":[0,6]},
+        {"type":"line","start":[0,6],"end":[0,2]},
+        {"type":"arc","start":[0,2],"mid":[0.8,0.4],"end":[2,0]}
+    ]}]);
+    session.tool("apply", json!({"revision":1,"edits":rounded}));
+    let curved_svg = session
+        .tool("export", json!({"revision":2,"format":"svg"}))
+        .0;
+    let curved_bytes = fs::read(curved_svg["svg"].as_str().unwrap()).unwrap();
+    let curved_again = session
+        .tool("export", json!({"revision":2,"format":"svg"}))
+        .0;
+    assert_eq!(
+        curved_bytes,
+        fs::read(curved_again["svg"].as_str().unwrap()).unwrap()
+    );
+    assert_ne!(polygon_bytes, curved_bytes);
+    assert!(String::from_utf8(curved_bytes).unwrap().contains(" A "));
+    session.close();
+}
+
+#[test]
 fn native_svg_preserves_outer_profile_arcs_and_physical_extrema() {
     let cases = Cases::new("outer-arc-svg");
     let project = cases.dir.join("board.etch");
