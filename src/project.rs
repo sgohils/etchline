@@ -5628,6 +5628,48 @@ mod tests {
     }
 
     #[test]
+    fn outline_review_order_is_stable_when_boundary_records_are_reversed() {
+        let report = |reverse| {
+            let (mut project, _) = outline_boundary_fixture();
+            project
+                .apply(4, |board| {
+                    let mut near = board.outline_boundary_matches[0].clone();
+                    near.match_id = "near".into();
+                    near.corners = [(
+                        "origin".into(),
+                        crate::model::OutlineCornerMatch {
+                            ancestor_index: 0,
+                            left_index: 0,
+                            right_index: 0,
+                        },
+                    )]
+                    .into();
+                    board.outline_boundary_matches.push(near);
+                    if reverse {
+                        board.outline_boundary_matches.reverse();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.outline_boundary_review(5).unwrap()
+        };
+        let original = report(false);
+        assert_eq!(
+            serde_json::to_vec(&original).unwrap(),
+            serde_json::to_vec(&report(true)).unwrap()
+        );
+        assert_eq!(original["boundaries"][0]["match"]["match_id"], "near");
+        assert_eq!(
+            original["boundaries"][0]["findings"][0]["outcome"],
+            "unchanged"
+        );
+        assert_eq!(
+            original["boundaries"][1]["findings"][0]["outcome"],
+            "requires_review"
+        );
+    }
+
+    #[test]
     fn outline_boundary_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-outline-boundaries-{}.etch",
