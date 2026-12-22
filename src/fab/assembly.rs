@@ -751,14 +751,30 @@ pub(super) fn panel_placement(
                 (component.part.as_str(), component.library_revision),
                 |alternate| (alternate.part.as_str(), alternate.library_revision),
             );
-            let position = frame.point(component.at);
-            let [x, y] = std::array::from_fn(|i| position[i] + instance.offset_um[i]).map(mm);
+            let [x, y] = instance
+                .assembly_frame
+                .plot_point_um(frame.point(component.at))
+                .map(mm);
             let side = if component.side == Side::Top {
                 "top"
             } else {
                 "bottom"
             };
-            let (_, rotation) = placement_pose(board, frame, component);
+            let (_, base_rotation) = placement_pose(board, frame, component);
+            let base_rotation = base_rotation.parse::<f64>().unwrap_or(0.0);
+            let rotation = if component.rotation_mdeg.is_some() {
+                format!(
+                    "{:.3}",
+                    (base_rotation + f64::from(instance.assembly_frame.rotation_deg))
+                        .rem_euclid(360.0)
+                )
+            } else {
+                format!(
+                    "{:.0}",
+                    (base_rotation + f64::from(instance.assembly_frame.rotation_deg))
+                        .rem_euclid(360.0)
+                )
+            };
             row_fields(
                 &mut out,
                 &[

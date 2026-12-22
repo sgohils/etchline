@@ -3376,6 +3376,69 @@ fn panel_manifest_identity_ignores_instance_display_order_and_tracks_profile() {
 }
 
 #[test]
+fn rotated_panel_package_links_fiducials_drills_and_assembly_placement() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[10,8]},
+                {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[2,3],"rotation":0,"side":"top"},
+                {"op":"board_slot","id":"fixture-slot","slot":{"center":[2,3],"length":1.5,"width":0.6,"rotation":0}}
+            ]}),
+        )
+        .unwrap();
+    let package = engine
+        .call(
+            "export",
+            json!({"format":"panel","panel":{
+                "rows":1,"columns":2,
+                "instance_rotations":{"R01C02":90},
+                "rail_mm":2,
+                "fiducials":[{"at_mm":[1,1],"diameter_mm":0.5,"side":"top"}]
+            }}),
+        )
+        .unwrap();
+    let bytes = fs::read(package["zip"].as_str().unwrap()).unwrap();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    let mut placement = String::new();
+    archive
+        .by_name("panel-placement.csv")
+        .unwrap()
+        .read_to_string(&mut placement)
+        .unwrap();
+    assert!(placement.contains("R01C01/R1,R01C01,R1,R-0805,1,0805,4.000,7.000,top,0"));
+    assert!(placement.contains("R01C02/R1,R01C02,R1,R-0805,1,0805,15.000,4.000,top,90"));
+    let mut drill = String::new();
+    archive
+        .by_name("non-plated.drl")
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert!(drill.contains("X15.000Y3.550G85X15.000Y4.450"), "{drill}");
+    let mut top_copper = String::new();
+    archive
+        .by_name("copper-top.gbr")
+        .unwrap()
+        .read_to_string(&mut top_copper)
+        .unwrap();
+    assert!(top_copper.contains("X1000000Y1000000D03*"));
+    let mut manifest = String::new();
+    archive
+        .by_name("manifest.json")
+        .unwrap()
+        .read_to_string(&mut manifest)
+        .unwrap();
+    let manifest: Value = serde_json::from_str(&manifest).unwrap();
+    assert_eq!(
+        manifest["instances"][1]["assembly_frame"]["rotation_deg"],
+        90
+    );
+    assert_eq!(manifest["fiducials"][0]["side"], "top");
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

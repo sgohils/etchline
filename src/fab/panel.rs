@@ -825,6 +825,35 @@ pub struct AssemblyFrame {
 }
 
 impl AssemblyFrame {
+    pub(super) fn plot_point_um(self, point: [i64; 2]) -> [i64; 2] {
+        let [width, height] = self.source_size_um.map(i64::from);
+        let [x, y] = point;
+        let local = match self.rotation_deg {
+            0 => [x, y],
+            90 => [height - y, x],
+            180 => [width - x, height - y],
+            270 => [y, width - x],
+            _ => unreachable!("panel rotations are validated as quarter turns"),
+        };
+        [self.origin_um[0] + local[0], self.origin_um[1] + local[1]]
+    }
+
+    pub(super) fn plot_point_nm(self, point: [i64; 2]) -> [i64; 2] {
+        let [width, height] = self.source_size_um.map(|value| i64::from(value) * 1000);
+        let [x, y] = point;
+        let local = match self.rotation_deg {
+            0 => [x, y],
+            90 => [height - y, x],
+            180 => [width - x, height - y],
+            270 => [y, width - x],
+            _ => unreachable!("panel rotations are validated as quarter turns"),
+        };
+        [
+            self.origin_um[0] * 1000 + local[0],
+            self.origin_um[1] * 1000 + local[1],
+        ]
+    }
+
     pub fn board_to_panel(self, point: crate::model::Point) -> Option<[i32; 2]> {
         let x = i64::from(point[0] - self.source_origin_um[0]);
         let y = i64::from(point[1] - self.source_origin_um[1]);
@@ -1149,8 +1178,9 @@ impl Input {
         };
         let drills = super::drill::Drills::from_board(board);
         let mut repeated = super::drill::Drills::default();
+        let source_drill_frame = super::Frame::new(board.outline);
         for instance in &layout.instances {
-            repeated.add_copy(&drills, instance.native_translation_um)?;
+            repeated.add_transformed_copy(&drills, source_drill_frame, instance.assembly_frame)?;
         }
         for hole in tooling.iter().chain(&mouse_bites) {
             repeated.add_tooling_hit([hole.at_um[0], -hole.at_um[1]], hole.diameter_um);
@@ -1399,15 +1429,15 @@ fn repeat_gerber(text: &str, layout: &Layout) -> Result<String> {
         writeln!(output, "{line}")?;
     }
     for instance in &layout.instances {
-        let offset = instance.offset_um.map(|coordinate| coordinate * 1000);
         output.push_str("G01*\n");
         for line in lines[first..].iter().filter(|line| **line != "M02*") {
             if let Some((x, tail)) = line.strip_prefix('X').and_then(|line| line.split_once('Y')) {
                 let end = tail
                     .find(|character: char| !character.is_ascii_digit() && character != '-')
                     .unwrap_or(tail.len());
-                let x = x.parse::<i64>()? + offset[0];
-                let y = tail[..end].parse::<i64>()? + offset[1];
+                let [x, y] = instance
+                    .assembly_frame
+                    .plot_point_nm([x.parse::<i64>()?, tail[..end].parse::<i64>()?]);
                 writeln!(output, "X{x}Y{y}{}", &tail[end..])?;
             } else {
                 writeln!(output, "{line}")?;

@@ -162,26 +162,49 @@ impl Drills {
             .insert([position; 2]);
     }
 
-    pub(super) fn add_copy(&mut self, source: &Self, offset: [i64; 2]) -> crate::model::Result<()> {
-        fn add(target: &mut Hits, source: &Hits, offset: [i64; 2]) -> crate::model::Result<()> {
+    pub(super) fn add_transformed_copy(
+        &mut self,
+        source: &Self,
+        source_frame: super::Frame,
+        assembly_frame: super::panel::AssemblyFrame,
+    ) -> crate::model::Result<()> {
+        fn add(
+            target: &mut Hits,
+            source: &Hits,
+            source_frame: super::Frame,
+            assembly_frame: super::panel::AssemblyFrame,
+        ) -> crate::model::Result<()> {
             for (&diameter, points) in source {
                 let tool = target.entry(diameter).or_default();
                 for points in points {
-                    let move_point = |[x, y]: Point| -> crate::model::Result<Point> {
-                        Ok([
-                            i32::try_from(i64::from(x) + offset[0])?,
-                            i32::try_from(i64::from(y) + offset[1])?,
-                        ])
+                    let move_point = |point: Point| -> crate::model::Result<Point> {
+                        let panel = assembly_frame.plot_point_um(source_frame.point(point));
+                        Ok([i32::try_from(panel[0])?, i32::try_from(-panel[1])?])
                     };
                     tool.insert([move_point(points[0])?, move_point(points[1])?]);
                 }
             }
             Ok(())
         }
-        add(&mut self.plated, &source.plated, offset)?;
-        add(&mut self.non_plated, &source.non_plated, offset)?;
+        add(
+            &mut self.plated,
+            &source.plated,
+            source_frame,
+            assembly_frame,
+        )?;
+        add(
+            &mut self.non_plated,
+            &source.non_plated,
+            source_frame,
+            assembly_frame,
+        )?;
         for (span, program) in &source.partial {
-            add(self.partial.entry(*span).or_default(), program, offset)?;
+            add(
+                self.partial.entry(*span).or_default(),
+                program,
+                source_frame,
+                assembly_frame,
+            )?;
         }
         Ok(())
     }
