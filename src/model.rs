@@ -1183,6 +1183,18 @@ pub struct ParallelPropertyMatch {
     pub right: BTreeMap<String, String>,
 }
 
+/// A reviewed symbol-rename decision bound to the ancestor it was made against.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SymbolResolutionReplay {
+    pub decision_id: String,
+    pub match_id: String,
+    pub ancestor_revision: u64,
+    pub ancestor_snapshot_sha256: String,
+    pub selected_reference: String,
+    pub reviewer: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1213,6 +1225,8 @@ pub struct Board {
     pub sheet_deletion_matches: Vec<SheetDeletionMatch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parallel_property_matches: Vec<ParallelPropertyMatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub symbol_resolution_replays: Vec<SymbolResolutionReplay>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

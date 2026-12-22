@@ -78,6 +78,7 @@ const SYMBOL_RENAME_MATCH_FORMAT: u32 = 56;
 const PIN_RECONNECT_MATCH_FORMAT: u32 = 57;
 const SHEET_DELETION_MATCH_FORMAT: u32 = 58;
 const PARALLEL_PROPERTY_MATCH_FORMAT: u32 = 59;
+const SYMBOL_RESOLUTION_REPLAY_FORMAT: u32 = 60;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -192,6 +193,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_RECONNECT_MATCH_FORMAT
             | SHEET_DELETION_MATCH_FORMAT
             | PARALLEL_PROPERTY_MATCH_FORMAT
+            | SYMBOL_RESOLUTION_REPLAY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -214,7 +216,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 57] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 58] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -398,6 +400,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 57] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SYMBOL_RESOLUTION_REPLAY_FORMAT,
+            "symbol_resolution_replays",
+            !board.symbol_resolution_replays.is_empty(),
         ),
         (
             PARALLEL_PROPERTY_MATCH_FORMAT,
@@ -1860,6 +1867,7 @@ impl Project {
                 | PIN_RECONNECT_MATCH_FORMAT
                 | SHEET_DELETION_MATCH_FORMAT
                 | PARALLEL_PROPERTY_MATCH_FORMAT
+                | SYMBOL_RESOLUTION_REPLAY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2151,6 +2159,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SYMBOL_RESOLUTION_REPLAY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.symbol_resolution_replays.is_empty())
+        {
+            return Err("symbol resolution replays require Etchline project format 60".into());
         }
         if project.format < PARALLEL_PROPERTY_MATCH_FORMAT
             && project
@@ -4616,6 +4632,54 @@ mod tests {
         assert_eq!(
             reopened.board(1).unwrap().parallel_property_matches,
             [inputs]
+        );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn symbol_resolution_replay_fixture() -> (Project, crate::model::SymbolResolutionReplay) {
+        use crate::model::SymbolResolutionReplay;
+
+        let (mut project, record) = symbol_rename_fixture();
+        let decision = SymbolResolutionReplay {
+            decision_id: "approved-rename".into(),
+            match_id: record.match_id,
+            ancestor_revision: record.ancestor_revision,
+            ancestor_snapshot_sha256: snapshot_digest(
+                project.board(record.ancestor_revision).unwrap(),
+            )
+            .unwrap(),
+            selected_reference: record.left_reference,
+            reviewer: "Jo".into(),
+        };
+        project
+            .apply(4, |board| {
+                board.symbol_resolution_replays.push(decision.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, decision)
+    }
+
+    #[test]
+    fn symbol_resolution_replay_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-symbol-replay-{}.etch",
+            std::process::id()
+        ));
+        let (project, decision) = symbol_resolution_replay_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SYMBOL_RESOLUTION_REPLAY_FORMAT);
+        assert!(
+            reopened
+                .board(4)
+                .unwrap()
+                .symbol_resolution_replays
+                .is_empty()
+        );
+        assert_eq!(
+            reopened.board(5).unwrap().symbol_resolution_replays,
+            [decision]
         );
         fs::remove_file(path).unwrap();
     }
