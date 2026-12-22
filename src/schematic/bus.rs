@@ -173,6 +173,54 @@ impl DefineBusConcatenation {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BusSliceConnection {
+    source: String,
+    first: u16,
+    last: u16,
+    destinations: Vec<String>,
+}
+
+impl BusSliceConnection {
+    fn validate(&self, ranges: &BTreeMap<String, BusRange>) -> Result<()> {
+        let range = ranges
+            .get(&self.source)
+            .ok_or_else(|| format!("unknown bus source range {:?}", self.source))?;
+        let bounds = range.first.min(range.last)..=range.first.max(range.last);
+        if !bounds.contains(&self.first) || !bounds.contains(&self.last) {
+            return Err(format!("slice endpoints must lie inside {:?}", self.source).into());
+        }
+        if self.destinations.is_empty() || self.destinations.len() > MAX_RANGE_WIDTH {
+            return Err("bus slice needs between 1 and 4096 destinations".into());
+        }
+        for destination in &self.destinations {
+            id(destination)?;
+        }
+        Ok(())
+    }
+}
+
+/// Save a proposed range-to-destinations connection for width review.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefineBusSliceConnection {
+    id: String,
+    slice: BusSliceConnection,
+}
+
+impl DefineBusSliceConnection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.slice.validate(&board.schematic.bus_ranges)?;
+        board
+            .schematic
+            .bus_slice_connections
+            .insert(self.id, self.slice);
+        Ok(())
+    }
+}
+
 impl super::Schematic {
     pub(crate) fn bus_range_report(
         &self,
@@ -267,6 +315,10 @@ impl super::Schematic {
         !self.bus_concatenations.is_empty()
     }
 
+    pub(crate) fn has_bus_slice_connections(&self) -> bool {
+        !self.bus_slice_connections.is_empty()
+    }
+
     pub(super) fn validate_bus_ranges(&self) -> Result<()> {
         for (name, range) in &self.bus_ranges {
             id(name)?;
@@ -282,6 +334,10 @@ impl super::Schematic {
         for (name, concatenation) in &self.bus_concatenations {
             id(name)?;
             concatenation.validate(&self.bus_ranges)?;
+        }
+        for (name, slice) in &self.bus_slice_connections {
+            id(name)?;
+            slice.validate(&self.bus_ranges)?;
         }
         Ok(())
     }

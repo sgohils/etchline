@@ -102,6 +102,7 @@ const BLOCK_UPGRADE_BATCH_FORMAT: u32 = 80;
 const BUS_RANGE_FORMAT: u32 = 81;
 const SPARSE_BUS_FORMAT: u32 = 82;
 const BUS_CONCATENATION_FORMAT: u32 = 83;
+const BUS_SLICE_CONNECTION_FORMAT: u32 = 84;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -240,6 +241,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BUS_RANGE_FORMAT
             | SPARSE_BUS_FORMAT
             | BUS_CONCATENATION_FORMAT
+            | BUS_SLICE_CONNECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -262,7 +264,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 81] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 82] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -446,6 +448,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 81] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BUS_SLICE_CONNECTION_FORMAT,
+            "schematic_bus_slice_connections",
+            board.schematic.has_bus_slice_connections(),
         ),
         (
             BUS_CONCATENATION_FORMAT,
@@ -3203,6 +3210,7 @@ impl Project {
                 | BUS_RANGE_FORMAT
                 | SPARSE_BUS_FORMAT
                 | BUS_CONCATENATION_FORMAT
+                | BUS_SLICE_CONNECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3494,6 +3502,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BUS_SLICE_CONNECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_bus_slice_connections())
+        {
+            return Err(
+                "schematic bus slice connections require Etchline project format 84".into(),
+            );
         }
         if project.format < BUS_CONCATENATION_FORMAT
             && project
@@ -8434,6 +8452,39 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn bus_slice_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = bus_range_fixture();
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(json!({
+                "op":"define_bus_slice_connection","id":"header","slice":{
+                    "source":"data","first":7,"last":4,"destinations":["J3","J2","J1","J0","Jextra"]
+                },
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn bus_slice_connection_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-bus-slice-{}.etch", std::process::id()));
+        let project = bus_slice_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BUS_SLICE_CONNECTION_FORMAT);
+        let schematic = serde_json::to_value(&reopened.board(2).unwrap().schematic).unwrap();
+        assert_eq!(
+            schematic["bus_slice_connections"],
+            serde_json::json!({
+                "header":{"source":"data","first":7,"last":4,"destinations":["J3","J2","J1","J0","Jextra"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

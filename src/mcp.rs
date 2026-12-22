@@ -486,6 +486,14 @@ fn build_full_tools() -> Value {
         edit("define_bus_concatenation",json!({
             "id":name,"sources":{"type":"array","minItems":1,"maxItems":4096,"items":name}
         }), &["id","sources"]),
+        edit("define_bus_slice_connection",json!({
+            "id":name,"slice":{"type":"object","additionalProperties":false,
+                "required":["source","first","last","destinations"],"properties":{
+                    "source":name,"first":{"type":"integer","minimum":0,"maximum":65535},
+                    "last":{"type":"integer","minimum":0,"maximum":65535},
+                    "destinations":{"type":"array","minItems":1,"maxItems":4096,"items":name}
+                }}
+        }), &["id","slice"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

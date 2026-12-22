@@ -1,5 +1,7 @@
 mod bus;
-pub use bus::{DefineBusConcatenation, DefineBusRange, SetSparseBusMembers};
+pub use bus::{
+    DefineBusConcatenation, DefineBusRange, DefineBusSliceConnection, SetSparseBusMembers,
+};
 mod erc;
 mod navigation;
 pub(crate) use navigation::{cross_probe_pins, net_members};
@@ -37,6 +39,8 @@ pub struct Schematic {
     sparse_bus_members: BTreeMap<String, bus::SparseBusMembers>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     bus_concatenations: BTreeMap<String, bus::BusConcatenation>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bus_slice_connections: BTreeMap<String, bus::BusSliceConnection>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     layout: BTreeMap<String, Pose>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
