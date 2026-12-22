@@ -32,6 +32,31 @@ fn rounded_profile_persists_four_explicit_corner_arcs() {
         .is_err()
     );
 }
+
+#[test]
+fn tangent_join_reports_both_edges_when_discontinuous_or_not_smooth() {
+    use etchline::profile::Segment;
+    let line = Segment::Line {
+        start: [0, 0],
+        end: [1000, 0],
+    };
+    let tangent_arc = Segment::Arc {
+        start: [1000, 0],
+        mid: [1800, 400],
+        end: [2000, 1000],
+    };
+    etchline::profile::validate_tangent_join("edge-bottom", line, "corner-br", tangent_arc)
+        .unwrap();
+    let broken = Segment::Arc {
+        start: [1001, 0],
+        mid: [1800, 400],
+        end: [2001, 1000],
+    };
+    let error = etchline::profile::validate_tangent_join("edge-bottom", line, "corner-br", broken)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("edge-bottom") && error.contains("corner-br"));
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

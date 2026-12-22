@@ -468,6 +468,48 @@ pub fn tessellate(segments: &[Segment]) -> Result<Vec<Point>> {
     Ok(polygon)
 }
 
+pub fn validate_tangent_join(
+    first_id: &str,
+    first: Segment,
+    second_id: &str,
+    second: Segment,
+) -> Result<()> {
+    if first.end() != second.start() {
+        return Err(
+            format!("outline edges {first_id} and {second_id} have a discontinuous join").into(),
+        );
+    }
+    let tangent = |segment: Segment, at_end: bool| -> Result<[f64; 2]> {
+        let (point, direction) = match segment {
+            Segment::Line { start, end } => {
+                return Ok([f64::from(end[0] - start[0]), f64::from(end[1] - start[1])]);
+            }
+            Segment::Arc { start, mid, end } => {
+                let arc = circular_arc(start, mid, end)?;
+                let point = if at_end { end } else { start };
+                (
+                    [
+                        f64::from(point[0]) - arc.center()[0],
+                        f64::from(point[1]) - arc.center()[1],
+                    ],
+                    arc.sweep.signum(),
+                )
+            }
+        };
+        Ok([-point[1] * direction, point[0] * direction])
+    };
+    let a = tangent(first, true)?;
+    let b = tangent(second, false)?;
+    let cross = a[0] * b[1] - a[1] * b[0];
+    let dot = a[0] * b[0] + a[1] * b[1];
+    if cross.abs() > 1e-6 * a[0].hypot(a[1]) * b[0].hypot(b[1]) || dot <= 0.0 {
+        return Err(
+            format!("outline edges {first_id} and {second_id} do not meet tangentially").into(),
+        );
+    }
+    Ok(())
+}
+
 pub(crate) struct CircularArc {
     center: [f64; 2],
     pub radius: f64,
