@@ -2535,6 +2535,20 @@ impl Project {
             .nested_block_report(revision, selection_id)
     }
 
+    /// Compare qualified nested instances selected in two revisions.
+    pub fn compare_nested_block_reports(
+        &self,
+        from: u64,
+        to: u64,
+        selection_id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,"selection_id":selection_id,
+            "old":self.nested_block_report(from, selection_id)?,
+            "new":self.nested_block_report(to, selection_id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7148,6 +7162,30 @@ mod tests {
                 .template_reference("root/B/stage", "R1")
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn nested_block_report_comparison_swaps_old_and_new_paths() {
+        let mut project = nested_block_fixture();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_nested_block_selection","id":"resistors","paths":["root/B/stage"],
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_nested_block_reports(1, 2, "resistors")
+            .unwrap();
+        let backward = project
+            .compare_nested_block_reports(2, 1, "resistors")
+            .unwrap();
+        assert_eq!(forward["old"]["instances"].as_array().unwrap().len(), 2);
+        assert_eq!(forward["new"]["instances"].as_array().unwrap().len(), 1);
+        assert_eq!(forward["new"]["instances"][0]["path"], "root/B/stage");
+        assert_eq!(forward["old"], backward["new"]);
+        assert_eq!(forward["new"], backward["old"]);
     }
 
     #[test]
