@@ -5469,3 +5469,78 @@ fn offline_block_isolation_finding_links_to_the_named_policy() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn block_version_archive_reopens_with_captured_definitions() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("library.etch");
+    let archive = workspace.join("pin.zip");
+    with_project(&path, true, |project| {
+        let apply = |board: &mut etchline::model::Board, input| {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)
+        };
+        project.apply(0, |board| {
+            apply(
+                board,
+                json!({"op":"define_sheet_template","id":"divider","name":"Divider"}),
+            )?;
+            apply(
+                board,
+                json!({"op":"set_sheet_template_parameters","id":"divider",
+                "parameters":{"resistance":{"unit":"ohm","default":10000}}}),
+            )?;
+            apply(
+                board,
+                json!({"op":"pin_block_version","id":"divider-v7","template":"divider",
+                "library_revision":7,"instance":"root/pinned"}),
+            )
+        })?;
+        project.apply(1, |board| {
+            apply(
+                board,
+                json!({"op":"set_sheet_template_parameters","id":"divider",
+            "parameters":{"resistance":{"unit":"ohm","default":22000}}}),
+            )
+        })
+    })
+    .unwrap();
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["block-version", "2", "divider-v7"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let copy = offline.join("copied.zip");
+    fs::copy(archive, &copy).unwrap();
+    zip::ZipArchive::new(fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let input = read("pin-inputs.json");
+    let captured = read("captured-definitions.json");
+    assert_eq!(input["revision"], 2);
+    assert_eq!(input["snapshot_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(input["pin"]["library_revision"], 7);
+    assert_eq!(captured, stdout);
+    assert_eq!(input["pin"], captured["pin"]);
+    let template = captured["pin"]["captured_template"].as_str().unwrap();
+    assert_eq!(
+        captured["captured_templates"][template]["parameters"]["resistance"]["default"],
+        10000
+    );
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

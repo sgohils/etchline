@@ -2588,6 +2588,34 @@ impl Project {
             .block_version_report(revision, pin_id)
     }
 
+    /// Preserve captured block definitions and source revision identity in a fresh ZIP.
+    pub fn export_block_version_evidence(
+        &self,
+        revision: u64,
+        pin_id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.block_version_report(revision, pin_id)?;
+        let inputs = serde_json::json!({
+            "revision":revision,"snapshot_sha256":snapshot_digest(self.board(revision)?)?,
+            "pin_id":pin_id,"pin":report["pin"],
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "pin-inputs.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "captured-definitions.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
