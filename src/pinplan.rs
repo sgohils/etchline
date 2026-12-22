@@ -28,6 +28,42 @@ impl BankVoltage {
 }
 
 impl PinPlan {
+    pub(crate) fn bank_voltage_report(
+        &self,
+        revision: u64,
+        device: &str,
+        bank: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let voltage = self
+            .voltage_banks
+            .get(device)
+            .and_then(|banks| banks.get(bank))
+            .ok_or_else(|| format!("unknown voltage bank {bank:?} on device {device:?}"))?;
+        let mut mismatch = false;
+        let pins: Vec<_> = voltage
+            .requests_mv
+            .iter()
+            .map(|(pin, requested_mv)| {
+                let outcome = if *requested_mv == voltage.supply_mv {
+                    "matches_supply"
+                } else {
+                    mismatch = true;
+                    "voltage_mismatch"
+                };
+                json!({"pin":pin,"requested_mv":requested_mv,"outcome":outcome})
+            })
+            .collect();
+        Ok(json!({
+            "revision":revision,
+            "device":device,
+            "bank":bank,
+            "supply_mv":voltage.supply_mv,
+            "outcome":if mismatch {"voltage_mismatch"} else {"matches_supply"},
+            "pins":pins,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.voltage_banks.is_empty()
     }

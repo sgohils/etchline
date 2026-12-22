@@ -2876,6 +2876,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare the requested signal voltages to one bank's nominal supply.
+    pub fn pin_bank_voltage_report(
+        &self,
+        revision: u64,
+        device: &str,
+        bank: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .pin_plan
+            .bank_voltage_report(revision, device, bank)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8674,6 +8686,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn pin_bank_flags_a_3300_mv_signal_on_an_1800_mv_supply() {
+        let project = pin_bank_voltage_fixture();
+        let report = project
+            .pin_bank_voltage_report(1, "FPGA1", "BANK0")
+            .unwrap();
+        assert_eq!(report["supply_mv"], 1800);
+        assert_eq!(report["outcome"], "voltage_mismatch");
+        assert_eq!(
+            report["pins"],
+            serde_json::json!([
+                {"pin":"A3","requested_mv":3300,"outcome":"voltage_mismatch"},
+                {"pin":"B7","requested_mv":1800,"outcome":"matches_supply"},
+            ])
+        );
+        assert!(
+            project
+                .pin_bank_voltage_report(1, "FPGA2", "BANK0")
+                .is_err()
+        );
+        assert!(
+            project
+                .pin_bank_voltage_report(0, "FPGA1", "BANK0")
+                .is_err()
+        );
     }
 
     #[test]
