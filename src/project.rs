@@ -10416,6 +10416,39 @@ mod tests {
     }
 
     #[test]
+    fn converter_input_names_the_missing_efficiency_and_keeps_the_prior_result() {
+        let mut project = power_converter_stage_fixture();
+        let before = project
+            .power_converter_stage_report(2, "main", "regulator")
+            .unwrap();
+        let err = project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_power_converter_stage","budget_id":"main","id":"regulator",
+                    "stage":{"mode_id":"tx","output_mv":5000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("missing field `efficiency_ppm`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 2);
+        assert!(
+            project
+                .power_converter_stage_report(3, "main", "regulator")
+                .is_err()
+        );
+        assert_eq!(
+            project
+                .power_converter_stage_report(2, "main", "regulator")
+                .unwrap(),
+            before
+        );
+    }
+
+    #[test]
     fn power_converter_efficiency_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-power-converter-{}.etch",
