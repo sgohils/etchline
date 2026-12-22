@@ -365,6 +365,27 @@ fn provisional_profile_requires_acknowledgment_only_for_release() {
 }
 
 #[test]
+fn package_changes_are_classified_by_manufacturing_role() {
+    use etchline::fab::signoff::{ChangeCategory, classify_manufacturing_change};
+    assert_eq!(
+        classify_manufacturing_change("bom.csv"),
+        ChangeCategory::Bom
+    );
+    assert_eq!(
+        classify_manufacturing_change("paste-top.gbr"),
+        ChangeCategory::Paste
+    );
+    assert_eq!(
+        classify_manufacturing_change("placement.csv"),
+        ChangeCategory::Assembly
+    );
+    assert_eq!(
+        classify_manufacturing_change("copper-top.gbr"),
+        ChangeCategory::SharedCopper
+    );
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

@@ -38,6 +38,30 @@ pub struct ProfileGate {
     pub acknowledged: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeCategory {
+    Bom,
+    Paste,
+    Assembly,
+    SharedCopper,
+    Other,
+}
+
+pub fn classify_manufacturing_change(file: &str) -> ChangeCategory {
+    if file == "bom.csv" {
+        ChangeCategory::Bom
+    } else if file.starts_with("paste-") {
+        ChangeCategory::Paste
+    } else if file == "placement.csv" || file == "procurement-notes.csv" {
+        ChangeCategory::Assembly
+    } else if file.starts_with("copper-") {
+        ChangeCategory::SharedCopper
+    } else {
+        ChangeCategory::Other
+    }
+}
+
 impl ProfileGate {
     pub fn preview_allowed(self) -> bool {
         true
