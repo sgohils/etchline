@@ -5774,6 +5774,42 @@ fn strict_loss_policy_blocks_apply_and_leaves_the_normal_preview_ready() {
 }
 
 #[test]
+fn import_loss_policy_rejects_geometry_while_accepting_display_omissions() {
+    let dir = Workspace::new();
+    let base = include_str!("../fixtures/imports/kicad-board.kicad_pcb")
+        .trim_end()
+        .strip_suffix(')')
+        .unwrap();
+    let source = dir.asset(
+        "scoped-losses.kicad_pcb",
+        &format!("{base}\n  (gr_text \"ignored note\" (at 5 5) (layer \"Dwgs.User\"))\n)"),
+    );
+    let project = dir.project();
+    let engine = Engine::new(&project, None);
+    let options = json!({"reject_loss":["display"],"allow_loss":["display"]});
+    let mut preview_request = asset(0, "kicad_pcb", &source, true);
+    preview_request["options"] = options.clone();
+    let preview = report::read(engine.call("import", preview_request).unwrap());
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert_eq!(preview["preview"]["accepted_losses"], json!(["display"]));
+    assert!(
+        preview["loss_categories"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("display"))
+    );
+    assert_eq!(
+        preview["preview"]["syntax_omissions"]["/kicad_pcb/gr_text"]["count"],
+        1
+    );
+    assert!(
+        engine
+            .call("import", asset(0, "kicad_pcb", &source, false))
+            .is_ok()
+    );
+}
+
+#[test]
 fn coordinate_rounding_tolerance_accepts_equality_and_reports_excess() {
     let dir = Workspace::new();
     let source =

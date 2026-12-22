@@ -113,6 +113,12 @@ impl Format {
             .and_then(|options| options.remove("reject_loss"))
             .map(serde_json::from_value::<std::collections::BTreeSet<LossCategory>>)
             .transpose()?;
+        let allow = options
+            .as_mut()
+            .and_then(Value::as_object_mut)
+            .and_then(|options| options.remove("allow_loss"))
+            .map(serde_json::from_value::<std::collections::BTreeSet<LossCategory>>)
+            .transpose()?;
         let tolerance = options
             .as_mut()
             .and_then(Value::as_object_mut)
@@ -122,7 +128,7 @@ impl Format {
         if tolerance.is_some_and(|limit| !(0.0..=0.5).contains(&limit)) {
             return Err("maximum rounding error must be between 0 and 0.5 micrometers".into());
         }
-        if (reject.is_some() || tolerance.is_some())
+        if (reject.is_some() || allow.is_some() || tolerance.is_some())
             && options
                 .as_ref()
                 .and_then(Value::as_object)
@@ -263,6 +269,8 @@ impl Format {
             }
         }
         plan.reject_loss = reject.unwrap_or_default();
+        plan.allow_loss = allow.unwrap_or_default();
+        plan.preview.accepted_losses = plan.allow_loss.clone();
         if let Some(limit) = tolerance
             && let Some(quantization) = &plan.preview.quantization
             && quantization.maximum_error_um > limit + 1e-7
@@ -303,6 +311,8 @@ pub(crate) struct Preview {
     pub fallbacks: Vec<Fallback>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub component_models: Vec<Value>,
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub accepted_losses: std::collections::BTreeSet<LossCategory>,
 }
 
 #[derive(Default, Serialize)]
@@ -336,6 +346,7 @@ pub(crate) struct Plan {
     pub board: Option<Box<Board>>,
     pub lookup_pad_numbers: bool,
     pub reject_loss: std::collections::BTreeSet<LossCategory>,
+    pub allow_loss: std::collections::BTreeSet<LossCategory>,
 }
 
 impl Preview {
@@ -459,6 +470,7 @@ impl Plan {
         self.preview
             .loss_categories()
             .intersection(&self.reject_loss)
+            .filter(|category| !self.allow_loss.contains(category))
             .copied()
             .collect()
     }
@@ -484,6 +496,22 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loss_policy_rejects_fabrication_and_allows_display_loss() {
+        let mut preview = Preview::default();
+        preview.fallback("zone-1", "geometry", "omitted", "unsupported geometry");
+        preview.fallback("note-1", "silkscreen_text", "omitted", "annotation omitted");
+        let plan = Plan {
+            preview,
+            reject_loss: [LossCategory::Fabrication, LossCategory::Display]
+                .into_iter()
+                .collect(),
+            allow_loss: [LossCategory::Display].into_iter().collect(),
+            ..Plan::default()
+        };
+        assert_eq!(plan.rejected_losses(), [LossCategory::Fabrication]);
+    }
 
     #[test]
     fn kicad_board_round_trip_loads_native_stackup_sidecar() {
