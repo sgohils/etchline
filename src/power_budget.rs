@@ -139,6 +139,33 @@ impl PowerBudgets {
         !self.duty_profiles.is_empty()
     }
 
+    pub(crate) fn converter_stage_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        stage_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let modes = self.modes(budget)?;
+        let stage = self
+            .converter_stages
+            .get(budget)
+            .and_then(|stages| stages.get(stage_id))
+            .ok_or_else(|| format!("unknown converter stage {stage_id:?} for budget {budget:?}"))?;
+        stage.validate(modes)?;
+        let current_ua = modes[&stage.mode_id].total_ua()?;
+        let output_nw = current_ua
+            .checked_mul(u64::from(stage.output_mv.get()))
+            .ok_or("converter output power arithmetic overflow")?;
+        let numerator = u128::from(output_nw) * u128::from(FULL_DUTY_PPM);
+        let input_nw = u64::try_from(numerator.div_ceil(u128::from(stage.efficiency_ppm.get())))?;
+        Ok(json!({
+            "revision":revision,"budget_id":budget,"stage_id":stage_id,"stage":stage,
+            "output_current_ua":current_ua,"output_nw":output_nw,"input_nw":input_nw,"loss_nw":input_nw-output_nw,
+        }))
+    }
+
     pub(crate) fn has_converter_stages(&self) -> bool {
         !self.converter_stages.is_empty()
     }

@@ -3360,6 +3360,18 @@ impl Project {
             .duty_profile_report(revision, budget, profile)
     }
 
+    /// Calculate output, required input, and loss using the stored converter efficiency.
+    pub fn power_converter_stage_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        stage: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .converter_stage_report(revision, budget, stage)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10349,6 +10361,18 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn ninety_percent_converter_requires_more_input_power_than_it_delivers() {
+        let project = power_converter_stage_fixture();
+        let report = project
+            .power_converter_stage_report(2, "main", "regulator")
+            .unwrap();
+        assert_eq!(report["stage"]["efficiency_ppm"], 900000);
+        assert_eq!(report["output_nw"], 100000000);
+        assert_eq!(report["input_nw"], 111111112);
+        assert_eq!(report["loss_nw"], 11111112);
     }
 
     #[test]
