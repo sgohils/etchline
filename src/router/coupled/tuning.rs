@@ -298,6 +298,10 @@ fn pair_lengths(board: &Board, pair: &DifferentialPair) -> [f64; 2] {
     })
 }
 
+pub fn pair_member_lengths_um(board: &Board, pair: &DifferentialPair) -> [f64; 2] {
+    pair_lengths(board, pair)
+}
+
 pub fn rank_pair_tunings(
     board: &Board,
     pair: &DifferentialPair,
@@ -634,6 +638,23 @@ mod tests {
             json!({"op":"track","id":"branch","net":"DP","side":"top","from":[7,9],"to":[6,9],"width":0.25}),
         );
         assert!(windows(&board).is_empty());
+    }
+
+    #[test]
+    fn member_lengths_include_locked_and_generated_segments_per_net() {
+        let mut board = two_parallel_tracks();
+        add(
+            &mut board,
+            json!({"op":"lock_copper","objects":["track/p"]}),
+        );
+        add(
+            &mut board,
+            json!({"op":"track","id":"p-tail","net":"DP","side":"top","from":[17,9],"to":[18,9],"width":0.25}),
+        );
+        assert_eq!(
+            pair_member_lengths_um(&board, &board.differential_pairs["BUS"]),
+            [11000.0, 10000.0]
+        );
     }
 
     #[test]
