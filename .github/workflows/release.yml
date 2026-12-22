@@ -117,6 +117,8 @@ jobs:
         env:
           RELEASE_DEMO_DIR: dist/demo
         run: cargo run --locked --example release -- smoke dist/*.zip
+      - name: Record native client and external reader matrix
+        run: python3 scripts/release_reader_matrix.py --binary "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" --output dist/native-reader-matrix.json
       - name: Check relative documentation links and anchors
         if: runner.os == 'Linux'
         run: python3 scripts/check-document-links.py
