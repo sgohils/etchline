@@ -20,6 +20,8 @@ pub struct BatteryEstimates {
     missions: BTreeMap<String, BTreeMap<String, MissionProfile>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reserves_ppm: BTreeMap<String, BTreeMap<String, u32>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    runtime_scenarios: BTreeMap<String, BTreeMap<String, RuntimeScenario>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -129,6 +131,15 @@ fn validate_reserve(reserve_ppm: u32) -> Result<()> {
         return Err("battery reserve exceeds 100 percent".into());
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RuntimeScenario {
+    baseline_idle_ua: NonZeroU64,
+    comparison_idle_ua: NonZeroU64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reserve_id: Option<String>,
 }
 
 impl BatteryEstimates {
@@ -252,6 +263,10 @@ impl BatteryEstimates {
         !self.reserves_ppm.is_empty()
     }
 
+    pub(crate) fn has_runtime_scenarios(&self) -> bool {
+        !self.runtime_scenarios.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (battery, capacity) in &self.capacities {
             id(battery)?;
@@ -275,6 +290,15 @@ impl BatteryEstimates {
             for (reserve_id, &reserve) in reserves {
                 id(reserve_id)?;
                 validate_reserve(reserve)?;
+            }
+        }
+        for (battery, scenarios) in &self.runtime_scenarios {
+            self.capacity(battery)?;
+            for (scenario_id, scenario) in scenarios {
+                id(scenario_id)?;
+                if let Some(reserve) = &scenario.reserve_id {
+                    self.reserve(battery, reserve)?;
+                }
             }
         }
         Ok(())
@@ -368,6 +392,32 @@ impl SetBatteryReserve {
             .entry(self.battery_id)
             .or_default()
             .insert(self.id, self.reserve_ppm);
+        Ok(())
+    }
+}
+
+/// Compare two constant idle draws using one battery and optional reserve.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBatteryRuntimeScenario {
+    battery_id: String,
+    id: String,
+    scenario: RuntimeScenario,
+}
+
+impl SetBatteryRuntimeScenario {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.battery_estimates;
+        estimates.capacity(&self.battery_id)?;
+        if let Some(reserve) = &self.scenario.reserve_id {
+            estimates.reserve(&self.battery_id, reserve)?;
+        }
+        estimates
+            .runtime_scenarios
+            .entry(self.battery_id)
+            .or_default()
+            .insert(self.id, self.scenario);
         Ok(())
     }
 }
