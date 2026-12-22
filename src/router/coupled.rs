@@ -1940,6 +1940,33 @@ mod tests {
     }
 
     #[test]
+    fn pair_review_svg_shows_order_layers_and_named_separation_windows() {
+        let board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        let window = PairSeparationWindow {
+            id: "review & approved".into(),
+            from_um: [[10000, 5000], [10000, 6000]],
+            to_um: [[11000, 5000], [11000, 6000]],
+            geometry_key: "reviewed-geometry".into(),
+            review: "approved escape".into(),
+        };
+        let svg = crate::router::pair_review_svg(
+            &plan,
+            &[window],
+            crate::model::Rect {
+                min: [0, 0],
+                max: [30000, 20000],
+            },
+        )
+        .unwrap();
+        assert!(svg.contains("data-order=\"positive-first\""));
+        assert!(svg.contains("data-layer=\"Top\""));
+        assert!(svg.contains("review &amp; approved"));
+    }
+
+    #[test]
     fn paired_search_reports_one_expansion_at_a_one_node_limit() {
         let board = board();
         let pair = &board.differential_pairs["BUS"];

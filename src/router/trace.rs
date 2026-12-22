@@ -111,6 +111,71 @@ pub(crate) fn density_svg(
     Ok(svg)
 }
 
+pub fn pair_review_svg(
+    plan: &super::coupled::CoupledPlan,
+    windows: &[super::coupled::PairSeparationWindow],
+    outline: crate::model::Rect,
+) -> crate::model::Result<String> {
+    use std::fmt::Write;
+    let width = f64::from(outline.max[0] - outline.min[0]) / 1000.0;
+    let height = f64::from(outline.max[1] - outline.min[1]) / 1000.0;
+    let xy = |point: Point| {
+        (
+            f64::from(point[0] - outline.min[0]) / 1000.0,
+            height - f64::from(point[1] - outline.min[1]) / 1000.0,
+        )
+    };
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
+    };
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"><title>Differential pair coupling review</title>"#
+    );
+    for section in &plan.common_sections {
+        for (leg, path) in section.paths_um.iter().enumerate() {
+            let points = path
+                .iter()
+                .map(|&point| {
+                    let (x, y) = xy(point);
+                    format!("{x},{y}")
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            writeln!(
+                svg,
+                r#"<polyline data-layer="{:?}" data-member="{}" data-order="positive-first" points="{}" fill="none" stroke="{}"/>"#,
+                section.layer,
+                leg,
+                points,
+                if leg == 0 { "#49c8e8" } else { "#f6b44b" }
+            )?;
+        }
+    }
+    for transition in &plan.discontinuities {
+        let (x, y) = xy(transition.from_um[0]);
+        writeln!(
+            svg,
+            r#"<circle data-kind="{:?}" data-from-layer="{:?}" data-to-layer="{:?}" cx="{x}" cy="{y}" r="0.35"/>"#,
+            transition.kind, transition.from_layer, transition.to_layer
+        )?;
+    }
+    for window in windows {
+        let (x1, y1) = xy(window.from_um[0]);
+        let (x2, y2) = xy(window.to_um[0]);
+        writeln!(
+            svg,
+            r#"<line data-separation-window="{}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke-dasharray="0.5 0.3"/>"#,
+            escape(&window.id)
+        )?;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 pub(crate) fn pressure_svg(
     report: &serde_json::Value,
     outline: crate::model::Rect,

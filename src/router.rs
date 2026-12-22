@@ -33,6 +33,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::num::NonZeroU32;
 use std::rc::Rc;
+pub use trace::pair_review_svg;
 pub(crate) use trace::{density_svg, pressure_svg};
 
 const STEP: i32 = 250;
