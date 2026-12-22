@@ -480,6 +480,16 @@ mod tests {
         assert_eq!(aligned["C"], [950, 950]);
         assert_eq!(anchors["A"], [0, 100]);
     }
+
+    #[test]
+    fn repeated_pattern_mapping_is_stable_and_does_not_reuse_references() {
+        let references: BTreeSet<String> = ["J1".into(), "R4".into()].into_iter().collect();
+        let existing: BTreeSet<String> = ["J1-2".into()].into_iter().collect();
+        assert!(repeat_identifier_mapping(&references, 2, &existing).is_err());
+        let mapping = repeat_identifier_mapping(&references, 3, &existing).unwrap();
+        assert_eq!(mapping["J1"], "J1-3");
+        assert_eq!(mapping["R4"], "R4-3");
+    }
 }
 
 pub(crate) fn set(board: &mut Board, name: String, members: BTreeSet<String>) -> Result<()> {
@@ -757,6 +767,27 @@ pub fn distribute_fixed_spacing(
         }
     }
     apply_moves(board, &motions)
+}
+
+pub fn repeat_identifier_mapping(
+    references: &BTreeSet<String>,
+    copy_index: usize,
+    existing: &BTreeSet<String>,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    if references.is_empty() || !(2..=10_000).contains(&copy_index) {
+        return Err("pattern copies require references and an index from 2 to 10000".into());
+    }
+    let mut generated = BTreeSet::new();
+    let mut mapping = std::collections::BTreeMap::new();
+    for reference in references {
+        let target = format!("{reference}-{copy_index}");
+        id(&target)?;
+        if existing.contains(&target) || !generated.insert(target.clone()) {
+            return Err(format!("repeated pattern reference {target} already exists").into());
+        }
+        mapping.insert(reference.clone(), target);
+    }
+    Ok(mapping)
 }
 
 pub(crate) fn seed_template(
