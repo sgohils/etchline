@@ -68,7 +68,21 @@ def resolve(manifest_path):
         else:
             raise ValueError(f"invalid target outcome for {name}")
         seen_targets.add(name)
-    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "targets": targets, "evidence": resolved}
+    fixtures = []
+    for fixture in data.get("fixtures", []):
+        name, relative, command = fixture.get("name"), fixture.get("path"), fixture.get("generation_command")
+        if not isinstance(name, str) or not name or not isinstance(relative, str):
+            raise ValueError("fixture provenance requires a name and relative path")
+        if not isinstance(command, str) or not command.strip():
+            raise ValueError(f"fixture {name} needs a generation command")
+        path = (manifest_path.parent / relative).resolve()
+        if not path.is_relative_to(manifest_path.parent):
+            raise ValueError(f"fixture path escapes manifest directory: {name}")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if fixture.get("sha256") != digest:
+            raise ValueError(f"fixture SHA-256 mismatch for {name}")
+        fixtures.append({"name": name, "path": str(path), "sha256": digest, "generation_command": command})
+    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "targets": targets, "evidence": resolved, "fixtures": fixtures}
 
 
 def main():

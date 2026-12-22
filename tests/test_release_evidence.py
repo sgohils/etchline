@@ -109,6 +109,33 @@ class ReleaseEvidenceTests(unittest.TestCase):
             result = evidence.resolve(detached / "evidence.json")
             self.assertEqual([item["role"] for item in result["evidence"]], ["package", "smoke"])
 
+    def test_fixture_provenance_checks_source_digest_and_generation_command(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture_bytes = b"stable fixture bytes"
+            (root / "design.json").write_bytes(fixture_bytes)
+            (root / "package.zip").write_bytes(b"pkg")
+            (root / "smoke.log").write_text("ok\n", encoding="utf-8")
+            manifest = {
+                "schema_version": 1,
+                "candidate": "fixture-provenance",
+                "evidence": [
+                    {"role": "package", "kind": "artifact", "path": "package.zip"},
+                    {"role": "smoke", "kind": "log", "path": "smoke.log"},
+                ],
+                "fixtures": [{"name": "board", "path": "design.json",
+                              "sha256": hashlib.sha256(fixture_bytes).hexdigest(),
+                              "generation_command": "etchline apply board.etch 0 design.json"}],
+            }
+            path = root / "evidence.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = evidence.resolve(path)
+            self.assertEqual(result["fixtures"][0]["sha256"], hashlib.sha256(fixture_bytes).hexdigest())
+            manifest["fixtures"][0]["sha256"] = "0" * 64
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "fixture SHA-256 mismatch"):
+                evidence.resolve(path)
+
     def test_rejects_artifact_digest_mismatch_and_path_escape(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
