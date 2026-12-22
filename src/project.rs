@@ -2294,6 +2294,82 @@ impl Project {
         }))
     }
 
+    /// Read rejection votes ordered by discipline, reviewer, and actual vote number.
+    pub fn rejection_history(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<Vec<&crate::model::RejectionVote>> {
+        id(package_id)?;
+        let mut votes = BTreeMap::new();
+        let mut events = BTreeSet::new();
+        for vote in self
+            .board(revision)?
+            .rejection_votes
+            .iter()
+            .filter(|vote| vote.package_id == package_id)
+        {
+            id(&vote.event_id)?;
+            id(&vote.reviewer_id)?;
+            id(&vote.discipline)?;
+            let key = (
+                vote.discipline.as_str(),
+                vote.reviewer_id.as_str(),
+                vote.vote_number,
+            );
+            if vote.vote_number == 0 || vote.reason.trim().is_empty() {
+                return Err("rejection vote requires a positive vote number and a reason".into());
+            }
+            if !events.insert(&vote.event_id) || votes.insert(key, vote).is_some() {
+                return Err("duplicate rejection event or vote number".into());
+            }
+        }
+        Ok(votes.into_values().collect())
+    }
+
+    /// Append a new reason while retaining earlier votes from the same reviewer.
+    pub fn record_rejection(
+        &mut self,
+        expected: u64,
+        mut vote: crate::model::RejectionVote,
+    ) -> Result<u64> {
+        self.check_head(expected)?;
+        id(&vote.event_id)?;
+        if vote.reason.trim().is_empty() {
+            return Err("rejection vote requires a reason".into());
+        }
+        let history = self.rejection_history(expected, &vote.package_id)?;
+        if let Some(existing) = history.iter().find(|entry| entry.event_id == vote.event_id) {
+            vote.vote_number = existing.vote_number;
+            if **existing == vote {
+                return Ok(expected);
+            }
+            return Err("rejection event ID already has different recorded contents".into());
+        }
+        let assignments = self.reviewer_assignments(expected, &vote.package_id)?;
+        if !assignments
+            .get(&vote.reviewer_id)
+            .is_some_and(|disciplines| disciplines.contains(&vote.discipline))
+        {
+            return Err("rejection vote requires an assigned reviewer for that discipline".into());
+        }
+        vote.vote_number = history
+            .iter()
+            .filter(|entry| {
+                entry.discipline == vote.discipline && entry.reviewer_id == vote.reviewer_id
+            })
+            .map(|entry| entry.vote_number)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or("rejection vote number exhausted")?;
+        self.apply(expected, |board| {
+            board.rejection_votes.push(vote);
+            Ok(())
+        })?;
+        Ok(self.head())
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6459,6 +6535,53 @@ mod tests {
         assert!(reopened.board(0).unwrap().conditional_approvals.is_empty());
         assert_eq!(reopened.board(1).unwrap().conditional_approvals, [record]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_second_rejection_preserves_the_first_reason() {
+        use crate::model::{RejectionVote, ReviewerAssignment};
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                board.reviewer_assignments.push(ReviewerAssignment {
+                    package_id: "pilot".into(),
+                    reviewer_id: "jo".into(),
+                    disciplines: BTreeSet::from(["electrical".into()]),
+                });
+                Ok(())
+            })
+            .unwrap();
+        let vote = |event: &str, reason: &str| RejectionVote {
+            package_id: "pilot".into(),
+            event_id: event.into(),
+            reviewer_id: "jo".into(),
+            discipline: "electrical".into(),
+            vote_number: 0,
+            reason: reason.into(),
+        };
+        let first = vote("electrical-1", "Check the reset polarity.");
+        let second = vote("electrical-2", "Add a pull-up tolerance.");
+        assert_eq!(project.record_rejection(1, first.clone()).unwrap(), 2);
+        assert_eq!(project.record_rejection(2, second.clone()).unwrap(), 3);
+        assert_eq!(project.record_rejection(3, second).unwrap(), 3);
+        assert!(
+            project
+                .record_rejection(3, vote("electrical-1", "Overwrite the reason."))
+                .is_err()
+        );
+
+        let history = project.rejection_history(3, "pilot").unwrap();
+        assert_eq!(
+            history
+                .iter()
+                .map(|vote| vote.vote_number)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+        assert_eq!(history[0].reason, first.reason);
+        assert_eq!(history[1].reason, "Add a pull-up tolerance.");
+        assert_eq!(project.rejection_history(2, "pilot").unwrap().len(), 1);
     }
 
     #[test]
