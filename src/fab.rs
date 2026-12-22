@@ -305,6 +305,21 @@ fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
 }
 
 impl Bundle {
+    pub fn review_manifest(&self) -> Result<Value> {
+        let manifest: Value = serde_json::from_str(
+            self.files
+                .get("manifest.json")
+                .ok_or("fabrication manifest missing")?,
+        )?;
+        Ok(json!({
+            "schema": "etchline.manufacturing_review.v1",
+            "source_revision": manifest["source_revision"],
+            "assembly_variant": manifest["assembly"]["variant"],
+            "outputs": manifest["files"],
+            "board_sha256": manifest["board_sha256"],
+        }))
+    }
+
     pub fn build(snapshot: Snapshot<'_>) -> Result<Self> {
         Self::build_with_options(snapshot, Options::default())
     }

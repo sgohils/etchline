@@ -178,6 +178,28 @@ fn fabrication_verification_report_is_included_only_when_requested() {
 }
 
 #[test]
+fn manufacturing_review_manifest_summarizes_bundle_revision_and_outputs() {
+    let mut board = etchline::model::Board::default();
+    board.outline = Some(etchline::model::Rect {
+        min: [0, 0],
+        max: [10_000, 8_000],
+    });
+    let bundle = etchline::fab::Bundle::build(etchline::fab::Snapshot {
+        revision: 42,
+        board: &board,
+    })
+    .unwrap();
+
+    let review = bundle.review_manifest().unwrap();
+    let source: Value = serde_json::from_str(&bundle.files()["manifest.json"]).unwrap();
+    assert_eq!(review["schema"], "etchline.manufacturing_review.v1");
+    assert_eq!(review["source_revision"], 42);
+    assert_eq!(review["assembly_variant"], source["assembly"]["variant"]);
+    assert_eq!(review["outputs"], source["files"]);
+    assert_eq!(review["board_sha256"], source["board_sha256"]);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
