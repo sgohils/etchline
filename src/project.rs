@@ -502,6 +502,27 @@ impl Project {
         Ok(&self.entry(revision)?.board)
     }
 
+    /// Resolve a request within one project revision and one board.
+    pub fn change_request_identity(
+        &self,
+        revision: u64,
+        board_id: &str,
+        request_key: &str,
+    ) -> Result<Option<&crate::model::ChangeRequestIdentity>> {
+        let mut matches = self
+            .board(revision)?
+            .change_request_identities
+            .iter()
+            .filter(|identity| {
+                identity.board_id == board_id && identity.request_key == request_key
+            });
+        let result = matches.next();
+        if matches.next().is_some() {
+            return Err("duplicate change request key on the selected board".into());
+        }
+        Ok(result)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -1912,6 +1933,60 @@ mod tests {
             assert!(!pending.exists(), "{interrupt:?}");
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn change_request_identity_lookup_is_scoped_to_board_and_revision() {
+        use crate::model::ChangeRequestIdentity;
+
+        let mut project = Project::default();
+        let controller = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let power = ChangeRequestIdentity {
+            board_id: "power".into(),
+            request_key: "R7".into(),
+        };
+        project
+            .apply(0, |board| {
+                board.change_request_identities = vec![controller.clone(), power.clone()];
+                Ok(())
+            })
+            .unwrap();
+
+        assert_eq!(
+            project
+                .change_request_identity(1, "controller", "R7")
+                .unwrap(),
+            Some(&controller)
+        );
+        assert_eq!(
+            project.change_request_identity(1, "power", "R7").unwrap(),
+            Some(&power)
+        );
+        assert_eq!(
+            project.change_request_identity(1, "missing", "R7").unwrap(),
+            None
+        );
+        assert_eq!(
+            project
+                .change_request_identity(0, "controller", "R7")
+                .unwrap(),
+            None
+        );
+
+        project
+            .apply(1, |board| {
+                board.change_request_identities.push(controller.clone());
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            project
+                .change_request_identity(2, "controller", "R7")
+                .is_err()
+        );
     }
 
     #[test]
