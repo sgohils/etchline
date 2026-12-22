@@ -386,8 +386,29 @@ fn smoke(path: &Path) -> Result<()> {
     assert!(count > 0);
     assert_eq!(stl.len(), 84 + 50 * count);
     server.close();
-    if let Some(prior) = std::env::var_os("RELEASE_PRIOR_ARCHIVE") {
-        verify_upgrade(&binary, name, &unicode_root, &PathBuf::from(prior))?;
+    if let Some(path) = std::env::var_os("RELEASE_PRIOR_ARCHIVES_FILE") {
+        let document: Value = serde_json::from_slice(&fs::read(path)?)?;
+        let archives = document["archives"]
+            .as_array()
+            .ok_or("prior archive index is missing archives")?;
+        if archives.len() < 2 {
+            return Err("upgrade rehearsal needs at least two prior release boundaries".into());
+        }
+        for (index, prior) in archives.iter().enumerate() {
+            verify_upgrade(
+                &binary,
+                name,
+                &unicode_root,
+                &PathBuf::from(
+                    prior
+                        .as_str()
+                        .ok_or("prior archive path must be a string")?,
+                ),
+                index + 1,
+            )?;
+        }
+    } else if let Some(prior) = std::env::var_os("RELEASE_PRIOR_ARCHIVE") {
+        verify_upgrade(&binary, name, &unicode_root, &PathBuf::from(prior), 1)?;
     }
     if let Some(destination) = std::env::var_os("RELEASE_DEMO_DIR") {
         publish_demo(&binary, &unicode_root, &PathBuf::from(destination))?;
@@ -471,7 +492,13 @@ fn verify_historical_formats(binary: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn verify_upgrade(binary: &Path, name: &str, workspace: &Path, prior: &Path) -> Result<()> {
+fn verify_upgrade(
+    binary: &Path,
+    name: &str,
+    workspace_root: &Path,
+    prior: &Path,
+    sequence: usize,
+) -> Result<()> {
     let bytes = fs::read(prior)?;
     let filename = prior
         .file_name()
@@ -481,6 +508,8 @@ fn verify_upgrade(binary: &Path, name: &str, workspace: &Path, prior: &Path) -> 
     if expected.trim() != format!("{}  {filename}", hash(&bytes)) {
         return Err("prior release archive checksum mismatch".into());
     }
+    let workspace = workspace_root.join(format!("upgrade-boundary-{sequence}"));
+    fs::create_dir(&workspace)?;
     let mut zip = ZipArchive::new(Cursor::new(bytes))?;
     let old_dir = workspace.join("prior");
     fs::create_dir(&old_dir)?;
