@@ -561,7 +561,15 @@ fn assembly_dimensions(
         "above_top_face_um":bounds.max_um[2]-half,"below_bottom_face_um":-bounds.min_um[2]-half}))
 }
 
-pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
+pub(crate) fn report(board: &Board, catalogs: &[Catalog], variant: Option<&str>) -> Result<Value> {
+    let selected = crate::fab::assembly::Variant::select(board, variant)?;
+    let mut selected_board = board.clone();
+    if let Some(selected) = selected {
+        selected_board.components.retain(|reference, _| {
+            crate::fab::assembly::Variant::populated(Some(selected), reference)
+        });
+    }
+    let board = &selected_board;
     let half = f64::from(board.thickness_um()) / 2.0;
     let assembly = assembly(board, catalogs)?;
     let components = &assembly.components;
@@ -590,6 +598,7 @@ pub(crate) fn report(board: &Board, catalogs: &[Catalog]) -> Result<Value> {
         .collect();
     Ok(json!({
         "board_thickness_um":board.thickness_um(),
+        "variant":variant,
         "face_elevations_um":{"top":half,"bottom":-half},
         "assembly_dimensions":assembly_dimensions(board,components),
         "components":components,

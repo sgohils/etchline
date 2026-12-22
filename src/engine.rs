@@ -936,7 +936,12 @@ impl Engine {
                     return Err("panel options require panel inspection".into());
                 }
                 if variant.is_some()
-                    && !matches!(view, Some(InspectView::Stencil | InspectView::Assembly))
+                    && !matches!(
+                        view,
+                        Some(
+                            InspectView::Stencil | InspectView::Assembly | InspectView::Mechanical
+                        )
+                    )
                     && !(harness.is_some() && matches!(view, Some(InspectView::SheetTemplates)))
                 {
                     return Err(
@@ -1473,7 +1478,11 @@ impl Engine {
                         }
                         Some(InspectView::Mechanical) => {
                             let catalogs = self.model_catalogs(board);
-                            let detail = crate::visual::mechanical::report(board, &catalogs)?;
+                            let detail = crate::visual::mechanical::report(
+                                board,
+                                &catalogs,
+                                variant.as_deref(),
+                            )?;
                             let report = self.write_report(
                                 "mechanical",
                                 revision,

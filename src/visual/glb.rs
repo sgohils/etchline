@@ -192,7 +192,7 @@ pub(crate) fn save(
         report_json["exact_component_models"] = json!(geometry.exact);
     }
     if mechanical_review {
-        let review = super::mechanical::report(board, catalogs)?;
+        let review = super::mechanical::report(board, catalogs, None)?;
         let marked = add_mechanical_highlights(&mut scene, &frame, &review)?;
         report_json["mechanical_nodes"] = json!(marked);
         report_json["mechanical_issues"] = review["issues"].clone();

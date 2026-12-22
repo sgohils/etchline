@@ -4860,6 +4860,34 @@ fn mechanical_review_detects_nested_closed_bodies_without_surface_crossing() {
 }
 
 #[test]
+fn mechanical_compatibility_findings_follow_the_selected_population_variant() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.project(), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,15]},
+        {"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"place","id":"R2","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"},
+        {"op":"assembly_variant","name":"full","populate":{}},
+        {"op":"assembly_variant","name":"service","populate":{"R2":false}}
+    ]})).unwrap();
+    let full = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical","variant":"full"}))
+            .unwrap(),
+    );
+    let service = report::read(
+        engine
+            .call("inspect", json!({"view":"mechanical","variant":"service"}))
+            .unwrap(),
+    );
+    assert_eq!(full["variant"], "full");
+    assert_eq!(full["body_interferences"].as_array().unwrap().len(), 1);
+    assert_eq!(service["variant"], "service");
+    assert_eq!(service["components"].as_object().unwrap().len(), 1);
+    assert_eq!(service["body_interferences"], json!([]));
+}
+
+#[test]
 fn mechanical_review_separates_board_intrusion_from_a_model_inside_its_plated_bore() {
     let dir = Workspace::new();
     dir.asset(
