@@ -589,6 +589,17 @@ fn verify_upgrade(
     if original != upgraded || fs::read(&old_project)? != before {
         return Err("upgrade changed unrelated design data or the original project".into());
     }
+    let compatibility = Command::new(binary)
+        .arg("tx")
+        .arg(&old_project)
+        .arg("compatibility-preview")
+        .output()?;
+    let compatibility: Value = serde_json::from_slice(&compatibility.stdout)?;
+    if compatibility["compatible"] != true || compatibility["format_gap"] != 0 {
+        return Err(
+            "current release reports an unsupported format for the retained candidate".into(),
+        );
+    }
     let svg =
         |executable: &Path, project: &Path, revision: &str, artifacts: &Path| -> Result<Vec<u8>> {
             let output = Command::new(executable)
@@ -639,7 +650,56 @@ fn verify_upgrade(
     if svg_signature(&old_svg)? != svg_signature(&new_svg)? {
         return Err("thickness-only upgrade changed the SVG frame or board objects".into());
     }
-    println!("verified copied project upgrade from {filename}");
+    let fab =
+        |executable: &Path, project: &Path, revision: &str, artifacts: &Path| -> Result<PathBuf> {
+            let output = Command::new(executable)
+                .arg("export")
+                .arg(project)
+                .arg(revision)
+                .arg(artifacts)
+                .arg("--fab")
+                .output()?;
+            if !output.status.success() {
+                return Err(format!(
+                    "candidate fabrication export failed: {}",
+                    String::from_utf8_lossy(&output.stderr)
+                )
+                .into());
+            }
+            let reply: Value = serde_json::from_slice(&output.stdout)?;
+            Ok(PathBuf::from(
+                reply["zip"]
+                    .as_str()
+                    .ok_or("missing candidate fabrication archive")?,
+            ))
+        };
+    let old_fab = fab(&old, &old_project, "1", &workspace.join("prior-fab"))?;
+    let new_fab = fab(binary, &copy, "2", &workspace.join("upgraded-fab"))?;
+    let comparison = Command::new(binary)
+        .arg("fab-compare")
+        .arg(&old_fab)
+        .arg(&new_fab)
+        .output()?;
+    if !comparison.status.success() {
+        return Err(format!(
+            "candidate fabrication comparison failed: {}",
+            String::from_utf8_lossy(&comparison.stderr)
+        )
+        .into());
+    }
+    let comparison: Value = serde_json::from_slice(&comparison.stdout)?;
+    if comparison["physical_matches"] != true || comparison["member_checksums"].as_array().is_none()
+    {
+        return Err(
+            "candidate replay changed physical fabrication output or omitted checksum identities"
+                .into(),
+        );
+    }
+    println!(
+        "verified copied project upgrade from {filename}; prior/current fabrication SHA-256 {} / {}",
+        hash(&fs::read(old_fab)?),
+        hash(&fs::read(new_fab)?)
+    );
     Ok(())
 }
 
