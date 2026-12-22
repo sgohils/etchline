@@ -1261,6 +1261,15 @@ pub struct LayoutLockMatch {
     pub right_revision: u64,
 }
 
+/// Disciplines assigned to a reviewer in one engineering approval package.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReviewerAssignment {
+    pub package_id: String,
+    pub reviewer_id: String,
+    pub disciplines: BTreeSet<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1303,6 +1312,8 @@ pub struct Board {
     pub outline_boundary_matches: Vec<OutlineBoundaryMatch>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layout_lock_matches: Vec<LayoutLockMatch>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewer_assignments: Vec<ReviewerAssignment>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,

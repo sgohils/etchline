@@ -84,6 +84,7 @@ const TRACE_REPLACEMENT_MATCH_FORMAT: u32 = 62;
 const VIA_DELETION_MATCH_FORMAT: u32 = 63;
 const OUTLINE_BOUNDARY_MATCH_FORMAT: u32 = 64;
 const LAYOUT_LOCK_MATCH_FORMAT: u32 = 65;
+const REVIEWER_ASSIGNMENT_FORMAT: u32 = 66;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -204,6 +205,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | VIA_DELETION_MATCH_FORMAT
             | OUTLINE_BOUNDARY_MATCH_FORMAT
             | LAYOUT_LOCK_MATCH_FORMAT
+            | REVIEWER_ASSIGNMENT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -226,7 +228,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 63] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 64] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -410,6 +412,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 63] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            REVIEWER_ASSIGNMENT_FORMAT,
+            "reviewer_assignments",
+            !board.reviewer_assignments.is_empty(),
         ),
         (
             LAYOUT_LOCK_MATCH_FORMAT,
@@ -2448,6 +2455,7 @@ impl Project {
                 | VIA_DELETION_MATCH_FORMAT
                 | OUTLINE_BOUNDARY_MATCH_FORMAT
                 | LAYOUT_LOCK_MATCH_FORMAT
+                | REVIEWER_ASSIGNMENT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2739,6 +2747,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < REVIEWER_ASSIGNMENT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.reviewer_assignments.is_empty())
+        {
+            return Err("reviewer assignments require Etchline project format 66".into());
         }
         if project.format < LAYOUT_LOCK_MATCH_FORMAT
             && project
@@ -5874,6 +5890,34 @@ mod tests {
         assert_eq!(reopened.format, LAYOUT_LOCK_MATCH_FORMAT);
         assert!(reopened.board(3).unwrap().layout_lock_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().layout_lock_matches, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reviewer_assignments_survive_project_round_trip() {
+        use crate::model::ReviewerAssignment;
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-reviewer-assignment-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let record = ReviewerAssignment {
+            package_id: "pilot".into(),
+            reviewer_id: "jo".into(),
+            disciplines: BTreeSet::from(["electrical".into(), "manufacturing".into()]),
+        };
+        project
+            .apply(0, |board| {
+                board.reviewer_assignments.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, REVIEWER_ASSIGNMENT_FORMAT);
+        assert!(reopened.board(0).unwrap().reviewer_assignments.is_empty());
+        assert_eq!(reopened.board(1).unwrap().reviewer_assignments, [record]);
         fs::remove_file(path).unwrap();
     }
 
