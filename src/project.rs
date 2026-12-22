@@ -71,6 +71,7 @@ const CHANGE_REQUEST_DEADLINE_FORMAT: u32 = 49;
 const CHANGE_REQUEST_DEPENDENCIES_FORMAT: u32 = 50;
 const FROZEN_ASSEMBLY_SNAPSHOT_FORMAT: u32 = 51;
 const BRANCH_ORIGIN_FORMAT: u32 = 52;
+const BASELINE_LABEL_FORMAT: u32 = 53;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -178,6 +179,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CHANGE_REQUEST_DEPENDENCIES_FORMAT
             | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
             | BRANCH_ORIGIN_FORMAT
+            | BASELINE_LABEL_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -200,7 +202,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 50] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 51] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -384,6 +386,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 50] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BASELINE_LABEL_FORMAT,
+            "baseline_labels",
+            !board.baseline_labels.is_empty(),
         ),
         (
             BRANCH_ORIGIN_FORMAT,
@@ -1255,6 +1262,7 @@ impl Project {
                 | CHANGE_REQUEST_DEPENDENCIES_FORMAT
                 | FROZEN_ASSEMBLY_SNAPSHOT_FORMAT
                 | BRANCH_ORIGIN_FORMAT
+                | BASELINE_LABEL_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1546,6 +1554,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BASELINE_LABEL_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.baseline_labels.is_empty())
+        {
+            return Err("baseline labels require Etchline project format 53".into());
         }
         if project.format < BRANCH_ORIGIN_FORMAT
             && project
@@ -3179,6 +3195,35 @@ mod tests {
         assert_eq!(reopened.format, BRANCH_ORIGIN_FORMAT);
         assert!(reopened.board(0).unwrap().branch_origins.is_empty());
         assert_eq!(reopened.board(1).unwrap().branch_origins, [origin]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn baseline_label_survives_project_round_trip() {
+        use crate::model::BaselineLabel;
+
+        let path = std::env::temp_dir().join(format!(
+            "etchline-baseline-label-{}.etch",
+            std::process::id()
+        ));
+        let mut project = Project::default();
+        let label = BaselineLabel {
+            label: "pilot-approved".into(),
+            baseline_id: "pilot".into(),
+        };
+        project.freeze_assembly_snapshot(0, 0, "pilot").unwrap();
+        project
+            .apply(1, |board| {
+                board.baseline_labels.push(label.clone());
+                Ok(())
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BASELINE_LABEL_FORMAT);
+        assert!(reopened.board(1).unwrap().baseline_labels.is_empty());
+        assert_eq!(reopened.board(2).unwrap().baseline_labels, [label]);
         fs::remove_file(path).unwrap();
     }
 
