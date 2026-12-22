@@ -55,6 +55,59 @@ pub struct PlacementGroupRevisionDiff {
     pub overridden_member_offsets: Vec<String>,
 }
 
+pub fn placement_review_svg(
+    pivot_um: crate::model::Point,
+    bounds: crate::model::Rect,
+    members_um: &std::collections::BTreeMap<String, crate::model::Point>,
+    conflicts: &[String],
+) -> Result<String> {
+    if members_um.is_empty() || bounds.min[0] >= bounds.max[0] || bounds.min[1] >= bounds.max[1] {
+        return Err("placement review diagram requires members and nonempty bounds".into());
+    }
+    let width = f64::from(bounds.max[0] - bounds.min[0]) / 1000.0;
+    let height = f64::from(bounds.max[1] - bounds.min[1]) / 1000.0;
+    let point = |at: crate::model::Point| {
+        (
+            f64::from(at[0] - bounds.min[0]) / 1000.0,
+            height - f64::from(at[1] - bounds.min[1]) / 1000.0,
+        )
+    };
+    let escape = |text: &str| {
+        text.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('"', "&quot;")
+    };
+    let mut svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}"><title>Placement constraint review</title><rect data-bounds="group" x="0" y="0" width="{width}" height="{height}" fill="none" stroke="#49c8e8"/>"##
+    );
+    let (pivot_x, pivot_y) = point(pivot_um);
+    use std::fmt::Write;
+    writeln!(
+        svg,
+        r##"<path data-pivot="true" d="M {} {} h 1 v -1" stroke="#f6b44b"/>"##,
+        pivot_x - 0.5,
+        pivot_y + 0.5
+    )?;
+    for (id, at) in members_um {
+        let (x, y) = point(*at);
+        writeln!(
+            svg,
+            r#"<circle data-member="{}" cx="{x}" cy="{y}" r="0.3"/>"#,
+            escape(id)
+        )?;
+    }
+    for conflict in conflicts {
+        writeln!(
+            svg,
+            r#"<text data-conflict="{}">{}</text>"#,
+            escape(conflict),
+            escape(conflict)
+        )?;
+    }
+    svg.push_str("</svg>\n");
+    Ok(svg)
+}
+
 pub fn compare_group_revisions(
     before: &PlacementGroupManifest,
     before_frame: &PlacementGroupFrame,
@@ -699,6 +752,25 @@ mod tests {
         assert!(diff.moved_frame);
         assert_eq!(diff.added_members, ["U3"]);
         assert_eq!(diff.removed_members, ["U2"]);
+    }
+
+    #[test]
+    fn placement_review_diagram_marks_pivot_bounds_members_and_conflicts() {
+        let members = [("U1".into(), [1000, 1000])].into_iter().collect();
+        let svg = placement_review_svg(
+            [500, 500],
+            crate::model::Rect {
+                min: [0, 0],
+                max: [5000, 4000],
+            },
+            &members,
+            &["keepout:edge".into()],
+        )
+        .unwrap();
+        assert!(svg.contains("data-pivot=\"true\""));
+        assert!(svg.contains("data-member=\"U1\""));
+        assert!(svg.contains("data-conflict=\"keepout:edge\""));
+        assert!(svg.contains("data-bounds=\"group\""));
     }
 }
 
