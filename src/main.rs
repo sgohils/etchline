@@ -69,7 +69,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | baseline-assembly REVISION BASELINE_ID | approval-reviewers REVISION PACKAGE_ID | approval-transfer REVISION TRANSFER_ID OUTPUT.zip | approval-rejections REVISION PACKAGE_ID | merge-symbol REVISION MATCH_ID | layout-moves REVISION MATCH_ID | layout-outline REVISION | layout-lock REVISION MATCH_ID [OUTPUT.zip] | merge-properties REVISION | merge-replay REVISION DECISION_ID ANCESTOR [OUTPUT.zip] | baseline-review REVISION BASELINE_ID | baseline-retirement REVISION BASELINE_ID [OUTPUT.zip] | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | baseline-assembly REVISION BASELINE_ID | approval-reviewers REVISION PACKAGE_ID | block-ports REVISION INSTANCE | approval-transfer REVISION TRANSFER_ID OUTPUT.zip | approval-rejections REVISION PACKAGE_ID | merge-symbol REVISION MATCH_ID | layout-moves REVISION MATCH_ID | layout-outline REVISION | layout-lock REVISION MATCH_ID [OUTPUT.zip] | merge-properties REVISION | merge-replay REVISION DECISION_ID ANCESTOR [OUTPUT.zip] | baseline-review REVISION BASELINE_ID | baseline-retirement REVISION BASELINE_ID [OUTPUT.zip] | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -1003,6 +1003,15 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                     transfer_id,
                     std::path::Path::new(&native[5]),
                 )
+            })?;
+        writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "block-ports", rev, instance] = args {
+        let revision = revision(rev)?;
+        let report =
+            etchline::project::with_project(std::path::Path::new(&native[1]), false, |project| {
+                project.block_port_report(revision, instance)
             })?;
         writeln!(output, "{report}")?;
         return Ok(());

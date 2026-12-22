@@ -5331,3 +5331,60 @@ fn approval_transfer_archive_reopens_with_a_fresh_design_review() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_block_ports_fixture(path: &std::path::Path, port: &str, net: &str) {
+    use serde_json::json;
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for operation in [
+                json!({"op":"define_sheet_template","id":"power","name":"Power stage",
+                "ports":[{"name":port,"net":net,"direction":"input","supply":true}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/source","template":"power"}),
+            ] {
+                edit(
+                    board,
+                    serde_json::from_value(operation)?,
+                    etchline::parts::get,
+                )?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_block_ports(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["block-ports", "1", "root/source"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_block_ports_report_template_instance_and_unbound_supply() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("block.etch");
+    write_block_ports_fixture(&path, "VIN", "input");
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_block_ports(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["instance"], "root/source");
+    assert_eq!(report["template_id"], "power");
+    assert_eq!(
+        report["ports"][0],
+        serde_json::json!({
+            "port":"VIN","local_net":"input","direction":"input","supply":true,
+            "resolved_net":"root/source/input","parent_net":null,"status":"unbound_supply",
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
