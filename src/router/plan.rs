@@ -187,6 +187,11 @@ pub(crate) struct Trial {
     nodes_visited: usize,
     remaining_before: usize,
     remaining_after: Option<usize>,
+    copper_before: usize,
+    copper_after: Option<usize>,
+    vias_before: usize,
+    vias_after: Option<usize>,
+    new_physical_findings: Option<usize>,
     outcome: &'static str,
 }
 
@@ -344,6 +349,8 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
                 continue;
             };
             let neighbors = retry_neighbors(board, failure, options.manual);
+            let copper_before = board.tracks.len() + board.vias.len();
+            let vias_before = board.vias.len();
             let mut trial = board.clone();
             for affected in &neighbors {
                 crate::copper_lock::clear_for_route(&mut trial, affected.clone(), options.manual)?;
@@ -381,9 +388,18 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
                 nodes_visited: visited,
                 remaining_before: stable.0,
                 remaining_after: None,
+                copper_before,
+                copper_after: None,
+                vias_before,
+                vias_after: None,
+                new_physical_findings: None,
                 outcome: "budget_exhausted",
             };
             if retry_budget.remaining.get() == 0 {
+                record.copper_after = Some(trial.tracks.len() + trial.vias.len());
+                record.vias_after = Some(trial.vias.len());
+                record.new_physical_findings =
+                    Some(physical_issues(&trial).difference(&stable_issues).count());
                 stats.exhausted = true;
                 stats.trials.push(record);
                 continue;
@@ -391,6 +407,9 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             let score = quality(&trial);
             let trial_issues = physical_issues(&trial);
             record.remaining_after = Some(score.0);
+            record.copper_after = Some(trial.tracks.len() + trial.vias.len());
+            record.vias_after = Some(trial.vias.len());
+            record.new_physical_findings = Some(trial_issues.difference(&stable_issues).count());
             record.outcome = if !stable.1.is_subset(&score.1) {
                 "disconnects_complete_net"
             } else if !trial_issues.is_subset(&stable_issues) {
@@ -785,8 +804,27 @@ mod tests {
     #[test]
     fn checkpoint_reports_search_progress_without_committing_incomplete_copper() {
         let mut board = Board::default();
-        let changes: Vec<crate::model::Edit> =
-            serde_json::from_str(include_str!("../../fixtures/congested-routing.json")).unwrap();
+        let changes: Vec<crate::model::Edit> = serde_json::from_str(
+            r#"[
+                {"op":"outline","min":[0,0],"max":[20,10]},
+                {"op":"footprint","id":"TH","revision":1,"description":"Through land","source":"test","pads":{"1":{"at":[0,0],"diameter":1,"drill":0.5}}},
+                {"op":"footprint","id":"SM","revision":1,"description":"Surface land","source":"test","pads":{"1":{"at":[0,0],"diameter":1}}},
+                {"op":"place","id":"A1","part":"TH","library_revision":1,"at":[10,0.8],"rotation":0,"side":"top"},
+                {"op":"place","id":"A2","part":"TH","library_revision":1,"at":[10,9.2],"rotation":0,"side":"top"},
+                {"op":"place","id":"B1","part":"SM","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+                {"op":"place","id":"B2","part":"SM","library_revision":1,"at":[17,5],"rotation":0,"side":"top"},
+                {"op":"connect","net":"A","pads":["A1.1","A2.1"]},
+                {"op":"connect","net":"B","pads":["B1.1","B2.1"]},
+                {"op":"net_class","name":"wide-via","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":10,"via_drill":0.3},
+                {"op":"assign_net_class","net":"B","class":"wide-via"},
+                {"op":"place","id":"F1","part":"TH","library_revision":1,"at":[2,2],"rotation":0,"side":"bottom"},
+                {"op":"connect","net":"FIXED","pads":["F1.1"]},
+                {"op":"track","id":"fixed","net":"FIXED","side":"bottom","from":[2,2],"to":[4,2],"width":0.2},
+                {"op":"via","id":"fixed","net":"FIXED","at":[4,2],"diameter":0.6,"drill":0.3},
+                {"op":"lock_copper","objects":["track/fixed","via/fixed"]}
+            ]"#,
+        )
+        .unwrap();
         for change in changes {
             edit(&mut board, change, parts::get).unwrap();
         }
@@ -805,5 +843,50 @@ mod tests {
                 .is_some_and(|nets| { nets.values().any(|net| net.get("frontier").is_some()) }),
             "{report}"
         );
+    }
+
+    #[test]
+    fn retry_trial_table_reports_copper_clearance_and_search_work() {
+        let mut board = Board::default();
+        let changes: Vec<crate::model::Edit> = serde_json::from_str(
+            r#"[
+                {"op":"outline","min":[0,0],"max":[20,10]},
+                {"op":"footprint","id":"TH","revision":1,"description":"Through land","source":"test","pads":{"1":{"at":[0,0],"diameter":1,"drill":0.5}}},
+                {"op":"footprint","id":"SM","revision":1,"description":"Surface land","source":"test","pads":{"1":{"at":[0,0],"diameter":1}}},
+                {"op":"place","id":"A1","part":"TH","library_revision":1,"at":[10,0.8],"rotation":0,"side":"top"},
+                {"op":"place","id":"A2","part":"TH","library_revision":1,"at":[10,9.2],"rotation":0,"side":"top"},
+                {"op":"place","id":"B1","part":"SM","library_revision":1,"at":[3,5],"rotation":0,"side":"top"},
+                {"op":"place","id":"B2","part":"SM","library_revision":1,"at":[17,5],"rotation":0,"side":"top"},
+                {"op":"connect","net":"A","pads":["A1.1","A2.1"]},
+                {"op":"connect","net":"B","pads":["B1.1","B2.1"]},
+                {"op":"net_class","name":"wide-via","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":10,"via_drill":0.3},
+                {"op":"assign_net_class","net":"B","class":"wide-via"},
+                {"op":"place","id":"F1","part":"TH","library_revision":1,"at":[2,2],"rotation":0,"side":"bottom"},
+                {"op":"connect","net":"FIXED","pads":["F1.1"]},
+                {"op":"track","id":"fixed","net":"FIXED","side":"bottom","from":[2,2],"to":[4,2],"width":0.2},
+                {"op":"via","id":"fixed","net":"FIXED","at":[4,2],"diameter":0.6,"drill":0.3},
+                {"op":"lock_copper","objects":["track/fixed","via/fixed"]}
+            ]"#,
+        )
+        .unwrap();
+        for change in changes {
+            edit(&mut board, change, parts::get).unwrap();
+        }
+        assert!(
+            run(&mut board, "route A", Options::default())
+                .unwrap()
+                .0
+                .is_empty()
+        );
+        let (_, _, stats) = run(&mut board, "route B", Options::default()).unwrap();
+        assert!(!stats.trials.is_empty());
+        let table = serde_json::to_value(&stats.trials).unwrap();
+        let trial = &table[0];
+        assert!(trial["nodes_visited"].as_u64().is_some());
+        assert!(trial["copper_before"].as_u64().is_some());
+        assert!(trial["copper_after"].as_u64().is_some());
+        assert!(trial["vias_before"].as_u64().is_some());
+        assert!(trial["vias_after"].as_u64().is_some());
+        assert!(trial["new_physical_findings"].as_u64().is_some());
     }
 }
