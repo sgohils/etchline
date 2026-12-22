@@ -1117,6 +1117,32 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
         restored["cutout_segments_um"]["0"][1]["end"],
         json!([8000, 6000])
     );
+    let kicad = reopened
+        .tool("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .0;
+    let mut imported = mcp::Session::spawn(
+        BIN,
+        &cases.dir.join("kicad-roundtrip.etch"),
+        &cases.dir.join("kicad-import"),
+        None,
+    );
+    let result = imported
+        .tool(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":kicad["kicad_pcb"]}),
+        )
+        .0;
+    assert_eq!(result["revision"], 1);
+    let roundtrip = report::read(
+        imported
+            .tool("inspect", json!({"revision":1,"view":"profile"}))
+            .0,
+    );
+    assert_eq!(
+        roundtrip["cutout_segments_um"]["0"],
+        restored["cutout_segments_um"]["0"]
+    );
+    imported.close();
     reopened.close();
 }
 
