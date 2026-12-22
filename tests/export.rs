@@ -106,6 +106,24 @@ fn gerber_file_function_matches_the_declared_layer_role() {
     assert!(etchline::fab::gerber::validate_file_function(source, "Copper,L1,Top").is_err());
 }
 
+#[test]
+fn outline_check_distinguishes_open_and_shifted_artwork_loops() {
+    let native = [[0, 0], [1000, 0], [1000, 1000], [0, 1000], [0, 0]];
+    assert!(etchline::fab::compare_outline_loops(&native, &native).is_empty());
+    let open = [[0, 0], [1000, 0], [1000, 1000], [0, 1000]];
+    assert!(
+        etchline::fab::compare_outline_loops(&native, &open)
+            .iter()
+            .any(|issue| issue.contains("closed loop"))
+    );
+    let shifted = [[10, 0], [1010, 0], [1010, 1000], [10, 1000], [10, 0]];
+    assert!(
+        etchline::fab::compare_outline_loops(&native, &shifted)
+            .iter()
+            .any(|issue| issue.contains("differ"))
+    );
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

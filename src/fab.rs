@@ -145,6 +145,24 @@ pub fn compare_drawn_traces(
     expected.symmetric_difference(&actual).cloned().collect()
 }
 
+pub fn compare_outline_loops(native: &[Point], artwork: &[Point]) -> Vec<String> {
+    fn check(points: &[Point], role: &str, findings: &mut Vec<String>) {
+        if points.len() < 4 || points.first() != points.last() {
+            findings.push(format!("{role} outline is not a closed loop"));
+        }
+        if points.windows(2).any(|edge| edge[0] == edge[1]) {
+            findings.push(format!("{role} outline contains a zero-length segment"));
+        }
+    }
+    let mut findings = Vec::new();
+    check(native, "native", &mut findings);
+    check(artwork, "artwork", &mut findings);
+    if native.len() >= 4 && artwork.len() >= 4 && native != artwork {
+        findings.push("native and artwork outline loops differ in position or orientation".into());
+    }
+    findings
+}
+
 fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
     let mut inventory = GerberFeatureInventory {
         file: file.into(),
