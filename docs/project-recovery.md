@@ -626,3 +626,35 @@ with ZipFile("headroom.zip") as evidence:
     assert json.loads(evidence.read("power-budget-outcome.json")) == report
 PYTHON
 ```
+
+## Compare two battery idle draws
+
+In an empty directory, enter the battery capacity and two constant idle
+currents. The report applies the example's 80% usable-capacity fraction and
+compares estimated whole seconds of operation.
+
+```sh etchline-verify
+cat > battery-edits.json <<'JSON'
+[
+  {"op":"set_battery_capacity","id":"main","capacity":{
+    "nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":800000}},
+  {"op":"set_battery_runtime_scenario","battery_id":"main","id":"idle",
+   "scenario":{"baseline_idle_ua":10000,"comparison_idle_ua":20000}}
+]
+JSON
+etchline apply battery-demo.etch 0 battery-edits.json
+etchline tx battery-demo.etch battery-runtime 1 main idle battery.zip > runtime.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("runtime.json").read_text())
+assert report["outcome"] == "shorter"
+assert report["baseline"]["runtime_seconds"] == 576000
+assert report["comparison"]["runtime_seconds"] == 288000
+with ZipFile("battery.zip") as evidence:
+    assert json.loads(evidence.read("battery-runtime-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("battery-runtime-outcome.json")) == report
+PYTHON
+```
