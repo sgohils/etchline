@@ -163,6 +163,42 @@ pub fn compare_outline_loops(native: &[Point], artwork: &[Point]) -> Vec<String>
     findings
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ArtworkBoundsFinding {
+    pub layer: String,
+    pub bounds_um: Rect,
+    pub outside_board_envelope: bool,
+}
+
+pub fn artwork_layer_bounds(
+    layer: &str,
+    points: &[Point],
+    board_envelope: Rect,
+) -> Option<ArtworkBoundsFinding> {
+    if points.is_empty() {
+        return None;
+    }
+    let bounds_um = Rect {
+        min: [
+            points.iter().map(|point| point[0]).min()?,
+            points.iter().map(|point| point[1]).min()?,
+        ],
+        max: [
+            points.iter().map(|point| point[0]).max()?,
+            points.iter().map(|point| point[1]).max()?,
+        ],
+    };
+    let outside_board_envelope = bounds_um.min[0] < board_envelope.min[0]
+        || bounds_um.min[1] < board_envelope.min[1]
+        || bounds_um.max[0] > board_envelope.max[0]
+        || bounds_um.max[1] > board_envelope.max[1];
+    Some(ArtworkBoundsFinding {
+        layer: layer.into(),
+        bounds_um,
+        outside_board_envelope,
+    })
+}
+
 fn inventory_gerber(file: &str, source: &str) -> GerberFeatureInventory {
     let mut inventory = GerberFeatureInventory {
         file: file.into(),

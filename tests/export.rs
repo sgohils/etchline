@@ -124,6 +124,22 @@ fn outline_check_distinguishes_open_and_shifted_artwork_loops() {
     );
 }
 
+#[test]
+fn artwork_bounds_report_layer_geometry_outside_the_board_envelope() {
+    let finding = etchline::fab::artwork_layer_bounds(
+        "F.Cu",
+        &[[-100, 200], [1200, 900]],
+        etchline::model::Rect {
+            min: [0, 0],
+            max: [1000, 1000],
+        },
+    )
+    .unwrap();
+    assert_eq!(finding.layer, "F.Cu");
+    assert!(finding.outside_board_envelope);
+    assert_eq!(finding.bounds_um.min, [-100, 200]);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
