@@ -461,7 +461,16 @@ pub struct CoupledPlan {
     pub layer: CopperLayer,
     pub paths_um: [Vec<Point>; 2],
     pub via_moves: Vec<PairViaFanout>,
+    pub common_sections: Vec<PairCommonSection>,
+    pub start_breakout_um: [Vec<Point>; 2],
+    pub goal_breakout_um: [Vec<Point>; 2],
     runs: Vec<PairRun>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PairCommonSection {
+    pub layer: CopperLayer,
+    pub paths_um: [Vec<Point>; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -499,7 +508,7 @@ pub struct PairSearch {
 
 #[derive(Debug, Clone, Copy)]
 enum Previous {
-    Pad([Point; 2]),
+    Pad(PairBreakout),
     Station {
         from: PairStation,
         bends: Option<[Point; 2]>,
@@ -598,7 +607,7 @@ impl CoupledSpace<'_> {
         for terminal in targets {
             if let std::collections::btree_map::Entry::Vacant(entry) = goals.entry(terminal.station)
             {
-                entry.insert(terminal.contacts_um);
+                entry.insert(*terminal);
                 layers
                     .entry(terminal.station.layer)
                     .or_default()
@@ -639,7 +648,7 @@ impl CoupledSpace<'_> {
                     .sum::<u64>();
                 label.insert(Label {
                     cost,
-                    previous: Previous::Pad(terminal.contacts_um),
+                    previous: Previous::Pad(*terminal),
                 });
                 frontier.insert((cost + distance, distance, station));
             }
@@ -753,13 +762,13 @@ fn simplify_collinear(path: &mut Vec<Point>) {
 
 fn rebuild_plan(
     mut at: PairStation,
-    goal: [Point; 2],
+    goal: PairBreakout,
     labels: &BTreeMap<PairStation, Label>,
 ) -> CoupledPlan {
     let mut steps = Vec::new();
-    let contacts = loop {
+    let start = loop {
         match labels[&at].previous {
-            Previous::Pad(contacts) => break contacts,
+            Previous::Pad(breakout) => break breakout,
             Previous::Station { from, bends, via } => {
                 let fanout = via.map(|(transition, via_centers_um)| PairViaFanout {
                     entry: from,
@@ -778,7 +787,7 @@ fn rebuild_plan(
     let mut via_moves = Vec::new();
     let mut current = PairRun {
         layer: at.layer,
-        paths: pair_paths(contacts, at.points_um),
+        paths: pair_paths(start.contacts_um, at.points_um),
     };
     for (station, bends, via) in steps.into_iter().rev() {
         if let Some(via) = via {
@@ -800,7 +809,7 @@ fn rebuild_plan(
             path.push(station.points_um[leg]);
         }
     }
-    for (path, contact) in current.paths.iter_mut().zip(goal) {
+    for (path, contact) in current.paths.iter_mut().zip(goal.contacts_um) {
         path.push(contact);
     }
     runs.push(current);
@@ -818,10 +827,38 @@ fn rebuild_plan(
         path.dedup();
         path
     });
+    let start_breakout_um =
+        std::array::from_fn(|leg| vec![start.contacts_um[leg], start.station.points_um[leg]]);
+    let goal_breakout_um =
+        std::array::from_fn(|leg| vec![goal.station.points_um[leg], goal.contacts_um[leg]]);
+    let mut common_sections: Vec<_> = runs
+        .iter()
+        .map(|run| PairCommonSection {
+            layer: run.layer,
+            paths_um: run.paths.clone(),
+        })
+        .collect();
+    if let Some(first) = common_sections.first_mut() {
+        for (leg, path) in first.paths_um.iter_mut().enumerate() {
+            if path.first() == Some(&start.contacts_um[leg]) {
+                path.remove(0);
+            }
+        }
+    }
+    if let Some(last) = common_sections.last_mut() {
+        for (leg, path) in last.paths_um.iter_mut().enumerate() {
+            if path.last() == Some(&goal.contacts_um[leg]) {
+                path.pop();
+            }
+        }
+    }
     CoupledPlan {
         layer: at.layer,
         paths_um,
         via_moves,
+        common_sections,
+        start_breakout_um,
+        goal_breakout_um,
         runs,
     }
 }
@@ -1518,10 +1555,25 @@ mod tests {
             .unwrap()
             .expect("common-layer route around keepout");
         assert_eq!(plan.layer, CopperLayer::Top);
+        assert_eq!(plan.common_sections.len(), 1);
+        assert_eq!(plan.common_sections[0].layer, CopperLayer::Top);
         for (leg, path) in plan.paths_um.iter().enumerate() {
             assert_eq!(path[0], [4000, 4000 + 1000 * leg as i32]);
             assert_eq!(path[path.len() - 1], [24000, 4000 + 1000 * leg as i32]);
             assert!(path.iter().any(|point| point[1] < 2375 || point[1] > 6125));
+            assert_eq!(plan.start_breakout_um[leg][0], path[0]);
+            assert_eq!(
+                plan.start_breakout_um[leg][1],
+                plan.common_sections[0].paths_um[leg][0]
+            );
+            assert_eq!(
+                plan.goal_breakout_um[leg][0],
+                plan.common_sections[0].paths_um[leg]
+                    .last()
+                    .copied()
+                    .unwrap()
+            );
+            assert_eq!(plan.goal_breakout_um[leg][1], *path.last().unwrap());
         }
         assert_eq!(plan_coupled_pair(&board, pair).unwrap(), Some(plan));
         assert!(board.tracks.is_empty());
