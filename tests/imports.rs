@@ -5936,6 +5936,11 @@ fn edited_mixed_board_reimports_with_profile_connections_and_locks() {
             assert_eq!(left.profile, right.profile);
             assert_eq!(left.nets, right.nets);
             assert_eq!(left.locked_copper.len(), right.locked_copper.len());
+            assert_eq!(left.vias.len(), right.vias.len());
+            assert_eq!(
+                left.tracks.keys().collect::<Vec<_>>(),
+                right.tracks.keys().collect::<Vec<_>>()
+            );
             assert_eq!(left.thickness_um(), right.thickness_um());
             assert_eq!(
                 left.components.keys().collect::<Vec<_>>(),
