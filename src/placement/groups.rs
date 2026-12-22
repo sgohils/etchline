@@ -722,6 +722,43 @@ pub(crate) fn distribute(board: &mut Board, members: &BTreeSet<String>, axis: Ax
     apply_moves(board, &motions)
 }
 
+pub fn distribute_fixed_spacing(
+    board: &mut Board,
+    group_id: &str,
+    axis: Axis,
+    spacing_um: i32,
+) -> Result<()> {
+    if spacing_um <= 0 {
+        return Err("fixed placement spacing must be positive".into());
+    }
+    let axis = usize::from(matches!(axis, Axis::Y));
+    let mut ordered = members(board, group_id)?
+        .iter()
+        .map(|id| (id, board.components[id].at[axis]))
+        .collect::<Vec<_>>();
+    ordered.sort_by_key(|(id, coordinate)| (*coordinate, id.as_str()));
+    let Some((_, first)) = ordered.first() else {
+        return Err("fixed spacing requires a placement group".into());
+    };
+    let mut motions = Vec::new();
+    for (index, (id, current)) in ordered.iter().enumerate().skip(1) {
+        let index = i32::try_from(index).map_err(|_| "placement group is too large")?;
+        let offset = index
+            .checked_mul(spacing_um)
+            .ok_or("fixed spacing exceeds native range")?;
+        let target = first
+            .checked_add(offset)
+            .ok_or("fixed spacing exceeds native range")?;
+        let component = &board.components[*id];
+        let mut at = component.at;
+        at[axis] = target;
+        if target != *current {
+            motions.push(native_move(id, component, at));
+        }
+    }
+    apply_moves(board, &motions)
+}
+
 pub(crate) fn seed_template(
     board: &mut Board,
     source: &str,

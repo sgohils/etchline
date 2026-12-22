@@ -12,7 +12,7 @@ pub(crate) mod groups;
 pub use groups::{
     GroupTrackTransform, MirrorConsent, PlacementDatum, PlacementGroupBoundary,
     PlacementGroupFrame, PlacementGroupManifest, PlacementGroupPreview, align_anchors_to_line,
-    coordinate_frame, copper_membership,
+    coordinate_frame, copper_membership, distribute_fixed_spacing,
     external_connections as placement_group_external_connections,
     flip_with_consent as flip_placement_group_with_consent, manifest as placement_group_manifest,
     preview_flip as preview_placement_group_flip,
