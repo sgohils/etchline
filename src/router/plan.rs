@@ -14,6 +14,7 @@ pub(crate) struct Options {
     pub nodes: usize,
     pub corridor_probes: usize,
     pub checkpoint: bool,
+    pub cleanup_window: Option<Rect>,
     pub retry: bool,
     pub manual: bool,
     pub trace_bytes: Option<usize>,
@@ -26,6 +27,7 @@ impl Default for Options {
             nodes: SEARCH_LIMIT,
             corridor_probes: SEARCH_LIMIT,
             checkpoint: false,
+            cleanup_window: None,
             retry: true,
             manual: false,
             trace_bytes: None,
@@ -44,6 +46,19 @@ impl Options {
                 "--no-retry" => options.retry = false,
                 "--search-stats" => options.search_stats = true,
                 "--checkpoint" => options.checkpoint = true,
+                "--cleanup-window" => {
+                    let value = |words: &mut std::str::SplitWhitespace<'_>| -> Result<f64> {
+                        words
+                            .next()
+                            .ok_or("expected --cleanup-window X1 Y1 X2 Y2")?
+                            .parse::<f64>()
+                            .map_err(Into::into)
+                    };
+                    options.cleanup_window = Some(Rect::from_mm(
+                        [value(&mut words)?, value(&mut words)?],
+                        [value(&mut words)?, value(&mut words)?],
+                    )?);
+                }
                 "--allow-manual" => options.manual = true,
                 "--trace-bytes" => {
                     let limit = words.next().ok_or("expected --trace-bytes N")?.parse()?;
@@ -249,7 +264,8 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
         .collect();
     let dense = nets.len() > 24;
     let budget = Budget::new(options.nodes, usize::MAX, dense)
-        .with_trace(options.trace_bytes.map(super::trace::Trace::capture));
+        .with_trace(options.trace_bytes.map(super::trace::Trace::capture))
+        .with_cleanup_window(options.cleanup_window);
     let obstacle_index = budget.obstacle_index.clone();
     let (order, _) = pressure_order(board, &nets, options.corridor_probes);
     let mut reasons = route_selected(board, outline, order, waypoint, rerouting, &budget);
@@ -335,7 +351,8 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
             stats.attempted += 1;
             let retry_budget = Budget::new(options.nodes, RETRY_TRIAL_NODES, dense)
                 .with_trace(stats.trace.clone())
-                .with_obstacle_index(obstacle_index.clone());
+                .with_obstacle_index(obstacle_index.clone())
+                .with_cleanup_window(options.cleanup_window);
             let order = std::iter::once(net).chain(&neighbors);
             let tried = route_selected(&mut trial, outline, order, None, true, &retry_budget);
             let visited = RETRY_TRIAL_NODES - retry_budget.remaining.get();
@@ -736,6 +753,8 @@ mod tests {
         );
         assert!(Options::parse("route --corridor-probes nope").is_err());
         assert!(Options::parse("route --corridor-probes 0").is_err());
+        assert!(Options::parse("route --cleanup-window 0 0 1").is_err());
+        assert!(Options::parse("route --cleanup-window 2 2 1 1").is_err());
         let (_, bounded) = pressure_order(&fixture(), &nets, 7);
         assert_eq!(bounded, 7);
     }

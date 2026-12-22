@@ -469,6 +469,35 @@ fn congested_reroute_reports_and_retains_locked_copper() {
 }
 
 #[test]
+fn cleanup_window_bounds_new_routes_and_preserves_external_copper() {
+    let mut board = board(TEST_BOARD);
+    change(
+        &mut board,
+        r#"{"op":"track","id":"outside","net":"WALL","side":"top","from":[10,12],"to":[12,12],"width":0.2}"#,
+    );
+    let outside = board.tracks["outside"].clone();
+
+    assert!(
+        router::route(&mut board, "route SDA --cleanup-window 3 6 21 8")
+            .unwrap()
+            .is_empty()
+    );
+
+    assert_eq!(board.tracks["outside"], outside);
+    assert!(
+        board
+            .tracks
+            .values()
+            .filter(|track| track.net == "SDA")
+            .all(|track| {
+                [track.a, track.b].iter().all(|point| {
+                    (3000..=21000).contains(&point[0]) && (6000..=8000).contains(&point[1])
+                })
+            })
+    );
+}
+
+#[test]
 fn manual_copper_requires_opt_in_even_with_an_automatic_style_id() {
     let mut original = board(CROSSING);
     change(

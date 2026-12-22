@@ -469,6 +469,7 @@ struct Budget {
     trace: Option<trace::Capture>,
     static_clearance: RefCell<HashMap<StaticProbe, Option<Rejection>>>,
     obstacle_index: Rc<RefCell<ObstacleIndex>>,
+    cleanup_window: Option<Rect>,
     recovery: bool,
     dense: bool,
 }
@@ -486,6 +487,7 @@ impl Budget {
             trace: None,
             static_clearance: RefCell::new(HashMap::new()),
             obstacle_index: Rc::new(RefCell::new(ObstacleIndex::default())),
+            cleanup_window: None,
             recovery: total != usize::MAX,
             dense,
         }
@@ -498,6 +500,11 @@ impl Budget {
 
     fn with_trace(mut self, trace: Option<trace::Capture>) -> Self {
         self.trace = trace;
+        self
+    }
+
+    fn with_cleanup_window(mut self, window: Option<Rect>) -> Self {
+        self.cleanup_window = window;
         self
     }
 
@@ -584,6 +591,16 @@ impl<'a> Space<'a> {
         dense: bool,
     ) -> Self {
         let rules = board.net_rules(net);
+        let outline = budget.cleanup_window.map_or(outline, |window| Rect {
+            min: [
+                outline.min[0].max(window.min[0]),
+                outline.min[1].max(window.min[1]),
+            ],
+            max: [
+                outline.max[0].min(window.max[0]),
+                outline.max[1].min(window.max[1]),
+            ],
+        });
         Self {
             outline,
             profile: board.profile.as_ref(),
