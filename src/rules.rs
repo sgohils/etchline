@@ -1254,37 +1254,23 @@ pub(crate) fn report(
     );
     value["trace_profile_exceptions"] = json!(profile_exceptions);
     if let Some((previous, previous_revision)) = baseline {
-        let before_profiles = trace_profile_measurements(previous);
-        let after_profiles = trace_profile_measurements(board);
-        let rows = |value: &Value| -> BTreeMap<String, Value> {
-            value
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|row| Some((row["track_id"].as_str()?.to_owned(), row.clone())))
-                .collect()
-        };
-        let before_rows = rows(&before_profiles);
-        let after_rows = rows(&after_profiles);
         let track_ids: std::collections::BTreeSet<_> =
-            before_rows.keys().chain(after_rows.keys()).collect();
+            previous.tracks.keys().chain(board.tracks.keys()).collect();
         let mut metadata_only_tracks = Vec::new();
         let mut changed_measurement_tracks = Vec::new();
         for track_id in track_ids {
-            let before = before_rows.get(track_id);
-            let after = after_rows.get(track_id);
-            let geometry = |row: Option<&Value>| {
-                row.map(|row| json!({
-                "net":row["net"],"layer":row["layer"],"from_um":row["from_um"],"mid_um":row["mid_um"],
-                "to_um":row["to_um"],"endpoint_widths_um":row["endpoint_widths_um"]
-            }))
-            };
-            if geometry(before) != geometry(after) {
+            let before_track = previous.tracks.get(track_id);
+            let after_track = board.tracks.get(track_id);
+            let before_profile =
+                before_track.and_then(|track| previous.net_rules(&track.net).trace_profile);
+            let after_profile =
+                after_track.and_then(|track| board.net_rules(&track.net).trace_profile);
+            if before_track != after_track {
                 changed_measurement_tracks
-                    .push(json!({"track_id":track_id,"before":before,"after":after}));
-            } else if before != after {
-                metadata_only_tracks
-                    .push(json!({"track_id":track_id,"before":before,"after":after}));
+                    .push(json!({"track_id":track_id,"before":before_track,"after":after_track}));
+            } else if before_profile != after_profile {
+                metadata_only_tracks.push(json!({"track_id":track_id,
+                    "before_profile":before_profile,"after_profile":after_profile}));
             }
         }
         value["trace_profile_revision_diff"] = json!({"against_revision":previous_revision,

@@ -628,6 +628,66 @@ fn legacy_layout_without_optional_profile_records_matches_measurement_baseline()
 }
 
 #[test]
+fn profile_provenance_survives_layer_reordering_and_revision_updates() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let project = workspace.join("profile-layer-provenance.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_copper_layers","inner":["L1","L2"]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"SIGNAL","pads":["P.POS"]},
+        {"op":"net_class","name":"fast","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":7,"layer":"L2","trace_width_mm":0.45,"tolerance_mm":0.05,"permissible_layers":["L2"]}},
+        {"op":"assign_net_class","net":"SIGNAL","class":"fast"},
+        {"op":"inner_track","id":"signal-L2","net":"SIGNAL","layer":"L2","from":[2,8],"to":[6,8],"width":0.45}
+    ]})).unwrap();
+    engine
+        .call(
+            "apply",
+            json!({"revision":1,"edits":[
+                {"op":"set_copper_layers","inner":["L2","L1"]}
+            ]}),
+        )
+        .unwrap();
+    engine.call("apply", json!({"revision":2,"edits":[
+        {"op":"net_class","name":"fast","revision":2,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":8,"layer":"L2","trace_width_mm":0.5,"tolerance_mm":0.05,"permissible_layers":["L2"]}}
+    ]})).unwrap();
+    let inspection = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":3,"against":2,"rule_trace":"signal-L2"}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(inspection["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        report["route_measurement_report"]["tracks"][0]["layer"],
+        "L2"
+    );
+    assert_eq!(
+        report["route_measurement_report"]["tracks"][0]["target_width_um"],
+        500
+    );
+    assert_eq!(
+        report["regional_trace_segments"][0]["policy_sources"]["profile"]["revision"],
+        8
+    );
+    assert_eq!(
+        report["regional_trace_segments"][0]["policy_sources"]["profile"]["layer"],
+        "L2"
+    );
+    assert_eq!(
+        report["trace_profile_revision_diff"]["metadata_only_tracks"][0]["track_id"],
+        "signal-L2"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();
