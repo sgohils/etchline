@@ -6499,3 +6499,54 @@ fn brownout_archive_reopens_with_revision_and_asserted_reset() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_power_budget_fixture(path: &std::path::Path, transmit_ua: u64) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for (id, load_ua) in [("sleep", 1000), ("transmit", transmit_ua)] {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_power_operating_mode","budget_id":"main","mode_id":id,
+                    "mode":{"currents_ua":{"radio":load_ua}},
+                }))?;
+                edit(board, input, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_power_budget(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["power-budget-modes", "1", "main"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_power_budget_report_identifies_the_budget_and_mode_totals() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("budget.etch");
+    write_power_budget_fixture(&path, 20000);
+    let before = std::fs::read(&path).unwrap();
+    assert_eq!(
+        inspect_power_budget(&path),
+        json!({
+            "revision":1,"budget_id":"main","outcome":"calculated","modes":[
+                {"mode_id":"sleep","currents_ua":{"radio":1000},"total_ua":1000},
+                {"mode_id":"transmit","currents_ua":{"radio":20000},"total_ua":20000},
+            ],
+        })
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
