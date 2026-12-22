@@ -14,6 +14,8 @@ const ONE_MILLION: u32 = 1_000_000;
 pub struct BatteryEstimates {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     capacities: BTreeMap<String, BatteryCapacity>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    standby_loads: BTreeMap<String, BTreeMap<String, StandbyLoad>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -49,6 +51,14 @@ impl BatteryCapacity {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StandbyLoad {
+    enabled: bool,
+    enabled_input_ua: u64,
+    disabled_quiescent_ua: u64,
+}
+
 impl BatteryEstimates {
     fn capacity(&self, id: &str) -> Result<&BatteryCapacity> {
         self.capacities
@@ -68,10 +78,20 @@ impl BatteryEstimates {
         self.capacities.is_empty()
     }
 
+    pub(crate) fn has_standby_loads(&self) -> bool {
+        !self.standby_loads.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (battery, capacity) in &self.capacities {
             id(battery)?;
             capacity.validate()?;
+        }
+        for (battery, loads) in &self.standby_loads {
+            self.capacity(battery)?;
+            for load in loads.keys() {
+                id(load)?;
+            }
         }
         Ok(())
     }
@@ -93,6 +113,29 @@ impl SetBatteryCapacity {
             .battery_estimates
             .capacities
             .insert(self.id, self.capacity);
+        Ok(())
+    }
+}
+
+/// Record a component's battery-side draw in enabled and disabled standby states.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBatteryStandbyLoad {
+    battery_id: String,
+    id: String,
+    load: StandbyLoad,
+}
+
+impl SetBatteryStandbyLoad {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.battery_estimates;
+        estimates.capacity(&self.battery_id)?;
+        estimates
+            .standby_loads
+            .entry(self.battery_id)
+            .or_default()
+            .insert(self.id, self.load);
         Ok(())
     }
 }
