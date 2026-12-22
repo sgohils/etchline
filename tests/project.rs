@@ -4363,3 +4363,45 @@ fn eco_dependency_archive_reopens_with_revision_inputs_and_outcome() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(reopened).unwrap();
 }
+
+#[test]
+fn cli_reports_assembly_baseline_source_revision_and_bom() {
+    use std::process::Command;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("project.etch");
+    let expected = with_project(&path, true, |project| {
+        let revision = project.freeze_assembly_snapshot(0, 0, "pilot")?;
+        Ok(project
+            .frozen_assembly_snapshot(revision, "pilot")?
+            .unwrap()
+            .clone())
+    })
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["baseline-assembly", "1", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        report,
+        serde_json::json!({
+            "revision": 1, "baseline_id": "pilot", "outcome": "found", "assembly": expected,
+        })
+    );
+    assert_eq!(report["assembly"]["source_revision"], 0);
+    assert_eq!(
+        report["assembly"]["source_snapshot_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

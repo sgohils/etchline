@@ -69,7 +69,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     view PROJECT [PORT [ARTIFACT_DIR]]\n\
     replay PROJECT TRANSCRIPT [ARTIFACT_DIR]\n\
     mcp PROJECT [ARTIFACT_DIR] [--full-schema]\n\
-    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
+    tx PROJECT status | format | compatibility-preview | conversion-preview FORMAT | history | metadata [--cache] | descendants REVISION | snapshot-identity REVISION | eco-identity REVISION BOARD_ID REQUEST_KEY | baseline-assembly REVISION BASELINE_ID | eco-review REVISION | eco-dependencies REVISION [OUTPUT.zip] | annotation REVISION | annotate REVISION ANNOTATION.json | merge-annotation REVISION MERGE.json | audit [--revision REVISION] | pending | storage | prune-preview | retention-preview REQUEST.json | compact-copy REQUEST.json | (checkpoint|restore) REVISION NAME | undo REVISION | snapshot REVISION [ARTIFACT_DIR] | lineage NAME [ARTIFACT_DIR] | compact [ARTIFACT_DIR] | backup [ARTIFACT_DIR] | verify-backup BACKUP | restore-backup BACKUP | restore-publication SOURCE DIRECTORY | workspace-snapshot DIRECTORY | deduplicate COPY.etch | convert-minimum COPY.etch | history-bundle OUTPUT.zip | bundle-history [REVISION] | compare-history OTHER.zip | recover-pending NAME [ARTIFACT_DIR]";
 
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
@@ -876,6 +876,31 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 project.change_request_review_report(revision)
             })?;
         writeln!(output, "{report}")?;
+        return Ok(());
+    }
+    if let ["tx", _, "baseline-assembly", rev, baseline_id] = args {
+        let revision = revision(rev)?;
+        let snapshot =
+            etchline::project::with_project(std::path::Path::new(&native[1]), false, |project| {
+                Ok(project
+                    .frozen_assembly_snapshot(revision, baseline_id)?
+                    .cloned())
+            })?;
+        let outcome = if snapshot.is_some() {
+            "found"
+        } else {
+            "missing"
+        };
+        writeln!(
+            output,
+            "{}",
+            json!({
+                "revision": revision,
+                "baseline_id": baseline_id,
+                "outcome": outcome,
+                "assembly": snapshot,
+            })
+        )?;
         return Ok(());
     }
     if let ["tx", _, "eco-identity", rev, board_id, request_key] = args {
