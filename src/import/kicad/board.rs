@@ -253,6 +253,11 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
             (tag, _) if tag.starts_with("gr_") || tag == "dimension" || tag == "group" => {
                 preview.omit_syntax("/kicad_pcb", tag, node.span());
                 preview
+                    .objects
+                    .push(json!({"kind":"source_geometry","role":"unrelated_drawing",
+                    "tag":tag,"layer":layer,"source_index":index,
+                    "source_byte_range":node.span().map(|span| [span.start,span.end])}));
+                preview
                     .omissions
                     .push(format!("{tag} object {index} was omitted"));
                 Ok(())
@@ -272,20 +277,27 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
             end: point(b)?,
         });
     }
-    let profile = outline::segmented_contours(arcs).and_then(|mut contours| {
+    let profile = outline::segmented_contours(arcs).and_then(|contours| {
         let exterior = (0..contours.len())
             .max_by_key(|&i| crate::profile::area2(&contours[i].0).abs())
             .ok_or("no outline geometry found")?;
-        let (_, outer) = contours.swap_remove(exterior);
+        let outer = contours[exterior].1.clone();
+        preview.objects.push(json!({"kind":"source_contour","role":"board_edge",
+            "source_layer":"Edge.Cuts","contour_index":exterior,"point_count":contours[exterior].0.len()}));
         let mut cutouts = Vec::new();
         let mut curved = Vec::new();
         let mut slot_count = 0;
-        for (mut points, segments) in contours {
+        for (contour_index, (mut points, segments)) in contours.into_iter().enumerate() {
+            if contour_index == exterior {
+                continue;
+            }
             if is_board_slot_contour(&segments) {
                 let slot = board_slot_from_contour(&segments)
                     .ok_or("Edge.Cuts capsule contour does not match supported slot geometry")?;
                 slot_count += 1;
                 let id = format!("kicad-board-slot-{slot_count}");
+                preview.objects.push(json!({"kind":"source_contour","role":"slot",
+                    "source_layer":"Edge.Cuts","contour_index":contour_index}));
                 board.holes.insert(
                     id,
                     crate::model::MechanicalHole {
@@ -302,8 +314,12 @@ fn parse_board(root: &Expr, path: &Path, models: &super::models::ModelRoots) -> 
                 .iter()
                 .any(|segment| matches!(segment, crate::profile::Segment::Arc { .. }))
             {
+                preview.objects.push(json!({"kind":"source_contour","role":"curved_cutout",
+                    "source_layer":"Edge.Cuts","contour_index":contour_index,"point_count":points.len()}));
                 curved.push(segments);
             } else {
+                preview.objects.push(json!({"kind":"source_contour","role":"cutout",
+                    "source_layer":"Edge.Cuts","contour_index":contour_index,"point_count":points.len()}));
                 points.push(points[0]);
                 cutouts.push(points);
             }

@@ -1838,6 +1838,69 @@ fn imports_supported_outer_layer_zones_as_named_polygon_pours() {
 }
 
 #[test]
+fn kicad_preview_keeps_board_contour_roles_separate_from_drawing_geometry() {
+    let dir = Workspace::new();
+    let fixture = dir.asset("contours.kicad_pcb", r#"
+        (kicad_pcb (version 20240108) (generator test)
+          (general (thickness 1.6))
+          (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user) (46 "Dwgs.User" user))
+          (gr_rect (start 0 0) (end 20 20) (stroke (width 0.05) (type solid)) (fill none) (layer "Edge.Cuts"))
+          (gr_rect (start 5 5) (end 10 10) (stroke (width 0.05) (type solid)) (fill none) (layer "Edge.Cuts"))
+          (gr_line (start 2 2) (end 4 4) (stroke (width 0.1) (type solid)) (layer "Dwgs.User")))
+    "#);
+    let preview = Engine::new(dir.project(), None)
+        .call("import", asset(0, "kicad_pcb", &fixture, true))
+        .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    let detail: Value =
+        serde_json::from_slice(&fs::read(preview["report"].as_str().unwrap()).unwrap()).unwrap();
+    let objects = detail["preview"]["objects"].as_array().unwrap();
+    assert!(
+        objects
+            .iter()
+            .any(|item| item["kind"] == "source_contour" && item["role"] == "board_edge")
+    );
+    assert!(
+        objects
+            .iter()
+            .any(|item| item["kind"] == "source_contour" && item["role"] == "cutout")
+    );
+    assert!(objects.iter().any(|item| item["kind"] == "source_geometry"
+        && item["role"] == "unrelated_drawing"
+        && item["layer"] == "Dwgs.User"));
+
+    let source = Engine::new(dir.0.join("slot-source.etch"), None);
+    source
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,20]},
+                {"op":"board_slot","id":"key","slot":{"center":[10,10],"width":2,"length":6}}
+            ]}),
+        )
+        .unwrap();
+    let exported = source
+        .call("export", json!({"revision":1,"format":"kicad_pcb"}))
+        .unwrap();
+    let slot_preview = Engine::new(dir.0.join("slot-import.etch"), None)
+        .call(
+            "import",
+            json!({"revision":0,"format":"kicad_pcb","path":exported["kicad_pcb"],"preview":true}),
+        )
+        .unwrap();
+    let slot_detail: Value =
+        serde_json::from_slice(&fs::read(slot_preview["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(
+        slot_detail["preview"]["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["kind"] == "source_contour" && item["role"] == "slot")
+    );
+}
+
+#[test]
 fn imports_global_and_layer_scoped_polygonal_kicad_keepouts() {
     let dir = Workspace::new();
     let project = dir.project();
