@@ -83,6 +83,36 @@ impl PowerBudgets {
         self.operating_modes.is_empty()
     }
 
+    pub(crate) fn duty_profile_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        profile_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let modes = self.modes(budget)?;
+        let profile = self
+            .duty_profiles
+            .get(budget)
+            .and_then(|profiles| profiles.get(profile_id))
+            .ok_or_else(|| format!("unknown duty profile {profile_id:?} for budget {budget:?}"))?;
+        let used = profile.validate(modes)?;
+        let mut total = 0u128;
+        let mut contributions = Vec::new();
+        for (mode, &fraction) in &profile.mode_ppm {
+            let current = modes[mode].total_ua()?;
+            total += u128::from(current) * u128::from(fraction);
+            contributions.push(json!({"mode_id":mode,"duty_ppm":fraction,"current_ua":current}));
+        }
+        let average_ua = u64::try_from(total.div_ceil(u128::from(FULL_DUTY_PPM)))?;
+        Ok(json!({
+            "revision":revision,"budget_id":budget,"profile_id":profile_id,
+            "average_ua":average_ua,"unused_duty_ppm":FULL_DUTY_PPM-used,
+            "contributions":contributions,
+        }))
+    }
+
     pub(crate) fn has_duty_profiles(&self) -> bool {
         !self.duty_profiles.is_empty()
     }

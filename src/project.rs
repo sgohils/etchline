@@ -3341,6 +3341,18 @@ impl Project {
             .operating_mode_report(revision, budget)
     }
 
+    /// Calculate the duty-weighted average, rounding up to a whole microamp.
+    pub fn power_duty_profile_report(
+        &self,
+        revision: u64,
+        budget: &str,
+        profile: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_budgets
+            .duty_profile_report(revision, budget, profile)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10246,6 +10258,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn twenty_milliamps_at_half_duty_averages_ten_milliamps() {
+        use serde_json::json;
+        let mut project = power_duty_profile_fixture();
+        let report = project
+            .power_duty_profile_report(1, "main", "half")
+            .unwrap();
+        assert_eq!(report["average_ua"], 10000);
+        assert_eq!(report["unused_duty_ppm"], 500000);
+        assert_eq!(
+            report["contributions"],
+            json!([{"mode_id":"tx","duty_ppm":500000,"current_ua":20000}])
+        );
+        project.apply(1, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_power_duty_profile","budget_id":"main","id":"half","profile":{"mode_ppm":{"tx":1}},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        assert_eq!(
+            project
+                .power_duty_profile_report(2, "main", "half")
+                .unwrap()["average_ua"],
+            1
+        );
     }
 
     #[test]
