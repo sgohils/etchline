@@ -1494,6 +1494,84 @@ impl Project {
         Ok(serde_json::json!({"revision":revision,"matches":matches}))
     }
 
+    fn symbol_resolution_replay(
+        &self,
+        revision: u64,
+        decision_id: &str,
+    ) -> Result<&crate::model::SymbolResolutionReplay> {
+        let mut decisions = self
+            .board(revision)?
+            .symbol_resolution_replays
+            .iter()
+            .filter(|decision| decision.decision_id == decision_id);
+        let decision = decisions
+            .next()
+            .ok_or_else(|| format!("unknown symbol resolution {decision_id:?}"))?;
+        if decisions.next().is_some() {
+            return Err(format!("duplicate symbol resolution {decision_id:?}").into());
+        }
+        Ok(decision)
+    }
+
+    /// Preview a recorded decision and reject it if the ancestor changed.
+    pub fn symbol_resolution_replay_report(
+        &self,
+        revision: u64,
+        decision_id: &str,
+        candidate_ancestor: u64,
+    ) -> Result<serde_json::Value> {
+        let decision = self.symbol_resolution_replay(revision, decision_id)?;
+        let digest = snapshot_digest(self.board(candidate_ancestor)?)?;
+        let (status, explanation, replay_reference) = if candidate_ancestor
+            != decision.ancestor_revision
+            || digest != decision.ancestor_snapshot_sha256
+        {
+            (
+                "stale_ancestor",
+                "The selected ancestor differs from the reviewed revision or its contents.",
+                None,
+            )
+        } else {
+            self.symbol_rename_match_report(revision, &decision.match_id)?;
+            let record = self
+                .board(revision)?
+                .symbol_rename_matches
+                .iter()
+                .find(|record| record.match_id == decision.match_id)
+                .ok_or("symbol resolution match is missing")?;
+            if record.ancestor_revision != candidate_ancestor {
+                (
+                    "stale_ancestor",
+                    "The symbol match now refers to a different ancestor.",
+                    None,
+                )
+            } else if decision.selected_reference != record.left_reference
+                && decision.selected_reference != record.right_reference
+            {
+                (
+                    "selection_unavailable",
+                    "The reviewed reference is absent from both branch selections.",
+                    None,
+                )
+            } else {
+                (
+                    "replayable",
+                    "The ancestor and selected reference still match the reviewed decision.",
+                    Some(decision.selected_reference.as_str()),
+                )
+            }
+        };
+        Ok(serde_json::json!({
+            "revision":revision,
+            "decision":decision,
+            "candidate_ancestor_revision":candidate_ancestor,
+            "candidate_ancestor_snapshot_sha256":digest,
+            "status":status,
+            "explanation":explanation,
+            "replay_reference":replay_reference,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -4658,6 +4736,33 @@ mod tests {
             })
             .unwrap();
         (project, decision)
+    }
+
+    #[test]
+    fn resolution_replay_rejects_a_revised_or_modified_ancestor() {
+        let (mut project, decision) = symbol_resolution_replay_fixture();
+        let replay = project
+            .symbol_resolution_replay_report(5, "approved-rename", 1)
+            .unwrap();
+        assert_eq!(replay["status"], "replayable");
+        assert_eq!(replay["decision"], serde_json::json!(decision));
+        assert_eq!(replay["replay_reference"], "R9");
+        let changed_revision = project
+            .symbol_resolution_replay_report(5, "approved-rename", 0)
+            .unwrap();
+        assert_eq!(changed_revision["status"], "stale_ancestor");
+        assert!(changed_revision["replay_reference"].is_null());
+
+        Arc::make_mut(&mut project.revisions[1].board).thickness_um = Some(2000);
+        let changed_content = project
+            .symbol_resolution_replay_report(5, "approved-rename", 1)
+            .unwrap();
+        assert_eq!(changed_content["status"], "stale_ancestor");
+        assert_ne!(
+            changed_content["candidate_ancestor_snapshot_sha256"],
+            decision.ancestor_snapshot_sha256
+        );
+        assert!(changed_content["replay_reference"].is_null());
     }
 
     #[test]
