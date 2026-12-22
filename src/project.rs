@@ -1832,6 +1832,22 @@ impl Project {
         }))
     }
 
+    /// Compare the selected via deletion findings in two report revisions.
+    pub fn compare_via_deletion_reports(
+        &self,
+        from: u64,
+        to: u64,
+        match_id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,
+            "to_revision":to,
+            "match_id":match_id,
+            "old":self.via_deletion_report(from, match_id)?,
+            "new":self.via_deletion_report(to, match_id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5349,6 +5365,32 @@ mod tests {
             serde_json::json!(["track/new-connection"])
         );
         assert_eq!(report["outcome"], "deletion_conflicts_with_new_contacts");
+    }
+
+    #[test]
+    fn via_deletion_comparison_swaps_the_recorded_findings() {
+        let (mut project, _) = via_deletion_fixture();
+        project
+            .apply(4, |board| {
+                let record = &mut board.via_deletion_matches[0];
+                std::mem::swap(&mut record.left_revision, &mut record.right_revision);
+                Ok(())
+            })
+            .unwrap();
+        let forward = project
+            .compare_via_deletion_reports(4, 5, "signal-via")
+            .unwrap();
+        let reverse = project
+            .compare_via_deletion_reports(5, 4, "signal-via")
+            .unwrap();
+        assert_eq!(forward["old"]["deleted_side"], "left");
+        assert_eq!(forward["new"]["deleted_side"], "right");
+        assert_eq!(
+            forward["old"]["added_contacts"],
+            forward["new"]["added_contacts"]
+        );
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
