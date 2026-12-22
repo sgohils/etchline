@@ -1110,6 +1110,10 @@ impl Input {
             "panel-placement.csv".into(),
             super::assembly::panel_placement(board, selection, variant, &layout.instances),
         );
+        files.insert(
+            "panel-disposition.csv".into(),
+            super::assembly::panel_disposition(board, selection, variant, &layout.instances),
+        );
         files.insert("unit-bom.csv".into(), source.files()["bom.csv"].clone());
         files.insert(
             "panel-bom.csv".into(),

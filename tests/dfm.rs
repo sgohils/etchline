@@ -3691,6 +3691,15 @@ fn panel_bom_multiplies_the_fitted_unit_population() {
         .read_to_string(&mut panel)
         .unwrap();
     assert!(panel.contains("R-0805,1,1,6,"));
+    let mut disposition = String::new();
+    archive
+        .by_name("panel-disposition.csv")
+        .unwrap()
+        .read_to_string(&mut disposition)
+        .unwrap();
+    assert!(disposition.contains("R01C01/A,R01C01,A,populate,top,0805,R-0805,1"));
+    assert!(disposition.contains("R01C01/B,R01C01,B,dnp,top,0805,R-0805,1"));
+    assert!(disposition.contains("R02C03/B,R02C03,B,dnp,top,0805,R-0805,1"));
 }
 
 #[test]

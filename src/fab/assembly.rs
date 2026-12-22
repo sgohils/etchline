@@ -779,6 +779,51 @@ pub(super) fn panel_placement(
     out
 }
 
+pub(super) fn panel_disposition(
+    board: &Board,
+    variant: Option<&Variant>,
+    name: Option<&str>,
+    instances: &[super::panel::Instance],
+) -> String {
+    let mut out = String::from(
+        "reference,instance,unit_reference,disposition,side,package,part,library_revision\r\n",
+    );
+    let alternates = name.and_then(|name| board.assembly_variant_alternates.get(name));
+    for instance in instances {
+        for (reference, component) in &board.components {
+            let (mounting, package) = classification(board, component);
+            if !matches!(mounting, Some(Assembly::Smd | Assembly::ThroughHole)) {
+                continue;
+            }
+            let populated = Variant::populated(variant, reference);
+            let alternate = alternates.and_then(|parts| parts.get(reference));
+            let (part, revision) = alternate.map_or(
+                (component.part.as_str(), component.library_revision),
+                |alternate| (alternate.part.as_str(), alternate.library_revision),
+            );
+            let side = if component.side == Side::Top {
+                "top"
+            } else {
+                "bottom"
+            };
+            row_fields(
+                &mut out,
+                &[
+                    format!("{}/{reference}", instance.id),
+                    instance.id.clone(),
+                    reference.clone(),
+                    if populated { "populate" } else { "dnp" }.into(),
+                    side.into(),
+                    package.to_owned(),
+                    part.into(),
+                    revision.to_string(),
+                ],
+            );
+        }
+    }
+    out
+}
+
 pub(super) fn panel_bom(
     board: &Board,
     variant: Option<&Variant>,
