@@ -5692,3 +5692,75 @@ fn offline_nested_upgrade_finding_links_to_the_saved_plan() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn block_upgrade_archive_reopens_with_the_failed_step_and_revision() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("upgrade.etch");
+    let archive = workspace.join("rollback.zip");
+    with_project(&path, true, |project| project.apply(0, |board| {
+        let mut ops = vec![
+            json!({"op":"define_sheet_template","id":"host","name":"Host","ports":[{"name":"FEED","net":"power","direction":"input"}]}),
+            json!({"op":"define_sheet_template","id":"cell-v1","name":"Cell v1","ports":[{"name":"VIN","net":"old-input","direction":"input"}]}),
+            json!({"op":"define_sheet_template","id":"cell-v2","name":"Cell v2","ports":[{"name":"VCC","net":"new-input","direction":"input"}]}),
+        ];
+        let children = ["first", "second", "third"];
+        ops.push(json!({"op":"set_sheet_template_children","id":"host","children":
+            children.map(|name| json!({"name":name,"template":"cell-v1"}))
+        }));
+        ops.push(json!({"op":"set_sheet_template_bindings","id":"host","bindings":
+            children.map(|child| json!({"child":child,"port":"VIN","parent_net":"power"}))
+        }));
+        ops.push(json!({"op":"instantiate_sheet_template","path":"root/assembly","template":"host"}));
+        for child in children {
+            let map = if child == "third" { json!({}) } else { json!({"VIN":"VCC"}) };
+            ops.push(json!({"op":"set_block_port_migration","id":child,"migration":{
+                "parent_template":"host","child":child,"source_template":"cell-v1","target_template":"cell-v2","port_map":map
+            }}));
+        }
+        ops.push(json!({"op":"set_block_upgrade_batch","id":"all","migrations":children}));
+        for operation in ops {
+            edit(board, serde_json::from_value(operation)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["block-upgrade-batch", "1", "all"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let stdout: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let copy = offline.join("copy.zip");
+    fs::copy(archive, &copy).unwrap();
+    zip::ZipArchive::new(fs::File::open(copy).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let inputs = read("upgrade-inputs.json");
+    let outcome = read("upgrade-outcome.json");
+    assert_eq!(inputs["revision"], 1);
+    assert_eq!(inputs["migrations"], json!(["first", "second", "third"]));
+    assert_eq!(outcome, stdout);
+    assert_eq!(outcome["revision"], inputs["revision"]);
+    assert_eq!(outcome["outcome"], "rolled_back");
+    assert_eq!(outcome["prepared_on_copy"], json!(["first", "second"]));
+    assert_eq!(outcome["failed_migration"], "third");
+    assert_eq!(outcome["persisted"], false);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

@@ -2721,6 +2721,34 @@ impl Project {
         crate::schematic::block_upgrade_batch_report(self.board(revision)?, revision, batch_id)
     }
 
+    /// Record an isolated upgrade simulation and its input revision in an evidence ZIP.
+    pub fn export_block_upgrade_evidence(
+        &self,
+        revision: u64,
+        batch_id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.block_upgrade_batch_report(revision, batch_id)?;
+        let inputs = serde_json::json!({
+            "revision":revision,"snapshot_sha256":snapshot_digest(self.board(revision)?)?,
+            "batch_id":batch_id,"migrations":report["migrations"],
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "upgrade-inputs.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "upgrade-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
