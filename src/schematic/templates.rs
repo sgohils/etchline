@@ -1394,6 +1394,7 @@ impl super::Schematic {
                     .push(serde_json::json!({
                         "local_ref":symbol.local_ref,"reference":reference,
                         "part":symbol.part,"library_revision":symbol.library_revision,
+                    "value_override":self.block_instance_value(&symbol.path, &symbol.local_ref)?,
                     }));
             }
         }
@@ -1625,6 +1626,50 @@ impl super::Schematic {
             "revision":revision,"migration_id":migration_id,"migration":record,
             "ready":proposed.len() == record.overrides.len(),
             "proposed_overrides":proposed,"findings":findings,
+        }))
+    }
+
+    pub(crate) fn block_instance_value(
+        &self,
+        instance: &str,
+        local_ref: &str,
+    ) -> Result<Option<&str>> {
+        let path = QualifiedSheetPath::try_from(instance.to_owned())?;
+        let mut matches = self
+            .block_instance_exceptions
+            .values()
+            .filter(|entry| entry.instance == path && entry.local_ref == local_ref);
+        let value = matches.next().map(|entry| entry.value.as_str());
+        if matches.next().is_some() {
+            return Err(format!("multiple local values for {instance}/{local_ref}").into());
+        }
+        Ok(value)
+    }
+
+    pub(crate) fn block_instance_exception_report(
+        &self,
+        revision: u64,
+        exception_id: &str,
+    ) -> Result<serde_json::Value> {
+        let exception = self
+            .block_instance_exceptions
+            .get(exception_id)
+            .ok_or_else(|| format!("unknown block instance exception {exception_id:?}"))?;
+        let path = String::from(exception.instance.clone());
+        let reference = self.template_reference(&path, &exception.local_ref);
+        let instances = super::navigation::instance_targets(self)?;
+        let template = instances
+            .get(&path)
+            .and_then(|target| target.template.as_deref());
+        let value = if reference.is_some() {
+            self.block_instance_value(&path, &exception.local_ref)?
+        } else {
+            None
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"exception_id":exception_id,"exception":exception,
+            "instance":path,"template_id":template,"reference":reference,"effective_value":value,
+            "outcome":if value.is_some() { "preserved" } else { "symbol_requires_review" },
         }))
     }
 

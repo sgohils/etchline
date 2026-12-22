@@ -2659,6 +2659,17 @@ impl Project {
             .block_parameter_migration_report(revision, migration_id)
     }
 
+    /// Resolve a scoped local value against the selected instance after an upgrade.
+    pub fn block_instance_exception_report(
+        &self,
+        revision: u64,
+        exception_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_instance_exception_report(revision, exception_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7720,6 +7731,38 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn instance_capacitor_value_survives_port_upgrade_without_affecting_other_copies() {
+        use serde_json::json;
+        let mut project = block_instance_exception_fixture();
+        let original = project
+            .block_instance_exception_report(2, "local-cap")
+            .unwrap();
+        assert_eq!(original["template_id"], "cell-v1");
+        project.apply(2, |board| {
+            for operation in [
+                json!({"op":"apply_block_port_migration","id":"power-upgrade"}),
+                json!({"op":"set_nested_block_selection","id":"capacitors","paths":["root/assembly/stage","root/second/stage"]}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(operation)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        let changed = project
+            .block_instance_exception_report(3, "local-cap")
+            .unwrap();
+        assert_eq!(changed["template_id"], "cell-v2");
+        assert_eq!(changed["effective_value"], "220 nF");
+        assert_eq!(changed["outcome"], "preserved");
+        assert_eq!(changed["reference"], original["reference"]);
+        let instances = project.nested_block_report(3, "capacitors").unwrap();
+        assert_eq!(
+            instances["instances"][0]["symbols"][0]["value_override"],
+            "220 nF"
+        );
+        assert!(instances["instances"][1]["symbols"][0]["value_override"].is_null());
     }
 
     #[test]
