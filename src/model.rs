@@ -1373,6 +1373,11 @@ pub struct Board {
     pub approval_transfers: Vec<ApprovalTransfer>,
     #[serde(default, skip_serializing_if = "crate::pinplan::PinPlan::is_empty")]
     pub pin_plan: crate::pinplan::PinPlan,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::firmware::FirmwareInterface::is_empty"
+    )]
+    pub firmware_interface: crate::firmware::FirmwareInterface,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -1994,6 +1999,7 @@ pub enum Edit {
     SetPinClockInput(crate::pinplan::SetPinClockInput),
     SetPlannedPinPair(crate::pinplan::SetPlannedPinPair),
     SetPinPackageMigration(crate::pinplan::SetPinPackageMigration),
+    SetFirmwareGpioMap(crate::firmware::SetFirmwareGpioMap),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2547,6 +2553,7 @@ pub(crate) fn edit_with_report(
         Edit::SetPinClockInput(input) => input.put(board)?,
         Edit::SetPlannedPinPair(pair) => pair.put(board)?,
         Edit::SetPinPackageMigration(migration) => migration.put(board, catalog)?,
+        Edit::SetFirmwareGpioMap(gpio) => gpio.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

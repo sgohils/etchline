@@ -7,6 +7,7 @@ pub mod engine;
 pub mod error;
 pub mod export;
 pub mod fab;
+pub mod firmware;
 pub mod geometry;
 mod import;
 mod kicad_export;

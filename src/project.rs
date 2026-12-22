@@ -109,6 +109,7 @@ const PIN_CONFIGURATION_FORMAT: u32 = 87;
 const PIN_CLOCK_INPUT_FORMAT: u32 = 88;
 const PIN_PAIR_ALLOCATION_FORMAT: u32 = 89;
 const PIN_PACKAGE_MIGRATION_FORMAT: u32 = 90;
+const FIRMWARE_GPIO_MAP_FORMAT: u32 = 91;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -254,6 +255,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_CLOCK_INPUT_FORMAT
             | PIN_PAIR_ALLOCATION_FORMAT
             | PIN_PACKAGE_MIGRATION_FORMAT
+            | FIRMWARE_GPIO_MAP_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -276,7 +278,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 88] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 89] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -460,6 +462,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 88] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIRMWARE_GPIO_MAP_FORMAT,
+            "firmware_gpio_maps",
+            !board.firmware_interface.is_empty(),
         ),
         (
             PIN_PACKAGE_MIGRATION_FORMAT,
@@ -3048,6 +3055,7 @@ impl Project {
         let result = change(&mut board)?;
         board.schematic.validate(&board)?;
         board.pin_plan.validate()?;
+        board.firmware_interface.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -3422,6 +3430,7 @@ impl Project {
                 | PIN_CLOCK_INPUT_FORMAT
                 | PIN_PAIR_ALLOCATION_FORMAT
                 | PIN_PACKAGE_MIGRATION_FORMAT
+                | FIRMWARE_GPIO_MAP_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3713,6 +3722,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIRMWARE_GPIO_MAP_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.firmware_interface.is_empty())
+        {
+            return Err("firmware GPIO maps require Etchline project format 91".into());
         }
         if project.format < PIN_PACKAGE_MIGRATION_FORMAT
             && project
@@ -4301,6 +4318,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.dfm_rules.validate()?;
     board.schematic.validate(board)?;
     board.pin_plan.validate()?;
+    board.firmware_interface.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -9163,6 +9181,43 @@ mod tests {
             .unwrap();
         assert_eq!(fixed["outcome"], "mapped");
         assert_eq!(fixed["mappings"][1]["target_ball"], "C6");
+    }
+
+    fn firmware_gpio_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_firmware_gpio_map","id":"control","map":{
+                        "device":"MCU1","signals":{"reset-n":"A3","reset_n":"B7","irq":"C6"},
+                    },
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn firmware_gpio_map_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-firmware-gpio-{}.etch",
+            std::process::id()
+        ));
+        let project = firmware_gpio_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIRMWARE_GPIO_MAP_FORMAT);
+        assert!(reopened.board(0).unwrap().firmware_interface.is_empty());
+        let interface =
+            serde_json::to_value(&reopened.board(1).unwrap().firmware_interface).unwrap();
+        assert_eq!(
+            interface["gpio_maps"],
+            serde_json::json!({
+                "control":{"device":"MCU1","signals":{"reset-n":"A3","reset_n":"B7","irq":"C6"}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

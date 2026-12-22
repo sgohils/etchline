@@ -535,6 +535,12 @@ fn build_full_tools() -> Value {
                     }}
                 }}
         }), &["device","bank","voltage"]),
+        edit("set_firmware_gpio_map",json!({
+            "id":name,"map":{"type":"object","additionalProperties":false,
+                "required":["device","signals"],"properties":{
+                    "device":name,"signals":{"type":"object","propertyNames":name,"additionalProperties":name}
+                }}
+        }), &["id","map"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},
