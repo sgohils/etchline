@@ -1215,6 +1215,15 @@ pub fn preview_coupled_plan(
     })
 }
 
+pub fn apply_coupled_plan_group(board: &mut Board, plans: &[(String, CoupledPlan)]) -> Result<()> {
+    let mut candidate = board.clone();
+    for (pair_id, plan) in plans {
+        apply_coupled_plan(&mut candidate, pair_id, plan)?;
+    }
+    *board = candidate;
+    Ok(())
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompatiblePairVia {
     pub from: CopperLayer,
@@ -1994,6 +2003,20 @@ mod tests {
             assert_eq!(plan.paths_um[0][0], plan.start_breakout_um[0][0]);
         }
         assert!(board.tracks.is_empty());
+    }
+
+    #[test]
+    fn pair_group_rolls_back_when_a_later_plan_fails() {
+        let mut board = board();
+        let plan = plan_coupled_pair(&board, &board.differential_pairs["BUS"])
+            .unwrap()
+            .unwrap();
+        let tracks = board.tracks.clone();
+        let vias = board.vias.clone();
+        let plans = [("BUS".into(), plan.clone()), ("BUS".into(), plan)];
+        assert!(apply_coupled_plan_group(&mut board, &plans).is_err());
+        assert_eq!(board.tracks, tracks);
+        assert_eq!(board.vias, vias);
     }
 
     #[test]
