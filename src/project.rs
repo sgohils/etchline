@@ -8522,6 +8522,35 @@ mod tests {
     }
 
     #[test]
+    fn bus_slice_review_bytes_are_stable_when_records_are_reversed() {
+        fn report(ids: [&str; 2]) -> serde_json::Value {
+            use serde_json::json;
+
+            let mut project = bus_range_fixture();
+            project.apply(1, |board| {
+                for id in ids {
+                    let edit = serde_json::from_value(json!({
+                        "op":"define_bus_slice_connection","id":id,"slice":{
+                            "source":"data","first":7,"last":6,"destinations":[if id == "analog" {"A"} else {"D"}]
+                        },
+                    }))?;
+                    crate::model::edit(board, edit, crate::parts::get)?;
+                }
+                Ok(())
+            }).unwrap();
+            project.bus_slice_connection_review(2).unwrap()
+        }
+        let first = report(["analog", "digital"]);
+        let second = report(["digital", "analog"]);
+        assert_eq!(first["connections"][0]["connection_id"], "analog");
+        assert_eq!(first["connections"][1]["connection_id"], "digital");
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&second).unwrap()
+        );
+    }
+
+    #[test]
     fn bus_slice_connection_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-bus-slice-{}.etch", std::process::id()));
