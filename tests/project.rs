@@ -4525,3 +4525,88 @@ fn offline_baseline_report_finding_resolves_to_the_exclusion_record() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn baseline_retirement_archive_reopens_with_the_recorded_outcome() {
+    use etchline::model::{BaselineRetirement, ChangeRequestIdentity};
+    use serde_json::Value;
+    use std::fs;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("project.etch");
+    let archive = workspace.join("retirement.zip");
+    let request = ChangeRequestIdentity {
+        board_id: "controller".into(),
+        request_key: "R7".into(),
+    };
+    let captured = with_project(&path, true, |project| {
+        project.freeze_assembly_snapshot(0, 0, "pilot")?;
+        project.apply(1, |board| {
+            board.change_request_identities.push(request.clone());
+            board.baseline_retirements.push(BaselineRetirement {
+                baseline_id: "pilot".into(),
+                reason: "A production assembly baseline is ready.".into(),
+                active_requests: [request.clone()].into(),
+            });
+            Ok(())
+        })?;
+        Ok(project
+            .frozen_assembly_snapshot(2, "pilot")?
+            .unwrap()
+            .clone())
+    })
+    .unwrap();
+    let export = || {
+        Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(&path)
+            .args(["baseline-retirement", "2", "pilot"])
+            .arg(&archive)
+            .output()
+            .unwrap()
+    };
+    let output = export();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&archive).unwrap();
+    assert!(!export().status.success());
+    assert_eq!(fs::read(&archive).unwrap(), bytes);
+    let stdout: Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let copied = offline.join("copied.zip");
+    fs::copy(&archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let inputs = read("retirement-inputs.json");
+    let outcome = read("retirement-outcome.json");
+    assert_eq!(inputs["revision"], 2);
+    assert_eq!(inputs["baseline_id"], "pilot");
+    assert_eq!(inputs["source_revision"], 0);
+    assert_eq!(
+        inputs["source_snapshot_sha256"],
+        captured.source_snapshot_sha256
+    );
+    assert_eq!(inputs["snapshot_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(
+        inputs["retirement"]["active_requests"][0],
+        serde_json::json!(request)
+    );
+    assert_eq!(outcome, stdout);
+    assert_eq!(outcome["revision"], inputs["revision"]);
+    assert_eq!(outcome["status"], "retained_for_active_requests");
+    assert_eq!(
+        fs::read_to_string(offline.join("bom.csv")).unwrap(),
+        captured.bom_csv
+    );
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}

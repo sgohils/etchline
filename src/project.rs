@@ -1119,6 +1119,42 @@ impl Project {
         }))
     }
 
+    /// Package the retirement inputs, decision, and original BOM without replacing a file.
+    pub fn export_baseline_retirement_evidence(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let report = self.baseline_retirement_report(revision, baseline_id)?;
+        let baseline = self
+            .frozen_assembly_snapshot(revision, baseline_id)?
+            .ok_or_else(|| format!("unknown assembly baseline {baseline_id:?}"))?;
+        let inputs = serde_json::json!({
+            "revision": revision,
+            "snapshot_sha256": snapshot_digest(self.board(revision)?)?,
+            "baseline_id": baseline_id,
+            "source_revision": baseline.source_revision,
+            "source_snapshot_sha256": baseline.source_snapshot_sha256,
+            "retirement": self.baseline_retirement(revision, baseline_id)?,
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "retirement-inputs.json".into(),
+                    serde_json::to_string_pretty(&inputs)?,
+                ),
+                (
+                    "retirement-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+                ("bom.csv".into(), baseline.bom_csv.clone()),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
