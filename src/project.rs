@@ -2076,6 +2076,45 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve an approval package's current discipline assignments by reviewer.
+    pub fn reviewer_assignments(
+        &self,
+        revision: u64,
+        package_id: &str,
+    ) -> Result<BTreeMap<String, BTreeSet<String>>> {
+        id(package_id)?;
+        let mut assignments = BTreeMap::new();
+        for record in self
+            .board(revision)?
+            .reviewer_assignments
+            .iter()
+            .filter(|record| record.package_id == package_id)
+        {
+            id(&record.reviewer_id)?;
+            if record.disciplines.is_empty() {
+                return Err(format!(
+                    "reviewer {:?} has no assigned disciplines",
+                    record.reviewer_id
+                )
+                .into());
+            }
+            for discipline in &record.disciplines {
+                id(discipline)?;
+            }
+            if assignments
+                .insert(record.reviewer_id.clone(), record.disciplines.clone())
+                .is_some()
+            {
+                return Err(format!(
+                    "duplicate reviewer {:?} in package {package_id:?}",
+                    record.reviewer_id
+                )
+                .into());
+            }
+        }
+        Ok(assignments)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5891,6 +5930,54 @@ mod tests {
         assert!(reopened.board(3).unwrap().layout_lock_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().layout_lock_matches, [record]);
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn one_reviewer_can_own_two_disciplines_in_one_package() {
+        use crate::model::ReviewerAssignment;
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (package, disciplines) in [
+                    ("pilot", &["electrical", "manufacturing"][..]),
+                    ("production", &["purchasing"][..]),
+                ] {
+                    board.reviewer_assignments.push(ReviewerAssignment {
+                        package_id: package.into(),
+                        reviewer_id: "jo".into(),
+                        disciplines: disciplines.iter().map(|name| (*name).into()).collect(),
+                    });
+                }
+                Ok(())
+            })
+            .unwrap();
+        let pilot = project.reviewer_assignments(1, "pilot").unwrap();
+        assert_eq!(pilot.len(), 1);
+        assert_eq!(
+            pilot["jo"],
+            BTreeSet::from(["electrical".into(), "manufacturing".into()])
+        );
+        assert_eq!(
+            project.reviewer_assignments(1, "production").unwrap()["jo"],
+            BTreeSet::from(["purchasing".into()])
+        );
+        assert!(project.reviewer_assignments(0, "pilot").unwrap().is_empty());
+        project
+            .apply(1, |board| {
+                board
+                    .reviewer_assignments
+                    .push(board.reviewer_assignments[0].clone());
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            project
+                .reviewer_assignments(2, "pilot")
+                .unwrap_err()
+                .to_string()
+                .contains("duplicate reviewer")
+        );
     }
 
     #[test]
