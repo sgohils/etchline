@@ -6608,6 +6608,53 @@ mod tests {
     }
 
     #[test]
+    fn rejection_report_bytes_are_stable_across_independent_vote_order() {
+        use crate::model::RejectionVote;
+
+        let report = |reverse| {
+            let mut project = Project::default();
+            project
+                .apply(0, |board| {
+                    let vote = |discipline: &str, event_id: &str, vote_number, reason: &str| {
+                        RejectionVote {
+                            package_id: "pilot".into(),
+                            event_id: event_id.into(),
+                            reviewer_id: "jo".into(),
+                            discipline: discipline.into(),
+                            vote_number,
+                            reason: reason.into(),
+                        }
+                    };
+                    board.rejection_votes = vec![
+                        vote("electrical", "electrical-1", 1, "Check reset polarity."),
+                        vote("manufacturing", "process-1", 1, "Review assembly order."),
+                        vote("electrical", "electrical-2", 2, "Check resistor tolerance."),
+                    ];
+                    if reverse {
+                        board.rejection_votes.reverse();
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            project.rejection_review_report(1, "pilot").unwrap()
+        };
+        let original = report(false);
+        assert_eq!(
+            serde_json::to_vec(&original).unwrap(),
+            serde_json::to_vec(&report(true)).unwrap()
+        );
+        assert_eq!(
+            original["findings"][0]["record"]["event_id"],
+            "electrical-1"
+        );
+        assert_eq!(
+            original["findings"][1]["record"]["event_id"],
+            "electrical-2"
+        );
+        assert_eq!(original["findings"][2]["record"]["event_id"], "process-1");
+    }
+
+    #[test]
     fn rejection_history_survives_project_round_trip() {
         use crate::model::RejectionVote;
 
