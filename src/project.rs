@@ -2030,6 +2030,61 @@ mod tests {
     }
 
     #[test]
+    fn undo_and_checkpoint_redo_restore_change_request_affected_objects() {
+        use crate::model::{
+            ChangeRequestAffectedObjects, ChangeRequestIdentity, ChangeRequestObject,
+        };
+
+        let owner = ChangeRequestIdentity {
+            board_id: "controller".into(),
+            request_key: "R7".into(),
+        };
+        let mut project = Project::default();
+        let initial = BTreeSet::from([ChangeRequestObject::Net("RESET".into())]);
+        let updated = BTreeSet::from([ChangeRequestObject::Net("CLK".into())]);
+        project
+            .apply(0, |board| {
+                board.change_request_identities.push(owner.clone());
+                board
+                    .change_request_affected_objects
+                    .push(ChangeRequestAffectedObjects {
+                        owner,
+                        objects: initial.clone(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+        project
+            .apply(1, |board| {
+                board.change_request_affected_objects[0].objects = updated.clone();
+                Ok(())
+            })
+            .unwrap();
+        project.checkpoint(2, "eco-updated".into()).unwrap();
+
+        project.undo(2).unwrap();
+        let undone = project.head();
+        assert_eq!(
+            project
+                .change_request_affected_objects(undone, "controller", "R7")
+                .unwrap(),
+            Some(&initial)
+        );
+        assert_eq!(project.board(undone).unwrap(), project.board(1).unwrap());
+
+        // Restoring the saved edited state is the project history's redo operation.
+        project.restore(undone, "eco-updated").unwrap();
+        let redone = project.head();
+        assert_eq!(
+            project
+                .change_request_affected_objects(redone, "controller", "R7")
+                .unwrap(),
+            Some(&updated)
+        );
+        assert_eq!(project.board(redone).unwrap(), project.board(2).unwrap());
+    }
+
+    #[test]
     fn resolves_three_nets_for_the_selected_change_request() {
         use crate::model::{
             ChangeRequestAffectedObjects, ChangeRequestIdentity, ChangeRequestObject,
