@@ -1011,12 +1011,30 @@ pub struct ChangeRequestAffectedObjects {
     pub objects: BTreeSet<ChangeRequestObject>,
 }
 
+/// One explanation in the request's rationale history.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeRationaleEntry {
+    pub author: String,
+    pub reason: String,
+}
+
+/// Rationale entries in chronological order. The final entry is current.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeRequestRationale {
+    pub owner: ChangeRequestIdentity,
+    pub entries: Vec<ChangeRationaleEntry>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Board {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_request_identities: Vec<ChangeRequestIdentity>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub change_request_affected_objects: Vec<ChangeRequestAffectedObjects>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub change_request_rationales: Vec<ChangeRequestRationale>,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
