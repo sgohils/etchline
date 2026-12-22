@@ -112,6 +112,7 @@ const PIN_PACKAGE_MIGRATION_FORMAT: u32 = 90;
 const FIRMWARE_GPIO_MAP_FORMAT: u32 = 91;
 const FIRMWARE_SIGNAL_POLARITY_FORMAT: u32 = 92;
 const FIRMWARE_STARTUP_MODE_FORMAT: u32 = 93;
+const FIRMWARE_MUX_TABLE_FORMAT: u32 = 94;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -260,6 +261,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FIRMWARE_GPIO_MAP_FORMAT
             | FIRMWARE_SIGNAL_POLARITY_FORMAT
             | FIRMWARE_STARTUP_MODE_FORMAT
+            | FIRMWARE_MUX_TABLE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -282,7 +284,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 91] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 92] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -466,6 +468,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 91] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIRMWARE_MUX_TABLE_FORMAT,
+            "firmware_mux_tables",
+            board.firmware_interface.has_mux_tables(),
         ),
         (
             FIRMWARE_STARTUP_MODE_FORMAT,
@@ -3491,6 +3498,7 @@ impl Project {
                 | FIRMWARE_GPIO_MAP_FORMAT
                 | FIRMWARE_SIGNAL_POLARITY_FORMAT
                 | FIRMWARE_STARTUP_MODE_FORMAT
+                | FIRMWARE_MUX_TABLE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3782,6 +3790,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIRMWARE_MUX_TABLE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.firmware_interface.has_mux_tables())
+        {
+            return Err("firmware peripheral mux tables require Etchline project format 94".into());
         }
         if project.format < FIRMWARE_STARTUP_MODE_FORMAT
             && project
@@ -9461,6 +9477,38 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn firmware_mux_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_firmware_mux_table","id":"io","table":{
+                    "device":"MCU1","functions":{"uart-tx":"A3","spi-clock":"A3","spi-data":"B7"},
+                },
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn peripheral_mux_table_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-firmware-mux-{}.etch", std::process::id()));
+        let project = firmware_mux_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIRMWARE_MUX_TABLE_FORMAT);
+        let interface =
+            serde_json::to_value(&reopened.board(1).unwrap().firmware_interface).unwrap();
+        assert_eq!(
+            interface["mux_tables"],
+            serde_json::json!({
+                "io":{"device":"MCU1","functions":{"uart-tx":"A3","spi-clock":"A3","spi-data":"B7"}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

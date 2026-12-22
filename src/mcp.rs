@@ -535,6 +535,12 @@ fn build_full_tools() -> Value {
                     }}
                 }}
         }), &["device","bank","voltage"]),
+        edit("set_firmware_mux_table",json!({
+            "id":name,"table":{"type":"object","additionalProperties":false,
+                "required":["device","functions"],"properties":{
+                    "device":name,"functions":{"type":"object","propertyNames":name,"additionalProperties":name}
+                }}
+        }), &["id","table"]),
         edit("set_firmware_startup_mode",json!({
             "map_id":name,"signal":name,"mode":{"enum":["high_impedance","drive_low","drive_high"]}
         }), &["map_id","signal","mode"]),

@@ -13,6 +13,8 @@ pub struct FirmwareInterface {
     signal_polarities: BTreeMap<String, BTreeMap<String, SignalPolarity>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     startup_modes: BTreeMap<String, BTreeMap<String, StartupMode>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    mux_tables: BTreeMap<String, PeripheralMuxTable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -46,6 +48,24 @@ enum StartupMode {
     HighImpedance,
     DriveLow,
     DriveHigh,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PeripheralMuxTable {
+    device: String,
+    functions: BTreeMap<String, String>,
+}
+
+impl PeripheralMuxTable {
+    fn validate(&self) -> Result<()> {
+        id(&self.device)?;
+        for (function, pad) in &self.functions {
+            id(function)?;
+            id(pad)?;
+        }
+        Ok(())
+    }
 }
 
 fn gpio_identifier(signal: &str) -> String {
@@ -133,7 +153,10 @@ impl FirmwareInterface {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_gpio_maps() && !self.has_signal_polarities() && !self.has_startup_modes()
+        !self.has_gpio_maps()
+            && !self.has_signal_polarities()
+            && !self.has_startup_modes()
+            && !self.has_mux_tables()
     }
 
     pub(crate) fn has_gpio_maps(&self) -> bool {
@@ -178,10 +201,18 @@ impl FirmwareInterface {
         !self.startup_modes.is_empty()
     }
 
+    pub(crate) fn has_mux_tables(&self) -> bool {
+        !self.mux_tables.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, map) in &self.gpio_maps {
             id(name)?;
             map.validate()?;
+        }
+        for (name, table) in &self.mux_tables {
+            id(name)?;
+            table.validate()?;
         }
         for (map_id, signals) in &self.startup_modes {
             for signal in signals.keys() {
@@ -254,6 +285,26 @@ impl SetFirmwareStartupMode {
             .entry(self.map_id)
             .or_default()
             .insert(self.signal, self.mode);
+        Ok(())
+    }
+}
+
+/// Store a proposed map of peripheral functions to pads on a device.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFirmwareMuxTable {
+    id: String,
+    table: PeripheralMuxTable,
+}
+
+impl SetFirmwareMuxTable {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.table.validate()?;
+        board
+            .firmware_interface
+            .mux_tables
+            .insert(self.id, self.table);
         Ok(())
     }
 }
