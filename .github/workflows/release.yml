@@ -109,6 +109,8 @@ jobs:
       - name: Record other targets as unmeasured
         if: runner.os != 'Linux'
         run: echo '{"skip_reason":"GNU time peak RSS measurement is configured for Linux"}' > dist/dense-export-memory.json
+      - name: Compare development and stripped size with recorded memory budget
+        run: python3 scripts/release_budgets.py "target/$RELEASE_TARGET/debug/$RELEASE_EXECUTABLE" dist/executable-size.json dist/dense-export-memory.json dist/release-budgets.json
       - name: Package executable and SHA-256 checksums
         run: cargo run --locked --example release -- pack "$RELEASE_TARGET" "target/$RELEASE_TARGET/release/$RELEASE_EXECUTABLE" dist
       - name: Verify unpacked executable and MCP export
