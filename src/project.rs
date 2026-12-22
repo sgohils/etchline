@@ -8784,6 +8784,39 @@ mod tests {
     }
 
     #[test]
+    fn configuration_pin_report_follows_undo_and_checkpoint_redo() {
+        let mut project = configuration_pin_fixture();
+        let before = project.configuration_pin_report(1, "FPGA1", "A3").unwrap();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_configuration_pin","device":"FPGA1","pin":"A3",
+                    "reservation":{"reserved_for":"boot","requested_use":"configuration"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let after = project.configuration_pin_report(2, "FPGA1", "A3").unwrap();
+        assert_eq!(before["outcome"], "reserved_pin");
+        assert_eq!(after["outcome"], "configuration_use");
+        project.checkpoint(2, "pin-reviewed".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .configuration_pin_report(project.head(), "FPGA1", "A3")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["reservation"], before["reservation"]);
+        assert_eq!(undone["outcome"], before["outcome"]);
+        project.restore(project.head(), "pin-reviewed").unwrap();
+        let restored = project
+            .configuration_pin_report(project.head(), "FPGA1", "A3")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["reservation"], after["reservation"]);
+        assert_eq!(restored["outcome"], after["outcome"]);
+    }
+
+    #[test]
     fn configuration_pin_reservation_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-config-pin-{}.etch", std::process::id()));
