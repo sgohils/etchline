@@ -983,6 +983,40 @@ fn silk_stroke_limits_include_placed_footprint_legend_widths() {
 }
 
 #[test]
+fn parallel_manufacturing_checks_keep_the_same_diagnostic_order() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"outline","min":[0,0],"max":[20,15]},
+                {"op":"dfm_rules","rules":{"minimum_copper_edge_clearance_mm":0.4,
+                    "minimum_trace_width_mm":0.25,"minimum_mask_web_mm":0.1}}
+            ]}),
+        )
+        .unwrap();
+    let expected = engine
+        .call("inspect", json!({"revision":1,"view":"dfm"}))
+        .unwrap();
+    let workers: Vec<_> = (0..4)
+        .map(|_| {
+            let engine = engine.clone();
+            std::thread::spawn(move || {
+                engine
+                    .call("inspect", json!({"revision":1,"view":"dfm"}))
+                    .unwrap()
+            })
+        })
+        .collect();
+    for worker in workers {
+        let actual = worker.join().unwrap();
+        assert_eq!(actual["issues"], expected["issues"]);
+        assert_eq!(actual["issue_count"], expected["issue_count"]);
+    }
+}
+
+#[test]
 fn silk_profile_setback_measures_the_stroke_edge_near_a_routed_curve() {
     use etchline::model::{Board, edit};
     let mut board = Board::default();
