@@ -6368,3 +6368,22 @@ fn cli_power_sequence_report_identifies_the_input_and_cycle() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_power_sequence_reports_follow_the_open_project() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let cyclic = workspace.join("cyclic.etch");
+    let independently_ordered = workspace.join("ordered.etch");
+    write_power_sequence_fixture(&cyclic, json!({"avdd":["dvdd"],"dvdd":["avdd"]}));
+    write_power_sequence_fixture(&independently_ordered, json!({"avdd":["dvdd"],"dvdd":[]}));
+    let a = inspect_power_sequence(&cyclic);
+    let b = inspect_power_sequence(&independently_ordered);
+    assert_eq!(a["sequence_id"], b["sequence_id"]);
+    assert_eq!(a["revision"], b["revision"]);
+    assert_eq!(a["outcome"], "enable_cycle");
+    assert_eq!(b["outcome"], "ordered");
+    assert_eq!(b["enable_order"], json!(["dvdd", "avdd"]));
+    assert_eq!(inspect_power_sequence(&cyclic), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
