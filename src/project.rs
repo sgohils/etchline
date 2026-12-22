@@ -88,6 +88,7 @@ const REVIEWER_ASSIGNMENT_FORMAT: u32 = 66;
 const APPROVAL_QUORUM_FORMAT: u32 = 67;
 const CONDITIONAL_APPROVAL_FORMAT: u32 = 68;
 const REJECTION_HISTORY_FORMAT: u32 = 69;
+const APPROVAL_TRANSFER_FORMAT: u32 = 70;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -212,6 +213,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | APPROVAL_QUORUM_FORMAT
             | CONDITIONAL_APPROVAL_FORMAT
             | REJECTION_HISTORY_FORMAT
+            | APPROVAL_TRANSFER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -234,7 +236,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 67] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 68] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -418,6 +420,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 67] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            APPROVAL_TRANSFER_FORMAT,
+            "approval_transfers",
+            !board.approval_transfers.is_empty(),
         ),
         (
             REJECTION_HISTORY_FORMAT,
@@ -2776,6 +2783,7 @@ impl Project {
                 | APPROVAL_QUORUM_FORMAT
                 | CONDITIONAL_APPROVAL_FORMAT
                 | REJECTION_HISTORY_FORMAT
+                | APPROVAL_TRANSFER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3067,6 +3075,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < APPROVAL_TRANSFER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.approval_transfers.is_empty())
+        {
+            return Err("approval transfers require Etchline project format 70".into());
         }
         if project.format < REJECTION_HISTORY_FORMAT
             && project
@@ -6682,6 +6698,40 @@ mod tests {
         assert_eq!(reopened.format, REJECTION_HISTORY_FORMAT);
         assert!(reopened.board(0).unwrap().rejection_votes.is_empty());
         assert_eq!(reopened.board(1).unwrap().rejection_votes, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn approval_transfer_fixture() -> (Project, crate::model::ApprovalTransfer) {
+        use crate::model::ApprovalTransfer;
+
+        let (mut project, _) = conditional_approval_fixture();
+        let transfer = ApprovalTransfer {
+            transfer_id: "pilot-copy".into(),
+            package_id: "pilot".into(),
+            source_revision: 1,
+            source_snapshot_sha256: snapshot_digest(project.board(1).unwrap()).unwrap(),
+        };
+        project
+            .apply(1, |board| {
+                board.approval_transfers.push(transfer.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, transfer)
+    }
+
+    #[test]
+    fn approval_transfer_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-approval-transfer-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = approval_transfer_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, APPROVAL_TRANSFER_FORMAT);
+        assert!(reopened.board(1).unwrap().approval_transfers.is_empty());
+        assert_eq!(reopened.board(2).unwrap().approval_transfers, [record]);
         fs::remove_file(path).unwrap();
     }
 
