@@ -692,6 +692,31 @@ pub struct OppositeSideStencilOverlap {
     pub body_side: crate::model::Side,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssemblyMarkingVisibility {
+    Visible,
+    HiddenOrientationMark,
+    AllowedUnderBody,
+    DisallowedUnderBody,
+}
+
+pub fn classify_assembly_marking(
+    covered_by_component: bool,
+    orientation_mark: bool,
+    allow_nonorientation_under_body: bool,
+) -> AssemblyMarkingVisibility {
+    if !covered_by_component {
+        AssemblyMarkingVisibility::Visible
+    } else if orientation_mark {
+        AssemblyMarkingVisibility::HiddenOrientationMark
+    } else if allow_nonorientation_under_body {
+        AssemblyMarkingVisibility::AllowedUnderBody
+    } else {
+        AssemblyMarkingVisibility::DisallowedUnderBody
+    }
+}
+
 fn rects_overlap(a: crate::model::Rect, b: crate::model::Rect) -> bool {
     a.min[0] <= b.max[0] && b.min[0] <= a.max[0] && a.min[1] <= b.max[1] && b.min[1] <= a.max[1]
 }
@@ -2358,5 +2383,21 @@ mod tests {
                 max: [300, 300]
             }
         ));
+    }
+
+    #[test]
+    fn assembly_marking_policy_distinguishes_hidden_orientation_marks() {
+        assert_eq!(
+            classify_assembly_marking(true, true, true),
+            AssemblyMarkingVisibility::HiddenOrientationMark
+        );
+        assert_eq!(
+            classify_assembly_marking(true, false, true),
+            AssemblyMarkingVisibility::AllowedUnderBody
+        );
+        assert_eq!(
+            classify_assembly_marking(true, false, false),
+            AssemblyMarkingVisibility::DisallowedUnderBody
+        );
     }
 }
