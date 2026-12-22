@@ -6013,3 +6013,56 @@ fn cli_pin_bank_reports_follow_the_opened_project() {
     assert_eq!(inspect_pin_bank(&low_path), low);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_pin_pair_finding_identifies_the_pair_and_banks() {
+    use serde_json::{Value, json};
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("pair.etch");
+    write_pin_bank_fixture(&path, 3300);
+    with_project(&path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_pin_bank_voltage","device":"FPGA1","bank":"BANK1",
+                "voltage":{"supply_mv":1800,"requests_mv":{"B7":1800}}}),
+                json!({"op":"set_planned_pin_pair","device":"FPGA1","id":"pair-one",
+                "pair":{"positive":"A3","negative":"B7"}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["pin-pair-review", "2", "FPGA1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("pin-pairs.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let review: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let pair = &review["pairs"][0];
+    assert_eq!(review["revision"], 2);
+    assert_eq!(pair["pair_id"], "pair-one");
+    assert_eq!(pair["finding"]["pair_id"], pair["pair_id"]);
+    assert_eq!(
+        pair["banks"],
+        json!({"positive":["BANK0"],"negative":["BANK1"]})
+    );
+    assert_eq!(pair["finding"]["code"], "cross_bank");
+    assert_eq!(
+        pair["finding"]["explanation"],
+        "Both pins in a pair must belong to the same bank."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

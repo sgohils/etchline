@@ -2960,6 +2960,17 @@ impl Project {
             .planned_pin_pair_report(revision, device, id)
     }
 
+    /// List planned pin pairs and their findings in pair ID order.
+    pub fn planned_pin_pair_review(
+        &self,
+        revision: u64,
+        device: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .pin_plan
+            .planned_pin_pair_review(revision, device)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

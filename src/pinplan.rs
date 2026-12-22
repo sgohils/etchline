@@ -225,6 +225,22 @@ impl PinPlan {
         Ok(report)
     }
 
+    pub(crate) fn planned_pin_pair_review(
+        &self,
+        revision: u64,
+        device: &str,
+    ) -> Result<serde_json::Value> {
+        let pairs = self
+            .pin_pairs
+            .get(device)
+            .ok_or_else(|| format!("device {device:?} has no planned pin pairs"))?;
+        let reports = pairs
+            .keys()
+            .map(|id| self.planned_pin_pair_report(revision, device, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"device":device,"pairs":reports}))
+    }
+
     pub(crate) fn has_pin_pairs(&self) -> bool {
         !self.pin_pairs.is_empty()
     }
