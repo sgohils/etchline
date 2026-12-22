@@ -75,6 +75,7 @@ const BASELINE_LABEL_FORMAT: u32 = 53;
 const BASELINE_EXCLUSION_FORMAT: u32 = 54;
 const BASELINE_RETIREMENT_FORMAT: u32 = 55;
 const SYMBOL_RENAME_MATCH_FORMAT: u32 = 56;
+const PIN_RECONNECT_MATCH_FORMAT: u32 = 57;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -186,6 +187,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BASELINE_EXCLUSION_FORMAT
             | BASELINE_RETIREMENT_FORMAT
             | SYMBOL_RENAME_MATCH_FORMAT
+            | PIN_RECONNECT_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -208,7 +210,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 54] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 55] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -392,6 +394,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 54] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PIN_RECONNECT_MATCH_FORMAT,
+            "pin_reconnect_matches",
+            !board.pin_reconnect_matches.is_empty(),
         ),
         (
             SYMBOL_RENAME_MATCH_FORMAT,
@@ -1593,6 +1600,7 @@ impl Project {
                 | BASELINE_EXCLUSION_FORMAT
                 | BASELINE_RETIREMENT_FORMAT
                 | SYMBOL_RENAME_MATCH_FORMAT
+                | PIN_RECONNECT_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1884,6 +1892,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PIN_RECONNECT_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.pin_reconnect_matches.is_empty())
+        {
+            return Err("pin reconnect matches require Etchline project format 57".into());
         }
         if project.format < SYMBOL_RENAME_MATCH_FORMAT
             && project
@@ -3958,6 +3974,78 @@ mod tests {
         assert_eq!(reopened.format, SYMBOL_RENAME_MATCH_FORMAT);
         assert!(reopened.board(3).unwrap().symbol_rename_matches.is_empty());
         assert_eq!(reopened.board(4).unwrap().symbol_rename_matches, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    fn pin_reconnect_fixture() -> (Project, crate::model::PinReconnectMatch) {
+        use crate::model::{Edit, PinReconnectMatch, edit};
+
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for operation in [
+                serde_json::json!({"op":"footprint","id":"TEST-PIN4","revision":1,
+                    "description":"Pin reconnect fixture","source":"Test",
+                    "pads":{"4":{"at":[0,0],"diameter":1}}}),
+                serde_json::json!({"op":"place","id":"U1","part":"TEST-PIN4","library_revision":1,
+                    "at":[5,5],"rotation":0,"side":"top"}),
+                serde_json::json!({"op":"connect_pins","net":"ORIGINAL","pins":["U1.4"]}),
+            ] {
+                edit(board, serde_json::from_value(operation)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        for net in ["LEFT", "RIGHT"] {
+            let mut board = project.board(1).unwrap().clone();
+            edit(
+                &mut board,
+                Edit::DisconnectPins {
+                    net: "ORIGINAL".into(),
+                    pins: vec!["U1.4".into()],
+                },
+                crate::parts::get,
+            )
+            .unwrap();
+            edit(
+                &mut board,
+                Edit::ConnectPins {
+                    net: net.into(),
+                    pins: vec!["U1.4".into()],
+                },
+                crate::parts::get,
+            )
+            .unwrap();
+            project.append(board, Some(1));
+        }
+        let record = PinReconnectMatch {
+            match_id: "input-four".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+            ancestor_pin: "U1.4".into(),
+            left_pin: "U1.4".into(),
+            right_pin: "U1.4".into(),
+        };
+        project
+            .apply(3, |board| {
+                board.pin_reconnect_matches.push(record.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, record)
+    }
+
+    #[test]
+    fn pin_reconnect_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-pin-reconnect-{}.etch",
+            std::process::id()
+        ));
+        let (project, record) = pin_reconnect_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PIN_RECONNECT_MATCH_FORMAT);
+        assert!(reopened.board(3).unwrap().pin_reconnect_matches.is_empty());
+        assert_eq!(reopened.board(4).unwrap().pin_reconnect_matches, [record]);
         fs::remove_file(path).unwrap();
     }
 
