@@ -4138,3 +4138,49 @@ fn local_substitution_decision_survives_project_reopen_with_source_identity() {
     .unwrap();
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_reports_eco_identity_for_selected_revision() {
+    use etchline::model::ChangeRequestIdentity;
+    use serde_json::{Value, json};
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("board.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.change_request_identities.push(ChangeRequestIdentity {
+                board_id: "controller".into(),
+                request_key: "R7".into(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let lookup = |revision| {
+        let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+            .arg("tx")
+            .arg(&path)
+            .args(["eco-identity", revision, "controller", "R7"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(
+        lookup("1"),
+        json!({"revision":1,"board_id":"controller","request_key":"R7",
+        "outcome":"found","identity":{"board_id":"controller","request_key":"R7"}})
+    );
+    assert_eq!(
+        lookup("0"),
+        json!({"revision":0,"board_id":"controller","request_key":"R7",
+        "outcome":"missing","identity":null})
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
