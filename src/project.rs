@@ -9824,6 +9824,34 @@ mod tests {
     }
 
     #[test]
+    fn rail_settling_schedule_follows_undo_and_checkpoint_redo() {
+        let mut project = rail_settling_interval_fixture();
+        let before = project.rail_settling_report(1, "boot").unwrap();
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(serde_json::json!({
+                "op":"set_rail_settling_intervals","id":"boot","settling_us":{"core":7000,"consumer":400},
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        let after = project.rail_settling_report(2, "boot").unwrap();
+        assert_eq!(before["rails"][1]["enable_us"], 5000);
+        assert_eq!(after["rails"][1]["enable_us"], 7000);
+        project.checkpoint(2, "timing-reviewed".into()).unwrap();
+        project.undo(2).unwrap();
+        let undone = project
+            .rail_settling_report(project.head(), "boot")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(undone["rails"], before["rails"]);
+        project.restore(project.head(), "timing-reviewed").unwrap();
+        let restored = project
+            .rail_settling_report(project.head(), "boot")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(restored["rails"], after["rails"]);
+    }
+
+    #[test]
     fn rail_settling_intervals_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-rail-settling-{}.etch",
