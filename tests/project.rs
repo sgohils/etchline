@@ -5154,3 +5154,24 @@ fn cli_reviewer_report_names_package_revision_and_disciplines() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_reviewer_assignments_are_scoped_to_each_project() {
+    let workspace = cli_path_workspace();
+    let controller = workspace.join("controller.etch");
+    let power = workspace.join("power.etch");
+    write_reviewers_fixture(&controller, &["electrical", "manufacturing"]);
+    write_reviewers_fixture(&power, &["purchasing"]);
+
+    let first = inspect_reviewers(&controller, "1");
+    let second = inspect_reviewers(&power, "1");
+    assert_eq!(first["package_id"], second["package_id"]);
+    assert_eq!(first["revision"], second["revision"]);
+    assert_eq!(
+        first["reviewers"]["jo"],
+        serde_json::json!(["electrical", "manufacturing"])
+    );
+    assert_eq!(second["reviewers"]["jo"], serde_json::json!(["purchasing"]));
+    assert_eq!(inspect_reviewers(&controller, "1"), first);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
