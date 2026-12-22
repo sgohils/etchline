@@ -8915,6 +8915,30 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_pin_clock_input_names_the_missing_field() {
+        let mut project = pin_clock_input_fixture();
+        let err = project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"set_pin_clock_input","device":"FPGA1","pin":"C7",
+                    "input":{"requested_signal":"clock"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("missing field `clock_capable`"),
+            "{err}"
+        );
+        assert_eq!(project.head(), 1);
+        assert!(project.pin_clock_input_report(1, "FPGA1", "C7").is_err());
+        assert_eq!(
+            project.pin_clock_input_report(1, "FPGA1", "B7").unwrap()["outcome"],
+            "clock_on_data_only_pin"
+        );
+    }
+
+    #[test]
     fn pin_clock_input_survives_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-clock-pin-{}.etch", std::process::id()));
