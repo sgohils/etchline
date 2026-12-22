@@ -392,10 +392,14 @@ struct ObstacleIndex {
     by_tile: HashMap<(Point, CopperLayer), Vec<usize>>,
     bounds: Vec<Vec<TileBounds>>,
     inner_count: usize,
+    reused_records: usize,
+    rebuilt_records: usize,
 }
 
 impl ObstacleIndex {
     fn update(&mut self, items: &[(Item<'_>, f64)], inner_count: usize) {
+        self.reused_records = 0;
+        self.rebuilt_records = 0;
         if inner_count != self.inner_count {
             self.by_tile.clear();
             self.bounds.clear();
@@ -417,6 +421,7 @@ impl ObstacleIndex {
             }
             let old = previous.get(index).map(Vec::as_slice).unwrap_or_default();
             if next != old {
+                self.rebuilt_records += 1;
                 self.remove(index, old);
                 for key in next.iter().flat_map(|bounds| bounds.keys(inner_count)) {
                     let entries = self.by_tile.entry(key).or_default();
@@ -424,6 +429,8 @@ impl ObstacleIndex {
                         entries.insert(position, index);
                     }
                 }
+            } else {
+                self.reused_records += 1;
             }
             self.bounds.push(next);
         }
@@ -1872,14 +1879,21 @@ mod tests {
         moved.a = [4000, 11000];
         moved.b = [9000, 11000];
         trial.tracks.insert("rerouted".into(), moved);
+        let mut placed = original.clone();
+        let reference = placed.components.keys().next().unwrap().clone();
+        placed.components.get_mut(&reference).unwrap().at[0] += 1200;
 
         let mut index = ObstacleIndex::default();
-        for board in [&original, &trial, &original, &trial] {
+        for board in [&original, &trial, &placed, &original, &trial] {
             let items: Vec<_> = items(board)
                 .into_iter()
                 .map(|item| (item, CLEARANCE))
                 .collect();
             index.update(&items, 0);
+            if std::ptr::eq(board, &placed) {
+                assert!(index.reused_records > 0);
+                assert!(index.rebuilt_records > 0);
+            }
             let mut rebuilt = ObstacleIndex::default();
             rebuilt.update(&items, 0);
             assert_eq!(index.by_tile, rebuilt.by_tile);
