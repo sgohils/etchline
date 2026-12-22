@@ -88,6 +88,26 @@ impl PinPlan {
         !self.voltage_banks.is_empty()
     }
 
+    pub(crate) fn configuration_pin_report(
+        &self,
+        revision: u64,
+        device: &str,
+        pin: &str,
+    ) -> Result<serde_json::Value> {
+        let reservation = self
+            .configuration_pins
+            .get(device)
+            .and_then(|pins| pins.get(pin))
+            .ok_or_else(|| format!("no reservation for pin {pin:?} on device {device:?}"))?;
+        let outcome = match reservation.requested_use {
+            PinUse::Configuration => "configuration_use",
+            PinUse::Gpio => "reserved_pin",
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"device":device,"pin":pin,"reservation":reservation,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_configuration_pins(&self) -> bool {
         !self.configuration_pins.is_empty()
     }

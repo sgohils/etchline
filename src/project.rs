@@ -2895,6 +2895,18 @@ impl Project {
             .bank_voltage_report(revision, device, bank)
     }
 
+    /// Check whether a proposed use conflicts with a stored configuration reservation.
+    pub fn configuration_pin_report(
+        &self,
+        revision: u64,
+        device: &str,
+        pin: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .pin_plan
+            .configuration_pin_report(revision, device, pin)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8743,6 +8755,32 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn boot_pin_cannot_be_used_as_ordinary_gpio() {
+        use serde_json::json;
+        let mut project = configuration_pin_fixture();
+        let rejected = project.configuration_pin_report(1, "FPGA1", "A3").unwrap();
+        assert_eq!(
+            rejected,
+            json!({
+                "revision":1,"device":"FPGA1","pin":"A3",
+                "reservation":{"reserved_for":"boot","requested_use":"gpio"},"outcome":"reserved_pin",
+            })
+        );
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_configuration_pin","device":"FPGA1","pin":"A3",
+                    "reservation":{"reserved_for":"boot","requested_use":"configuration"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let accepted = project.configuration_pin_report(2, "FPGA1", "A3").unwrap();
+        assert_eq!(accepted["outcome"], "configuration_use");
+        assert_eq!(accepted["reservation"]["reserved_for"], "boot");
     }
 
     #[test]
