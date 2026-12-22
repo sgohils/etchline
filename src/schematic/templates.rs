@@ -1518,6 +1518,62 @@ impl super::Schematic {
         }))
     }
 
+    pub(crate) fn block_parameter_migration_report(
+        &self,
+        revision: u64,
+        migration_id: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .block_parameter_migrations
+            .get(migration_id)
+            .ok_or_else(|| format!("unknown block parameter migration {migration_id:?}"))?;
+        let source = self
+            .templates
+            .get(&record.source_template)
+            .ok_or("unknown migration source template")?;
+        let target = self
+            .templates
+            .get(&record.target_template)
+            .ok_or("unknown migration target template")?;
+        let mut target_counts = BTreeMap::new();
+        for old in record.overrides.keys() {
+            *target_counts
+                .entry(record.renames.get(old).unwrap_or(old))
+                .or_insert(0) += 1;
+        }
+        let mut proposed = BTreeMap::new();
+        let mut findings = Vec::new();
+        for (old_name, &value) in &record.overrides {
+            let new_name = record.renames.get(old_name).unwrap_or(old_name);
+            let reason = match (
+                source.parameters.get(old_name),
+                target.parameters.get(new_name),
+            ) {
+                (None, _) => Some("unknown_source_parameter"),
+                (_, None) => Some("obsolete_override"),
+                (Some(old), Some(new)) if old.unit != new.unit => Some("unit_changed"),
+                (_, Some(new)) if value < 0 && new.unit != BlockParameterUnit::Millivolt => {
+                    Some("invalid_override")
+                }
+                _ if target_counts[new_name] > 1 => Some("overrides_conflict"),
+                _ => None,
+            };
+            if reason.is_none() {
+                proposed.insert(new_name, value);
+            }
+            findings.push(serde_json::json!({
+                "source_parameter":old_name,"target_parameter":new_name,"value":value,
+                "outcome":if reason.is_some() { "requires_review" } else { "carried_forward" },
+                "reason":reason,
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"migration_id":migration_id,"migration":record,
+            "ready":proposed.len() == record.overrides.len(),
+            "proposed_overrides":proposed,"findings":findings,
+        }))
+    }
+
     pub(crate) fn has_block_parameter_migrations(&self) -> bool {
         !self.block_parameter_migrations.is_empty()
     }

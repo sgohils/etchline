@@ -2641,6 +2641,17 @@ impl Project {
             .block_port_migration_report(revision, migration_id)
     }
 
+    /// Identify overrides that can move to a target template and those requiring review.
+    pub fn block_parameter_migration_report(
+        &self,
+        revision: u64,
+        migration_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_parameter_migration_report(revision, migration_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7596,6 +7607,24 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn obsolete_parameter_override_is_retained_for_review() {
+        let project = parameter_migration_fixture();
+        let report = project
+            .block_parameter_migration_report(1, "param-upgrade")
+            .unwrap();
+        assert_eq!(report["ready"], false);
+        assert_eq!(
+            report["proposed_overrides"],
+            serde_json::json!({"input_resistance":15000})
+        );
+        assert_eq!(report["findings"][0]["source_parameter"], "legacy_trim");
+        assert_eq!(report["findings"][0]["value"], 125);
+        assert_eq!(report["findings"][0]["outcome"], "requires_review");
+        assert_eq!(report["findings"][0]["reason"], "obsolete_override");
+        assert_eq!(report["findings"][1]["outcome"], "carried_forward");
     }
 
     #[test]
