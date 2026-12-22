@@ -2454,6 +2454,37 @@ impl Project {
         })
     }
 
+    /// Export the fresh design copy and its before-and-after approval evidence.
+    pub fn export_approval_transfer(
+        &self,
+        revision: u64,
+        transfer_id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let copied = self.copy_for_approval_transfer(revision, transfer_id)?;
+        let record = self.approval_transfer(revision, transfer_id)?;
+        let report = serde_json::json!({
+            "revision":revision,
+            "transfer":record,
+            "outcome":"fresh_approval_required",
+            "source":self.approval_quorum_report(record.source_revision, &record.package_id)?,
+            "copied":copied.approval_quorum_report(0, &record.package_id)?,
+            "copied_project":"design.etch",
+            "copied_snapshot_sha256":snapshot_digest(copied.board(0)?)?,
+        });
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "transfer-evidence.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+                ("design.etch".into(), serde_json::to_string(&copied)?),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

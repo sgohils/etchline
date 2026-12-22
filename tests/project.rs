@@ -5242,3 +5242,92 @@ fn offline_rejection_finding_points_to_the_original_reason() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn approval_transfer_archive_reopens_with_a_fresh_design_review() {
+    use etchline::model::{
+        ApprovalQuorum, ApprovalTransfer, DisciplineApproval, ReviewerAssignment,
+    };
+    use serde_json::Value;
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("original.etch");
+    let archive = workspace.join("approval-copy.zip");
+    let anchor = with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            board.reviewer_assignments.push(ReviewerAssignment {
+                package_id: "pilot".into(),
+                reviewer_id: "jo".into(),
+                disciplines: ["electrical".into()].into(),
+            });
+            board.approval_quorums.push(ApprovalQuorum {
+                package_id: "pilot".into(),
+                required: [("electrical".into(), 1)].into(),
+                approvals: [DisciplineApproval {
+                    discipline: "electrical".into(),
+                    reviewer_id: "jo".into(),
+                }]
+                .into(),
+            });
+            Ok(())
+        })?;
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(project.board(1)?)?)
+        );
+        project.apply(1, |board| {
+            board.approval_transfers.push(ApprovalTransfer {
+                transfer_id: "pilot-copy".into(),
+                package_id: "pilot".into(),
+                source_revision: 1,
+                source_snapshot_sha256: digest.clone(),
+            });
+            Ok(())
+        })?;
+        Ok(digest)
+    })
+    .unwrap();
+    let before = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["approval-transfer", "2", "pilot-copy"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), before);
+    let stdout: Value = serde_json::from_slice(&output.stdout).unwrap();
+
+    let relocated = offline.join("copy.zip");
+    fs::copy(archive, &relocated).unwrap();
+    zip::ZipArchive::new(fs::File::open(relocated).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let evidence: Value =
+        serde_json::from_slice(&fs::read(offline.join("transfer-evidence.json")).unwrap()).unwrap();
+    assert_eq!(evidence, stdout);
+    assert_eq!(evidence["revision"], 2);
+    assert_eq!(evidence["transfer"]["source_revision"], 1);
+    assert_eq!(evidence["transfer"]["source_snapshot_sha256"], anchor);
+    assert_eq!(evidence["outcome"], "fresh_approval_required");
+    assert_eq!(evidence["source"]["satisfied"], true);
+    with_project(&offline.join("design.etch"), false, |copy| {
+        assert_eq!(copy.head(), 0);
+        assert_eq!(evidence["copied"], copy.approval_quorum_report(0, "pilot")?);
+        assert_eq!(evidence["copied"]["satisfied"], false);
+        assert!(copy.board(0)?.approval_quorums[0].approvals.is_empty());
+        Ok(())
+    })
+    .unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
