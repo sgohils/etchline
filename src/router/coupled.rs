@@ -135,6 +135,20 @@ impl PairTurn {
         }
         Some(path)
     }
+
+    pub fn member_lengths_um(self) -> Option<[f64; 2]> {
+        let paths = self.points()?;
+        Some(std::array::from_fn(|leg| {
+            paths[leg]
+                .windows(2)
+                .map(|segment| {
+                    let dx = f64::from(segment[1][0] - segment[0][0]);
+                    let dy = f64::from(segment[1][1] - segment[0][1]);
+                    dx.hypot(dy)
+                })
+                .sum()
+        }))
+    }
 }
 
 struct CoupledSpace<'a> {
@@ -1601,6 +1615,7 @@ mod tests {
                 [[6000, 5000], [11000, 5000], [11000, 9000]],
             ])
         );
+        assert_eq!(turn.member_lengths_um(), Some([11000.0, 9000.0]));
         turn.end[1][0] = 11600;
         assert_eq!(movement(&board, turn), Err(PairMoveBlock::InsufficientGap));
         turn.end[1][0] = 11000;
