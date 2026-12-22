@@ -80,11 +80,34 @@ pub struct Profile {
     pub cutout_segments: BTreeMap<usize, Vec<Segment>>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CutoutManufacturingRole {
+    pub identity: String,
+    pub role: &'static str,
+    pub conventional_drill: bool,
+}
+
 fn default_outer_contour_id() -> String {
     "outer".into()
 }
 
 impl Profile {
+    pub fn cutout_manufacturing_roles(&self) -> Vec<CutoutManufacturingRole> {
+        self.cutouts
+            .iter()
+            .enumerate()
+            .map(|(index, _)| CutoutManufacturingRole {
+                identity: self
+                    .cutout_ids
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| format!("cutout-{}", index + 1)),
+                role: "routed_profile_contour",
+                conventional_drill: false,
+            })
+            .collect()
+    }
+
     pub fn set_contour_ids(&mut self, outer_id: String, cutout_ids: Vec<String>) -> Result<()> {
         let mut ids = std::collections::BTreeSet::new();
         if outer_id.trim().is_empty()

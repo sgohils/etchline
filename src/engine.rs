@@ -1235,6 +1235,8 @@ impl Engine {
                                 "profile_um":board.profile,
                             });
                             if let Some(profile) = &board.profile {
+                                report["cutout_manufacturing_roles"] =
+                                    json!(profile.cutout_manufacturing_roles());
                                 if let Some(segments) = &profile.outer_segments {
                                     report["outer_segments_um"] = json!(segments);
                                 }

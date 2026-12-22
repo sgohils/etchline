@@ -1045,6 +1045,14 @@ fn curved_cutout_remains_native_and_blocks_copper_crossing_the_opening() {
     );
     assert_eq!(detail["arc_count"], 2);
     assert_eq!(
+        detail["cutout_manufacturing_roles"][0]["role"],
+        "routed_profile_contour"
+    );
+    assert_eq!(
+        detail["cutout_manufacturing_roles"][0]["conventional_drill"],
+        false
+    );
+    assert_eq!(
         detail["cutout_segments_um"]["0"],
         json!([
             {"type":"arc","start":[8000,6000],"mid":[10000,4000],"end":[12000,6000]},
