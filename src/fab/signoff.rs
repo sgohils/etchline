@@ -2,6 +2,39 @@
 
 use serde::Serialize;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionStatus {
+    Pending,
+    Accepted,
+    Superseded,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReviewDecision {
+    pub status: DecisionStatus,
+    pub note: Option<ReviewerNote>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ReviewHistory {
+    decisions: Vec<ReviewDecision>,
+}
+
+impl ReviewHistory {
+    pub fn reopen(&self) -> Self {
+        self.clone()
+    }
+
+    pub fn record(&mut self, decision: ReviewDecision) {
+        self.decisions.push(decision);
+    }
+
+    pub fn decisions(&self) -> &[ReviewDecision] {
+        &self.decisions
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Workflow {
     BareBoard,

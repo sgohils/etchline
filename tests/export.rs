@@ -230,6 +230,24 @@ fn reviewer_note_keeps_explanation_with_output_role_and_report_path() {
 }
 
 #[test]
+fn review_history_reopens_and_preserves_decision_statuses() {
+    use etchline::fab::signoff::{DecisionStatus, ReviewDecision, ReviewHistory};
+    let mut history = ReviewHistory::default();
+    for status in [
+        DecisionStatus::Pending,
+        DecisionStatus::Accepted,
+        DecisionStatus::Superseded,
+    ] {
+        history.record(ReviewDecision { status, note: None });
+    }
+    let reopened = history.reopen();
+    assert_eq!(reopened.decisions(), history.decisions());
+    assert_eq!(reopened.decisions()[0].status, DecisionStatus::Pending);
+    assert_eq!(reopened.decisions()[1].status, DecisionStatus::Accepted);
+    assert_eq!(reopened.decisions()[2].status, DecisionStatus::Superseded);
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
