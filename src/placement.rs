@@ -10,13 +10,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) mod constraints;
 pub(crate) mod groups;
 pub use groups::{
-    GroupTrackTransform, MirrorConsent, PlacementGroupBoundary, PlacementGroupFrame,
-    PlacementGroupManifest, PlacementGroupPreview, coordinate_frame, copper_membership,
-    external_connections as placement_group_external_connections,
+    GroupTrackTransform, MirrorConsent, PlacementDatum, PlacementGroupBoundary,
+    PlacementGroupFrame, PlacementGroupManifest, PlacementGroupPreview, coordinate_frame,
+    copper_membership, external_connections as placement_group_external_connections,
     flip_with_consent as flip_placement_group_with_consent, manifest as placement_group_manifest,
     preview_flip as preview_placement_group_flip,
     preview_translate as preview_placement_group_translate, repeated_translation_offsets,
-    transform_group_track, validate_group_locks,
+    resolve_datum as resolve_placement_datum, transform_group_track, validate_group_locks,
 };
 mod metrics;
 pub(crate) mod trials;

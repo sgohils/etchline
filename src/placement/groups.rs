@@ -25,6 +25,39 @@ pub struct PlacementGroupPreview {
     pub detached_pads: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PlacementDatum {
+    pub key: String,
+    pub at_um: crate::model::Point,
+}
+
+pub fn resolve_datum(board: &Board, key: &str) -> Result<PlacementDatum> {
+    let at_um = if let Some(edge) = key.strip_prefix("edge:") {
+        let bounds = board
+            .outline
+            .ok_or("board outline is required for an edge datum")?;
+        match edge {
+            "left" => [bounds.min[0], (bounds.min[1] + bounds.max[1]) / 2],
+            "right" => [bounds.max[0], (bounds.min[1] + bounds.max[1]) / 2],
+            "bottom" => [(bounds.min[0] + bounds.max[0]) / 2, bounds.min[1]],
+            "top" => [(bounds.min[0] + bounds.max[0]) / 2, bounds.max[1]],
+            _ => return Err(format!("unknown board edge datum {edge}").into()),
+        }
+    } else if let Some(id) = key.strip_prefix("screw:") {
+        board
+            .holes
+            .get(id)
+            .ok_or_else(|| format!("unknown screw datum {id}"))?
+            .center()
+    } else {
+        return Err("placement datum must use edge:NAME or screw:ID".into());
+    };
+    Ok(PlacementDatum {
+        key: key.into(),
+        at_um,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MirrorConsent {
@@ -374,6 +407,32 @@ mod tests {
             [[1000, -500], [2000, -1000], [3000, -1500]]
         );
         assert!(repeated_translation_offsets([0.3, 0.0], 2, 250).is_err());
+    }
+
+    #[test]
+    fn edge_and_screw_center_datums_keep_distinct_keys_and_positions() {
+        let mut board = Board {
+            outline: Some(crate::model::Rect {
+                min: [0, 0],
+                max: [20000, 10000],
+            }),
+            ..Board::default()
+        };
+        board.holes.insert(
+            "H1".into(),
+            crate::model::MechanicalHole {
+                at: [3000, 4000],
+                diameter: 1000,
+                drill_offset: Some([500, 0]),
+                slot: None,
+            },
+        );
+        let edge = resolve_datum(&board, "edge:left").unwrap();
+        let screw = resolve_datum(&board, "screw:H1").unwrap();
+        assert_eq!(edge.key, "edge:left");
+        assert_eq!(edge.at_um, [0, 5000]);
+        assert_eq!(screw.key, "screw:H1");
+        assert_eq!(screw.at_um, [3500, 4000]);
     }
 }
 
