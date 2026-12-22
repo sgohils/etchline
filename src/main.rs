@@ -59,7 +59,7 @@ const USAGE: &str = "etchline [--json-errors] [--catalog CATALOG.json]... [--art
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-print [--sheet ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --schematic-hierarchy\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --kicad-pcb [--kicad-version legacy|modern] | --kicad-footprints\n\
-    export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--release]\n\
+    export PROJECT [REVISION [ARTIFACT_DIR]] --fab [--variant NAME] [--stencil] [--member-digests] [--issue-ledger] [--verification-report] [--release]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--schematic|--svg|--glb|--mechanical-glb|--stackup-svg|--insertion|--polarity|--stl|--obj|--3mf] [--sheet ID] [--board-only]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] [--svg] [--side top|bottom | --inner-layer NAME] [--ratsnest] [--pair ID]\n\
     export PROJECT [REVISION [ARTIFACT_DIR]] --mask --side top|bottom\n\
@@ -721,6 +721,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
     let mut sheet = None;
     let mut member_digests = false;
     let mut issue_ledger = false;
+    let mut verification_report = false;
     let mut release = false;
     let mut uncoupled_pair = None;
     let (args, option, board_only, experimental, side, ratsnest, variant, stencil) = match args {
@@ -811,6 +812,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                     "--release" => release = true,
                     "--issue-ledger" => issue_ledger = true,
                     "--member-digests" => member_digests = true,
+                    "--verification-report" => verification_report = true,
                     "--stencil" if !stencil => stencil = true,
                     "--variant" if variant.is_none() => {
                         variant = Some(options.next().ok_or(USAGE)?);
@@ -995,7 +997,7 @@ fn dispatch(arguments: &[OsString], mut output: impl Write) -> Result<()> {
                 selection.get(1).map(PathBuf::from),
                 if *tool == "export" {
                     json!({"revision":rev,"format":option,"kicad_version":kicad_version,"board_only":board_only,"experimental":experimental,"side":side,"inner_layer":inner_layer,"ratsnest":ratsnest,
-                        "variant":variant,"stencil":stencil,"member_digests":member_digests,"issue_ledger":issue_ledger,"release":release,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
+                        "variant":variant,"stencil":stencil,"member_digests":member_digests,"issue_ledger":issue_ledger,"verification_report":verification_report,"release":release,"sheet":sheet,"uncoupled_pair":uncoupled_pair})
                 } else {
                     json!({"revision":rev,"view":option,"sheet":sheet})
                 },

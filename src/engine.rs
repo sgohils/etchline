@@ -324,6 +324,8 @@ struct Export {
     #[serde(default)]
     issue_ledger: bool,
     #[serde(default)]
+    verification_report: bool,
+    #[serde(default)]
     release: bool,
     uncoupled_pair: Option<String>,
     probe_pad: Option<String>,
@@ -1806,6 +1808,7 @@ impl Engine {
                     release,
                     issue_ledger,
                     member_digests,
+                    verification_report,
                     stencil,
                     sheet,
                     uncoupled_pair,
@@ -1876,6 +1879,9 @@ impl Engine {
                 if member_digests && !fab {
                     return Err("member digests require a fabrication export".into());
                 }
+                if verification_report && !fab {
+                    return Err("artwork verification report requires a fabrication export".into());
+                }
                 if stencil && !fab {
                     return Err("stencil requires a fabrication export".into());
                 }
@@ -1933,7 +1939,7 @@ impl Engine {
                             issue_ledger,
                             member_digests,
                             stencil,
-                            verification_report: false,
+                            verification_report,
                         };
                         let bundle = Bundle::build_with_options(
                             Snapshot::select(project, revision)?,
