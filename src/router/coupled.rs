@@ -497,7 +497,18 @@ pub struct PairSeparationWindow {
     pub id: String,
     pub from_um: [Point; 2],
     pub to_um: [Point; 2],
+    pub geometry_key: String,
     pub review: String,
+}
+
+pub fn pair_separation_geometry_key(from_um: [Point; 2], to_um: [Point; 2]) -> String {
+    format!(
+        "{}:{};{}:{}",
+        from_um[0][0], from_um[0][1], from_um[1][0], from_um[1][1]
+    ) + &format!(
+        ">{}:{};{}:{}",
+        to_um[0][0], to_um[0][1], to_um[1][0], to_um[1][1]
+    )
 }
 
 pub fn validate_pair_separation_windows(
@@ -522,8 +533,10 @@ pub fn validate_pair_separation_windows(
         .filter(|entry| entry.kind == PairDiscontinuityKind::GeometryGap)
     {
         if !windows.iter().any(|window| {
-            (window.from_um == gap.from_um && window.to_um == gap.to_um)
-                || (window.from_um == gap.to_um && window.to_um == gap.from_um)
+            let direct = window.from_um == gap.from_um && window.to_um == gap.to_um;
+            let reversed = window.from_um == gap.to_um && window.to_um == gap.from_um;
+            (direct || reversed)
+                && window.geometry_key == pair_separation_geometry_key(gap.from_um, gap.to_um)
         }) {
             return Err("unreviewed differential-pair separation".into());
         }
@@ -1966,11 +1979,31 @@ mod tests {
             id: "connector-escape".into(),
             from_um: discontinuity.from_um,
             to_um: discontinuity.to_um,
+            geometry_key: pair_separation_geometry_key(discontinuity.from_um, discontinuity.to_um),
             review: "approved connector fanout exception".into(),
         }];
         validate_pair_separation_windows(&[discontinuity], &windows).unwrap();
         assert_eq!(windows[0].id, "connector-escape");
         assert_eq!(windows[0].review, "approved connector fanout exception");
+    }
+
+    #[test]
+    fn separation_window_expires_when_copper_endpoints_move() {
+        let window = PairSeparationWindow {
+            id: "review-1".into(),
+            from_um: [[10, 0], [10, 1]],
+            to_um: [[12, 0], [12, 1]],
+            geometry_key: pair_separation_geometry_key([[10, 0], [10, 1]], [[12, 0], [12, 1]]),
+            review: "accepted".into(),
+        };
+        let moved = PairDiscontinuity {
+            kind: PairDiscontinuityKind::GeometryGap,
+            from_layer: CopperLayer::Top,
+            to_layer: CopperLayer::Top,
+            from_um: [[10, 0], [10, 1]],
+            to_um: [[13, 0], [13, 1]],
+        };
+        assert!(validate_pair_separation_windows(&[moved], &[window]).is_err());
     }
 
     #[test]
