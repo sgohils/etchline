@@ -41,6 +41,8 @@ Vendor values reflect the linked pages checked on 2026-12-19. JLCPCB values desc
 
 These presets cover only listed dimensions. Process, layer count, copper weight, board thickness, finish, and order options can change capability. Confirm current requirements with the selected vendor. A preset is informational and does not certify manufacturability.
 
+For a local measurement, exception, and re-review sequence, see the [manufacturing review and sign-off flow](dfm-review.md).
+
 ## Sources
 
 - [JLCPCB PCB manufacturing capabilities](https://jlcpcb.com/capabilities/pcb-ca-)
