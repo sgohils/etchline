@@ -86,6 +86,9 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
       <button id="save-bookmark" type="button">Save bookmark</button>
       <label>Open bookmark <input id="open-bookmark" type="file" accept=".json,application/json"></label>
       <output id="bookmark-status" aria-live="polite"></output>
+      <button id="queue-add" type="button">Add selected object to review queue</button>
+      <ol id="review-queue" aria-label="Ordered local review queue"></ol>
+      <output id="review-queue-status" aria-live="polite"></output>
     </span>
     <button id="ratsnest-next" type="button" hidden>Next disconnected group</button>
     <output id="ratsnest-group" aria-live="polite"></output>
@@ -1016,6 +1019,77 @@ document.getElementById("open-bookmark").addEventListener("change", async event 
     bookmarkStatus.textContent = error.message;
   }
 });
+
+const reviewQueue = document.getElementById("review-queue");
+const reviewQueueStatus = document.getElementById("review-queue-status");
+let queueIdentity = null;
+let queueEntries = [];
+
+function persistReviewQueue() {
+  localStorage.setItem("etchline-review-queue:" + queueIdentity, JSON.stringify({version:1,entries:queueEntries}));
+  renderReviewQueue();
+}
+
+function renderReviewQueue() {
+  reviewQueue.replaceChildren();
+  queueEntries.forEach((entry,index) => {
+    const item = document.createElement("li");
+    const open = document.createElement("button");
+    open.type = "button";
+    open.textContent = "r" + entry.revision + " · " + entry.target;
+    open.addEventListener("click", () => restoreBookmark(entry).catch(error => { reviewQueueStatus.textContent = error.message; }));
+    item.append(open);
+    for (const [label,delta] of [["Move up",-1],["Move down",1]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.disabled = index + delta < 0 || index + delta >= queueEntries.length;
+      button.addEventListener("click", () => {
+        const [moved] = queueEntries.splice(index,1);
+        queueEntries.splice(index + delta,0,moved);
+        persistReviewQueue();
+      });
+      item.append(button);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => { queueEntries.splice(index,1); persistReviewQueue(); });
+    item.append(remove);
+    reviewQueue.append(item);
+  });
+}
+
+document.getElementById("queue-add").addEventListener("click", async () => {
+  try {
+    if (!boardActive()) throw Error("Open a board revision first");
+    const target = boardHits[hitIndex]?.id;
+    if (!target) throw Error("Select an object before adding it");
+    queueIdentity = await reviewProjectIdentity();
+    const entry = currentBookmark(queueIdentity);
+    if (!queueEntries.some(item => item.revision === entry.revision && item.target === entry.target)) {
+      queueEntries.push(entry);
+      persistReviewQueue();
+    }
+    reviewQueueStatus.textContent = "Review item saved";
+  } catch (error) {
+    reviewQueueStatus.textContent = error.message;
+  }
+});
+
+reviewProjectIdentity().then(identity => {
+  queueIdentity = identity;
+  try {
+    const stored = JSON.parse(localStorage.getItem("etchline-review-queue:" + identity) || "{\"version\":1,\"entries\":[]}");
+    if (stored.version === 1 && Array.isArray(stored.entries)
+        && stored.entries.every(entry => validBookmark(entry) && entry.target !== null)) {
+      queueEntries = stored.entries;
+      renderReviewQueue();
+    }
+  } catch {
+    reviewQueueStatus.textContent = "Saved review queue is invalid or unavailable";
+  }
+}).catch(() => {});
 
 const boardKeyboardHelp = document.getElementById("board-keyboard-help");
 
