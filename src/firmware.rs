@@ -11,6 +11,8 @@ pub struct FirmwareInterface {
     gpio_maps: BTreeMap<String, GpioMap>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     signal_polarities: BTreeMap<String, BTreeMap<String, SignalPolarity>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    startup_modes: BTreeMap<String, BTreeMap<String, StartupMode>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -36,6 +38,14 @@ impl GpioMap {
 enum SignalPolarity {
     ActiveLow,
     ActiveHigh,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum StartupMode {
+    HighImpedance,
+    DriveLow,
+    DriveHigh,
 }
 
 fn gpio_identifier(signal: &str) -> String {
@@ -123,7 +133,7 @@ impl FirmwareInterface {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_gpio_maps() && !self.has_signal_polarities()
+        !self.has_gpio_maps() && !self.has_signal_polarities() && !self.has_startup_modes()
     }
 
     pub(crate) fn has_gpio_maps(&self) -> bool {
@@ -134,10 +144,19 @@ impl FirmwareInterface {
         !self.signal_polarities.is_empty()
     }
 
+    pub(crate) fn has_startup_modes(&self) -> bool {
+        !self.startup_modes.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, map) in &self.gpio_maps {
             id(name)?;
             map.validate()?;
+        }
+        for (map_id, signals) in &self.startup_modes {
+            for signal in signals.keys() {
+                self.require_gpio_signal(map_id, signal)?;
+            }
         }
         for (map_id, signals) in &self.signal_polarities {
             for signal in signals.keys() {
@@ -183,6 +202,28 @@ impl SetFirmwareSignalPolarity {
             .entry(self.map_id)
             .or_default()
             .insert(self.signal, self.polarity);
+        Ok(())
+    }
+}
+
+/// Record a GPIO signal's desired electrical state before application firmware runs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFirmwareStartupMode {
+    map_id: String,
+    signal: String,
+    mode: StartupMode,
+}
+
+impl SetFirmwareStartupMode {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let interface = &mut board.firmware_interface;
+        interface.require_gpio_signal(&self.map_id, &self.signal)?;
+        interface
+            .startup_modes
+            .entry(self.map_id)
+            .or_default()
+            .insert(self.signal, self.mode);
         Ok(())
     }
 }

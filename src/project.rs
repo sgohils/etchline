@@ -111,6 +111,7 @@ const PIN_PAIR_ALLOCATION_FORMAT: u32 = 89;
 const PIN_PACKAGE_MIGRATION_FORMAT: u32 = 90;
 const FIRMWARE_GPIO_MAP_FORMAT: u32 = 91;
 const FIRMWARE_SIGNAL_POLARITY_FORMAT: u32 = 92;
+const FIRMWARE_STARTUP_MODE_FORMAT: u32 = 93;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -258,6 +259,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_PACKAGE_MIGRATION_FORMAT
             | FIRMWARE_GPIO_MAP_FORMAT
             | FIRMWARE_SIGNAL_POLARITY_FORMAT
+            | FIRMWARE_STARTUP_MODE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -280,7 +282,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 90] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 91] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -464,6 +466,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 90] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FIRMWARE_STARTUP_MODE_FORMAT,
+            "firmware_startup_modes",
+            board.firmware_interface.has_startup_modes(),
         ),
         (
             FIRMWARE_SIGNAL_POLARITY_FORMAT,
@@ -3458,6 +3465,7 @@ impl Project {
                 | PIN_PACKAGE_MIGRATION_FORMAT
                 | FIRMWARE_GPIO_MAP_FORMAT
                 | FIRMWARE_SIGNAL_POLARITY_FORMAT
+                | FIRMWARE_STARTUP_MODE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3749,6 +3757,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FIRMWARE_STARTUP_MODE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.firmware_interface.has_startup_modes())
+        {
+            return Err("firmware startup modes require Etchline project format 93".into());
         }
         if project.format < FIRMWARE_SIGNAL_POLARITY_FORMAT
             && project
@@ -9335,6 +9351,41 @@ mod tests {
         assert_eq!(restored["revision"], project.head());
         assert_eq!(restored["macros"], after["macros"]);
         assert_eq!(restored["polarity"], after["polarity"]);
+    }
+
+    fn firmware_startup_fixture() -> Project {
+        use serde_json::json;
+        let mut project = firmware_signal_polarity_fixture();
+        project.apply(1, |board| {
+            let edit = serde_json::from_value(json!({
+                "op":"set_firmware_startup_mode","map_id":"control","signal":"reset-n","mode":"high_impedance",
+            }))?;
+            crate::model::edit(board, edit, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn firmware_startup_direction_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-firmware-startup-{}.etch",
+            std::process::id()
+        ));
+        let project = firmware_startup_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIRMWARE_STARTUP_MODE_FORMAT);
+        let interface =
+            serde_json::to_value(&reopened.board(2).unwrap().firmware_interface).unwrap();
+        assert_eq!(
+            interface["startup_modes"],
+            serde_json::json!({"control":{"reset-n":"high_impedance"}})
+        );
+        assert_eq!(
+            interface["gpio_maps"]["control"]["signals"]["reset-n"],
+            "A3"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

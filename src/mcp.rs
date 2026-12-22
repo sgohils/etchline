@@ -535,6 +535,9 @@ fn build_full_tools() -> Value {
                     }}
                 }}
         }), &["device","bank","voltage"]),
+        edit("set_firmware_startup_mode",json!({
+            "map_id":name,"signal":name,"mode":{"enum":["high_impedance","drive_low","drive_high"]}
+        }), &["map_id","signal","mode"]),
         edit("set_firmware_signal_polarity",json!({
             "map_id":name,"signal":name,"polarity":{"enum":["active_low","active_high"]}
         }), &["map_id","signal","polarity"]),
