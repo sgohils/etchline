@@ -219,3 +219,59 @@ PYTHON
 
 A stale decision needs review against the new ancestor. The report explains
 the difference and leaves the saved project unchanged.
+
+## Rehearse a layout lock conflict
+
+Run this in an empty directory. The example makes two branches from a saved
+layout. One locks R1 in its original pose and the other rotates R1. The
+report identifies both changes and explains why the rotation is blocked.
+
+```sh etchline-verify
+cat > place.json <<'JSON'
+[{"op":"place","id":"R1","part":"R-0805","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}]
+JSON
+cat > lock.json <<'JSON'
+[{"op":"set_component_lock","id":"R1","locked":true}]
+JSON
+cat > rotate.json <<'JSON'
+[{"op":"move_component","id":"R1","at":[5,5],"rotation":90,"side":"top"}]
+JSON
+etchline apply layout-demo.etch 0 place.json
+etchline apply layout-demo.etch 1 lock.json
+etchline tx layout-demo.etch undo 2
+etchline apply layout-demo.etch 3 rotate.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+
+path = Path("layout-demo.etch")
+project = json.loads(path.read_text())
+project["revisions"][3]["parent"] = 1
+project["revisions"][4]["board"]["layout_lock_matches"] = [{
+    "match_id": "rotation-review",
+    "reference": "R1",
+    "ancestor_revision": 1,
+    "left_revision": 2,
+    "right_revision": 4,
+}]
+project["format"] = 65
+path.write_text(json.dumps(project))
+PYTHON
+etchline tx layout-demo.etch layout-lock 4 rotation-review lock-evidence.zip > lock-review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("lock-review.json").read_text())
+assert report["outcome"] == "rotation_blocked_by_lock"
+assert report["left"]["locked"] is True
+assert report["right"]["rotation_mdeg"] == 90000
+assert report["blocking_changes"] == [{"lock_branch": "left", "rotation_branch": "right"}]
+with ZipFile("lock-evidence.zip") as archive:
+    assert json.loads(archive.read("lock-outcome.json")) == report
+PYTHON
+```
+
+The command reports the conflict without changing either branch. Review the lock
+with the owner before deciding how to reconcile the footprint pose.
