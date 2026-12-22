@@ -494,6 +494,12 @@ fn build_full_tools() -> Value {
                     "destinations":{"type":"array","minItems":1,"maxItems":4096,"items":name}
                 }}
         }), &["id","slice"]),
+        edit("define_bus_bit_alias",json!({
+            "id":name,"target":{"type":"object","additionalProperties":false,
+                "required":["range","index"],"properties":{
+                    "range":name,"index":{"type":"integer","minimum":0,"maximum":65535}
+                }}
+        }), &["id","target"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},

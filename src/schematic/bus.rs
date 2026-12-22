@@ -221,6 +221,44 @@ impl DefineBusSliceConnection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BusBitAlias {
+    range: String,
+    index: u16,
+}
+
+impl BusBitAlias {
+    fn validate(&self, ranges: &BTreeMap<String, BusRange>) -> Result<()> {
+        let range = ranges
+            .get(&self.range)
+            .ok_or_else(|| format!("unknown bus source range {:?}", self.range))?;
+        if !(range.first.min(range.last)..=range.first.max(range.last)).contains(&self.index) {
+            return Err(
+                format!("alias index {} is outside bus {:?}", self.index, self.range).into(),
+            );
+        }
+        Ok(())
+    }
+}
+
+/// Give a project-local name to a bit of an existing bus range.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DefineBusBitAlias {
+    id: String,
+    target: BusBitAlias,
+}
+
+impl DefineBusBitAlias {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.target.validate(&board.schematic.bus_ranges)?;
+        board.schematic.bus_bit_aliases.insert(self.id, self.target);
+        Ok(())
+    }
+}
+
 impl super::Schematic {
     pub(crate) fn bus_range_report(
         &self,
@@ -382,6 +420,10 @@ impl super::Schematic {
         !self.bus_slice_connections.is_empty()
     }
 
+    pub(crate) fn has_bus_bit_aliases(&self) -> bool {
+        !self.bus_bit_aliases.is_empty()
+    }
+
     pub(super) fn validate_bus_ranges(&self) -> Result<()> {
         for (name, range) in &self.bus_ranges {
             id(name)?;
@@ -401,6 +443,10 @@ impl super::Schematic {
         for (name, slice) in &self.bus_slice_connections {
             id(name)?;
             slice.validate(&self.bus_ranges)?;
+        }
+        for (name, target) in &self.bus_bit_aliases {
+            id(name)?;
+            target.validate(&self.bus_ranges)?;
         }
         Ok(())
     }

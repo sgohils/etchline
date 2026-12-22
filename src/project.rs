@@ -103,6 +103,7 @@ const BUS_RANGE_FORMAT: u32 = 81;
 const SPARSE_BUS_FORMAT: u32 = 82;
 const BUS_CONCATENATION_FORMAT: u32 = 83;
 const BUS_SLICE_CONNECTION_FORMAT: u32 = 84;
+const BUS_BIT_ALIAS_FORMAT: u32 = 85;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -242,6 +243,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPARSE_BUS_FORMAT
             | BUS_CONCATENATION_FORMAT
             | BUS_SLICE_CONNECTION_FORMAT
+            | BUS_BIT_ALIAS_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -264,7 +266,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 82] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 83] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -448,6 +450,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 82] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            BUS_BIT_ALIAS_FORMAT,
+            "schematic_bus_bit_aliases",
+            board.schematic.has_bus_bit_aliases(),
         ),
         (
             BUS_SLICE_CONNECTION_FORMAT,
@@ -3229,6 +3236,7 @@ impl Project {
                 | SPARSE_BUS_FORMAT
                 | BUS_CONCATENATION_FORMAT
                 | BUS_SLICE_CONNECTION_FORMAT
+                | BUS_BIT_ALIAS_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3520,6 +3528,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < BUS_BIT_ALIAS_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_bus_bit_aliases())
+        {
+            return Err("schematic bus bit aliases require Etchline project format 85".into());
         }
         if project.format < BUS_SLICE_CONNECTION_FORMAT
             && project
@@ -8548,6 +8564,43 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn bus_bit_alias_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = bus_range_fixture();
+        project
+            .apply(1, |board| {
+                for id in ["strobe", "sample"] {
+                    let edit = serde_json::from_value(json!({
+                        "op":"define_bus_bit_alias","id":id,"target":{"range":"data","index":7},
+                    }))?;
+                    crate::model::edit(board, edit, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn bus_bit_aliases_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-bus-alias-{}.etch", std::process::id()));
+        let project = bus_bit_alias_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, BUS_BIT_ALIAS_FORMAT);
+        let schematic = serde_json::to_value(&reopened.board(2).unwrap().schematic).unwrap();
+        assert_eq!(
+            schematic["bus_bit_aliases"],
+            serde_json::json!({
+                "sample":{"range":"data","index":7},
+                "strobe":{"range":"data","index":7},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
