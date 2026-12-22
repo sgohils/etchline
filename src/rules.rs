@@ -1173,6 +1173,7 @@ pub(crate) struct Probe<'a> {
     pub net: Option<&'a str>,
     pub trace: Option<&'a str>,
     pub via: Option<&'a str>,
+    pub router_grid: Option<crate::router::OccupancyRequest>,
 }
 
 pub(crate) fn report(
@@ -1253,6 +1254,9 @@ pub(crate) fn report(
             .collect::<Vec<_>>()
     );
     value["trace_profile_exceptions"] = json!(profile_exceptions);
+    if let Some(request) = probe.router_grid {
+        value["router_occupancy"] = crate::router::tile_occupancy(board, request)?;
+    }
     if let Some((previous, previous_revision)) = baseline {
         let track_ids: std::collections::BTreeSet<_> =
             previous.tracks.keys().chain(board.tracks.keys()).collect();

@@ -39,6 +39,95 @@ const RETRY_LIMIT: usize = 6;
 const RETRY_NETS: usize = 3;
 const RETRY_NODES: usize = 144_000;
 const RETRY_TRIAL_NODES: usize = RETRY_NODES / RETRY_LIMIT;
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct OccupancyRequest {
+    origin_mm: [f64; 2],
+    tile_mm: f64,
+    columns: usize,
+    rows: usize,
+}
+
+pub(crate) fn tile_occupancy(
+    board: &Board,
+    request: OccupancyRequest,
+) -> Result<serde_json::Value> {
+    let tile_um = crate::model::size(request.tile_mm)?;
+    if !(100..=100_000).contains(&tile_um)
+        || request.columns == 0
+        || request.rows == 0
+        || request.columns.saturating_mul(request.rows) > 1024
+    {
+        return Err(
+            "router occupancy grid requires a 0.1–100 mm tile and 1–1024 total cells".into(),
+        );
+    }
+    let origin = point(request.origin_mm)?;
+    let layers = (0..board.inner_copper_layers.len() + 2)
+        .map(|index| CopperLayer::at(index, board.inner_copper_layers.len() + 2))
+        .collect::<Vec<_>>();
+    let mut occupied = BTreeMap::<String, BTreeMap<(usize, usize), BTreeSet<String>>>::new();
+    for layer in &layers {
+        occupied.insert(
+            layer_name(*layer, &board.inner_copper_layers).to_owned(),
+            BTreeMap::new(),
+        );
+    }
+    let mut insert_bounds = |layer: CopperLayer, id: String, min: [f64; 2], max: [f64; 2]| {
+        let name = layer_name(layer, &board.inner_copper_layers).to_owned();
+        let start = [0, 1].map(|axis| {
+            ((min[axis] - f64::from(origin[axis])) / f64::from(tile_um)).floor() as i64
+        });
+        let end = [0, 1].map(|axis| {
+            ((max[axis] - f64::from(origin[axis])) / f64::from(tile_um)).floor() as i64
+        });
+        for column in start[0].max(0)..=end[0].min(request.columns as i64 - 1) {
+            for row in start[1].max(0)..=end[1].min(request.rows as i64 - 1) {
+                occupied
+                    .get_mut(&name)
+                    .expect("known copper layer")
+                    .entry((column as usize, row as usize))
+                    .or_default()
+                    .insert(id.clone());
+            }
+        }
+    };
+    for item in items(board) {
+        for layer in &layers {
+            let Some(copper) = item.copper_on_layer(*layer) else {
+                continue;
+            };
+            let (mut min, mut max) = copper.core_bounds();
+            for axis in 0..2 {
+                min[axis] -= copper.radius;
+                max[axis] += copper.radius;
+            }
+            insert_bounds(*layer, item.id.clone(), min, max);
+        }
+    }
+    for (id, keepout) in &board.keepouts {
+        let bounds = keepout.bounds();
+        for layer in &layers {
+            if keepout.includes_layer(layer_name(*layer, &board.inner_copper_layers)) {
+                insert_bounds(
+                    *layer,
+                    format!("keepout/{id}"),
+                    bounds.min.map(f64::from),
+                    bounds.max.map(f64::from),
+                );
+            }
+        }
+    }
+    let occupied_cells = occupied.into_iter().map(|(layer, cells)| {
+        let cells: Vec<_> = cells.into_iter().map(|((column, row), objects)| serde_json::json!({"column":column,"row":row,"objects":objects})).collect();
+        serde_json::json!({"layer":layer,"occupied_cell_count":cells.len(),"cells":cells})
+    }).collect::<Vec<_>>();
+    Ok(
+        serde_json::json!({"coordinate_unit":"um","origin_um":origin,"tile_um":tile_um,
+        "columns":request.columns,"rows":request.rows,"occupied_cells":occupied_cells}),
+    )
+}
 const DIRECTIONS: [Point; 8] = [
     [1, 0],
     [0, 1],

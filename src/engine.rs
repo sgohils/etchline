@@ -130,6 +130,7 @@ struct Selected {
     rule_net: Option<String>,
     rule_trace: Option<String>,
     rule_via: Option<String>,
+    router_grid: Option<crate::router::OccupancyRequest>,
     opening_width_um: Option<i32>,
     ownership: Option<crate::pour::OwnershipQuery>,
     priority_swap: Option<[String; 2]>,
@@ -866,6 +867,7 @@ impl Engine {
                     rule_net,
                     rule_trace,
                     rule_via,
+                    router_grid,
                     opening_width_um,
                     ownership,
                     priority_swap,
@@ -974,6 +976,7 @@ impl Engine {
                     || (movement.is_some() && !matches!(view, Some(InspectView::Placement)))
                     || (against.is_some()
                         && !matches!(view, Some(InspectView::Compare | InspectView::Rules)))
+                    || (router_grid.is_some() && !matches!(view, Some(InspectView::Rules)))
                     || ((copper_diff.is_some() || silk_diff.is_some() || schematic_diff)
                         && !matches!(view, Some(InspectView::Compare)))
                     || ((trial_route || search_nodes.is_some())
@@ -1122,6 +1125,7 @@ impl Engine {
                                     net: rule_net.as_deref(),
                                     trace: rule_trace.as_deref(),
                                     via: rule_via.as_deref(),
+                                    router_grid,
                                 },
                                 baseline,
                             );

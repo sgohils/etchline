@@ -785,6 +785,71 @@ fn split_straight_track_preserves_net_width_layer_and_manual_ownership() {
 }
 
 #[test]
+fn bounded_router_occupancy_is_reported_per_layer_for_pads_vias_and_keepouts() {
+    use serde_json::{Value, json};
+    let dir =
+        std::env::temp_dir().join(format!("etchline-router-occupancy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let project = dir.join("board.etch");
+    let engine = etchline::engine::Engine::new(&project, Some(dir.join("out")));
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,20]},
+        {"op":"set_copper_layers","inner":["signal"]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"N","pads":["P.POS"]},
+        {"op":"via","id":"V","net":"N","at":[10,10],"diameter":0.6,"drill":0.3},
+        {"op":"keepout","id":"k","min":[15,15],"max":[17,17]}
+    ]})).unwrap();
+    let response = engine
+        .call(
+            "inspect",
+            json!({"view":"rules","revision":1,
+        "router_grid":{"origin_mm":[0,0],"tile_mm":20,"columns":1,"rows":1}}),
+        )
+        .unwrap();
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(response["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let grid = &report["router_occupancy"];
+    assert_eq!(grid["tile_um"], 20000);
+    let objects = |layer: &str| {
+        grid["occupied_cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["layer"] == layer)
+            .unwrap()["cells"][0]["objects"]
+            .as_array()
+            .unwrap()
+    };
+    let top = objects("top");
+    assert!(top.iter().any(|id| id == "P.POS"), "{top:?}");
+    assert!(top.iter().any(|id| id == "via/V"), "{top:?}");
+    assert!(top.iter().any(|id| id == "keepout/k"), "{top:?}");
+    for layer in ["signal", "bottom"] {
+        let objects = objects(layer);
+        assert!(
+            objects.iter().any(|id| id == "via/V"),
+            "{layer}: {objects:?}"
+        );
+        assert!(
+            objects.iter().any(|id| id == "keepout/k"),
+            "{layer}: {objects:?}"
+        );
+    }
+    assert!(
+        engine
+            .call(
+                "inspect",
+                json!({"view":"rules","revision":1,
+        "router_grid":{"origin_mm":[0,0],"tile_mm":20,"columns":33,"rows":33}})
+            )
+            .is_err()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn split_circular_track_preserves_the_ordered_sweep_and_length() {
     use serde_json::json;
 
