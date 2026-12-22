@@ -250,8 +250,11 @@ fn serve(
             Err(_) => respond(&mut stream, 500, "text/plain", b"viewer export failed"),
         }
     } else if let Some((revision, side)) = assembly_selection(path) {
-        match cache.get(engine.project_path(), path, || {
-            assembly_svg(engine, revision, side)
+        let key = snapshot_cache_key(engine, revision, &format!("assembly:{side}"));
+        match key.and_then(|key| {
+            cache.get(engine.project_path(), &key, || {
+                assembly_svg(engine, revision, side)
+            })
         }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(
@@ -465,8 +468,15 @@ fn serve(
             Err(_) => respond(&mut stream, 404, "text/plain", b"revision diff unavailable"),
         }
     } else if let Some((layer, revision, net)) = copper_layer(path, pinned_revision) {
-        match cache.get(engine.project_path(), path, || {
-            copper_svg(engine, revision, &layer, net.as_deref())
+        let key = snapshot_cache_key(
+            engine,
+            revision,
+            &format!("copper:{layer}:{}", net.as_deref().unwrap_or("")),
+        );
+        match key.and_then(|key| {
+            cache.get(engine.project_path(), &key, || {
+                copper_svg(engine, revision, &layer, net.as_deref())
+            })
         }) {
             Ok(svg) => respond(&mut stream, 200, "image/svg+xml; charset=utf-8", &svg),
             Err(_) => respond(&mut stream, 404, "text/plain", b"copper layer unavailable"),
@@ -519,6 +529,13 @@ fn assembly_selection(path: &str) -> Option<(u64, &'static str)> {
         }
     }
     Some((revision?, side?))
+}
+
+fn snapshot_cache_key(engine: &Engine, revision: u64, render: &str) -> Result<String> {
+    crate::project::with_project(engine.project_path(), false, |project| {
+        let digest = crate::project::snapshot_digest(project.board(revision)?)?;
+        Ok(format!("snapshot:{digest}:{render}"))
+    })
 }
 
 fn assembly_svg(engine: &Engine, revision: u64, side: &str) -> Result<Vec<u8>> {

@@ -137,4 +137,49 @@ mod tests {
         assert_eq!(cache.stored.len(), 1);
         std::fs::remove_file(project).unwrap();
     }
+
+    #[test]
+    fn equivalent_snapshot_keys_reuse_immutable_renders_but_keep_layer_overlays_distinct() {
+        let project = std::env::temp_dir().join(format!(
+            "etchline-viewer-snapshot-cache-{}",
+            std::process::id()
+        ));
+        std::fs::write(&project, "same project history").unwrap();
+        let mut cache = Responses::default();
+        let top = "snapshot:board-digest:copper:top";
+        assert_eq!(
+            cache.get(&project, top, || Ok(vec![1])).unwrap().as_ref(),
+            [1]
+        );
+        let mut rendered_equivalent = false;
+        assert_eq!(
+            cache
+                .get(&project, top, || {
+                    rendered_equivalent = true;
+                    Ok(vec![2])
+                })
+                .unwrap()
+                .as_ref(),
+            [1]
+        );
+        assert!(
+            !rendered_equivalent,
+            "equivalent revisions share their immutable render"
+        );
+        assert_eq!(
+            cache
+                .get(&project, "snapshot:board-digest:copper:bottom", || Ok(
+                    vec![3]
+                ))
+                .unwrap()
+                .as_ref(),
+            [3]
+        );
+        assert_eq!(
+            cache.stored.len(),
+            2,
+            "different layer views remain separate"
+        );
+        std::fs::remove_file(project).unwrap();
+    }
 }
