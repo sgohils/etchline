@@ -118,6 +118,7 @@ const RAIL_ENABLE_DEPENDENCY_FORMAT: u32 = 96;
 const RAIL_SETTLING_INTERVAL_FORMAT: u32 = 97;
 const RESET_RELEASE_FORMAT: u32 = 98;
 const RAIL_SHUTDOWN_FORMAT: u32 = 99;
+const POWER_BROWNOUT_FORMAT: u32 = 100;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -272,6 +273,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RAIL_SETTLING_INTERVAL_FORMAT
             | RESET_RELEASE_FORMAT
             | RAIL_SHUTDOWN_FORMAT
+            | POWER_BROWNOUT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -294,7 +296,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 97] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 98] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -478,6 +480,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 97] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            POWER_BROWNOUT_FORMAT,
+            "power_brownout_cases",
+            board.power_sequencing.has_brownout_cases(),
         ),
         (
             RAIL_SHUTDOWN_FORMAT,
@@ -3687,6 +3694,7 @@ impl Project {
                 | RAIL_SETTLING_INTERVAL_FORMAT
                 | RESET_RELEASE_FORMAT
                 | RAIL_SHUTDOWN_FORMAT
+                | POWER_BROWNOUT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3978,6 +3986,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < POWER_BROWNOUT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_sequencing.has_brownout_cases())
+        {
+            return Err("power brownout cases require Etchline project format 100".into());
         }
         if project.format < RAIL_SHUTDOWN_FORMAT
             && project
@@ -10050,6 +10066,38 @@ mod tests {
             serde_json::to_vec(&first).unwrap(),
             serde_json::to_vec(&second).unwrap()
         );
+    }
+
+    fn brownout_case_fixture() -> Project {
+        let mut project = reset_release_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_brownout_case","sequence_id":"boot","id":"short",
+                    "case":{"reset":"rst-n","dip_us":50,"recovery_us":300},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn brownout_case_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-brownout-{}.etch", std::process::id()));
+        let project = brownout_case_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, POWER_BROWNOUT_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(3).unwrap().power_sequencing).unwrap();
+        assert_eq!(
+            fields["rail_sequences"]["boot"]["brownout_cases"],
+            serde_json::json!({
+                "short":{"reset":"rst-n","dip_us":50,"recovery_us":300},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

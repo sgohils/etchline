@@ -2,7 +2,10 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -21,6 +24,8 @@ struct RailSequence {
     reset_releases: BTreeMap<String, ResetRelease>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     shutdown_constraints: BTreeMap<String, ShutdownConstraint>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    brownout_cases: BTreeMap<String, BrownoutCase>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -37,6 +42,14 @@ struct ShutdownConstraint {
     reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BrownoutCase {
+    reset: String,
+    dip_us: NonZeroU64,
+    recovery_us: u64,
+}
+
 impl RailSequence {
     fn validate(&self) -> Result<()> {
         if self.enable_dependencies.is_empty() {
@@ -48,6 +61,9 @@ impl RailSequence {
         }
         for (rail, constraint) in &self.shutdown_constraints {
             self.validate_shutdown_constraint(rail, constraint)?;
+        }
+        for (id, case) in &self.brownout_cases {
+            self.validate_brownout_case(id, case)?;
         }
         for (rail, prerequisites) in &self.enable_dependencies {
             id(rail)?;
@@ -81,6 +97,22 @@ impl RailSequence {
                     format!("unknown shutdown prerequisite {prerequisite:?} for {rail:?}").into(),
                 );
             }
+        }
+        Ok(())
+    }
+
+    fn validate_brownout_case(&self, case_id: &str, case: &BrownoutCase) -> Result<()> {
+        id(case_id)?;
+        let release = self
+            .reset_releases
+            .get(&case.reset)
+            .ok_or_else(|| format!("brownout case names unknown reset {:?}", case.reset))?;
+        if !self.settling_us.contains_key(&release.rail) {
+            return Err(format!(
+                "brownout rail {:?} requires an explicit settling interval",
+                release.rail
+            )
+            .into());
         }
         Ok(())
     }
@@ -323,6 +355,12 @@ impl PowerSequencing {
         }))
     }
 
+    pub(crate) fn has_brownout_cases(&self) -> bool {
+        self.rail_sequences
+            .values()
+            .any(|sequence| !sequence.brownout_cases.is_empty())
+    }
+
     pub(crate) fn has_shutdown_constraints(&self) -> bool {
         self.rail_sequences
             .values()
@@ -369,6 +407,7 @@ impl SetRailEnableDependencies {
                 settling_us: BTreeMap::new(),
                 reset_releases: BTreeMap::new(),
                 shutdown_constraints: BTreeMap::new(),
+                brownout_cases: BTreeMap::new(),
             });
         sequence.enable_dependencies = self.enable_dependencies;
         sequence.validate()?;
@@ -443,6 +482,28 @@ impl SetRailShutdownConstraint {
         sequence
             .shutdown_constraints
             .insert(self.rail, self.constraint);
+        Ok(())
+    }
+}
+
+/// Record a below-threshold dip and the observed duration of recovery.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetBrownoutCase {
+    sequence_id: String,
+    id: String,
+    case: BrownoutCase,
+}
+
+impl SetBrownoutCase {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let sequence = board
+            .power_sequencing
+            .rail_sequences
+            .get_mut(&self.sequence_id)
+            .ok_or_else(|| format!("unknown rail sequence {:?}", self.sequence_id))?;
+        sequence.validate_brownout_case(&self.id, &self.case)?;
+        sequence.brownout_cases.insert(self.id, self.case);
         Ok(())
     }
 }

@@ -559,6 +559,13 @@ fn build_full_tools() -> Value {
                     "device":name,"signals":{"type":"object","propertyNames":name,"additionalProperties":name}
                 }}
         }), &["id","map"]),
+        edit("set_brownout_case",json!({
+            "sequence_id":name,"id":name,"case":{"type":"object","additionalProperties":false,
+                "required":["reset","dip_us","recovery_us"],"properties":{
+                    "reset":name,"dip_us":{"type":"integer","minimum":1},
+                    "recovery_us":{"type":"integer","minimum":0}
+                }}
+        }), &["sequence_id","id","case"]),
         edit("set_rail_shutdown_constraint",json!({
             "sequence_id":name,"rail":name,"constraint":{"type":"object","additionalProperties":false,
                 "required":["after","reason"],"properties":{
