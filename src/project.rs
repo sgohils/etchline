@@ -3509,6 +3509,21 @@ impl Project {
             .mission_report(revision, battery, mission)
     }
 
+    /// Compare an authored mission profile and its consumption across revisions.
+    pub fn compare_battery_mission(
+        &self,
+        from: u64,
+        to: u64,
+        battery: &str,
+        mission: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,"to_revision":to,
+            "old":self.battery_mission_report(from, battery, mission)?,
+            "new":self.battery_mission_report(to, battery, mission)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10851,6 +10866,34 @@ mod tests {
         assert_eq!(report["phases"][1]["energy_uwh"], 74000);
         assert_eq!(report["total_energy_uwh"], 148000);
         assert_eq!(report["total_charge_uah"], 40000);
+    }
+
+    #[test]
+    fn battery_mission_comparison_swaps_the_phase_energy_values() {
+        let mut project = battery_mission_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_mission","battery_id":"main","id":"sample",
+                    "mission":{"phases":[
+                        {"id":"before","duration_ms":3600000,"current_ua":20000},
+                        {"id":"after","duration_ms":3600000,"current_ua":40000},
+                    ]},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project
+            .compare_battery_mission(2, 3, "main", "sample")
+            .unwrap();
+        let reverse = project
+            .compare_battery_mission(3, 2, "main", "sample")
+            .unwrap();
+        assert_eq!(forward["old"]["total_energy_uwh"], 148000);
+        assert_eq!(forward["new"]["total_energy_uwh"], 222000);
+        assert_eq!(forward["old"]["phases"][0], forward["new"]["phases"][0]);
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
