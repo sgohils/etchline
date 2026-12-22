@@ -121,6 +121,43 @@ fn curved_board_edge_clearance_uses_the_nearest_arc_point() {
 }
 
 #[test]
+fn routed_contour_preflight_reports_arc_too_tight_for_selected_tool() {
+    use etchline::profile::Segment;
+    let segments = [
+        Segment::Line {
+            start: [0, 0],
+            end: [10_000, 0],
+        },
+        Segment::Line {
+            start: [10_000, 0],
+            end: [10_000, 9_000],
+        },
+        Segment::Arc {
+            start: [10_000, 9_000],
+            mid: [9707, 9707],
+            end: [9000, 10_000],
+        },
+        Segment::Line {
+            start: [9000, 10_000],
+            end: [0, 10_000],
+        },
+        Segment::Line {
+            start: [0, 10_000],
+            end: [0, 0],
+        },
+    ];
+    assert!(
+        etchline::profile::routed_contour_toolability(&segments, 1000)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        etchline::profile::routed_contour_toolability(&segments, 2200).unwrap(),
+        [2]
+    );
+}
+
+#[test]
 fn native_svg_preserves_outer_profile_arcs_and_physical_extrema() {
     let cases = Cases::new("outer-arc-svg");
     let project = cases.dir.join("board.etch");

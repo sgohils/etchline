@@ -625,6 +625,29 @@ pub fn distance_to_segment_um(point: Point, segment: Segment) -> Result<f64> {
     Ok((p[0] - closest[0]).hypot(p[1] - closest[1]))
 }
 
+pub fn routed_contour_toolability(
+    segments: &[Segment],
+    tool_diameter_um: i32,
+) -> Result<Vec<usize>> {
+    if tool_diameter_um <= 0 {
+        return Err("routed contour tool diameter must be positive".into());
+    }
+    tessellate(segments)?;
+    let radius = f64::from(tool_diameter_um) / 2.0;
+    segments
+        .iter()
+        .enumerate()
+        .filter_map(|(index, segment)| match *segment {
+            Segment::Arc { start, mid, end } => match circular_arc(start, mid, end) {
+                Ok(arc) if arc.radius + 1e-9 < radius => Some(Ok(index)),
+                Ok(_) => None,
+                Err(error) => Some(Err(error)),
+            },
+            Segment::Line { .. } => None,
+        })
+        .collect()
+}
+
 pub(crate) struct CircularArc {
     center: [f64; 2],
     pub radius: f64,
