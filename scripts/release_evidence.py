@@ -1,0 +1,54 @@
+"""Validate and resolve a versioned local release candidate evidence manifest."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+
+SCHEMA_VERSION = 1
+
+
+def resolve(manifest_path):
+    manifest_path = Path(manifest_path).resolve()
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("unsupported release evidence schema_version")
+    candidate = data.get("candidate")
+    evidence = data.get("evidence")
+    if not isinstance(candidate, str) or not candidate.strip() or not isinstance(evidence, list):
+        raise ValueError("candidate and evidence array are required")
+    resolved = []
+    roles = set()
+    for record in evidence:
+        role, kind, relative = record.get("role"), record.get("kind"), record.get("path")
+        if not isinstance(role, str) or not role or role in roles:
+            raise ValueError("evidence roles must be nonempty and unique")
+        if kind not in {"artifact", "log"} or not isinstance(relative, str):
+            raise ValueError(f"invalid kind or path for evidence role {role}")
+        path = (manifest_path.parent / relative).resolve()
+        if not path.is_relative_to(manifest_path.parent):
+            raise ValueError(f"evidence path escapes manifest directory: {role}")
+        payload = path.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        expected = record.get("sha256")
+        if expected is not None and expected != digest:
+            raise ValueError(f"SHA-256 mismatch for evidence role {role}")
+        roles.add(role)
+        resolved.append({"role": role, "kind": kind, "path": str(path), "sha256": digest, "bytes": len(payload)})
+    if not any(item["kind"] == "artifact" for item in resolved):
+        raise ValueError("at least one artifact evidence role is required")
+    if not any(item["kind"] == "log" for item in resolved):
+        raise ValueError("at least one log evidence role is required")
+    return {"schema_version": SCHEMA_VERSION, "candidate": candidate, "evidence": resolved}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(resolve(args.manifest), indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
