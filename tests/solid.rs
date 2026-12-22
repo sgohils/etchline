@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -590,6 +591,66 @@ fn glb_board_with_curved_cutout_is_open_inside_and_watertight() {
             && (values.iter().all(|v| *v >= -0.01) || values.iter().all(|v| *v <= 0.01))
     };
     assert!(!triangles.iter().any(contains_center));
+}
+
+#[test]
+fn curved_profile_offset_slot_frame_replays_preview_fabrication_and_solid() {
+    let run = Run::new("curved-profile-offset-slot");
+    let engine = run.engine();
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[
+                {"op":"board_profile","outer_segments":[
+                    {"type":"line","start":[2,0],"end":[8,0]},
+                    {"type":"arc","start":[8,0],"mid":[9.2,0.4],"end":[10,2]},
+                    {"type":"line","start":[10,2],"end":[10,6]},
+                    {"type":"arc","start":[10,6],"mid":[9.2,7.6],"end":[8,8]},
+                    {"type":"line","start":[8,8],"end":[2,8]},
+                    {"type":"arc","start":[2,8],"mid":[0.8,7.6],"end":[0,6]},
+                    {"type":"line","start":[0,6],"end":[0,2]},
+                    {"type":"arc","start":[0,2],"mid":[0.8,0.4],"end":[2,0]}]},
+                {"op":"hole","id":"offset-slot","at":[5,4],"diameter":1,"drill_offset":[0.5,0]}
+            ]}),
+        )
+        .unwrap();
+    let preview = engine
+        .call("export", json!({"format":"preview","revision":1}))
+        .unwrap();
+    assert!(
+        fs::read(artifact(&preview, "png"))
+            .unwrap()
+            .starts_with(b"\x89PNG\r\n\x1a\n")
+    );
+    let fabrication = engine
+        .call("export", json!({"format":"fab","revision":1}))
+        .unwrap();
+    let mut archive =
+        zip::ZipArchive::new(fs::File::open(artifact(&fabrication, "zip")).unwrap()).unwrap();
+    let mut outline = String::new();
+    archive
+        .by_name("outline.gbr")
+        .unwrap()
+        .read_to_string(&mut outline)
+        .unwrap();
+    assert!(outline.contains("G02*") || outline.contains("G03*"));
+    let drill_name = (0..archive.len())
+        .map(|index| archive.by_index(index).unwrap().name().to_owned())
+        .find(|name| name.ends_with(".drl"))
+        .unwrap();
+    let mut drill = String::new();
+    archive
+        .by_name(&drill_name)
+        .unwrap()
+        .read_to_string(&mut drill)
+        .unwrap();
+    assert!(drill.contains("X5.500Y4.000"), "{drill}");
+    let solid = engine
+        .call("export", json!({"format":"glb","revision":1}))
+        .unwrap();
+    let meshes = glb(&artifact(&solid, "glb"), 8.0, 0.8);
+    let (_, triangles) = meshes.first().unwrap();
+    closed(triangles, 1);
 }
 
 #[test]
