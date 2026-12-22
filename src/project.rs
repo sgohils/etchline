@@ -848,6 +848,47 @@ impl Project {
         Ok(found)
     }
 
+    /// Find the nearest shared ancestor by following the stored revision links.
+    pub fn common_ancestor(&self, mut left: u64, mut right: u64) -> Result<Option<u64>> {
+        self.entry(left)?;
+        self.entry(right)?;
+        while left != right {
+            let higher = if left > right { &mut left } else { &mut right };
+            let Some(parent) = self.entry(*higher)?.parent else {
+                return Ok(None);
+            };
+            *higher = parent;
+        }
+        Ok(Some(left))
+    }
+
+    /// Resolve branch-origin records for one revision, with their provenance status.
+    pub fn branch_origin_report(&self, revision: u64) -> Result<serde_json::Value> {
+        let origins = &self.board(revision)?.branch_origins;
+        let mut ordered: Vec<_> = origins.iter().collect();
+        ordered.sort_by_key(|origin| &origin.branch_id);
+        if ordered
+            .windows(2)
+            .any(|pair| pair[0].branch_id == pair[1].branch_id)
+        {
+            return Err("duplicate branch origin ID at the selected revision".into());
+        }
+        let rows = ordered
+            .into_iter()
+            .map(|origin| {
+                let verified = if let Ok(source) = self.entry(origin.origin_revision) {
+                    self.common_ancestor(revision, origin.origin_revision)?
+                        == Some(origin.origin_revision)
+                        && snapshot_digest(&source.board)? == origin.origin_snapshot_sha256
+                } else {
+                    false
+                };
+                Ok(serde_json::json!({"origin":origin,"verified":verified}))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"branch_origins":rows}))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -3041,6 +3082,39 @@ mod tests {
             [recorded]
         );
         fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn branch_origin_reports_confirm_one_shared_ancestor() {
+        use crate::model::BranchOrigin;
+
+        let mut project = Project::default();
+        project.append(Board::default(), Some(0));
+        let shared = 1;
+        let digest = snapshot_digest(project.board(shared).unwrap()).unwrap();
+        for branch_id in ["controller-left", "controller-right"] {
+            let mut board = project.board(shared).unwrap().clone();
+            board.branch_origins.push(BranchOrigin {
+                branch_id: branch_id.into(),
+                origin_revision: shared,
+                origin_snapshot_sha256: digest.clone(),
+            });
+            project.append(board, Some(shared));
+        }
+
+        assert_eq!(project.common_ancestor(2, 3).unwrap(), Some(shared));
+        assert_eq!(project.common_ancestor(3, 2).unwrap(), Some(shared));
+        for (revision, name) in [(2, "controller-left"), (3, "controller-right")] {
+            let report = project.branch_origin_report(revision).unwrap();
+            assert_eq!(report["revision"], revision);
+            assert_eq!(report["branch_origins"][0]["origin"]["branch_id"], name);
+            assert_eq!(
+                report["branch_origins"][0]["origin"]["origin_revision"],
+                shared
+            );
+            assert_eq!(report["branch_origins"][0]["verified"], true);
+        }
+        assert!(project.common_ancestor(2, 999).is_err());
     }
 
     #[test]
