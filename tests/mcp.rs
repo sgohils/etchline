@@ -1569,6 +1569,70 @@ fn capability_diff_classifies_sorted_fields_and_matches_cli_inspection() {
 }
 
 #[test]
+fn signoff_gate_inspection_matches_cli_and_mcp_clients() {
+    let dir = temporary("signoff-clients");
+    let project = dir.join("board.etch");
+    let artifacts = dir.join("artifacts");
+    std::fs::create_dir_all(&artifacts).unwrap();
+    let input = json!({
+        "view":"signoff",
+        "signoff_checks":[
+            {"name":"Outline report","status":"accepted","evidence_path":"reports/outline.json"},
+            {"name":"Stencil inspection","status":"pending","evidence_path":"reports/stencil.md"}
+        ]
+    });
+    let request = dir.join("signoff-request.json");
+    std::fs::write(&request, serde_json::to_vec(&input).unwrap()).unwrap();
+
+    let cli = Command::new(BIN)
+        .args(["inspect", project.to_str().unwrap(), "--request"])
+        .arg(&request)
+        .arg(&artifacts)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli_result: Value = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli_result["accepted"], 1);
+    assert_eq!(cli_result["outstanding"], 1);
+    assert!(
+        cli_result["checklist"]
+            .as_str()
+            .unwrap()
+            .contains("reports/stencil.md")
+    );
+
+    let mut client = mcp::Session::spawn(BIN, &project, &artifacts, None);
+    let (schema, _) = client.request("tools/list", json!({}));
+    let inspect = schema["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "inspect")
+        .unwrap();
+    assert!(inspect["inputSchema"]["properties"]["signoff_checks"].is_object());
+    assert_eq!(
+        inspect["inputSchema"]["properties"]["view"]["type"],
+        "string"
+    );
+    let (mcp_result, _) = client.tool("inspect", input);
+    assert_eq!(mcp_result["accepted"], cli_result["accepted"]);
+    assert_eq!(mcp_result["outstanding"], cli_result["outstanding"]);
+    assert_eq!(mcp_result["checklist"], cli_result["checklist"]);
+
+    let (invalid, _) = client.request(
+        "tools/call",
+        json!({"name":"inspect","arguments":{"view":"signoff"}}),
+    );
+    assert_eq!(invalid["isError"], true);
+    client.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn previous_client_initialize_inspect_and_recovery_conversation_replays() {
     let dir = temporary("mcp-previous-client");
     let artifacts = dir.join("artifacts");

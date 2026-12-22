@@ -629,7 +629,7 @@ fn build_full_tools() -> Value {
         &[],
     );
     let selected = object(
-        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"alternative_profile":{"enum":["prototype"]},"stackup_against":revision,"plane_continuity":object(json!({"pour":name,"layer":name,"net":name,"terminals":{"type":"array","minItems":2,"uniqueItems":true,"items":name}}), &["pour","layer","net","terminals"]),"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","footprint_upgrade","footprint_paint_compare","pin_remap","footprint_drawing","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","plane_continuity","reference_overlay","dfm","dfm_compare","mechanical","operations","capability_diff"]},
+        json!({"revision":revision,"variant":name,"bundle":text,"other_bundle":text,"panel":panel,"placement_trials":placement_trials,"page":page,"estimate_bytes":boolean,"inline_bytes":{"type":"integer","minimum":256,"maximum":1048576},"fields":{"type":"array","minItems":1,"maxItems":9,"items":text},"alternative_profile":{"enum":["prototype"]},"stackup_against":revision,"plane_continuity":object(json!({"pour":name,"layer":name,"net":name,"terminals":{"type":"array","minItems":2,"uniqueItems":true,"items":name}}), &["pour","layer","net","terminals"]),"signoff_checks":{"type":"array","items":{"type":"object","properties":{"name":text,"status":{"enum":["pending","accepted","superseded"]},"evidence_path":text},"required":["name","status","evidence_path"],"additionalProperties":false}},"view":{"enum":["board","components","drc_findings","schematic","sheet_templates","erc","silkscreen","rules","pour","route_neighbors","route_pick","route_chain","pair_tuning","ratsnest","placement","footprint_upgrade","footprint_paint_compare","pin_remap","footprint_drawing","placement_trials","auto_place","compare","copper","pads","profile","assembly","stencil","stencil_compare","fabrication_bundle","panel","stackup","plane_continuity","reference_overlay","dfm","dfm_compare","mechanical","operations","capability_diff","signoff"]},
             "sheet":name,"harness":name,
             "net":name,"movement":object(movement, &["id","at","rotation","side"]),
             "against":revision,"copper_diff":text,"silk_diff":{"enum":["top","bottom"]},"schematic_diff":boolean,
@@ -820,7 +820,10 @@ fn tools(full_schema: bool, has_catalogs: bool) -> Value {
                         json!("Inspect boards. Use topic tool:inspect for options.");
                     tool["inputSchema"] = json!({"type":"object","properties":{
                         "revision":{"type":"integer"},"view":{"type":"string"},
-                        "topic":{"type":"string"},"page":{"type":"object"}
+                        "topic":{"type":"string"},"page":{"type":"object"},
+                        "signoff_checks":{"type":"array","items":{"type":"object","properties":{
+                            "name":{"type":"string"},"status":{"enum":["pending","accepted","superseded"]},
+                            "evidence_path":{"type":"string"}},"required":["name","status","evidence_path"],"additionalProperties":false}}
                     }});
                 }
                 Some("import") => {

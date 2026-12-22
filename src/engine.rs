@@ -115,6 +115,7 @@ struct Selected {
     panel: Option<crate::fab::panel::Input>,
     placement_trials: Option<crate::placement::trials::Options>,
     view: Option<InspectView>,
+    signoff_checks: Option<Vec<crate::fab::signoff::ChecklistEntry>>,
     alternative_profile: Option<String>,
     stackup_against: Option<u64>,
     plane_continuity: Option<PlaneContinuityRequest>,
@@ -265,6 +266,8 @@ enum InspectView {
     Dfm,
     #[serde(rename = "dfm_compare")]
     DfmCompare,
+    #[serde(rename = "signoff")]
+    Signoff,
 }
 
 #[derive(Deserialize)]
@@ -854,6 +857,7 @@ impl Engine {
                     panel,
                     placement_trials,
                     view,
+                    signoff_checks,
                     alternative_profile,
                     stackup_against,
                     plane_continuity,
@@ -892,6 +896,19 @@ impl Engine {
                     sides,
                     rotations,
                 } = args(input)?;
+                if matches!(view, Some(InspectView::Signoff)) {
+                    let checks =
+                        signoff_checks.ok_or("signoff inspection requires signoff_checks")?;
+                    let report_text = crate::fab::signoff::render_go_through_checklist(&checks);
+                    let path = self.output_path("signoff-checklist.md")?;
+                    std::fs::write(&path, &report_text)?;
+                    return Ok(json!({
+                        "checklist": report_text,
+                        "report": crate::native_path::encode(&path),
+                        "accepted": checks.iter().filter(|check| check.status == crate::fab::signoff::DecisionStatus::Accepted).count(),
+                        "outstanding": checks.iter().filter(|check| check.status != crate::fab::signoff::DecisionStatus::Accepted).count(),
+                    }));
+                }
                 if matches!(view, Some(InspectView::FabricationBundle)) {
                     let path = bundle
                         .as_deref()
@@ -1550,7 +1567,8 @@ impl Engine {
                             | InspectView::FootprintUpgrade
                             | InspectView::FootprintPaintCompare
                             | InspectView::PinRemap
-                            | InspectView::FootprintDrawing,
+                            | InspectView::FootprintDrawing
+                            | InspectView::Signoff,
                         ) => None,
                     };
                     if let Some(view) = view {
