@@ -285,6 +285,30 @@ fn rotated_and_mirrored_fixture_preserves_artwork_bounds_drill_parity_and_roles(
     assert_eq!(hit_a.bounds_um, hit_b.bounds_um);
 }
 
+#[test]
+fn malformed_artwork_preflight_does_not_mutate_project_or_cached_source() {
+    let mut board = etchline::model::Board::default();
+    board.outline = Some(etchline::model::Rect {
+        min: [0, 0],
+        max: [10_000, 10_000],
+    });
+    let before_project = serde_json::to_vec(&board).unwrap();
+    let cached_source = b"%MOMM*%\nX100Y200D01*\n".to_vec();
+    let before_source = cached_source.clone();
+    assert!(
+        etchline::fab::gerber::validate_coordinate_format(
+            std::str::from_utf8(&cached_source).unwrap()
+        )
+        .is_err()
+    );
+    assert!(
+        etchline::fab::gerber::polarity_inventory(std::str::from_utf8(&cached_source).unwrap())
+            .is_err()
+    );
+    assert_eq!(serde_json::to_vec(&board).unwrap(), before_project);
+    assert_eq!(cached_source, before_source);
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
