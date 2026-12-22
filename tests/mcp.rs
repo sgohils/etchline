@@ -2817,3 +2817,41 @@ fn mcp_sparse_bus_reports_holes_for_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_configuration_pin_reports_are_revision_scoped() {
+    let dir = temporary("configuration-pins");
+    let path = dir.join("plan.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    for (revision, requested_use) in [(0, "gpio"), (1, "configuration")] {
+        session.tool(
+            "apply",
+            json!({"revision":revision,"edits":[{
+                "op":"set_configuration_pin","device":"FPGA1","pin":"A3",
+                "reservation":{"reserved_for":"boot","requested_use":requested_use},
+            }]}),
+        );
+    }
+    let before = std::fs::read(&path).unwrap();
+    for (revision, requested_use, outcome) in [
+        (1, "gpio", "reserved_pin"),
+        (2, "configuration", "configuration_use"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"configuration_pin","revision":revision,"device":"FPGA1","pin":"A3",
+            }),
+        );
+        assert_eq!(
+            report,
+            json!({
+                "revision":revision,"device":"FPGA1","pin":"A3",
+                "reservation":{"reserved_for":"boot","requested_use":requested_use},"outcome":outcome,
+            })
+        );
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

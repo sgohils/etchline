@@ -385,6 +385,11 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    ConfigurationPin {
+        revision: u64,
+        device: String,
+        pin: String,
+    },
     BusSparseMembers {
         revision: u64,
         bus_id: String,
@@ -1750,6 +1755,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::ConfigurationPin { .. }
                             | Transaction::BusSparseMembers { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
@@ -1816,6 +1822,13 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::ConfigurationPin {
+                                revision,
+                                device,
+                                pin,
+                            } => {
+                                return p.configuration_pin_report(revision, &device, &pin);
                             }
                             Transaction::BusSparseMembers { revision, bus_id } => {
                                 return p.sparse_bus_report(revision, &bus_id);
