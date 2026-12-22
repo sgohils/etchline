@@ -3026,6 +3026,32 @@ fn named_panel_datums_remain_panel_local_with_a_translated_board_origin() {
 }
 
 #[test]
+fn panel_rail_fixture_envelope_rejects_intersecting_tooling_feature() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let result = engine.call(
+        "inspect",
+        json!({"view":"panel","panel":{
+            "rows":1,"columns":1,"rail_mm":3,
+            "tooling_holes":[{"at_mm":[1.5,1.5],"diameter_mm":2}],
+            "fixture_envelopes":[{"name":"clamp-body","min_mm":[1,1],"max_mm":[2,2]}]
+        }}),
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("fixture envelope clamp-body")
+    );
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

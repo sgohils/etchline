@@ -28,6 +28,8 @@ pub(crate) struct Input {
     instance_order: Vec<String>,
     #[serde(default)]
     datums: Vec<DatumInput>,
+    #[serde(default)]
+    fixture_envelopes: Vec<FixtureEnvelopeInput>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
@@ -252,6 +254,55 @@ impl Input {
             .collect()
     }
 
+    fn fixture_envelopes(&self, layout: &Layout) -> Result<Vec<FixtureEnvelope>> {
+        self.fixture_envelopes
+            .iter()
+            .map(|input| {
+                let min_um = crate::model::point(input.min_mm)?;
+                let max_um = crate::model::point(input.max_mm)?;
+                if input.name.trim().is_empty()
+                    || (0..2).any(|axis| min_um[axis] >= max_um[axis])
+                    || min_um.iter().any(|value| *value < 0)
+                    || i64::from(max_um[0]) > layout.size_um[0]
+                    || i64::from(max_um[1]) > layout.size_um[1]
+                {
+                    return Err("fixture envelope must be named and lie within the panel".into());
+                }
+                Ok(FixtureEnvelope {
+                    name: input.name.clone(),
+                    min_um,
+                    max_um,
+                })
+            })
+            .collect()
+    }
+
+    fn validate_fixture_clearances(
+        &self,
+        layout: &Layout,
+        features: &[PanelCircle],
+    ) -> Result<Vec<FixtureEnvelope>> {
+        let envelopes = self.fixture_envelopes(layout)?;
+        for envelope in &envelopes {
+            for feature in features {
+                let closest = std::array::from_fn::<_, 2, _>(|axis| {
+                    feature.at_um[axis].clamp(envelope.min_um[axis], envelope.max_um[axis])
+                });
+                let distance = f64::from(feature.at_um[0] - closest[0])
+                    .hypot(f64::from(feature.at_um[1] - closest[1]));
+                let required = f64::from(feature.diameter_um) / 2.0 + crate::model::EDGE;
+                if distance < required {
+                    return Err(format!(
+                        "panel rail feature intersects fixture envelope {}",
+                        envelope.name
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(envelopes)
+    }
+
     fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
         let mut output = Vec::new();
         for input in &self.fiducials {
@@ -374,6 +425,10 @@ impl Input {
         let holes = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &holes)?;
         let bites = self.mouse_bites(&layout, channels.as_ref())?;
+        let mut rail_features = holes.clone();
+        rail_features.extend(fiducials.iter().copied());
+        rail_features.extend(bites.iter().copied());
+        self.validate_fixture_clearances(&layout, &rail_features)?;
         let [width, height] = layout.size_um;
         let mut svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="Routed fabrication panel">
@@ -442,9 +497,13 @@ impl Input {
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
         let datums = self.datums(&layout)?;
+        let mut rail_features = tooling.clone();
+        rail_features.extend(fiducials.iter().copied());
+        rail_features.extend(mouse_bites.iter().copied());
+        let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -522,6 +581,21 @@ struct PanelDatum {
     at_um: crate::model::Point,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FixtureEnvelopeInput {
+    name: String,
+    min_mm: [f64; 2],
+    max_mm: [f64; 2],
+}
+
+#[derive(Debug, serde::Serialize)]
+struct FixtureEnvelope {
+    name: String,
+    min_um: crate::model::Point,
+    max_um: crate::model::Point,
+}
+
 #[derive(Debug, Clone, Copy, serde::Serialize)]
 struct PanelCircle {
     at_um: crate::model::Point,
@@ -574,6 +648,10 @@ impl Input {
         let mouse_bites = self.mouse_bites(&layout, channels.as_ref())?;
         let tooling = self.tooling(&layout)?;
         let fiducials = self.fiducials(&layout, &tooling)?;
+        let mut rail_features = tooling.clone();
+        rail_features.extend(fiducials.iter().copied());
+        rail_features.extend(mouse_bites.iter().copied());
+        let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
         let board = snapshot.board;
         let source = super::Bundle::build_with_options(
             snapshot,
@@ -657,7 +735,7 @@ impl Input {
             "panel_size_um":layout.size_um,"rows":self.rows,"columns":self.columns,
             "instances":layout.instances,"channels":channels,"rail_um":layout.rail_um,
             "source_size_um":layout.source_um,"files":inventory,"variant":variant,"silk_labels":labels,
-            "tooling_holes":tooling,"fiducials":fiducials,"mouse_bite_holes":mouse_bites});
+            "tooling_holes":tooling,"fiducials":fiducials,"fixture_envelopes":fixture_envelopes,"mouse_bite_holes":mouse_bites});
         files.insert(
             "manifest.json".to_owned(),
             serde_json::to_string_pretty(&manifest)? + "\n",
