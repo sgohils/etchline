@@ -4304,7 +4304,7 @@ fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
     assert_eq!(
         report["enclosure_envelopes"],
         json!([
-            {"id":"shell","datum":"fixture","local_min_um":[1000,2000,0],"local_max_um":[5000,6000,4000],
+            {"id":"shell","datum":"fixture","enabled":true,"local_min_um":[1000,2000,0],"local_max_um":[5000,6000,4000],
              "board_min_um":[-2000,3000,0],"board_max_um":[2000,7000,4000]}
         ])
     );
@@ -4327,6 +4327,32 @@ fn enclosure_envelope_resolves_local_bounds_through_named_datum_axes() {
     assert_eq!(
         unchanged["enclosure_envelopes"].as_array().unwrap().len(),
         1
+    );
+}
+
+#[test]
+fn removable_enclosure_envelope_can_be_disabled_in_a_later_revision() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"set_assembly_datum","name":"case","at":[2,3]},
+        {"op":"set_enclosure_envelope","id":"cover","datum":"case","min":[0,0,0],"max":[20,12,8]}
+    ]})).unwrap();
+    let mounted = engine
+        .call("inspect", json!({"revision":1,"view":"assembly"}))
+        .unwrap();
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"set_enclosure_envelope","id":"cover","datum":"case","min":[0,0,0],"max":[20,12,8],"enabled":false}
+    ]})).unwrap();
+    let removed = engine
+        .call("inspect", json!({"revision":2,"view":"assembly"}))
+        .unwrap();
+    assert_eq!(mounted["enclosure_envelopes"][0]["enabled"], true);
+    assert_eq!(removed["enclosure_envelopes"][0]["enabled"], false);
+    assert_eq!(
+        mounted["enclosure_envelopes"][0]["board_min_um"],
+        removed["enclosure_envelopes"][0]["board_min_um"]
     );
 }
 

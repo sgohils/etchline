@@ -559,7 +559,7 @@ fn build_full_tools() -> Value {
         edit("remove_mating_clearance",json!({"id":name}),&["id"]),
         edit("set_height_region",json!({"id":name,"side":side,"min":point,"max":point,"max_height_mm":dimension}),
             &["id","side","min","max","max_height_mm"]),
-        edit("set_enclosure_envelope",json!({"id":name,"datum":name,
+        edit("set_enclosure_envelope",json!({"id":name,"datum":name,"enabled":{"type":"boolean","default":true},
             "min":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},
             "max":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}}),
             &["id","datum","min","max"]),

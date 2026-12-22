@@ -61,6 +61,7 @@ const PLACEMENT_CONSTRAINT_FORMAT: u32 = 39;
 const DEDUPLICATED_SNAPSHOT_FORMAT: u32 = 40;
 const ENCLOSURE_ENVELOPE_FORMAT: u32 = 41;
 const MATING_APPROACH_FORMAT: u32 = 42;
+const OPTIONAL_ENCLOSURE_FORMAT: u32 = 43;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -110,7 +111,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 40] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 41] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -280,6 +281,15 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 40] {
             ENCLOSURE_ENVELOPE_FORMAT,
             "enclosure_envelopes",
             !board.mechanical.enclosure_envelopes.is_empty(),
+        ),
+        (
+            OPTIONAL_ENCLOSURE_FORMAT,
+            "optional_enclosure_parts",
+            board
+                .mechanical
+                .enclosure_envelopes
+                .values()
+                .any(|envelope| !envelope.enabled),
         ),
         (
             MATING_APPROACH_FORMAT,
@@ -756,6 +766,7 @@ impl Project {
                 | DEDUPLICATED_SNAPSHOT_FORMAT
                 | ENCLOSURE_ENVELOPE_FORMAT
                 | MATING_APPROACH_FORMAT
+                | OPTIONAL_ENCLOSURE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -1027,6 +1038,18 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mating_approaches.is_empty())
         {
             return Err("mating approaches require Etchline project format 42".into());
+        }
+        if project.format < OPTIONAL_ENCLOSURE_FORMAT
+            && project.revisions.iter().any(|entry| {
+                entry
+                    .board
+                    .mechanical
+                    .enclosure_envelopes
+                    .values()
+                    .any(|envelope| !envelope.enabled)
+            })
+        {
+            return Err("optional enclosure parts require Etchline project format 43".into());
         }
         if project.format < PHYSICAL_STACKUP_FORMAT
             && project

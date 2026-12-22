@@ -75,6 +75,12 @@ pub(crate) struct EnclosureEnvelope {
     pub(crate) datum: String,
     pub(crate) min_um: [i32; 3],
     pub(crate) max_um: [i32; 3],
+    #[serde(default = "default_enabled")]
+    pub(crate) enabled: bool,
+}
+
+fn default_enabled() -> bool {
+    true
 }
 
 impl EnclosureEnvelope {
@@ -99,6 +105,8 @@ pub struct EnclosureEnvelopeEdit {
     datum: String,
     min: [f64; 3],
     max: [f64; 3],
+    #[serde(default = "default_enabled")]
+    enabled: bool,
 }
 
 impl EnclosureEnvelopeEdit {
@@ -119,6 +127,7 @@ impl EnclosureEnvelopeEdit {
             datum: self.datum,
             min_um: native(self.min)?,
             max_um: native(self.max)?,
+            enabled: self.enabled,
         };
         envelope.validate(&self.id)?;
         let mut rules = board.mechanical.clone();
@@ -323,8 +332,8 @@ pub(crate) fn enclosure_report(board: &Board) -> serde_json::Value {
                 std::array::from_fn(|axis| points.iter().map(|point| point[axis]).min().unwrap());
             let max_um: [i32; 3] =
                 std::array::from_fn(|axis| points.iter().map(|point| point[axis]).max().unwrap());
-            serde_json::json!({"id":name,"datum":envelope.datum,"local_min_um":envelope.min_um,
-            "local_max_um":envelope.max_um,"board_min_um":min_um,"board_max_um":max_um})
+            serde_json::json!({"id":name,"datum":envelope.datum,"enabled":envelope.enabled,
+            "local_min_um":envelope.min_um,"local_max_um":envelope.max_um,"board_min_um":min_um,"board_max_um":max_um})
         })
         .collect::<Vec<_>>();
     serde_json::json!(envelopes)
