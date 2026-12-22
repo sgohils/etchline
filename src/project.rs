@@ -79,6 +79,7 @@ const PIN_RECONNECT_MATCH_FORMAT: u32 = 57;
 const SHEET_DELETION_MATCH_FORMAT: u32 = 58;
 const PARALLEL_PROPERTY_MATCH_FORMAT: u32 = 59;
 const SYMBOL_RESOLUTION_REPLAY_FORMAT: u32 = 60;
+const FOOTPRINT_MOVE_MATCH_FORMAT: u32 = 61;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -194,6 +195,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SHEET_DELETION_MATCH_FORMAT
             | PARALLEL_PROPERTY_MATCH_FORMAT
             | SYMBOL_RESOLUTION_REPLAY_FORMAT
+            | FOOTPRINT_MOVE_MATCH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -216,7 +218,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 58] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 59] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -400,6 +402,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 58] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOOTPRINT_MOVE_MATCH_FORMAT,
+            "footprint_move_matches",
+            !board.footprint_move_matches.is_empty(),
         ),
         (
             SYMBOL_RESOLUTION_REPLAY_FORMAT,
@@ -1979,6 +1986,7 @@ impl Project {
                 | SHEET_DELETION_MATCH_FORMAT
                 | PARALLEL_PROPERTY_MATCH_FORMAT
                 | SYMBOL_RESOLUTION_REPLAY_FORMAT
+                | FOOTPRINT_MOVE_MATCH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -2270,6 +2278,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOOTPRINT_MOVE_MATCH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.footprint_move_matches.is_empty())
+        {
+            return Err("footprint move matches require Etchline project format 61".into());
         }
         if project.format < SYMBOL_RESOLUTION_REPLAY_FORMAT
             && project
@@ -4819,6 +4835,62 @@ mod tests {
             reopened.board(5).unwrap().symbol_resolution_replays,
             [decision]
         );
+        fs::remove_file(path).unwrap();
+    }
+
+    fn footprint_move_fixture() -> (Project, crate::model::FootprintMoveMatch) {
+        use crate::model::{FootprintMoveMatch, edit};
+
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for (reference, x) in [("R1", 10), ("R2", 70)] {
+                    let operation = serde_json::from_value(serde_json::json!({
+                        "op":"place","id":reference,"part":"R-0805","library_revision":1,
+                        "at":[x,10],"rotation":0,"side":"top",
+                    }))?;
+                    edit(board, operation, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        for (reference, x) in [("R1", 17), ("R2", 77)] {
+            let mut board = project.board(1).unwrap().clone();
+            let operation = serde_json::from_value(serde_json::json!({
+                "op":"move_component","id":reference,"at":[x,10],"rotation":0,"side":"top",
+            }))
+            .unwrap();
+            edit(&mut board, operation, crate::parts::get).unwrap();
+            project.append(board, Some(1));
+        }
+        let inputs = FootprintMoveMatch {
+            match_id: "placement".into(),
+            ancestor_revision: 1,
+            left_revision: 2,
+            right_revision: 3,
+            references: BTreeSet::from(["R1".into(), "R2".into()]),
+        };
+        project
+            .apply(3, |board| {
+                board.footprint_move_matches.push(inputs.clone());
+                Ok(())
+            })
+            .unwrap();
+        (project, inputs)
+    }
+
+    #[test]
+    fn footprint_move_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-footprint-moves-{}.etch",
+            std::process::id()
+        ));
+        let (project, inputs) = footprint_move_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOOTPRINT_MOVE_MATCH_FORMAT);
+        assert!(reopened.board(3).unwrap().footprint_move_matches.is_empty());
+        assert_eq!(reopened.board(4).unwrap().footprint_move_matches, [inputs]);
         fs::remove_file(path).unwrap();
     }
 
