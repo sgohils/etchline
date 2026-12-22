@@ -594,3 +594,35 @@ with ZipFile("brownout.zip") as archive:
     assert json.loads(archive.read("brownout-outcome.json")) == report
 PYTHON
 ```
+
+## Check supply headroom at a 101 mA load
+
+Record the load current and supply rating in microamps. The report compares
+the peak draw of the selected group against the saved rating.
+
+```sh etchline-verify
+cat > budget-edits.json <<'JSON'
+[
+  {"op":"set_power_operating_mode","budget_id":"main","mode_id":"active",
+   "mode":{"currents_ua":{"load":101000}}},
+  {"op":"set_power_load_group","budget_id":"main","id":"peak",
+   "group":{"simultaneous_modes":["active"],"exclusive_modes":[]}},
+  {"op":"set_power_supply_limit","budget_id":"main","id":"source",
+   "supply":{"group_id":"peak","limit_ua":100000}}
+]
+JSON
+etchline apply headroom-demo.etch 0 budget-edits.json
+etchline tx headroom-demo.etch power-headroom 1 main source headroom.zip > outcome.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("outcome.json").read_text())
+assert report["outcome"] == "exceeds_rating"
+assert (report["peak_ua"], report["supply"]["limit_ua"], report["shortfall_ua"]) == (101000, 100000, 1000)
+with ZipFile("headroom.zip") as evidence:
+    assert json.loads(evidence.read("power-budget-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("power-budget-outcome.json")) == report
+PYTHON
+```
