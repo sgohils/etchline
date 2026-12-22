@@ -506,6 +506,16 @@ fn build_full_tools() -> Value {
                     "reserved_for":name,"requested_use":{"enum":["configuration","gpio"]}
                 }}
         }), &["device","pin","reservation"]),
+        edit("set_pin_package_migration",json!({
+            "device":name,"id":name,"migration":{"type":"object","additionalProperties":false,
+                "required":["source","target","balls"],"properties":{
+                    "source":{"type":"object","required":["part","library_revision"],
+                        "properties":{"part":name,"library_revision":{"type":"integer","minimum":1}}},
+                    "target":{"type":"object","required":["part","library_revision"],
+                        "properties":{"part":name,"library_revision":{"type":"integer","minimum":1}}},
+                    "balls":{"type":"object","minProperties":1,"propertyNames":name,"additionalProperties":name}
+                }}
+        }), &["device","id","migration"]),
         edit("set_planned_pin_pair",json!({
             "device":name,"id":name,"pair":{"type":"object","additionalProperties":false,
                 "required":["positive","negative"],"properties":{"positive":name,"negative":name}}

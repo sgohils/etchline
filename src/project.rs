@@ -108,6 +108,7 @@ const PIN_BANK_VOLTAGE_FORMAT: u32 = 86;
 const PIN_CONFIGURATION_FORMAT: u32 = 87;
 const PIN_CLOCK_INPUT_FORMAT: u32 = 88;
 const PIN_PAIR_ALLOCATION_FORMAT: u32 = 89;
+const PIN_PACKAGE_MIGRATION_FORMAT: u32 = 90;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -252,6 +253,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_CONFIGURATION_FORMAT
             | PIN_CLOCK_INPUT_FORMAT
             | PIN_PAIR_ALLOCATION_FORMAT
+            | PIN_PACKAGE_MIGRATION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -274,7 +276,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 87] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 88] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -458,6 +460,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 87] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            PIN_PACKAGE_MIGRATION_FORMAT,
+            "pin_package_migrations",
+            board.pin_plan.has_package_migrations(),
         ),
         (
             PIN_PAIR_ALLOCATION_FORMAT,
@@ -3375,6 +3382,7 @@ impl Project {
                 | PIN_CONFIGURATION_FORMAT
                 | PIN_CLOCK_INPUT_FORMAT
                 | PIN_PAIR_ALLOCATION_FORMAT
+                | PIN_PACKAGE_MIGRATION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3666,6 +3674,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < PIN_PACKAGE_MIGRATION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.pin_plan.has_package_migrations())
+        {
+            return Err("pin package migrations require Etchline project format 90".into());
         }
         if project.format < PIN_PAIR_ALLOCATION_FORMAT
             && project
@@ -9057,6 +9073,51 @@ mod tests {
             serde_json::to_vec(&forward).unwrap(),
             serde_json::to_vec(&reverse).unwrap()
         );
+    }
+
+    fn pin_package_migration_fixture() -> Project {
+        use serde_json::json;
+
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"footprint","id":"PKG-OLD","revision":1,"description":"Old","source":"Fixture",
+                    "pads":{"A3":{"at":[0,0],"diameter":1},"B7":{"at":[2,0],"diameter":1}}}),
+                json!({"op":"footprint","id":"PKG-NEW","revision":1,"description":"New","source":"Fixture",
+                    "pads":{"A3":{"at":[0,0],"diameter":1},"C6":{"at":[2,0],"diameter":1}}}),
+                json!({"op":"set_pin_package_migration","device":"FPGA1","id":"smaller",
+                    "migration":{"source":{"part":"PKG-OLD","library_revision":1},
+                        "target":{"part":"PKG-NEW","library_revision":1},"balls":{"A3":"A3","B7":"B7"}}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn pin_package_migration_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-package-migration-{}.etch",
+            std::process::id()
+        ));
+        let project = pin_package_migration_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, PIN_PACKAGE_MIGRATION_FORMAT);
+        let plan = serde_json::to_value(&reopened.board(1).unwrap().pin_plan).unwrap();
+        assert_eq!(
+            plan["package_migrations"],
+            serde_json::json!({
+                "FPGA1":{"smaller":{
+                    "source":{"part":"PKG-OLD","library_revision":1},
+                    "target":{"part":"PKG-NEW","library_revision":1},
+                    "balls":{"A3":"A3","B7":"B7"},
+                }},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

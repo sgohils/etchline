@@ -1,6 +1,6 @@
 //! Project-local planning inputs for programmable device pins.
 
-use crate::model::{Board, Result, id};
+use crate::model::{Board, Footprint, PartRef, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, num::NonZeroU16};
 
@@ -15,6 +15,8 @@ pub struct PinPlan {
     clock_inputs: BTreeMap<String, BTreeMap<String, ClockInput>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pin_pairs: BTreeMap<String, BTreeMap<String, PinPair>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    package_migrations: BTreeMap<String, BTreeMap<String, PackageMigration>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -79,6 +81,29 @@ impl PinPair {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PackageMigration {
+    source: PartRef,
+    target: PartRef,
+    balls: BTreeMap<String, String>,
+}
+
+impl PackageMigration {
+    fn validate(&self) -> Result<()> {
+        id(&self.source.part)?;
+        id(&self.target.part)?;
+        if self.balls.is_empty() {
+            return Err("package migration needs at least one ball proposal".into());
+        }
+        for (from, to) in &self.balls {
+            id(from)?;
+            id(to)?;
+        }
+        Ok(())
+    }
+}
+
 impl PinPlan {
     pub(crate) fn bank_voltage_report(
         &self,
@@ -121,6 +146,7 @@ impl PinPlan {
             && !self.has_configuration_pins()
             && !self.has_clock_inputs()
             && !self.has_pin_pairs()
+            && !self.has_package_migrations()
     }
 
     pub(crate) fn has_voltage_banks(&self) -> bool {
@@ -245,6 +271,10 @@ impl PinPlan {
         !self.pin_pairs.is_empty()
     }
 
+    pub(crate) fn has_package_migrations(&self) -> bool {
+        !self.package_migrations.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (device, banks) in &self.voltage_banks {
             id(device)?;
@@ -271,6 +301,13 @@ impl PinPlan {
             for (pair_id, pair) in pairs {
                 id(pair_id)?;
                 pair.validate()?;
+            }
+        }
+        for (device, migrations) in &self.package_migrations {
+            id(device)?;
+            for (migration_id, migration) in migrations {
+                id(migration_id)?;
+                migration.validate()?;
             }
         }
         Ok(())
@@ -368,6 +405,43 @@ impl SetPlannedPinPair {
             .entry(self.device)
             .or_default()
             .insert(self.id, self.pair);
+        Ok(())
+    }
+}
+
+/// Record proposed ball mappings between two immutable footprint revisions.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPinPackageMigration {
+    device: String,
+    id: String,
+    migration: PackageMigration,
+}
+
+impl SetPinPackageMigration {
+    pub(crate) fn put(
+        self,
+        board: &mut Board,
+        catalog: fn(&str, u32) -> Option<Footprint>,
+    ) -> Result<()> {
+        id(&self.device)?;
+        id(&self.id)?;
+        self.migration.validate()?;
+        let source = &self.migration.source;
+        let target = &self.migration.target;
+        let from = board.footprint(&source.part, source.library_revision, catalog)?;
+        board.footprint(&target.part, target.library_revision, catalog)?;
+        for ball in self.migration.balls.keys() {
+            if !from.pads.contains_key(ball) || from.geometry.mechanical_pads.contains(ball) {
+                return Err(format!("source footprint has no electrical ball {ball:?}").into());
+            }
+        }
+        board
+            .pin_plan
+            .package_migrations
+            .entry(self.device)
+            .or_default()
+            .insert(self.id, self.migration);
         Ok(())
     }
 }
