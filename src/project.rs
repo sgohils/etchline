@@ -2506,6 +2506,17 @@ impl Project {
             .block_port_report(revision, instance)
     }
 
+    /// Report declared defaults with their original integer units.
+    pub fn block_parameter_report(
+        &self,
+        revision: u64,
+        template_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_parameter_report(revision, template_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6968,6 +6979,37 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn resistor_parameter_default_is_reported_in_ohms() {
+        let mut project = block_parameter_fixture();
+        let report = project.block_parameter_report(1, "divider").unwrap();
+        assert_eq!(report["template_id"], "divider");
+        assert_eq!(
+            report["parameters"]["resistance"],
+            serde_json::json!({"unit":"ohm","default":10000})
+        );
+        assert!(project.block_parameter_report(0, "divider").is_err());
+        let invalid = serde_json::from_value(serde_json::json!({
+            "op":"set_sheet_template_parameters","id":"divider",
+            "parameters":{"resistance":{"unit":"ohm","default":-1}},
+        }))
+        .unwrap();
+        assert!(
+            project
+                .apply(1, |board| crate::model::edit(
+                    board,
+                    invalid,
+                    crate::parts::get
+                ))
+                .is_err()
+        );
+        assert_eq!(project.head(), 1);
+        assert_eq!(
+            project.block_parameter_report(1, "divider").unwrap(),
+            report
+        );
     }
 
     #[test]

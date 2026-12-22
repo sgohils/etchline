@@ -967,6 +967,21 @@ impl super::Schematic {
         Ok(())
     }
 
+    pub(crate) fn block_parameter_report(
+        &self,
+        revision: u64,
+        template_id: &str,
+    ) -> Result<serde_json::Value> {
+        let template = self
+            .templates
+            .get(template_id)
+            .ok_or_else(|| format!("unknown schematic template {template_id:?}"))?;
+        validate_parameters(&template.parameters)?;
+        Ok(serde_json::json!({
+            "revision":revision,"template_id":template_id,"parameters":template.parameters,
+        }))
+    }
+
     pub(crate) fn has_template_parameters(&self) -> bool {
         self.templates
             .values()
