@@ -12,6 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_VERSION = 1
 DEFAULT_FIXTURE = "fixtures/dense-render.json"
+DEFAULT_ENVELOPE = "fixtures/scale-performance-envelope.json"
 
 
 def run(binary, fixture_path):
@@ -57,10 +58,21 @@ def run(binary, fixture_path):
         }
 
 
+def compare_envelope(actual, envelope, input_identity):
+    if envelope.get("schema_version") != 1 or envelope.get("input_sha256") != input_identity:
+        raise ValueError("performance envelope schema or fixture identity does not match")
+    return [
+        {"counter": name, "limit": limit, "actual": actual[name], "delta": actual[name] - limit}
+        for name, limit in sorted(envelope["maximum"].items())
+        if actual[name] > limit
+    ]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--fixture", default=DEFAULT_FIXTURE)
+    parser.add_argument("--envelope", type=Path, default=ROOT / DEFAULT_ENVELOPE)
     args = parser.parse_args()
     binary = args.binary.resolve()
     fixture_path = (ROOT / args.fixture).resolve()
@@ -70,14 +82,26 @@ def main():
     second = run(binary, fixture_path)
     if first != second:
         raise SystemExit("repeat benchmark runs produced different workload counters")
+    input_identity = hashlib.sha256(fixture_path.read_bytes()).hexdigest()
+    envelope = json.loads(args.envelope.read_text(encoding="utf-8"))
+    actual = {
+        "report.response_bytes": first["report"]["response_bytes"],
+        "report.total": first["report"]["total"],
+        "svg.bytes": first["svg"]["bytes"],
+    }
+    try:
+        regressions = compare_envelope(actual, envelope, input_identity)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     print(json.dumps({
         "schema_version": SCHEMA_VERSION,
         "input": {
             "path": fixture_path.relative_to(ROOT).as_posix(),
-            "sha256": hashlib.sha256(fixture_path.read_bytes()).hexdigest(),
+            "sha256": input_identity,
             "bytes": fixture_path.stat().st_size,
         },
-        "status": "repeatable",
+        "status": "regression" if regressions else "within_envelope",
+        "regressions": regressions,
         "units": {"bytes": "byte", "revision": "revision", "total": "row"},
         "runs": 2,
         "workloads": first,

@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "input_sha256": "1ae26494de6c5a94bbe5e9c9f18dc1c0290441b4d73125abc9d79ac29a842768",
+  "maximum": {
+    "report.response_bytes": 3161,
+    "report.total": 27,
+    "svg.bytes": 25756
+  }
+}
