@@ -99,6 +99,13 @@ fn drill_verifier_reports_unmatched_hit_tools_before_geometry_checks() {
     );
 }
 
+#[test]
+fn gerber_file_function_matches_the_declared_layer_role() {
+    let source = "%FSLAX46Y46*%\n%MOMM*%\n%TF.FileFunction,Copper,L2,Inr*%\nM02*\n";
+    etchline::fab::gerber::validate_file_function(source, "Copper,L2,Inr").unwrap();
+    assert!(etchline::fab::gerber::validate_file_function(source, "Copper,L1,Top").is_err());
+}
+
 fn artifact_directory() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);

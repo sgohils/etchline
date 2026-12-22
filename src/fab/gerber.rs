@@ -55,6 +55,27 @@ pub fn validate_coordinate_format(source: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn file_function(source: &str) -> Result<String> {
+    let values = source
+        .lines()
+        .filter_map(|line| line.strip_prefix("%TF.FileFunction,")?.strip_suffix("*%"))
+        .collect::<Vec<_>>();
+    if values.len() != 1 || values[0].trim().is_empty() {
+        return Err("Gerber must declare exactly one nonempty file-function attribute".into());
+    }
+    Ok(values[0].to_owned())
+}
+
+pub fn validate_file_function(source: &str, expected: &str) -> Result<()> {
+    let actual = file_function(source)?;
+    if actual != expected {
+        return Err(
+            format!("Gerber file-function mismatch: expected {expected}, found {actual}").into(),
+        );
+    }
+    Ok(())
+}
+
 /// Reconstruct the swept bounds of a Gerber circular interpolation from its
 /// current start, encoded endpoint, I/J center offset, and direction.
 pub fn reconstruct_arc_bounds(
