@@ -512,6 +512,68 @@ fn portable_route_measurement_fixture_preserves_units_identity_and_spans() {
 }
 
 #[test]
+fn trace_profile_revision_diff_separates_policy_only_changes_from_geometry() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let project = workspace.join("route-profile-revisions.etch");
+    let engine = Engine::new(&project, None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"outline","min":[0,0],"max":[20,12]},
+        {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+        {"op":"connect","net":"CLOCK","pads":["P.POS"]},
+        {"op":"net_class","name":"timing","revision":1,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":1,"layer":"top","trace_width_mm":0.45,"tolerance_mm":0.05,"permissible_layers":["top"]}},
+        {"op":"assign_net_class","net":"CLOCK","class":"timing"},
+        {"op":"track","id":"clock-segment","net":"CLOCK","side":"top","from":[2,8],"to":[6,8],"width":0.4}
+    ]})).unwrap();
+    engine.call("apply", json!({"revision":1,"edits":[
+        {"op":"net_class","name":"timing","revision":2,"trace_width":0.2,"clearance":0.15,"via_land":0.6,"via_drill":0.3,
+            "trace_profile":{"revision":2,"layer":"top","trace_width_mm":0.5,"tolerance_mm":0.05,"permissible_layers":["top"]}}
+    ]})).unwrap();
+    let policy_diff = engine
+        .call("inspect", json!({"view":"rules","revision":2,"against":1}))
+        .unwrap();
+    let policy_diff: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(policy_diff["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert_eq!(
+        policy_diff["trace_profile_revision_diff"]["metadata_only_tracks"][0]["track_id"],
+        "clock-segment"
+    );
+    assert!(
+        policy_diff["trace_profile_revision_diff"]["changed_measurement_tracks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    engine
+        .call(
+            "apply",
+            json!({"revision":2,"edits":[
+                {"op":"taper_track","track":"clock-segment","end_width_mm":0.45}
+            ]}),
+        )
+        .unwrap();
+    let geometry_diff = engine
+        .call("inspect", json!({"view":"rules","revision":3,"against":2}))
+        .unwrap();
+    let geometry_diff: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(geometry_diff["report"].as_str().unwrap()).unwrap())
+            .unwrap();
+    assert!(
+        geometry_diff["trace_profile_revision_diff"]["metadata_only_tracks"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        geometry_diff["trace_profile_revision_diff"]["changed_measurement_tracks"][0]["track_id"],
+        "clock-segment"
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}
+
+#[test]
 fn regional_rule_probe_splits_a_straight_trace_without_changing_its_identity() {
     use serde_json::{Value, json};
     let workspace = cli_path_workspace();

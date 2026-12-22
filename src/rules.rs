@@ -1254,6 +1254,41 @@ pub(crate) fn report(
     );
     value["trace_profile_exceptions"] = json!(profile_exceptions);
     if let Some((previous, previous_revision)) = baseline {
+        let before_profiles = trace_profile_measurements(previous);
+        let after_profiles = trace_profile_measurements(board);
+        let rows = |value: &Value| -> BTreeMap<String, Value> {
+            value
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|row| Some((row["track_id"].as_str()?.to_owned(), row.clone())))
+                .collect()
+        };
+        let before_rows = rows(&before_profiles);
+        let after_rows = rows(&after_profiles);
+        let track_ids: std::collections::BTreeSet<_> =
+            before_rows.keys().chain(after_rows.keys()).collect();
+        let mut metadata_only_tracks = Vec::new();
+        let mut changed_measurement_tracks = Vec::new();
+        for track_id in track_ids {
+            let before = before_rows.get(track_id);
+            let after = after_rows.get(track_id);
+            let geometry = |row: Option<&Value>| {
+                row.map(|row| json!({
+                "net":row["net"],"layer":row["layer"],"from_um":row["from_um"],"mid_um":row["mid_um"],
+                "to_um":row["to_um"],"endpoint_widths_um":row["endpoint_widths_um"]
+            }))
+            };
+            if geometry(before) != geometry(after) {
+                changed_measurement_tracks
+                    .push(json!({"track_id":track_id,"before":before,"after":after}));
+            } else if before != after {
+                metadata_only_tracks
+                    .push(json!({"track_id":track_id,"before":before,"after":after}));
+            }
+        }
+        value["trace_profile_revision_diff"] = json!({"against_revision":previous_revision,
+            "metadata_only_tracks":metadata_only_tracks,"changed_measurement_tracks":changed_measurement_tracks});
         let before: std::collections::BTreeSet<_> = regional_clearance_violations(previous)
             .into_iter()
             .map(|item| serde_json::to_string(&item))
