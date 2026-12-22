@@ -300,6 +300,48 @@ pub struct PairGroupWorkGrant {
     pub granted_nodes: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairGroupTuningStatus {
+    Accepted,
+    Rejected,
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PairGroupTuningOutcome {
+    pub pair_id: String,
+    pub status: PairGroupTuningStatus,
+    pub reason: Option<String>,
+    pub rollback_order: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PairGroupTuningReport {
+    pub outcomes: Vec<PairGroupTuningOutcome>,
+}
+
+impl PairGroupTuningReport {
+    pub fn validate(&self) -> crate::model::Result<()> {
+        let mut ids = std::collections::BTreeSet::new();
+        let mut rollback = std::collections::BTreeSet::new();
+        for outcome in &self.outcomes {
+            if outcome.pair_id.trim().is_empty() || !ids.insert(&outcome.pair_id) {
+                return Err("pair tuning reports require unique nonempty pair IDs".into());
+            }
+            if (outcome.status == PairGroupTuningStatus::Rejected) != outcome.reason.is_some() {
+                return Err("only rejected pair tuning outcomes require a reason".into());
+            }
+            if let Some(order) = outcome.rollback_order
+                && !rollback.insert(order)
+            {
+                return Err("pair tuning rollback order must be unique".into());
+            }
+        }
+        Ok(())
+    }
+}
+
 pub fn allocate_pair_group_work(
     ordered_pair_ids: &[String],
     requested_nodes: &std::collections::BTreeMap<String, usize>,
@@ -746,6 +788,30 @@ mod tests {
                 .sum::<usize>()
                 <= 10
         );
+    }
+
+    #[test]
+    fn pair_tuning_report_preserves_rejection_and_rollback_order() {
+        let report = PairGroupTuningReport {
+            outcomes: vec![
+                PairGroupTuningOutcome {
+                    pair_id: "clock".into(),
+                    status: PairGroupTuningStatus::Accepted,
+                    reason: None,
+                    rollback_order: Some(1),
+                },
+                PairGroupTuningOutcome {
+                    pair_id: "usb".into(),
+                    status: PairGroupTuningStatus::Rejected,
+                    reason: Some("no legal window".into()),
+                    rollback_order: Some(0),
+                },
+            ],
+        };
+        report.validate().unwrap();
+        let json = serde_json::to_value(report).unwrap();
+        assert_eq!(json["outcomes"][1]["status"], "rejected");
+        assert_eq!(json["outcomes"][1]["rollback_order"], 0);
     }
 
     #[test]
