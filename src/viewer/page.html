@@ -28,6 +28,12 @@ main { max-width:1200px; margin:1rem auto; padding:0 1rem }
 #finding-results caption { text-align:left; font-weight:600; padding:.4rem 0 }
 #finding-results th, #finding-results td { border:1px solid #b8c5cf; padding:.35rem .55rem; vertical-align:top }
 #finding-results tbody tr:nth-child(even) { background:#f2f6f8 }
+.layer-key { list-style:none; padding:0; margin:.4rem 0 }
+.layer-key li { display:flex; align-items:center; gap:.5rem; margin:.2rem 0 }
+.layer-key-mark { display:inline-block; width:2rem; height:.75rem; border:2px solid currentColor }
+.layer-key-mark.bottom { border-style:dashed }
+.layer-key-mark.overlay { border-style:dotted; background:repeating-linear-gradient(135deg, transparent 0 3px, currentColor 3px 4px) }
+.layer-key-mark.selected { border:3px double currentColor }
 html[data-review-contrast="high"] body { color:#000; background:#fff }
 html[data-review-contrast="high"] header { color:#fff; background:#000 }
 html[data-review-contrast="high"] button, html[data-review-contrast="high"] select,
@@ -119,6 +125,15 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
       <label>Adjacent layer <select id="overlay-layer"></select></label>
       <label>Overlay opacity <input id="overlay-opacity" type="range" min="0" max="100" value="45"></label>
       <label><input id="show-regional-rules" type="checkbox"> Regional rules</label>
+      <details id="copper-legend">
+        <summary>Non-color layer and selection key</summary>
+        <ul class="layer-key" aria-label="Copper side and selection indicators">
+          <li><span class="layer-key-mark top" aria-hidden="true"></span>Top copper: solid marker, layer label Top</li>
+          <li><span class="layer-key-mark bottom" aria-hidden="true"></span>Bottom copper: dashed marker, layer label Bottom</li>
+          <li><span class="layer-key-mark overlay" aria-hidden="true"></span>Adjacent-layer overlay: diagonal hatch and selected layer name</li>
+          <li><span class="layer-key-mark selected" aria-hidden="true"></span>Selected object: double outline; identity appears in the object status</li>
+        </ul>
+      </details>
     </span>
   </div>
   <p id="board-keyboard-help" hidden>Use arrow keys to pan, + and − to zoom, [ and ] to change layer, Enter to inspect the center, and F for findings.</p>

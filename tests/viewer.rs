@@ -369,6 +369,13 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
         page.contains("ArrowLeft:comparisonAmount-5,ArrowRight:comparisonAmount+5,Home:0,End:100")
     );
     assert!(page.contains("comparisonDivider.setAttribute(\"aria-valuetext\", \"Divider at \" + percent + \" percent\")"));
+    assert!(page.contains("Non-color layer and selection key"));
+    assert!(page.contains("Top copper: solid marker, layer label Top"));
+    assert!(page.contains("Bottom copper: dashed marker, layer label Bottom"));
+    assert!(page.contains("Adjacent-layer overlay: diagonal hatch and selected layer name"));
+    assert!(
+        page.contains("Selected object: double outline; identity appears in the object status")
+    );
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));
