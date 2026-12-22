@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 32;
@@ -12,8 +12,31 @@ const MAX_ENTRIES: usize = 32;
 #[derive(Default)]
 pub(super) struct Responses {
     fingerprint: Option<[u8; 32]>,
+    project_path: Option<PathBuf>,
+    identity: Option<CacheIdentity>,
+    last_invalidation: Option<&'static str>,
     stored: BTreeMap<String, Vec<u8>>,
     bytes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CacheIdentity {
+    revision: u64,
+    rules: String,
+}
+
+impl CacheIdentity {
+    fn parse(request: &str) -> Option<Self> {
+        let mut fields = request.splitn(5, ':');
+        if fields.next()? != "snapshot" {
+            return None;
+        }
+        let revision = fields.next()?.parse().ok()?;
+        let _board = fields.next()?;
+        let rules = fields.next()?.to_owned();
+        fields.next()?;
+        Some(Self { revision, rules })
+    }
 }
 
 fn fingerprint(path: &Path) -> std::io::Result<[u8; 32]> {
@@ -40,11 +63,30 @@ impl Responses {
         let Ok(current) = fingerprint(project) else {
             return render().map(Cow::Owned);
         };
-        if self.fingerprint != Some(current) {
+        if self.fingerprint != Some(current) || self.project_path.as_deref() != Some(project) {
+            if self.fingerprint.is_some() {
+                self.last_invalidation = Some(if self.project_path.as_deref() != Some(project) {
+                    "workspace_relocated"
+                } else if let (Some(previous), Some(next)) =
+                    (&self.identity, CacheIdentity::parse(request))
+                {
+                    if previous.rules != next.rules {
+                        "rule_changed"
+                    } else if previous.revision != next.revision {
+                        "revision_changed"
+                    } else {
+                        "project_changed"
+                    }
+                } else {
+                    "project_changed"
+                });
+            }
             self.stored.clear();
             self.bytes = 0;
             self.fingerprint = Some(current);
+            self.project_path = Some(project.to_path_buf());
         }
+        self.identity = CacheIdentity::parse(request);
         if self.stored.contains_key(request) {
             return Ok(Cow::Borrowed(&self.stored[request]));
         }
@@ -55,11 +97,21 @@ impl Responses {
         if self.bytes + bytes.len() > MAX_BYTES || self.stored.len() >= MAX_ENTRIES {
             self.stored.clear();
             self.bytes = 0;
+            self.last_invalidation = Some("capacity");
         }
         self.bytes += bytes.len();
         Ok(Cow::Borrowed(
             self.stored.entry(request.to_owned()).or_insert(bytes),
         ))
+    }
+
+    pub(super) fn debug_status(&self) -> serde_json::Value {
+        serde_json::json!({
+            "entries": self.stored.len(),
+            "retained_bytes": self.bytes,
+            "limits": {"entries": MAX_ENTRIES, "bytes": MAX_BYTES},
+            "last_invalidation": self.last_invalidation
+        })
     }
 }
 
@@ -241,5 +293,46 @@ mod tests {
             "different layer views remain separate"
         );
         std::fs::remove_file(project).unwrap();
+    }
+
+    #[test]
+    fn debug_status_distinguishes_revision_rule_and_workspace_invalidations() {
+        let root = std::env::temp_dir().join(format!(
+            "etchline-viewer-invalidation-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let first = root.join("first.etch");
+        let moved = root.join("moved.etch");
+        std::fs::write(&first, "r1").unwrap();
+        let mut cache = Responses::default();
+        let key = |revision, board: &str, rules: &str| {
+            format!("snapshot:{revision}:{board}:{rules}:copper:top")
+        };
+        cache
+            .get(&first, &key(1, "board-a", "rules-a"), || Ok(vec![1]))
+            .unwrap();
+        std::fs::write(&first, "r2").unwrap();
+        cache
+            .get(&first, &key(2, "board-b", "rules-a"), || Ok(vec![2]))
+            .unwrap();
+        assert_eq!(
+            cache.debug_status()["last_invalidation"],
+            "revision_changed"
+        );
+        std::fs::write(&first, "r3").unwrap();
+        cache
+            .get(&first, &key(3, "board-c", "rules-b"), || Ok(vec![3]))
+            .unwrap();
+        assert_eq!(cache.debug_status()["last_invalidation"], "rule_changed");
+        std::fs::write(&moved, "r3").unwrap();
+        cache
+            .get(&moved, &key(3, "board-c", "rules-b"), || Ok(vec![4]))
+            .unwrap();
+        assert_eq!(
+            cache.debug_status()["last_invalidation"],
+            "workspace_relocated"
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

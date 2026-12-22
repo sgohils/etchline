@@ -5,6 +5,7 @@ use crate::engine::Engine;
 use crate::model::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -210,7 +211,15 @@ fn serve(
         return;
     }
     let path = fields[1];
-    let response = if path == "/"
+    let response = if path == "/cache-status.json" {
+        let status = cache.debug_status().to_string();
+        respond(
+            &mut stream,
+            200,
+            "application/json; charset=utf-8",
+            status.as_bytes(),
+        )
+    } else if path == "/"
         || path
             .strip_prefix("/?sheet=")
             .is_some_and(valid_sheet_address)
@@ -533,8 +542,16 @@ fn assembly_selection(path: &str) -> Option<(u64, &'static str)> {
 
 fn snapshot_cache_key(engine: &Engine, revision: u64, render: &str) -> Result<String> {
     crate::project::with_project(engine.project_path(), false, |project| {
-        let digest = crate::project::snapshot_digest(project.board(revision)?)?;
-        Ok(format!("snapshot:{digest}:{render}"))
+        let board = project.board(revision)?;
+        let digest = crate::project::snapshot_digest(board)?;
+        let rules = serde_json::to_vec(&(
+            &board.dfm_preset,
+            &board.dfm_rules,
+            &board.net_classes,
+            &board.rule_regions,
+        ))?;
+        let rules = format!("{:x}", Sha256::digest(rules));
+        Ok(format!("snapshot:{revision}:{digest}:{rules}:{render}"))
     })
 }
 
