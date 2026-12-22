@@ -4846,3 +4846,93 @@ fn merge_replay_archive_reopens_with_input_revision_and_stale_outcome() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_layout_move_fixture(path: &std::path::Path, left_target: i32) {
+    use etchline::model::FootprintMoveMatch;
+    use serde_json::json;
+
+    let apply = |board: &mut etchline::model::Board, input: serde_json::Value| {
+        edit(board, serde_json::from_value(input)?, etchline::parts::get)
+    };
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            for (reference, x) in [("R1", 10), ("R2", 70)] {
+                apply(
+                    board,
+                    json!({"op":"place","id":reference,"part":"R-0805","library_revision":1,
+                    "at":[x,10],"rotation":0,"side":"top"}),
+                )?;
+            }
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            apply(
+                board,
+                json!({
+                    "op":"move_component","id":"R1","at":[left_target,10],"rotation":0,"side":"top",
+                }),
+            )
+        })?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            apply(
+                board,
+                json!({"op":"move_component","id":"R2","at":[77,10],"rotation":0,"side":"top"}),
+            )?;
+            board.footprint_move_matches.push(FootprintMoveMatch {
+                match_id: "placement".into(),
+                ancestor_revision: 1,
+                left_revision: 2,
+                right_revision: 4,
+                references: ["R1".to_owned(), "R2".to_owned()].into(),
+            });
+            Ok(())
+        })
+    })
+    .unwrap();
+    let mut fixture: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    fixture["revisions"][3]["parent"] = json!(1);
+    std::fs::write(path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+}
+
+fn inspect_layout_moves(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["layout-moves", "4", "placement"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_layout_move_report_identifies_sources_and_both_proposals() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("layout.etch");
+    write_layout_move_fixture(&path, 17);
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_layout_moves(&path);
+    assert_eq!(report["revision"], 4);
+    assert_eq!(report["match"]["ancestor_revision"], 1);
+    assert_eq!(report["match"]["left_revision"], 2);
+    assert_eq!(report["match"]["right_revision"], 4);
+    assert_eq!(report["conflicts"], serde_json::json!([]));
+    assert_eq!(report["proposed_moves"][0]["reference"], "R1");
+    assert_eq!(
+        report["proposed_moves"][0]["to"]["at_um"],
+        serde_json::json!([17000, 10000])
+    );
+    assert_eq!(report["proposed_moves"][1]["reference"], "R2");
+    assert_eq!(
+        report["proposed_moves"][1]["to"]["at_um"],
+        serde_json::json!([77000, 10000])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
