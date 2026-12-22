@@ -2271,6 +2271,22 @@ impl Project {
         )
     }
 
+    /// Compare conditional approval evidence at two project revisions.
+    pub fn compare_conditional_approvals(
+        &self,
+        from: u64,
+        to: u64,
+        package_id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision":from,
+            "to_revision":to,
+            "package_id":package_id,
+            "old":self.conditional_approval_report(from, package_id)?,
+            "new":self.conditional_approval_report(to, package_id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -6352,6 +6368,34 @@ mod tests {
             quorum["pending_disciplines"],
             serde_json::json!(["purchasing"])
         );
+    }
+
+    #[test]
+    fn conditional_approval_comparison_swaps_old_and_new_checks() {
+        let (mut project, _) = conditional_approval_fixture();
+        project
+            .apply(1, |board| {
+                board.conditional_approvals[0].approved_bom_sha256 = "f".repeat(64);
+                Ok(())
+            })
+            .unwrap();
+        let forward = project
+            .compare_conditional_approvals(1, 2, "pilot")
+            .unwrap();
+        let reverse = project
+            .compare_conditional_approvals(2, 1, "pilot")
+            .unwrap();
+        assert_eq!(
+            forward["old"]["current_bom_sha256"],
+            forward["new"]["current_bom_sha256"]
+        );
+        assert_eq!(forward["old"]["checks"][0]["outcome"], "still_approved");
+        assert_eq!(
+            forward["new"]["checks"][0]["outcome"],
+            "reopened_bom_changed"
+        );
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
