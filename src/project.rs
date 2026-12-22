@@ -2838,6 +2838,13 @@ impl Project {
             .bus_slice_connection_review(revision)
     }
 
+    /// Group aliases by their physical bit in a selected revision.
+    pub fn bus_bit_alias_report(&self, revision: u64) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .bus_bit_alias_report(revision)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8582,6 +8589,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn two_bus_aliases_resolve_to_one_physical_bit() {
+        use serde_json::json;
+        let mut project = bus_bit_alias_fixture();
+        let report = project.bus_bit_alias_report(2).unwrap();
+        assert_eq!(
+            report,
+            json!({
+                "revision":2,"bits":[{
+                    "range":"data","index":7,"member":"D7","aliases":["sample","strobe"],"outcome":"resolved",
+                }],
+            })
+        );
+        project
+            .apply(2, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_sparse_bus_members","id":"data","members":{"6":"other"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let sparse = project.bus_bit_alias_report(3).unwrap();
+        assert!(sparse["bits"][0]["member"].is_null());
+        assert_eq!(sparse["bits"][0]["outcome"], "unpopulated");
+        assert_eq!(sparse["bits"][0]["aliases"], report["bits"][0]["aliases"]);
     }
 
     #[test]

@@ -420,6 +420,28 @@ impl super::Schematic {
         !self.bus_slice_connections.is_empty()
     }
 
+    pub(crate) fn bus_bit_alias_report(&self, revision: u64) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let mut groups: BTreeMap<(&str, u16), Vec<&str>> = BTreeMap::new();
+        for (alias, target) in &self.bus_bit_aliases {
+            target.validate(&self.bus_ranges)?;
+            groups
+                .entry((&target.range, target.index))
+                .or_default()
+                .push(alias);
+        }
+        let bits: Vec<_> = groups.into_iter().map(|((range, index), aliases)| {
+            let member = match self.sparse_bus_members.get(range) {
+                Some(sparse) => sparse.members.get(&index).cloned(),
+                None => Some(format!("{}{index}", self.bus_ranges[range].prefix)),
+            };
+            let outcome = if member.is_some() { "resolved" } else { "unpopulated" };
+            json!({"range":range,"index":index,"member":member,"aliases":aliases,"outcome":outcome})
+        }).collect();
+        Ok(json!({"revision":revision,"bits":bits}))
+    }
+
     pub(crate) fn has_bus_bit_aliases(&self) -> bool {
         !self.bus_bit_aliases.is_empty()
     }
