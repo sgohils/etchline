@@ -275,3 +275,75 @@ PYTHON
 
 The command reports the conflict without changing either branch. Review the lock
 with the owner before deciding how to reconcile the footprint pose.
+
+## Rehearse approval on a copied design
+
+Run this in an empty directory. The example creates a synthetic package with
+one recorded approval, then exports a fresh design copy. The new project
+keeps the assigned reviewer and review requirement. The recorded vote belongs
+to the source project.
+
+```sh etchline-verify
+etchline tx approval-demo.etch checkpoint 0 demo
+python3 - <<'PYTHON'
+from copy import deepcopy
+import json
+from pathlib import Path
+
+path = Path("approval-demo.etch")
+project = json.loads(path.read_text())
+board = deepcopy(project["revisions"][0]["board"])
+board["reviewer_assignments"] = [{
+    "package_id": "pilot", "reviewer_id": "example-reviewer", "disciplines": ["electrical"],
+}]
+board["approval_quorums"] = [{
+    "package_id": "pilot", "required": {"electrical": 1},
+    "approvals": [{"discipline": "electrical", "reviewer_id": "example-reviewer"}],
+}]
+project["revisions"].append({"parent": 0, "board": board})
+project["head"] = 1
+project["format"] = 67
+path.write_text(json.dumps(project))
+PYTHON
+etchline tx approval-demo.etch snapshot-identity 1 > source.json
+python3 - <<'PYTHON'
+from copy import deepcopy
+import json
+from pathlib import Path
+
+path = Path("approval-demo.etch")
+project = json.loads(path.read_text())
+source = json.loads(Path("source.json").read_text())
+board = deepcopy(project["revisions"][1]["board"])
+board["approval_transfers"] = [{
+    "transfer_id": "pilot-copy", "package_id": "pilot",
+    "source_revision": source["revision"], "source_snapshot_sha256": source["snapshot_id"],
+}]
+project["revisions"].append({"parent": 1, "board": board})
+project["head"] = 2
+project["format"] = 70
+path.write_text(json.dumps(project))
+PYTHON
+etchline tx approval-demo.etch approval-transfer 2 pilot-copy approval-copy.zip > transfer.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("transfer.json").read_text())
+assert report["outcome"] == "fresh_approval_required"
+assert report["source"]["satisfied"] is True
+assert report["copied"]["pending_disciplines"] == ["electrical"]
+with ZipFile("approval-copy.zip") as archive:
+    assert json.loads(archive.read("transfer-evidence.json")) == report
+    copied = json.loads(archive.read("design.etch"))
+    assert copied["head"] == 0
+    assert copied["revisions"][0]["board"]["approval_quorums"][0]["approvals"] == []
+    archive.extract("design.etch", "offline")
+PYTHON
+etchline tx offline/design.etch approval-reviewers 0 pilot
+```
+
+The archive identifies the exact source revision and includes the copied
+project, which can be opened independently. Request new review on the copy
+using its recorded assignments.
