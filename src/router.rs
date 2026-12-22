@@ -1903,6 +1903,72 @@ mod tests {
     }
 
     #[test]
+    fn obstacle_index_repair_preserves_untouched_tiles() {
+        use crate::model::{Rect, TrackLayer};
+
+        let mut board = Board {
+            outline: Some(Rect {
+                min: [0, 0],
+                max: [20_000, 20_000],
+            }),
+            ..Board::default()
+        };
+        for (id, a, b) in [
+            ("local", [2_000, 2_000], [3_000, 2_000]),
+            ("remote", [15_000, 15_000], [16_000, 15_000]),
+        ] {
+            board.tracks.insert(
+                id.to_owned(),
+                Track {
+                    a,
+                    b,
+                    arc: None,
+                    taper_end_width_um: None,
+                    layer: TrackLayer::Outer { side: Side::Top },
+                    width: 200,
+                    net: id.to_owned(),
+                },
+            );
+        }
+
+        fn indexed(board: &Board) -> (Vec<(Item<'_>, f64)>, usize) {
+            let source: Vec<_> = items(board)
+                .into_iter()
+                .map(|item| (item, CLEARANCE))
+                .collect();
+            let remote = source
+                .iter()
+                .position(|(item, _)| item.id == "track/remote")
+                .unwrap();
+            (source, remote)
+        }
+        let mut index = ObstacleIndex::default();
+        let (before_items, remote) = indexed(&board);
+        index.update(&before_items, 0);
+        let untouched_before: BTreeSet<_> = index
+            .by_tile
+            .iter()
+            .filter(|(_, entries)| entries.contains(&remote))
+            .map(|(key, _)| *key)
+            .collect();
+
+        board.tracks.get_mut("local").unwrap().a = [2_000, 5_000];
+        board.tracks.get_mut("local").unwrap().b = [3_000, 5_000];
+        let (after_items, remote) = indexed(&board);
+        index.update(&after_items, 0);
+        let untouched_after: BTreeSet<_> = index
+            .by_tile
+            .iter()
+            .filter(|(_, entries)| entries.contains(&remote))
+            .map(|(key, _)| *key)
+            .collect();
+
+        assert_eq!(untouched_after, untouched_before);
+        assert_eq!(index.rebuilt_records, 1);
+        assert_eq!(index.reused_records, 1);
+    }
+
+    #[test]
     fn indexed_and_exhaustive_routing_agree_on_seeded_probes() {
         use serde_json::json;
 
