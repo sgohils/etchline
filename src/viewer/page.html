@@ -56,6 +56,7 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
   <button id="show-diff">Show diff</button>
   <button id="show-comparison">Compare side by side</button>
   <button id="show-assembly-comparison">Assembly vs copper</button>
+  <button id="export-review-scene">Export review image and metadata</button>
 </header>
 <main>
   <nav id="hierarchy" aria-label="Schematic hierarchy" hidden>
@@ -1032,6 +1033,48 @@ function renderComparison() {
   comparisonView.src = "/comparison.svg?" + new URLSearchParams({...config,revision:to.value,against:from.value});
   positionComparison(comparisonAmount);
 }
+
+function downloadReviewArtifact(contents, filename, mime) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([contents],{type:mime}));
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+}
+
+document.getElementById("export-review-scene").addEventListener("click", async () => {
+  try {
+    const comparison = mode === "comparison" || mode === "assembly-copper";
+    const images = comparison
+      ? [{element:view,name:"review-left.svg"},{element:comparisonView,name:"review-right.svg"}]
+      : [{element:view,name:"review-scene.svg"}];
+    const evidence = [];
+    for (const image of images) {
+      const response = await fetch(image.element.src,{cache:"no-store"});
+      if (!response.ok) throw Error("Visible scene image is unavailable");
+      const contents = await response.text();
+      if (!contents.trimStart().startsWith("<svg")) throw Error("Visible scene is not an SVG image");
+      downloadReviewArtifact(contents,"etchline-r" + selectedRevision + "-" + image.name,"image/svg+xml;charset=utf-8");
+      evidence.push(image.name);
+    }
+    const metadata = {
+      version:1,revision:selectedRevision,mode,
+      layer:layer.value || null,
+      orientation:layer.value === "bottom" ? "bottom" : layer.value ? "top" : null,
+      selected_variant:new URLSearchParams(location.search).get("variant"),
+      selected_object:boardHits[hitIndex]?.id ?? null,
+      compared_revisions:comparison ? {from:from.value,against:to.value} : null,
+      overlay_layer:overlayLayer.value || null,
+      overlay_opacity:Number(overlayOpacity.value),
+      images:evidence,
+    };
+    downloadReviewArtifact(JSON.stringify(metadata,null,2) + "\n",
+      "etchline-r" + selectedRevision + "-review-metadata.json","application/json;charset=utf-8");
+    reviewQueueStatus.textContent = "Review images and scene metadata exported";
+  } catch (error) {
+    reviewQueueStatus.textContent = error.message;
+  }
+});
 
 const bookmarkControls = document.getElementById("bookmark-controls");
 const bookmarkStatus = document.getElementById("bookmark-status");

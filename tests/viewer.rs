@@ -393,6 +393,12 @@ fn schematic_page_keys_zoom_and_pan_by_revision_and_instance() {
     assert!(page.contains("Saved revision unavailable: r"));
     assert!(page.contains("Saved layer unavailable: \" + entry.layer"));
     assert!(page.contains("Saved object unavailable: \" + entry.target"));
+    assert!(page.contains("id=\"export-review-scene\""));
+    assert!(
+        page.contains("selected_variant:new URLSearchParams(location.search).get(\"variant\")")
+    );
+    assert!(page.contains("selected_object:boardHits[hitIndex]?.id ?? null"));
+    assert!(page.contains("review-metadata.json"));
     assert!(page.contains("Selectable \" + hit.kind + \" \" + hit.id + \" on \" + layer.value"));
     assert!(page.contains("hitOutput.setAttribute(\"aria-label\", description)"));
     assert!(page.contains("<output id=\"object-hit\" aria-live=\"polite\" tabindex=\"-1\">"));
