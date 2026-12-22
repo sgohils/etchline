@@ -294,6 +294,21 @@ fn dnp_consistency_reports_missing_marking_disposition() {
 }
 
 #[test]
+fn through_hole_variant_comparison_attributes_steps_to_references() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let first = BTreeMap::from([("J1".into(), BTreeSet::from(["insert".into()]))]);
+    let second = BTreeMap::from([(
+        "J1".into(),
+        BTreeSet::from(["insert".into(), "solder".into()]),
+    )]);
+    let changes = etchline::fab::signoff::compare_through_hole_steps(&first, &second);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].reference, "J1");
+    assert_eq!(changes[0].added_steps, vec!["solder"]);
+    assert!(changes[0].removed_steps.is_empty());
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),

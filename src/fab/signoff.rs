@@ -131,6 +131,47 @@ pub fn compare_dnp_dispositions(
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AssemblyStepChange {
+    pub reference: String,
+    pub added_steps: Vec<String>,
+    pub removed_steps: Vec<String>,
+}
+
+pub fn compare_through_hole_steps(
+    first: &BTreeMap<String, std::collections::BTreeSet<String>>,
+    second: &BTreeMap<String, std::collections::BTreeSet<String>>,
+) -> Vec<AssemblyStepChange> {
+    let references = first
+        .keys()
+        .chain(second.keys())
+        .collect::<std::collections::BTreeSet<_>>();
+    references
+        .into_iter()
+        .filter_map(|reference| {
+            let before = first.get(reference);
+            let after = second.get(reference);
+            let added_steps = after
+                .into_iter()
+                .flatten()
+                .filter(|step| !before.is_some_and(|steps| steps.contains(*step)))
+                .cloned()
+                .collect::<Vec<_>>();
+            let removed_steps = before
+                .into_iter()
+                .flatten()
+                .filter(|step| !after.is_some_and(|steps| steps.contains(*step)))
+                .cloned()
+                .collect::<Vec<_>>();
+            (!added_steps.is_empty() || !removed_steps.is_empty()).then(|| AssemblyStepChange {
+                reference: reference.clone(),
+                added_steps,
+                removed_steps,
+            })
+        })
+        .collect()
+}
+
 impl ReviewerNote {
     pub fn new(
         output_role: impl Into<String>,
