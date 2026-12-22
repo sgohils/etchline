@@ -12,6 +12,8 @@ pub(super) struct SheetTemplate {
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     supply_ports: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    parameters: BTreeMap<String, BlockParameter>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     children: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     symbols: BTreeMap<String, TemplateSymbol>,
@@ -77,6 +79,52 @@ pub struct TemplateSymbolIdentity {
     pub library_revision: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BlockParameterUnit {
+    Ohm,
+    Milliohm,
+    Millivolt,
+    Count,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct BlockParameter {
+    unit: BlockParameterUnit,
+    default: i64,
+}
+
+fn validate_parameters(parameters: &BTreeMap<String, BlockParameter>) -> Result<()> {
+    for (name, parameter) in parameters {
+        id(name)?;
+        if parameter.default < 0 && parameter.unit != BlockParameterUnit::Millivolt {
+            return Err(format!("parameter {name:?} requires a nonnegative default").into());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSheetTemplateParameters {
+    id: String,
+    parameters: BTreeMap<String, BlockParameter>,
+}
+
+impl SetSheetTemplateParameters {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        validate_parameters(&self.parameters)?;
+        let template = board
+            .schematic
+            .templates
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown schematic template {:?}", self.id))?;
+        template.parameters = self.parameters;
+        Ok(())
+    }
+}
+
 impl SheetTemplate {
     fn local_net_names(&self) -> BTreeSet<&str> {
         self.local_nets
@@ -96,6 +144,7 @@ impl SheetTemplate {
 
     pub(super) fn validate(&self, template_id: &str) -> Result<()> {
         check_sheet(template_id, &self.name)?;
+        validate_parameters(&self.parameters)?;
         for name in &self.local_nets {
             id(name)?;
         }
@@ -185,6 +234,7 @@ impl DefineSheetTemplate {
             name: self.name,
             ports,
             supply_ports,
+            parameters: BTreeMap::new(),
             children: BTreeMap::new(),
             symbols: BTreeMap::new(),
             local_nets: BTreeSet::new(),
@@ -915,6 +965,12 @@ impl super::Schematic {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn has_template_parameters(&self) -> bool {
+        self.templates
+            .values()
+            .any(|template| !template.parameters.is_empty())
     }
 
     pub(crate) fn has_template_supply_ports(&self) -> bool {

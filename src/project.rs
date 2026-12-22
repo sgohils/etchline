@@ -90,6 +90,7 @@ const CONDITIONAL_APPROVAL_FORMAT: u32 = 68;
 const REJECTION_HISTORY_FORMAT: u32 = 69;
 const APPROVAL_TRANSFER_FORMAT: u32 = 70;
 const TEMPLATE_SUPPLY_PORT_FORMAT: u32 = 71;
+const TEMPLATE_PARAMETER_FORMAT: u32 = 72;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -216,6 +217,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | REJECTION_HISTORY_FORMAT
             | APPROVAL_TRANSFER_FORMAT
             | TEMPLATE_SUPPLY_PORT_FORMAT
+            | TEMPLATE_PARAMETER_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -238,7 +240,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 69] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 70] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -422,6 +424,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 69] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEMPLATE_PARAMETER_FORMAT,
+            "template_parameters",
+            board.schematic.has_template_parameters(),
         ),
         (
             TEMPLATE_SUPPLY_PORT_FORMAT,
@@ -2884,6 +2891,7 @@ impl Project {
                 | REJECTION_HISTORY_FORMAT
                 | APPROVAL_TRANSFER_FORMAT
                 | TEMPLATE_SUPPLY_PORT_FORMAT
+                | TEMPLATE_PARAMETER_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3175,6 +3183,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEMPLATE_PARAMETER_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_template_parameters())
+        {
+            return Err("template parameters require Etchline project format 72".into());
         }
         if project.format < TEMPLATE_SUPPLY_PORT_FORMAT
             && project
@@ -6936,6 +6952,46 @@ mod tests {
         assert_eq!(owner["ports"]["VIN"]["net"], "local-in");
         assert_eq!(owner["ports"]["VIN"]["direction"], "input");
         assert_eq!(owner["ports"]["EN"]["net"], "enable");
+        fs::remove_file(path).unwrap();
+    }
+
+    fn block_parameter_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                serde_json::json!({"op":"define_sheet_template","id":"divider","name":"Divider"}),
+                serde_json::json!({"op":"set_sheet_template_parameters","id":"divider",
+                    "parameters":{"resistance":{"unit":"ohm","default":10000}}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn block_parameter_declarations_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-block-parameter-{}.etch",
+            std::process::id()
+        ));
+        let project = block_parameter_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEMPLATE_PARAMETER_FORMAT);
+        assert!(
+            !reopened
+                .board(0)
+                .unwrap()
+                .schematic
+                .has_template_parameters()
+        );
+        let stored = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        assert_eq!(
+            stored["schematic"]["templates"]["divider"]["parameters"]["resistance"],
+            serde_json::json!({"unit":"ohm","default":10000})
+        );
         fs::remove_file(path).unwrap();
     }
 

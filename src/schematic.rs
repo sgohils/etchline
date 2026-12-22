@@ -15,7 +15,8 @@ pub use templates::{
     ExpandedTemplatePin, InstantiateSheetTemplate, RenameSheetTemplate, SetHarnessTermination,
     SetHarnessVariant, SetSheetTemplateBindings, SetSheetTemplateChildren,
     SetSheetTemplateContactKeys, SetSheetTemplateNetClasses, SetSheetTemplateNets,
-    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    SetSheetTemplateParameters, SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity,
+    TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};

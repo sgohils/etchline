@@ -486,6 +486,12 @@ fn build_full_tools() -> Value {
                 "role":{"enum":["source","destination","bidirectional"]},"supply":boolean
             }), &["name","net","direction"])}
         }), &["id","name"]),
+        edit("set_sheet_template_parameters",json!({
+            "id":name,
+            "parameters":{"type":"object","propertyNames":name,"additionalProperties":object(json!({
+                "unit":{"enum":["ohm","milliohm","millivolt","count"]},"default":{"type":"integer"}
+            }), &["unit","default"])}
+        }), &["id","parameters"]),
         edit("set_sheet_template_children",json!({
             "id":name,
             "children":{"type":"array","items":object(json!({"name":name,"template":name}), &["name","template"])}
