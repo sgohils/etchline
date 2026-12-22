@@ -1017,6 +1017,35 @@ impl Project {
         Ok(exclusions)
     }
 
+    /// Summarize one baseline and the reasons for its explicit artifact omissions.
+    pub fn baseline_review_report(
+        &self,
+        revision: u64,
+        baseline_id: &str,
+    ) -> Result<serde_json::Value> {
+        let baseline = self
+            .frozen_assembly_snapshot(revision, baseline_id)?
+            .ok_or_else(|| format!("unknown assembly baseline {baseline_id:?}"))?;
+        let findings: Vec<_> = self
+            .baseline_exclusions(revision, baseline_id)?
+            .into_iter()
+            .map(|record| {
+                serde_json::json!({
+                    "code": "baseline_artifact_excluded",
+                    "record": {"baseline_id":record.baseline_id,"artifact_id":record.artifact_id},
+                    "explanation": record.reason,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision": revision,
+            "baseline_id": baseline_id,
+            "source_revision": baseline.source_revision,
+            "source_snapshot_sha256": baseline.source_snapshot_sha256,
+            "findings": findings,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

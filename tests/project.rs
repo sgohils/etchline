@@ -4465,3 +4465,63 @@ fn cli_assembly_baseline_is_scoped_to_the_selected_project() {
     assert_eq!(read(&left), left_before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_baseline_report_finding_resolves_to_the_exclusion_record() {
+    use etchline::model::BaselineExclusion;
+    use std::process::Command;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("project.etch");
+    let finding_record = BaselineExclusion {
+        baseline_id: "pilot".into(),
+        artifact_id: "assembly-drawing".into(),
+        reason: "Mechanical dimensions are still under review.".into(),
+    };
+    with_project(&path, true, |project| {
+        project.freeze_assembly_snapshot(0, 0, "pilot")?;
+        project.apply(1, |board| {
+            board.baseline_exclusions.push(finding_record.clone());
+            Ok(())
+        })
+    })
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["baseline-review", "2", "pilot"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("review.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&report_path).unwrap()).unwrap();
+    let finding = &report["findings"][0];
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["baseline_id"], "pilot");
+    assert_eq!(report["source_revision"], 0);
+    assert_eq!(finding["code"], "baseline_artifact_excluded");
+    assert_eq!(finding["explanation"], finding_record.reason);
+    with_project(&path, false, |project| {
+        let baseline_id = finding["record"]["baseline_id"].as_str().unwrap();
+        let artifact_id = finding["record"]["artifact_id"].as_str().unwrap();
+        let records =
+            project.baseline_exclusions(report["revision"].as_u64().unwrap(), baseline_id)?;
+        assert_eq!(
+            records
+                .into_iter()
+                .find(|record| record.artifact_id == artifact_id),
+            Some(&finding_record)
+        );
+        Ok(())
+    })
+    .unwrap();
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}
