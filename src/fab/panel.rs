@@ -36,6 +36,8 @@ pub(crate) struct Input {
     instance_rotations: std::collections::BTreeMap<String, u16>,
     #[serde(default = "default_assembly_rotations")]
     allowed_assembly_rotations_deg: Vec<u16>,
+    #[serde(default)]
+    instance_offsets_mm: std::collections::BTreeMap<String, [f64; 2]>,
 }
 
 fn default_assembly_rotations() -> Vec<u16> {
@@ -156,7 +158,7 @@ impl Input {
         let extra = i64::from(rail) * 2;
         let stride: [i64; 2] =
             std::array::from_fn(|axis| i64::from(extent[axis]) + i64::from(gap[axis]));
-        let panel_size = [
+        let mut panel_size = [
             stride[0] * i64::from(self.columns) - i64::from(gap[0]) + extra,
             stride[1] * i64::from(self.rows) - i64::from(gap[1]) + extra,
         ];
@@ -184,18 +186,28 @@ impl Input {
                     i64::from(column) * stride[0] + i64::from(rail),
                     i64::from(row) * stride[1] + i64::from(rail),
                 ];
+                let id = format!("R{:02}C{:02}", row + 1, column + 1);
+                let extra = self
+                    .instance_offsets_mm
+                    .get(&id)
+                    .map(|offset| crate::model::point(*offset))
+                    .transpose()?
+                    .unwrap_or([0, 0]);
+                if extra.iter().any(|coordinate| *coordinate < 0) {
+                    return Err("panel instance offsets must be nonnegative".into());
+                }
+                let drawing = [
+                    drawing[0] + i64::from(extra[0]),
+                    drawing[1] + i64::from(extra[1]),
+                ];
                 instances.push(Instance {
-                    id: format!("R{:02}C{:02}", row + 1, column + 1),
+                    id: id.clone(),
                     row,
                     column,
                     offset_um: drawing,
                     assembly_frame: AssemblyFrame {
                         origin_um: drawing,
-                        rotation_deg: self
-                            .instance_rotations
-                            .get(&format!("R{:02}C{:02}", row + 1, column + 1))
-                            .copied()
-                            .unwrap_or(0),
+                        rotation_deg: self.instance_rotations.get(&id).copied().unwrap_or(0),
                         source_origin_um: outline.min,
                         source_size_um: extent,
                     },
@@ -205,6 +217,26 @@ impl Input {
                     ],
                 });
             }
+        }
+        if self
+            .instance_offsets_mm
+            .keys()
+            .any(|id| !instances.iter().any(|instance| &instance.id == id))
+        {
+            return Err("panel instance offsets reference an unknown instance".into());
+        }
+        for instance in &instances {
+            for axis in 0..2 {
+                panel_size[axis] = panel_size[axis]
+                    .max(instance.offset_um[axis] + i64::from(extent[axis]) + i64::from(rail));
+            }
+        }
+        if (0..2).any(|axis| panel_size[axis] > maximum[axis]) {
+            return Err(format!(
+                "panel extent {} × {} µm exceeds {} × {} µm",
+                panel_size[0], panel_size[1], maximum[0], maximum[1]
+            )
+            .into());
         }
         if self.instance_rotations.iter().any(|(id, rotation)| {
             !instances.iter().any(|instance| &instance.id == id)
@@ -379,6 +411,38 @@ impl Input {
             }
         }
         Ok(findings)
+    }
+
+    fn adjacency_findings(&self, layout: &Layout) -> Vec<AdjacencyFinding> {
+        let mut findings = Vec::new();
+        for (index, first) in layout.instances.iter().enumerate() {
+            for second in layout.instances.iter().skip(index + 1) {
+                let a = first.offset_um;
+                let b = second.offset_um;
+                let width = i64::from(layout.source_um[0]);
+                let height = i64::from(layout.source_um[1]);
+                let vertical_overlap = (a[1] + height).min(b[1] + height) - a[1].max(b[1]);
+                let horizontal_overlap = (a[0] + width).min(b[0] + width) - a[0].max(b[0]);
+                let (axis, overlap_um, full_edge_um) =
+                    if a[0] + width == b[0] || b[0] + width == a[0] {
+                        ("vertical_edge", vertical_overlap, height)
+                    } else if a[1] + height == b[1] || b[1] + height == a[1] {
+                        ("horizontal_edge", horizontal_overlap, width)
+                    } else {
+                        continue;
+                    };
+                if overlap_um > 0 && overlap_um < full_edge_um {
+                    findings.push(AdjacencyFinding {
+                        first: first.id.clone(),
+                        second: second.id.clone(),
+                        axis: axis.into(),
+                        overlap_um,
+                        full_edge_um,
+                    });
+                }
+            }
+        }
+        findings
     }
 
     fn fiducials(&self, layout: &Layout, tooling: &[PanelCircle]) -> Result<Vec<PanelCircle>> {
@@ -585,6 +649,7 @@ impl Input {
         rail_features.extend(mouse_bites.iter().copied());
         let fixture_envelopes = self.validate_fixture_clearances(&layout, &rail_features)?;
         let keepaway_findings = self.keepaway_findings(&layout, &tooling)?;
+        let adjacency_findings = self.adjacency_findings(&layout);
         let assembly_orientation_findings = layout
             .instances
             .iter()
@@ -603,7 +668,7 @@ impl Input {
             .collect::<Vec<_>>();
         Ok(
             json!({"revision":revision,"rows":self.rows,"columns":self.columns,"copy_count":layout.instances.len(),
-            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"assembly_orientation_findings":assembly_orientation_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
+            "channels":channels,"rail_um":layout.rail_um,"source_size_um":layout.source_um,"tooling_holes":tooling,"fiducials":fiducials,"datums":datums,"fixture_envelopes":fixture_envelopes,"keepaway_findings":keepaway_findings,"assembly_orientation_findings":assembly_orientation_findings,"adjacency_findings":adjacency_findings,"mouse_bite_holes":mouse_bites,"size_um":layout.size_um,"instances":layout.instances}),
         )
     }
 }
@@ -710,6 +775,15 @@ struct KeepawayFinding {
     region: String,
     feature: String,
     instance: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct AdjacencyFinding {
+    first: String,
+    second: String,
+    axis: String,
+    overlap_um: i64,
+    full_edge_um: i64,
 }
 
 #[derive(Debug, Clone, Copy, serde::Serialize)]

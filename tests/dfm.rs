@@ -3162,6 +3162,32 @@ fn panel_preview_flags_a_disallowed_instance_orientation() {
 }
 
 #[test]
+fn panel_inspection_detects_partial_edge_adjacency() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[10,8]}]}),
+        )
+        .unwrap();
+    let panel = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":2,"instance_offsets_mm":{"R01C02":[0,6]}
+            }}),
+        )
+        .unwrap();
+    assert_eq!(panel["adjacency_findings"].as_array().unwrap().len(), 1);
+    assert_eq!(panel["adjacency_findings"][0]["first"], "R01C01");
+    assert_eq!(panel["adjacency_findings"][0]["second"], "R01C02");
+    assert_eq!(panel["adjacency_findings"][0]["axis"], "vertical_edge");
+    assert_eq!(panel["adjacency_findings"][0]["overlap_um"], 2000);
+    assert_eq!(panel["adjacency_findings"][0]["full_edge_um"], 8000);
+}
+
+#[test]
 fn panel_copper_reuses_apertures_and_translates_each_flash() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);
