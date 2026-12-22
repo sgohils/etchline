@@ -119,6 +119,7 @@ const RAIL_SETTLING_INTERVAL_FORMAT: u32 = 97;
 const RESET_RELEASE_FORMAT: u32 = 98;
 const RAIL_SHUTDOWN_FORMAT: u32 = 99;
 const POWER_BROWNOUT_FORMAT: u32 = 100;
+const POWER_OPERATING_MODE_FORMAT: u32 = 101;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -274,6 +275,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RESET_RELEASE_FORMAT
             | RAIL_SHUTDOWN_FORMAT
             | POWER_BROWNOUT_FORMAT
+            | POWER_OPERATING_MODE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -296,7 +298,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 98] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 99] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -480,6 +482,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 98] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            POWER_OPERATING_MODE_FORMAT,
+            "power_budget_operating_modes",
+            !board.power_budgets.is_empty(),
         ),
         (
             POWER_BROWNOUT_FORMAT,
@@ -3349,6 +3356,7 @@ impl Project {
         board.pin_plan.validate()?;
         board.firmware_interface.validate()?;
         board.power_sequencing.validate()?;
+        board.power_budgets.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -3733,6 +3741,7 @@ impl Project {
                 | RESET_RELEASE_FORMAT
                 | RAIL_SHUTDOWN_FORMAT
                 | POWER_BROWNOUT_FORMAT
+                | POWER_OPERATING_MODE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4024,6 +4033,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < POWER_OPERATING_MODE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| !entry.board.power_budgets.is_empty())
+        {
+            return Err("power operating modes require Etchline project format 101".into());
         }
         if project.format < POWER_BROWNOUT_FORMAT
             && project
@@ -4694,6 +4711,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.pin_plan.validate()?;
     board.firmware_interface.validate()?;
     board.power_sequencing.validate()?;
+    board.power_budgets.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -10149,6 +10167,43 @@ mod tests {
             recovered["transitions"][1],
             json!({"time_us":5050,"reset":"released"})
         );
+    }
+
+    fn power_operating_mode_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for (mode, loads) in [
+                ("sleep",json!({"mcu":1000,"radio":0})),
+                ("transmit",json!({"mcu":4000,"radio":20000})),
+            ] {
+                let input = serde_json::from_value(json!({
+                    "op":"set_power_operating_mode","budget_id":"main","mode_id":mode,"mode":{"currents_ua":loads},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn power_operating_modes_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-power-modes-{}.etch", std::process::id()));
+        let project = power_operating_mode_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, POWER_OPERATING_MODE_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().power_budgets).unwrap();
+        assert_eq!(
+            fields["operating_modes"],
+            serde_json::json!({
+                "main":{"sleep":{"currents_ua":{"mcu":1000,"radio":0}},
+                        "transmit":{"currents_ua":{"mcu":4000,"radio":20000}}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

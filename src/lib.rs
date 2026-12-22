@@ -23,6 +23,7 @@ pub mod parts;
 pub mod pinplan;
 pub mod placement;
 pub mod pour;
+pub mod power_budget;
 pub mod power_sequence;
 pub mod profile;
 pub mod project;

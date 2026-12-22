@@ -1383,6 +1383,11 @@ pub struct Board {
         skip_serializing_if = "crate::power_sequence::PowerSequencing::is_empty"
     )]
     pub power_sequencing: crate::power_sequence::PowerSequencing,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::power_budget::PowerBudgets::is_empty"
+    )]
+    pub power_budgets: crate::power_budget::PowerBudgets,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2014,6 +2019,7 @@ pub enum Edit {
     SetResetRelease(crate::power_sequence::SetResetRelease),
     SetRailShutdownConstraint(crate::power_sequence::SetRailShutdownConstraint),
     SetBrownoutCase(crate::power_sequence::SetBrownoutCase),
+    SetPowerOperatingMode(crate::power_budget::SetPowerOperatingMode),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2577,6 +2583,7 @@ pub(crate) fn edit_with_report(
         Edit::SetResetRelease(reset) => reset.put(board)?,
         Edit::SetRailShutdownConstraint(constraint) => constraint.put(board)?,
         Edit::SetBrownoutCase(case) => case.put(board)?,
+        Edit::SetPowerOperatingMode(mode) => mode.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,

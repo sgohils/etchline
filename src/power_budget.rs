@@ -1,0 +1,68 @@
+//! Authored power budget inputs and deterministic estimates.
+
+use crate::model::{Board, Result, id};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PowerBudgets {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    operating_modes: BTreeMap<String, BTreeMap<String, OperatingMode>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OperatingMode {
+    currents_ua: BTreeMap<String, u64>,
+}
+
+impl OperatingMode {
+    fn validate(&self) -> Result<()> {
+        for load in self.currents_ua.keys() {
+            id(load)?;
+        }
+        Ok(())
+    }
+}
+
+impl PowerBudgets {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.operating_modes.is_empty()
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        for (budget, modes) in &self.operating_modes {
+            id(budget)?;
+            for (mode_id, mode) in modes {
+                id(mode_id)?;
+                mode.validate()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Record component current draws in microamps for one operating mode.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetPowerOperatingMode {
+    budget_id: String,
+    mode_id: String,
+    mode: OperatingMode,
+}
+
+impl SetPowerOperatingMode {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.budget_id)?;
+        id(&self.mode_id)?;
+        self.mode.validate()?;
+        board
+            .power_budgets
+            .operating_modes
+            .entry(self.budget_id)
+            .or_default()
+            .insert(self.mode_id, self.mode);
+        Ok(())
+    }
+}

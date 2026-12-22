@@ -587,6 +587,12 @@ fn build_full_tools() -> Value {
             "id":name,"enable_dependencies":{"type":"object","minProperties":1,"propertyNames":name,
                 "additionalProperties":{"type":"array","items":name,"uniqueItems":true}}
         }), &["id","enable_dependencies"]),
+        edit("set_power_operating_mode",json!({
+            "budget_id":name,"mode_id":name,"mode":{"type":"object","additionalProperties":false,
+                "required":["currents_ua"],"properties":{"currents_ua":{
+                    "type":"object","propertyNames":name,"additionalProperties":{"type":"integer","minimum":0}
+                }}}
+        }), &["budget_id","mode_id","mode"]),
         edit("define_bus_range",json!({
             "id":name,"prefix":name,
             "first":{"type":"integer","minimum":0,"maximum":65535},
