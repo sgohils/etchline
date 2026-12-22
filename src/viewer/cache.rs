@@ -9,14 +9,20 @@ use std::path::{Path, PathBuf};
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ENTRIES: usize = 32;
 
-#[derive(Default)]
 pub(super) struct Responses {
+    enabled: bool,
     fingerprint: Option<[u8; 32]>,
     project_path: Option<PathBuf>,
     identity: Option<CacheIdentity>,
     last_invalidation: Option<&'static str>,
     stored: BTreeMap<String, Vec<u8>>,
     bytes: usize,
+}
+
+impl Default for Responses {
+    fn default() -> Self {
+        Self::with_enabled(true)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,12 +60,27 @@ fn fingerprint(path: &Path) -> std::io::Result<[u8; 32]> {
 }
 
 impl Responses {
+    fn with_enabled(enabled: bool) -> Self {
+        Self {
+            enabled,
+            fingerprint: None,
+            project_path: None,
+            identity: None,
+            last_invalidation: None,
+            stored: BTreeMap::new(),
+            bytes: 0,
+        }
+    }
+
     pub(super) fn get(
         &mut self,
         project: &Path,
         request: &str,
         render: impl FnOnce() -> Result<Vec<u8>>,
     ) -> Result<Cow<'_, [u8]>> {
+        if !self.enabled {
+            return render().map(Cow::Owned);
+        }
         let Ok(current) = fingerprint(project) else {
             return render().map(Cow::Owned);
         };
@@ -334,5 +355,31 @@ mod tests {
             "workspace_relocated"
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn cached_and_uncached_artifact_payloads_are_identical() {
+        let project =
+            std::env::temp_dir().join(format!("etchline-cache-parity-{}", std::process::id()));
+        std::fs::write(&project, "stable fixture").unwrap();
+        let expected = b"<svg data-revision=\"4\"><path d=\"M0 0L10 10\"/></svg>";
+        let mut cached = Responses::default();
+        let cached_bytes = cached
+            .get(&project, "snapshot:4:board:rules:svg", || {
+                Ok(expected.to_vec())
+            })
+            .unwrap()
+            .into_owned();
+        let mut uncached = Responses::with_enabled(false);
+        let uncached_bytes = uncached
+            .get(&project, "snapshot:4:board:rules:svg", || {
+                Ok(expected.to_vec())
+            })
+            .unwrap()
+            .into_owned();
+        assert_eq!(cached_bytes, uncached_bytes);
+        assert_eq!(cached.debug_status()["entries"], 1);
+        assert_eq!(uncached.debug_status()["entries"], 0);
+        std::fs::remove_file(project).unwrap();
     }
 }
