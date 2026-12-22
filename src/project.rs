@@ -1985,6 +1985,58 @@ impl Project {
         Ok(serde_json::json!({"revision":revision,"boundaries":boundaries}))
     }
 
+    /// Evaluate a placement lock added on the branch opposite a rotation.
+    pub fn layout_lock_report(&self, revision: u64, match_id: &str) -> Result<serde_json::Value> {
+        let mut matches = self
+            .board(revision)?
+            .layout_lock_matches
+            .iter()
+            .filter(|record| record.match_id == match_id);
+        let record = matches
+            .next()
+            .ok_or_else(|| format!("unknown layout lock match {match_id:?}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate layout lock match {match_id:?}").into());
+        }
+        if self.common_ancestor(record.left_revision, record.right_revision)?
+            != Some(record.ancestor_revision)
+        {
+            return Err("layout lock match no longer has the recorded common ancestor".into());
+        }
+
+        let state = |revision| -> Result<(bool, i32)> {
+            let board = self.board(revision)?;
+            let component = board.components.get(&record.reference).ok_or_else(|| {
+                format!(
+                    "placed component {:?} is missing at revision {revision}",
+                    record.reference
+                )
+            })?;
+            Ok((
+                board.locked_components.contains(&record.reference),
+                component.pose_rotation_mdeg(),
+            ))
+        };
+        let (ancestor_lock, ancestor_rotation) = state(record.ancestor_revision)?;
+        let (left_lock, left_rotation) = state(record.left_revision)?;
+        let (right_lock, right_rotation) = state(record.right_revision)?;
+        let mut blockers = Vec::new();
+        if !ancestor_lock && left_lock && right_rotation != ancestor_rotation {
+            blockers.push(serde_json::json!({"lock_branch":"left","rotation_branch":"right"}));
+        }
+        if !ancestor_lock && right_lock && left_rotation != ancestor_rotation {
+            blockers.push(serde_json::json!({"lock_branch":"right","rotation_branch":"left"}));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"match":record,
+            "ancestor":{"locked":ancestor_lock,"rotation_mdeg":ancestor_rotation},
+            "left":{"locked":left_lock,"rotation_mdeg":left_rotation},
+            "right":{"locked":right_lock,"rotation_mdeg":right_rotation},
+            "outcome":if blockers.is_empty() { "no_new_lock_conflict" } else { "rotation_blocked_by_lock" },
+            "blocking_changes":blockers,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -5754,6 +5806,30 @@ mod tests {
             })
             .unwrap();
         (project, record)
+    }
+
+    #[test]
+    fn a_new_layout_lock_blocks_rotation_on_the_other_branch() {
+        let (project, record) = layout_lock_fixture();
+        let report = project.layout_lock_report(4, "rotation-review").unwrap();
+        assert_eq!(report["match"], serde_json::json!(record));
+        assert_eq!(
+            report["ancestor"],
+            serde_json::json!({"locked":false,"rotation_mdeg":0})
+        );
+        assert_eq!(
+            report["left"],
+            serde_json::json!({"locked":true,"rotation_mdeg":0})
+        );
+        assert_eq!(
+            report["right"],
+            serde_json::json!({"locked":false,"rotation_mdeg":90000})
+        );
+        assert_eq!(report["outcome"], "rotation_blocked_by_lock");
+        assert_eq!(
+            report["blocking_changes"],
+            serde_json::json!([{"lock_branch":"left","rotation_branch":"right"}])
+        );
     }
 
     #[test]
