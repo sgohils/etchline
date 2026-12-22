@@ -2791,6 +2791,21 @@ impl Project {
             .bus_concatenation_report(revision, id)
     }
 
+    /// Compare the concatenation's source order and expanded members across revisions.
+    pub fn compare_bus_concatenation(
+        &self,
+        from: u64,
+        to: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "from_revision": from,
+            "to_revision": to,
+            "old": self.bus_concatenation_report(from, id)?,
+            "new": self.bus_concatenation_report(to, id)?,
+        }))
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8367,6 +8382,30 @@ mod tests {
             sparse["members"],
             json!(["H3", "H2", "H1", "H0", null, null, null, "last"])
         );
+    }
+
+    #[test]
+    fn bus_concatenation_comparison_swaps_sources_and_members() {
+        use serde_json::json;
+        let mut project = bus_concatenation_fixture();
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"define_bus_concatenation","id":"word","sources":["low","high"],
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_bus_concatenation(1, 2, "word").unwrap();
+        let reverse = project.compare_bus_concatenation(2, 1, "word").unwrap();
+        assert_eq!(forward["old"]["sources"], json!(["high", "low"]));
+        assert_eq!(forward["new"]["sources"], json!(["low", "high"]));
+        assert_eq!(
+            forward["new"]["members"],
+            json!(["L0", "L1", "L2", "L3", "H3", "H2", "H1", "H0"])
+        );
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
     }
 
     #[test]
