@@ -156,6 +156,32 @@ fn placement_reports_courtyard_intersections_with_polygon_keepouts() {
 }
 
 #[test]
+fn placement_rejects_body_intersecting_a_curved_board_corner() {
+    let demo = Demo::new("curved-board-fit", None);
+    let mut session = demo.connect();
+    let edits = json!([
+        {"op":"board_profile","outer_segments":[
+            {"type":"line","start":[3,0],"end":[7,0]},
+            {"type":"arc","start":[7,0],"mid":[9.121,0.879],"end":[10,3]},
+            {"type":"line","start":[10,3],"end":[10,7]},
+            {"type":"arc","start":[10,7],"mid":[9.121,9.121],"end":[7,10]},
+            {"type":"line","start":[7,10],"end":[3,10]},
+            {"type":"arc","start":[3,10],"mid":[0.879,9.121],"end":[0,7]},
+            {"type":"line","start":[0,7],"end":[0,3]},
+            {"type":"arc","start":[0,3],"mid":[0.879,0.879],"end":[3,0]}]},
+        {"op":"footprint","id":"body","revision":1,"description":"curved edge fit","source":"Etchline test","courtyard":{"min":[-1,-1],"max":[1,1]},"pads":{"P":{"at":[0,0],"diameter":0.8}}},
+        {"op":"place","id":"C1","part":"body","library_revision":1,"at":[1.5,1.5],"rotation":0,"side":"top"},
+        {"op":"place","id":"C2","part":"body","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}
+    ]);
+    apply(&mut session, 0, edits);
+    let report = report::read(session.tool("inspect", json!({"view":"placement"})).0);
+    let issues = report["courtyards"]["issues"].as_array().unwrap();
+    assert!(issues.iter().any(|issue| issue["code"] == "courtyard_board_edge" && issue["items"] == json!(["C1"])));
+    assert!(!issues.iter().any(|issue| issue["code"] == "courtyard_board_edge" && issue["items"] == json!(["C2"])));
+    session.close();
+}
+
+#[test]
 fn initial_placement_preview_is_bounded_deterministic_and_read_only() {
     let demo = Demo::new("initial-place-preview", None);
     let mut session = demo.connect();
