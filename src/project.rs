@@ -3216,6 +3216,13 @@ impl Project {
             .enable_dependency_report(revision, id)
     }
 
+    /// Compute earliest rail enable times after all prerequisites are stable.
+    pub fn rail_settling_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .power_sequencing
+            .rail_settling_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -9796,6 +9803,24 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn rail_consumer_waits_five_milliseconds_for_its_prerequisite() {
+        use serde_json::json;
+        let project = rail_settling_interval_fixture();
+        let report = project.rail_settling_report(1, "boot").unwrap();
+        assert_eq!(
+            report["rails"],
+            json!([
+                {"rail":"core","enable_us":0,"settling_us":5000,"stable_us":5000},
+                {"rail":"consumer","enable_us":5000,"settling_us":400,"stable_us":5400},
+                {"rail":"storage","enable_us":5400,"settling_us":0,"stable_us":5400},
+            ])
+        );
+        let cyclic = rail_enable_dependency_fixture();
+        let error = cyclic.rail_settling_report(1, "boot").unwrap_err();
+        assert!(error.to_string().contains("core, io"), "{error}");
     }
 
     #[test]

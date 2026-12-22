@@ -135,6 +135,40 @@ impl PowerSequencing {
         }))
     }
 
+    pub(crate) fn rail_settling_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let sequence = self.sequence(id)?;
+        let order = sequence.enable_order()?;
+        if !order.cycle.is_empty() {
+            return Err(format!(
+                "cannot schedule rails in enable cycle: {}",
+                order.cycle.join(", ")
+            )
+            .into());
+        }
+        let mut stable_times = BTreeMap::new();
+        let mut rails = Vec::new();
+        for rail in order.ready_order {
+            let enable_us = sequence.enable_dependencies[rail]
+                .iter()
+                .map(|prerequisite| stable_times[prerequisite.as_str()])
+                .max()
+                .unwrap_or(0u64);
+            let settling_us = sequence.settling_us.get(rail).copied().unwrap_or(0);
+            let stable_us = enable_us
+                .checked_add(settling_us)
+                .ok_or_else(|| format!("settling time overflows for rail {rail:?}"))?;
+            stable_times.insert(rail, stable_us);
+            rails.push(json!({"rail":rail,"enable_us":enable_us,"settling_us":settling_us,"stable_us":stable_us}));
+        }
+        Ok(json!({"revision":revision,"sequence_id":id,"rails":rails}))
+    }
+
     pub(crate) fn has_settling_intervals(&self) -> bool {
         self.rail_sequences
             .values()
