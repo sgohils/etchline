@@ -59,6 +59,16 @@ struct StandbyLoad {
     disabled_quiescent_ua: u64,
 }
 
+impl StandbyLoad {
+    fn input_ua(&self) -> u64 {
+        if self.enabled {
+            self.enabled_input_ua
+        } else {
+            self.disabled_quiescent_ua
+        }
+    }
+}
+
 impl BatteryEstimates {
     fn capacity(&self, id: &str) -> Result<&BatteryCapacity> {
         self.capacities
@@ -76,6 +86,21 @@ impl BatteryEstimates {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.capacities.is_empty()
+    }
+
+    pub(crate) fn standby_report(&self, revision: u64, battery: &str) -> Result<serde_json::Value> {
+        use serde_json::json;
+        self.capacity(battery)?;
+        let mut total_ua = 0u64;
+        let mut loads = Vec::new();
+        for (id, load) in self.standby_loads.get(battery).into_iter().flatten() {
+            let input_ua = load.input_ua();
+            total_ua = total_ua
+                .checked_add(input_ua)
+                .ok_or("battery standby current overflow")?;
+            loads.push(json!({"load_id":id,"load":load,"input_ua":input_ua}));
+        }
+        Ok(json!({"revision":revision,"battery_id":battery,"loads":loads,"total_ua":total_ua}))
     }
 
     pub(crate) fn has_standby_loads(&self) -> bool {

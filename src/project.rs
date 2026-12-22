@@ -3483,6 +3483,13 @@ impl Project {
             .capacity_report(revision, id)
     }
 
+    /// Report the battery-side standby total including off-state quiescent draw.
+    pub fn battery_standby_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .standby_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10740,6 +10747,20 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn disabled_converter_still_draws_quiescent_battery_current() {
+        let project = battery_standby_fixture();
+        let report = project.battery_standby_report(2, "main").unwrap();
+        assert_eq!(report["total_ua"], 140);
+        assert_eq!(report["loads"][0]["load"]["enabled"], false);
+        assert_eq!(report["loads"][0]["input_ua"], 140);
+        assert_eq!(report["loads"][0]["load_id"], "converter");
+        assert_eq!(
+            project.battery_standby_report(1, "main").unwrap()["total_ua"],
+            0
+        );
     }
 
     #[test]
