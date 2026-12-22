@@ -2581,6 +2581,13 @@ impl Project {
             .block_isolation_review(revision)
     }
 
+    /// Identify the captured definition graph for a pinned block.
+    pub fn block_version_report(&self, revision: u64, pin_id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .block_version_report(revision, pin_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

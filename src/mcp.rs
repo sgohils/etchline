@@ -486,6 +486,10 @@ fn build_full_tools() -> Value {
                 "role":{"enum":["source","destination","bidirectional"]},"supply":boolean
             }), &["name","net","direction"])}
         }), &["id","name"]),
+        edit("pin_block_version",json!({
+            "id":name,"template":name,"library_revision":library_rev,
+            "instance":{"type":"string","pattern":"^root/[A-Za-z0-9_-]{1,64}$"}
+        }), &["id","template","library_revision","instance"]),
         edit("set_block_isolation",json!({
             "id":name,"policy":object(json!({
                 "first":text,"second":text,

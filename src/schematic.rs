@@ -12,11 +12,11 @@ pub(crate) use templates::{
 };
 pub use templates::{
     DefineHarness, DefineSheetTemplate, DeleteSheetTemplateInstance, DetachSheetTemplate,
-    ExpandedTemplatePin, InstantiateSheetTemplate, RenameSheetTemplate, SetBlockIsolation,
-    SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection, SetSheetTemplateBindings,
-    SetSheetTemplateChildren, SetSheetTemplateContactKeys, SetSheetTemplateNetClasses,
-    SetSheetTemplateNets, SetSheetTemplateParameters, SetSheetTemplatePins,
-    SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
+    ExpandedTemplatePin, InstantiateSheetTemplate, PinBlockVersion, RenameSheetTemplate,
+    SetBlockIsolation, SetHarnessTermination, SetHarnessVariant, SetNestedBlockSelection,
+    SetSheetTemplateBindings, SetSheetTemplateChildren, SetSheetTemplateContactKeys,
+    SetSheetTemplateNetClasses, SetSheetTemplateNets, SetSheetTemplateParameters,
+    SetSheetTemplatePins, SetSheetTemplateSymbols, TemplateNetIdentity, TemplateSymbolIdentity,
 };
 
 use crate::model::{Board, Point, Result, id};

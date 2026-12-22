@@ -478,6 +478,67 @@ pub(super) struct BlockVersionPin {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct PinBlockVersion {
+    id: String,
+    template: String,
+    library_revision: u32,
+    instance: QualifiedSheetPath,
+}
+
+impl PinBlockVersion {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.library_revision == 0 {
+            return Err("block library revision must be positive".into());
+        }
+        if board.schematic.block_version_pins.contains_key(&self.id) {
+            return Err(format!("block version pin {:?} already exists", self.id).into());
+        }
+        let graph = board.schematic.block_template_graph(&self.template)?;
+        let mut candidate = board.clone();
+        let mut aliases = BTreeMap::new();
+        let mut number = 0_u64;
+        for source in graph.keys() {
+            loop {
+                number += 1;
+                let alias = format!("frozen-block-{number}");
+                if !candidate.schematic.templates.contains_key(&alias) {
+                    aliases.insert(source.clone(), alias);
+                    break;
+                }
+            }
+        }
+        for (source, mut frozen) in graph {
+            for child in frozen.children.values_mut() {
+                *child = aliases[child.as_str()].clone();
+            }
+            candidate
+                .schematic
+                .templates
+                .insert(aliases[&source].clone(), frozen);
+        }
+        let captured_template = aliases[&self.template].clone();
+        InstantiateSheetTemplate {
+            path: self.instance.clone(),
+            template: captured_template.clone(),
+        }
+        .put(&mut candidate)?;
+        candidate.schematic.block_version_pins.insert(
+            self.id,
+            BlockVersionPin {
+                source_template: self.template,
+                library_revision: self.library_revision,
+                instance: self.instance,
+                captured_template,
+            },
+        );
+        *board = candidate;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InstantiateSheetTemplate {
     path: QualifiedSheetPath,
     template: String,
@@ -1202,6 +1263,44 @@ impl super::Schematic {
             .map(|id| self.block_isolation_report(revision, id))
             .collect::<Result<Vec<_>>>()?;
         Ok(serde_json::json!({"revision":revision,"policies":policies}))
+    }
+
+    fn block_template_graph(&self, root: &str) -> Result<BTreeMap<String, SheetTemplate>> {
+        let mut graph = BTreeMap::new();
+        let mut pending = vec![root.to_owned()];
+        while let Some(id) = pending.pop() {
+            if graph.contains_key(&id) {
+                continue;
+            }
+            let template = self
+                .templates
+                .get(&id)
+                .ok_or_else(|| format!("unknown schematic template {id:?}"))?;
+            if graph.len() == MAX_EXPANDED_INSTANCES {
+                return Err("block copy exceeds the template graph limit".into());
+            }
+            pending.extend(template.children.values().cloned());
+            graph.insert(id, template.clone());
+        }
+        Ok(graph)
+    }
+
+    pub(crate) fn block_version_report(
+        &self,
+        revision: u64,
+        pin_id: &str,
+    ) -> Result<serde_json::Value> {
+        let pin = self
+            .block_version_pins
+            .get(pin_id)
+            .ok_or_else(|| format!("unknown block version pin {pin_id:?}"))?;
+        if self.template_instances.get(&pin.instance) != Some(&pin.captured_template) {
+            return Err("pinned block instance no longer matches the captured template".into());
+        }
+        let captured = self.block_template_graph(&pin.captured_template)?;
+        Ok(serde_json::json!({
+            "revision":revision,"pin_id":pin_id,"pin":pin,"captured_templates":captured,
+        }))
     }
 
     pub(crate) fn has_block_version_pins(&self) -> bool {
@@ -2990,6 +3089,52 @@ mod block_version_tests {
     use super::*;
     use crate::project::with_project;
     use serde_json::json;
+
+    #[test]
+    fn upstream_template_update_leaves_the_pinned_nested_copy_unchanged() {
+        let mut project = crate::project::Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"define_sheet_template","id":"leaf","name":"Leaf"}),
+                json!({"op":"define_sheet_template","id":"wrapper","name":"Wrapper"}),
+                json!({"op":"set_sheet_template_children","id":"wrapper","children":[{"name":"stage","template":"leaf"}]}),
+                json!({"op":"set_sheet_template_symbols","id":"leaf","symbols":[{"local_ref":"R1","part":"R-0805","library_revision":1}]}),
+                json!({"op":"instantiate_sheet_template","path":"root/live","template":"wrapper"}),
+                json!({"op":"pin_block_version","id":"wrapper-v7","template":"wrapper","library_revision":7,"instance":"root/pinned"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        let original = project.block_version_report(1, "wrapper-v7").unwrap();
+        project.apply(1, |board| {
+            let update = serde_json::from_value(json!({
+                "op":"set_sheet_template_symbols","id":"leaf",
+                "symbols":[{"local_ref":"R1","part":"R-0805","library_revision":1},{"local_ref":"R2","part":"R-0805","library_revision":1}],
+            }))?;
+            crate::model::edit(board, update, crate::parts::get)
+        }).unwrap();
+
+        let after = project.block_version_report(2, "wrapper-v7").unwrap();
+        assert_eq!(after["pin"], original["pin"]);
+        assert_eq!(after["captured_templates"], original["captured_templates"]);
+        let symbols = project
+            .board(2)
+            .unwrap()
+            .schematic
+            .expanded_template_symbols()
+            .unwrap();
+        assert!(
+            symbols
+                .iter()
+                .any(|symbol| symbol.path == "root/live/stage" && symbol.local_ref == "R2")
+        );
+        assert!(
+            !symbols
+                .iter()
+                .any(|symbol| symbol.path == "root/pinned/stage" && symbol.local_ref == "R2")
+        );
+    }
 
     #[test]
     fn block_version_pin_survives_project_round_trip() {
