@@ -2953,3 +2953,43 @@ fn mcp_duty_profile_reports_the_requested_revisions_average() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_battery_standby_reports_each_revisions_quiescent_draw() {
+    let dir = temporary("battery-standby");
+    let path = dir.join("battery.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_battery_capacity","id":"main","capacity":{
+                "nominal_capacity_uah":2000000,"nominal_voltage_mv":3700,"derating_ppm":800000,
+            }},
+            {"op":"set_battery_standby_load","battery_id":"main","id":"converter",
+                "load":{"enabled":false,"enabled_input_ua":1500,"disabled_quiescent_ua":140}},
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[
+            {"op":"set_battery_standby_load","battery_id":"main","id":"converter",
+                "load":{"enabled":false,"enabled_input_ua":1500,"disabled_quiescent_ua":250}},
+        ]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, draw) in [(1, 140), (2, 250)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"battery_standby_drain","revision":revision,"battery_id":"main",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["battery_id"], "main");
+        assert_eq!(report["total_ua"], draw);
+        assert_eq!(report["loads"][0]["input_ua"], draw);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

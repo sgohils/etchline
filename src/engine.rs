@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    BatteryStandbyDrain {
+        revision: u64,
+        battery_id: String,
+    },
     PowerDutyProfile {
         revision: u64,
         budget_id: String,
@@ -1769,6 +1773,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::BatteryStandbyDrain { .. }
                             | Transaction::PowerDutyProfile { .. }
                             | Transaction::RailSettling { .. }
                             | Transaction::FirmwareSignalPolarity { .. }
@@ -1839,6 +1844,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::BatteryStandbyDrain {
+                                revision,
+                                battery_id,
+                            } => {
+                                return p.battery_standby_report(revision, &battery_id);
                             }
                             Transaction::PowerDutyProfile {
                                 revision,
