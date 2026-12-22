@@ -3230,6 +3230,41 @@ fn panel_separation_rejects_disconnected_tabs_and_insufficient_joint_coverage() 
 }
 
 #[test]
+fn panel_recipe_comparison_attributes_changes_by_manufacturing_category() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine
+        .call(
+            "apply",
+            json!({"revision":0,"edits":[{"op":"outline","min":[0,0],"max":[12,8]}]}),
+        )
+        .unwrap();
+    let first = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{"rows":1,"columns":2}}),
+        )
+        .unwrap();
+    let second = engine
+        .call(
+            "inspect",
+            json!({"view":"panel","panel":{
+                "rows":1,"columns":2,"rail_mm":2,"gap_mm":[1,0],
+                "instance_offsets_mm":{"R01C02":[0,1]},
+                "fiducials":[{"at_mm":[1,1],"diameter_mm":0.5}],
+                "route_width_mm":1,
+                "tabs":[{"instance":"R01C01","edge":"top","center_mm":4,"width_mm":2}]
+            }}),
+        )
+        .unwrap();
+    let changes = etchline::fab::panel::compare_recipe_records(&first, &second);
+    assert!(changes.placement_changed);
+    assert!(changes.rails_changed);
+    assert!(changes.reference_marks_changed);
+    assert!(changes.separation_changed);
+}
+
+#[test]
 fn panel_preview_flags_a_disallowed_instance_orientation() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

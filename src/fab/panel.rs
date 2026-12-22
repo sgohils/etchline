@@ -2,6 +2,24 @@ use crate::model::{Board, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct RecipeComparison {
+    pub placement_changed: bool,
+    pub rails_changed: bool,
+    pub reference_marks_changed: bool,
+    pub separation_changed: bool,
+}
+
+pub fn compare_recipe_records(first: &Value, second: &Value) -> RecipeComparison {
+    RecipeComparison {
+        placement_changed: first["instances"] != second["instances"],
+        rails_changed: first["rail_um"] != second["rail_um"]
+            || first["size_um"] != second["size_um"],
+        reference_marks_changed: first["fiducials"] != second["fiducials"],
+        separation_changed: first["channels"] != second["channels"],
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Input {

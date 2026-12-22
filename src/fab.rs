@@ -14,7 +14,7 @@ pub mod assembly;
 pub(crate) mod assurance;
 pub mod drill;
 pub mod gerber;
-pub(crate) mod panel;
+pub mod panel;
 pub mod signoff;
 
 #[derive(Default)]
