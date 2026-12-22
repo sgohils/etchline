@@ -117,6 +117,7 @@ const FIRMWARE_MAP_COMPARISON_FORMAT: u32 = 95;
 const RAIL_ENABLE_DEPENDENCY_FORMAT: u32 = 96;
 const RAIL_SETTLING_INTERVAL_FORMAT: u32 = 97;
 const RESET_RELEASE_FORMAT: u32 = 98;
+const RAIL_SHUTDOWN_FORMAT: u32 = 99;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -270,6 +271,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | RAIL_ENABLE_DEPENDENCY_FORMAT
             | RAIL_SETTLING_INTERVAL_FORMAT
             | RESET_RELEASE_FORMAT
+            | RAIL_SHUTDOWN_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -292,7 +294,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 96] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 97] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -476,6 +478,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 96] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            RAIL_SHUTDOWN_FORMAT,
+            "power_rail_shutdown_constraints",
+            board.power_sequencing.has_shutdown_constraints(),
         ),
         (
             RESET_RELEASE_FORMAT,
@@ -3672,6 +3679,7 @@ impl Project {
                 | RAIL_ENABLE_DEPENDENCY_FORMAT
                 | RAIL_SETTLING_INTERVAL_FORMAT
                 | RESET_RELEASE_FORMAT
+                | RAIL_SHUTDOWN_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3963,6 +3971,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < RAIL_SHUTDOWN_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.power_sequencing.has_shutdown_constraints())
+        {
+            return Err("rail shutdown constraints require Etchline project format 99".into());
         }
         if project.format < RESET_RELEASE_FORMAT
             && project
@@ -9963,6 +9979,41 @@ mod tests {
             project.reset_release_report(2, "boot", "rst-n").unwrap(),
             before
         );
+    }
+
+    fn shutdown_sequence_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"set_rail_enable_dependencies","id":"boot",
+                    "enable_dependencies":{"cpu":[],"io":["cpu"],"storage":[]}}),
+                json!({"op":"set_rail_shutdown_constraint","sequence_id":"boot","rail":"storage",
+                    "constraint":{"after":["cpu","io"],"reason":"Retain storage after the consumers stop."}}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn rail_shutdown_constraints_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-shutdown-{}.etch", std::process::id()));
+        let project = shutdown_sequence_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, RAIL_SHUTDOWN_FORMAT);
+        let fields = serde_json::to_value(&reopened.board(1).unwrap().power_sequencing).unwrap();
+        assert_eq!(
+            fields["rail_sequences"]["boot"]["shutdown_constraints"],
+            serde_json::json!({
+                "storage":{"after":["cpu","io"],"reason":"Retain storage after the consumers stop."},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

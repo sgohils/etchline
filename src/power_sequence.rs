@@ -19,6 +19,8 @@ struct RailSequence {
     settling_us: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     reset_releases: BTreeMap<String, ResetRelease>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    shutdown_constraints: BTreeMap<String, ShutdownConstraint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -26,6 +28,13 @@ struct RailSequence {
 struct ResetRelease {
     rail: String,
     release_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ShutdownConstraint {
+    after: BTreeSet<String>,
+    reason: String,
 }
 
 impl RailSequence {
@@ -36,6 +45,9 @@ impl RailSequence {
         self.validate_settling_intervals(&self.settling_us)?;
         for (reset, release) in &self.reset_releases {
             self.validate_reset_release(reset, release)?;
+        }
+        for (rail, constraint) in &self.shutdown_constraints {
+            self.validate_shutdown_constraint(rail, constraint)?;
         }
         for (rail, prerequisites) in &self.enable_dependencies {
             id(rail)?;
@@ -52,6 +64,27 @@ impl RailSequence {
 }
 
 impl RailSequence {
+    fn validate_shutdown_constraint(
+        &self,
+        rail: &str,
+        constraint: &ShutdownConstraint,
+    ) -> Result<()> {
+        if !self.enable_dependencies.contains_key(rail) {
+            return Err(format!("unknown shutdown rail {rail:?}").into());
+        }
+        if constraint.after.is_empty() || constraint.reason.trim().is_empty() {
+            return Err("shutdown constraint requires prerequisites and a reason".into());
+        }
+        for prerequisite in &constraint.after {
+            if !self.enable_dependencies.contains_key(prerequisite) {
+                return Err(
+                    format!("unknown shutdown prerequisite {prerequisite:?} for {rail:?}").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     fn validate_reset_release(&self, reset: &str, release: &ResetRelease) -> Result<()> {
         id(reset)?;
         if !self.enable_dependencies.contains_key(&release.rail) {
@@ -239,6 +272,12 @@ impl PowerSequencing {
             .any(|sequence| !sequence.reset_releases.is_empty())
     }
 
+    pub(crate) fn has_shutdown_constraints(&self) -> bool {
+        self.rail_sequences
+            .values()
+            .any(|sequence| !sequence.shutdown_constraints.is_empty())
+    }
+
     pub(crate) fn has_settling_intervals(&self) -> bool {
         self.rail_sequences
             .values()
@@ -278,6 +317,7 @@ impl SetRailEnableDependencies {
                 enable_dependencies: BTreeMap::new(),
                 settling_us: BTreeMap::new(),
                 reset_releases: BTreeMap::new(),
+                shutdown_constraints: BTreeMap::new(),
             });
         sequence.enable_dependencies = self.enable_dependencies;
         sequence.validate()?;
@@ -328,6 +368,30 @@ impl SetResetRelease {
             .ok_or_else(|| format!("unknown rail sequence {:?}", self.sequence_id))?;
         sequence.validate_reset_release(&self.reset, &self.release)?;
         sequence.reset_releases.insert(self.reset, self.release);
+        Ok(())
+    }
+}
+
+/// Record why one rail must power down after specified peers.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetRailShutdownConstraint {
+    sequence_id: String,
+    rail: String,
+    constraint: ShutdownConstraint,
+}
+
+impl SetRailShutdownConstraint {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let sequence = board
+            .power_sequencing
+            .rail_sequences
+            .get_mut(&self.sequence_id)
+            .ok_or_else(|| format!("unknown rail sequence {:?}", self.sequence_id))?;
+        sequence.validate_shutdown_constraint(&self.rail, &self.constraint)?;
+        sequence
+            .shutdown_constraints
+            .insert(self.rail, self.constraint);
         Ok(())
     }
 }
