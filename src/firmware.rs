@@ -229,6 +229,20 @@ impl FirmwareInterface {
         }))
     }
 
+    pub(crate) fn mux_table_review(
+        &self,
+        revision: u64,
+        device: &str,
+    ) -> Result<serde_json::Value> {
+        let tables = self
+            .mux_tables
+            .iter()
+            .filter(|(_, table)| table.device == device)
+            .map(|(id, _)| self.mux_table_report(revision, id))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(serde_json::json!({"revision":revision,"device":device,"tables":tables}))
+    }
+
     pub(crate) fn has_mux_tables(&self) -> bool {
         !self.mux_tables.is_empty()
     }

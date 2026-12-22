@@ -6197,3 +6197,48 @@ fn cli_firmware_gpio_mapping_is_scoped_to_the_open_project() {
     assert_eq!(inspect_firmware_gpio(&a_path), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_mux_finding_identifies_the_table_and_conflicting_pad() {
+    use serde_json::{Value, json};
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("mux.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(json!({
+                "op":"set_firmware_mux_table","id":"io",
+                "table":{"device":"MCU1","functions":{"spi-clock":"A3","uart-tx":"A3"}},
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["firmware-mux-review", "1", "MCU1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report_path = offline.join("mux.json");
+    std::fs::write(&report_path, output.stdout).unwrap();
+    let report: Value = serde_json::from_slice(&std::fs::read(report_path).unwrap()).unwrap();
+    let table = &report["tables"][0];
+    let finding = &table["findings"][0];
+    assert_eq!(report["revision"], 1);
+    assert_eq!(table["table_id"], "io");
+    assert_eq!(finding["table_id"], table["table_id"]);
+    assert_eq!(finding["pad"], table["table"]["functions"]["spi-clock"]);
+    assert_eq!(finding["functions"], json!(["spi-clock", "uart-tx"]));
+    assert_eq!(
+        finding["explanation"],
+        "Pad A3 is assigned to more than one peripheral function."
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+    std::fs::remove_dir_all(offline).unwrap();
+}

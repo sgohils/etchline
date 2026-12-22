@@ -3096,6 +3096,17 @@ impl Project {
             .mux_table_report(revision, id)
     }
 
+    /// Produce a revision-scoped review of the proposed mux tables for a device.
+    pub fn firmware_mux_table_review(
+        &self,
+        revision: u64,
+        device: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .firmware_interface
+            .mux_table_review(revision, device)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
