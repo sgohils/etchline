@@ -36,6 +36,18 @@ struct DeratedCapacity {
     available_energy_uwh: u64,
 }
 
+impl DeratedCapacity {
+    fn with_reserve(&self, reserve_ppm: u32) -> Result<Self> {
+        validate_reserve(reserve_ppm)?;
+        let keep = u128::from(ONE_MILLION - reserve_ppm);
+        let scale = |value| u64::try_from(u128::from(value) * keep / u128::from(ONE_MILLION));
+        Ok(Self {
+            available_capacity_uah: scale(self.available_capacity_uah)?,
+            available_energy_uwh: scale(self.available_energy_uwh)?,
+        })
+    }
+}
+
 impl BatteryCapacity {
     fn derated(&self) -> Result<DeratedCapacity> {
         let nominal = u128::from(self.nominal_capacity_uah.get());
@@ -191,6 +203,30 @@ impl BatteryEstimates {
 
     pub(crate) fn has_missions(&self) -> bool {
         !self.missions.is_empty()
+    }
+
+    fn reserve(&self, battery: &str, id: &str) -> Result<u32> {
+        self.reserves_ppm
+            .get(battery)
+            .and_then(|reserves| reserves.get(id))
+            .copied()
+            .ok_or_else(|| format!("unknown reserve {id:?} for battery {battery:?}").into())
+    }
+
+    pub(crate) fn reserve_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let reserve_ppm = self.reserve(battery, id)?;
+        let before = self.capacity(battery)?.derated()?;
+        let after = before.with_reserve(reserve_ppm)?;
+        Ok(serde_json::json!({
+            "revision":revision,"battery_id":battery,"reserve_id":id,"reserve_ppm":reserve_ppm,
+            "derated":before,"usable":after,
+            "reserved_energy_uwh":before.available_energy_uwh-after.available_energy_uwh,
+        }))
     }
 
     pub(crate) fn has_reserves(&self) -> bool {

@@ -3531,6 +3531,18 @@ impl Project {
         }))
     }
 
+    /// Report battery energy before and after a saved reserve, rounding usable values down.
+    pub fn battery_reserve_report(
+        &self,
+        revision: u64,
+        battery: &str,
+        reserve: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .battery_estimates
+            .reserve_report(revision, battery, reserve)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -10946,6 +10958,31 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn ten_percent_reserve_reduces_the_usable_energy_to_ninety_percent() {
+        let mut project = battery_reserve_fixture();
+        let report = project
+            .battery_reserve_report(2, "main", "minimum")
+            .unwrap();
+        assert_eq!(report["derated"]["available_energy_uwh"], 5920000);
+        assert_eq!(report["usable"]["available_energy_uwh"], 5328000);
+        assert_eq!(report["reserved_energy_uwh"], 592000);
+
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_battery_reserve","battery_id":"main","id":"minimum","reserve_ppm":1,
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let fractional = project
+            .battery_reserve_report(3, "main", "minimum")
+            .unwrap();
+        assert_eq!(fractional["usable"]["available_energy_uwh"], 5919994);
+        assert_eq!(fractional["reserved_energy_uwh"], 6);
     }
 
     #[test]
