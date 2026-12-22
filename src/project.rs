@@ -2524,6 +2524,17 @@ impl Project {
             .block_parameter_report(revision, template_id)
     }
 
+    /// Resolve qualified symbol references for a saved nested block selection.
+    pub fn nested_block_report(
+        &self,
+        revision: u64,
+        selection_id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .nested_block_report(revision, selection_id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -7103,6 +7114,40 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn two_nested_instances_resolve_distinct_resistor_references() {
+        let project = nested_block_fixture();
+        let report = project.nested_block_report(1, "resistors").unwrap();
+        let first = &report["instances"][0];
+        let second = &report["instances"][1];
+        assert_eq!(first["path"], "root/A/stage");
+        assert_eq!(second["path"], "root/B/stage");
+        assert_eq!(first["symbols"][0]["local_ref"], "R1");
+        assert_eq!(second["symbols"][0]["local_ref"], "R1");
+        assert_ne!(
+            first["symbols"][0]["reference"],
+            second["symbols"][0]["reference"]
+        );
+        assert_eq!(
+            first["symbols"][0]["reference"],
+            project
+                .board(1)
+                .unwrap()
+                .schematic
+                .template_reference("root/A/stage", "R1")
+                .unwrap()
+        );
+        assert_eq!(
+            second["symbols"][0]["reference"],
+            project
+                .board(1)
+                .unwrap()
+                .schematic
+                .template_reference("root/B/stage", "R1")
+                .unwrap()
+        );
     }
 
     #[test]

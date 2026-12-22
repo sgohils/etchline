@@ -1023,6 +1023,51 @@ impl super::Schematic {
         }))
     }
 
+    pub(crate) fn nested_block_report(
+        &self,
+        revision: u64,
+        selection_id: &str,
+    ) -> Result<serde_json::Value> {
+        let selection = self
+            .nested_block_selections
+            .get(selection_id)
+            .ok_or_else(|| format!("unknown nested block selection {selection_id:?}"))?;
+        if selection.paths.is_empty() {
+            return Err("nested block selection has no instance paths".into());
+        }
+        let navigation = super::navigation::instance_targets(self)?;
+        let selected: BTreeSet<_> = selection.paths.iter().cloned().map(String::from).collect();
+        let mut symbols = BTreeMap::<String, Vec<serde_json::Value>>::new();
+        for symbol in self.expanded_template_symbols()? {
+            if selected.contains(&symbol.path) {
+                let reference = self
+                    .template_reference(&symbol.path, &symbol.local_ref)
+                    .ok_or_else(|| {
+                        format!(
+                            "missing qualified reference for {}/{}",
+                            symbol.path, symbol.local_ref
+                        )
+                    })?;
+                symbols
+                    .entry(symbol.path.clone())
+                    .or_default()
+                    .push(serde_json::json!({
+                        "local_ref":symbol.local_ref,"reference":reference,
+                        "part":symbol.part,"library_revision":symbol.library_revision,
+                    }));
+            }
+        }
+        let instances = selected.into_iter().map(|path| {
+            let target = navigation.get(&path).ok_or_else(|| format!("saved block instance {path:?} no longer exists"))?;
+            Ok(serde_json::json!({
+                "path":path,"template_id":target.template,"symbols":symbols.remove(&path).unwrap_or_default(),
+            }))
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(
+            serde_json::json!({"revision":revision,"selection_id":selection_id,"instances":instances}),
+        )
+    }
+
     pub(crate) fn has_nested_block_selections(&self) -> bool {
         !self.nested_block_selections.is_empty()
     }
