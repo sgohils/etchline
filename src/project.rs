@@ -2813,6 +2813,17 @@ impl Project {
         }))
     }
 
+    /// Resolve a proposed slice connection and report a width rejection without mapping any bits.
+    pub fn bus_slice_connection_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .bus_slice_connection_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8467,6 +8478,40 @@ mod tests {
             crate::model::edit(board, edit, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn four_bit_bus_slice_rejects_five_destinations() {
+        use serde_json::json;
+        let mut project = bus_slice_fixture();
+        let report = project.bus_slice_connection_report(2, "header").unwrap();
+        assert_eq!(report["outcome"], "rejected");
+        assert_eq!(report["source_width"], 4);
+        assert_eq!(report["destination_count"], 5);
+        assert_eq!(report["finding"]["code"], "bus_slice_width_mismatch");
+        assert!(report.get("connections").is_none());
+
+        project
+            .apply(2, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"define_bus_slice_connection","id":"header","slice":{
+                        "source":"data","first":7,"last":4,"destinations":["J3","J2","J1","J0"],
+                    },
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let matched = project.bus_slice_connection_report(3, "header").unwrap();
+        assert_eq!(matched["outcome"], "matched");
+        assert_eq!(
+            matched["connections"],
+            json!([
+                {"index":7,"member":"D7","destination":"J3"},
+                {"index":6,"member":"D6","destination":"J2"},
+                {"index":5,"member":"D5","destination":"J1"},
+                {"index":4,"member":"D4","destination":"J0"},
+            ])
+        );
     }
 
     #[test]

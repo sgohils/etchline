@@ -315,6 +315,60 @@ impl super::Schematic {
         !self.bus_concatenations.is_empty()
     }
 
+    pub(crate) fn bus_slice_connection_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let slice = self
+            .bus_slice_connections
+            .get(id)
+            .ok_or_else(|| format!("unknown bus slice connection {id:?}"))?;
+        slice.validate(&self.bus_ranges)?;
+        let width = usize::from(slice.first.abs_diff(slice.last)) + 1;
+        let destination_count = slice.destinations.len();
+        let mut report = json!({
+            "revision": revision,
+            "connection_id": id,
+            "slice": slice,
+            "source_width": width,
+            "destination_count": destination_count,
+        });
+        if width != destination_count {
+            report["outcome"] = json!("rejected");
+            report["finding"] = json!({
+                "connection_id": id,
+                "code": "bus_slice_width_mismatch",
+                "explanation": format!("The slice has {width} bits but {destination_count} destinations were supplied."),
+            });
+            return Ok(report);
+        }
+
+        let range = &self.bus_ranges[&slice.source];
+        let sparse = self.sparse_bus_members.get(&slice.source);
+        let mut indices: Vec<_> =
+            (slice.first.min(slice.last)..=slice.first.max(slice.last)).collect();
+        if slice.first > slice.last {
+            indices.reverse();
+        }
+        let connections: Vec<_> = indices
+            .into_iter()
+            .zip(&slice.destinations)
+            .map(|(index, destination)| {
+                let member = match sparse {
+                    Some(explicit) => explicit.members.get(&index).cloned(),
+                    None => Some(format!("{}{index}", range.prefix)),
+                };
+                json!({"index": index, "member": member, "destination": destination})
+            })
+            .collect();
+        report["outcome"] = json!("matched");
+        report["connections"] = json!(connections);
+        Ok(report)
+    }
+
     pub(crate) fn has_bus_slice_connections(&self) -> bool {
         !self.bus_slice_connections.is_empty()
     }
