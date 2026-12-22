@@ -2784,6 +2784,13 @@ impl Project {
             .sparse_bus_report(revision, bus_id)
     }
 
+    /// Expand source ranges in the concatenation's authored order.
+    pub fn bus_concatenation_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .schematic
+            .bus_concatenation_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -8331,6 +8338,35 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn bus_concatenation_expands_nibbles_in_authored_order() {
+        use serde_json::json;
+        let mut project = bus_concatenation_fixture();
+        let report = project.bus_concatenation_report(1, "word").unwrap();
+        assert_eq!(
+            report,
+            json!({
+                "revision":1,"concatenation_id":"word","sources":["high","low"],"width":8,
+                "members":["H3","H2","H1","H0","L0","L1","L2","L3"],
+            })
+        );
+
+        project
+            .apply(1, |board| {
+                let edit = serde_json::from_value(json!({
+                    "op":"set_sparse_bus_members","id":"low","members":{"3":"last"},
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        let sparse = project.bus_concatenation_report(2, "word").unwrap();
+        assert_eq!(sparse["width"], 8);
+        assert_eq!(
+            sparse["members"],
+            json!(["H3", "H2", "H1", "H0", null, null, null, "last"])
+        );
     }
 
     #[test]

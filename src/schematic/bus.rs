@@ -235,6 +235,34 @@ impl super::Schematic {
         !self.sparse_bus_members.is_empty()
     }
 
+    pub(crate) fn bus_concatenation_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        let concatenation = self
+            .bus_concatenations
+            .get(id)
+            .ok_or_else(|| format!("unknown bus concatenation {id:?}"))?;
+        concatenation.validate(&self.bus_ranges)?;
+        let mut members = Vec::new();
+        for source in &concatenation.sources {
+            let range = &self.bus_ranges[source];
+            let explicit = self.sparse_bus_members.get(source);
+            members.extend(range.indices().into_iter().map(|index| match explicit {
+                Some(sparse) => sparse.members.get(&index).cloned(),
+                None => Some(format!("{}{index}", range.prefix)),
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision": revision,
+            "concatenation_id": id,
+            "sources": concatenation.sources,
+            "width": members.len(),
+            "members": members,
+        }))
+    }
+
     pub(crate) fn has_bus_concatenations(&self) -> bool {
         !self.bus_concatenations.is_empty()
     }
