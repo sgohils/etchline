@@ -455,3 +455,35 @@ PYTHON
 
 The archive identifies the unchanged project revision and records the rejected
 step. Correct the missing port mapping before retrying the batch.
+
+## Export two aliases for the same bus bit
+
+In an empty directory, define a descending bus and point both names at bit 7.
+The evidence archive identifies the source revision and groups the aliases by
+bus range and bit index.
+
+```sh etchline-verify
+cat > bus-edits.json <<'JSON'
+[
+  {"op":"define_bus_range","id":"data","prefix":"D","first":7,"last":0},
+  {"op":"define_bus_bit_alias","id":"strobe","target":{"range":"data","index":7}},
+  {"op":"define_bus_bit_alias","id":"sample","target":{"range":"data","index":7}}
+]
+JSON
+etchline apply alias-demo.etch 0 bus-edits.json
+etchline tx alias-demo.etch bus-aliases 1 aliases.zip > aliases.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("aliases.json").read_text())
+assert report == {"revision": 1, "bits": [
+    {"range": "data", "index": 7, "member": "D7",
+     "aliases": ["sample", "strobe"], "outcome": "resolved"}
+]}
+with ZipFile("aliases.zip") as archive:
+    assert json.loads(archive.read("bus-alias-source.json"))["revision"] == 1
+    assert json.loads(archive.read("bus-alias-outcome.json")) == report
+PYTHON
+```
