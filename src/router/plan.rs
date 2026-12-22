@@ -136,6 +136,8 @@ pub(crate) struct RetryStats {
     checkpoint: bool,
     #[serde(skip)]
     corridor_choices: Vec<serde_json::Value>,
+    #[serde(skip)]
+    geometry_index_reuse: Option<serde_json::Value>,
 }
 
 impl RetryStats {
@@ -174,12 +176,16 @@ impl RetryStats {
                 }
                 (net, entry)
         }).collect();
-        serde_json::json!({
+        let mut report = serde_json::json!({
             "expanded_states":self.initial_expansions.values().chain(self.retry_expansions.values()).sum::<usize>(),
             "checkpoint":self.checkpoint,
             "corridor_choices":self.corridor_choices,
             "by_net":by_net
-        })
+        });
+        if let Some(index) = &self.geometry_index_reuse {
+            report["geometry_index_reuse"] = index.clone();
+        }
+        report
     }
 }
 
@@ -452,6 +458,7 @@ fn run_inner(board: &mut Board, command: &str, options: Options) -> Result<Run> 
         .iter()
         .map(|failure| (failure.net.clone(), failure.reason))
         .collect();
+    stats.geometry_index_reuse = Some(obstacle_index.borrow().reuse_stats());
     Ok((failures, cleared, stats))
 }
 

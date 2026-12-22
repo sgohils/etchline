@@ -678,6 +678,16 @@ fn route_trace_names_the_chosen_concave_pad_access() {
         )
         .unwrap();
     assert_eq!(reply["unresolved"], json!([]));
+    assert_eq!(reply["search_stats"]["revision"], 1);
+    let index_reuse = &reply["search_stats"]["geometry_index_reuse"];
+    assert!(index_reuse["index_updates"].as_u64().unwrap() > 0);
+    assert!(index_reuse["records_rebuilt"].as_u64().unwrap() > 0);
+    assert_eq!(index_reuse.as_object().unwrap().len(), 3);
+    assert!(
+        !index_reuse
+            .to_string()
+            .contains(directory.to_str().unwrap())
+    );
     let terminals = reply["search_stats"]["by_net"]["SIGNAL"]["paths"][0]["terminals"]
         .as_array()
         .unwrap();

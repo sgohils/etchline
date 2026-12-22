@@ -2829,7 +2829,11 @@ impl Engine {
                     result["trace"] = json!({"path":crate::native_path::encode(&path),"density_svg":crate::native_path::encode(&svg_path),"bytes":document.len(),"limit_bytes":trace.limit,
                         "retained_events":trace.retained,"omitted_events":trace.omitted});
                 }
-                let search_stats = retry.show_search_stats.then(|| retry.search_stats());
+                let search_stats = retry.show_search_stats.then(|| {
+                    let mut stats = retry.search_stats();
+                    stats["revision"] = json!(revision);
+                    stats
+                });
                 let mut inline_stats = true;
                 if let Some(stats) = &search_stats {
                     inline_stats = serde_json::to_vec(stats)?.len() <= INLINE_REPORT_BYTES;

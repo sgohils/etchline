@@ -401,12 +401,16 @@ struct ObstacleIndex {
     inner_count: usize,
     reused_records: usize,
     rebuilt_records: usize,
+    updates: usize,
+    total_reused_records: usize,
+    total_rebuilt_records: usize,
 }
 
 impl ObstacleIndex {
     fn update(&mut self, items: &[(Item<'_>, f64)], inner_count: usize) {
         self.reused_records = 0;
         self.rebuilt_records = 0;
+        self.updates += 1;
         if inner_count != self.inner_count {
             self.by_tile.clear();
             self.bounds.clear();
@@ -444,6 +448,16 @@ impl ObstacleIndex {
         for (index, bounds) in previous.iter().enumerate().skip(items.len()) {
             self.remove(index, bounds);
         }
+        self.total_reused_records += self.reused_records;
+        self.total_rebuilt_records += self.rebuilt_records;
+    }
+
+    fn reuse_stats(&self) -> serde_json::Value {
+        serde_json::json!({
+            "index_updates":self.updates,
+            "records_reused":self.total_reused_records,
+            "records_rebuilt":self.total_rebuilt_records
+        })
     }
 
     fn remove(&mut self, index: usize, bounds: &[TileBounds]) {
@@ -1950,6 +1964,10 @@ mod tests {
             assert!(board.locked_copper.contains("track/manual-left"));
             assert_eq!(board.tracks["manual-left"], original.tracks["manual-left"]);
         }
+        let reuse = index.reuse_stats();
+        assert_eq!(reuse["index_updates"], 5);
+        assert!(reuse["records_reused"].as_u64().unwrap() > 0);
+        assert!(reuse["records_rebuilt"].as_u64().unwrap() > 0);
     }
 
     #[test]
