@@ -95,4 +95,46 @@ mod tests {
         );
         std::fs::remove_file(project).unwrap();
     }
+
+    #[test]
+    fn retained_viewer_geometry_is_bounded_and_project_changes_evict_old_entries() {
+        let project = std::env::temp_dir().join(format!(
+            "etchline-viewer-cache-budget-{}",
+            std::process::id()
+        ));
+        std::fs::write(&project, "project-a").unwrap();
+        let mut cache = Responses::default();
+        for index in 0..=MAX_ENTRIES {
+            cache
+                .get(&project, &format!("revision-{index}"), || {
+                    Ok(vec![index as u8])
+                })
+                .unwrap();
+            assert!(cache.stored.len() <= MAX_ENTRIES);
+            assert!(cache.bytes <= MAX_BYTES);
+        }
+        let mut rebuilt = false;
+        cache
+            .get(&project, "revision-0", || {
+                rebuilt = true;
+                Ok(vec![42])
+            })
+            .unwrap();
+        assert!(rebuilt, "the oldest response must be evicted at capacity");
+
+        std::fs::write(&project, "project-b").unwrap();
+        let mut recomputed = false;
+        cache
+            .get(&project, "revision-0", || {
+                recomputed = true;
+                Ok(vec![7])
+            })
+            .unwrap();
+        assert!(
+            recomputed,
+            "a different project fingerprint must evict all prior entries"
+        );
+        assert_eq!(cache.stored.len(), 1);
+        std::fs::remove_file(project).unwrap();
+    }
 }
