@@ -40,7 +40,7 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
   <strong>Etchline</strong>
   <span>Local viewer</span>
   <label>Revision <select id="revision"></select></label>
-  <span id="newer-revision" role="status"></span>
+  <span id="newer-revision" role="status" aria-atomic="true" aria-relevant="text"></span>
   <label>Copper <select id="layer"></select></label>
   <label>Sheet <input id="sheet" value="root" maxlength="1050"></label>
   <button id="show-sheet">Schematic</button>
@@ -128,13 +128,16 @@ html[data-review-contrast="high"] #viewport, html[data-review-contrast="high"] #
     <img id="rule-region-view" alt="Regional trace width and clearance rule regions" hidden>
     <div id="comparison-pane" hidden><img id="comparison-view" alt="Later revision"></div>
     <div id="comparison-divider" role="slider" aria-label="Revision divider" aria-valuemin="0" aria-valuemax="100"
-      aria-orientation="horizontal" tabindex="0" hidden></div>
+      aria-valuenow="50" aria-valuetext="Divider at 50 percent" aria-orientation="horizontal" tabindex="0" hidden></div>
   </div>
 </main>
 <script>
 const view = document.getElementById("view");
 const revisionSelect = document.getElementById("revision");
 const newerRevision = document.getElementById("newer-revision");
+function announceStatus(element, message) {
+  if (element.textContent !== message) element.textContent = message;
+}
 const layer = document.getElementById("layer");
 const from = document.getElementById("from");
 const to = document.getElementById("to");
@@ -869,7 +872,7 @@ async function loadFindings() {
   const data = await response.json();
   if (serial !== findingsRequest || !boardActive()) return;
   const total = data.source_counts.error + data.source_counts.warning;
-  findingCount.textContent = data.visible_count + " of " + total;
+  announceStatus(findingCount, data.visible_count + " of " + total);
   findingResults.querySelector("tbody").replaceChildren();
   for (const finding of data.findings) {
     const issue = finding.issue;
@@ -943,7 +946,9 @@ function positionComparison(percent) {
   comparisonAmount = clamp(percent,0,100);
   comparisonPane.style.clipPath = "inset(0 0 0 " + comparisonAmount + "%)";
   comparisonDivider.style.left = comparisonAmount + "%";
-  comparisonDivider.setAttribute("aria-valuenow", Math.round(comparisonAmount));
+  const percent = Math.round(comparisonAmount);
+  comparisonDivider.setAttribute("aria-valuenow", percent);
+  comparisonDivider.setAttribute("aria-valuetext", "Divider at " + percent + " percent");
 }
 
 function dragComparison(event) {
@@ -1313,7 +1318,7 @@ function setHistory(data) {
 }
 
 function indicateNewerRevision() {
-  newerRevision.textContent = latestRevision > selectedRevision ? "Revision r" + latestRevision + " available" : "";
+  announceStatus(newerRevision, latestRevision > selectedRevision ? "Revision r" + latestRevision + " available" : "");
 }
 
 async function loadLayers(revision) {
