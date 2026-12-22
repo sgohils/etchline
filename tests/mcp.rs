@@ -2386,3 +2386,69 @@ fn discovery_token_cost_by_operation() {
     full.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_reports_affected_objects_for_each_requested_revision() {
+    use etchline::model::{
+        ChangeRequestAffectedObjects, ChangeRequestIdentity, ChangeRequestObject,
+    };
+    use etchline::project::with_project;
+
+    let dir = temporary("eco-affected-objects");
+    let project_path = dir.join("board.etch");
+    let owner = ChangeRequestIdentity {
+        board_id: "controller".into(),
+        request_key: "R7".into(),
+    };
+    with_project(&project_path, true, |project| {
+        project.apply(0, |board| {
+            board.change_request_identities.push(owner.clone());
+            board
+                .change_request_affected_objects
+                .push(ChangeRequestAffectedObjects {
+                    owner,
+                    objects: [ChangeRequestObject::Net("RESET".into())].into(),
+                });
+            Ok(())
+        })?;
+        project.apply(1, |board| {
+            board.change_request_affected_objects[0]
+                .objects
+                .insert(ChangeRequestObject::Net("CLK".into()));
+            Ok(())
+        })
+    })
+    .unwrap();
+
+    let before = std::fs::read(&project_path).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &project_path, &dir.join("artifacts"), None);
+    for (revision, expected) in [
+        (1, json!([{"kind":"net","id":"RESET"}])),
+        (
+            2,
+            json!([{"kind":"net","id":"CLK"},{"kind":"net","id":"RESET"}]),
+        ),
+    ] {
+        let (reply, _) = session.tool(
+            "tx",
+            json!({
+                "action":"change_request_affected_objects",
+                "revision":revision,
+                "board_id":"controller",
+                "request_key":"R7",
+            }),
+        );
+        assert_eq!(
+            reply,
+            json!({
+                "revision":revision,
+                "board_id":"controller",
+                "request_key":"R7",
+                "affected_objects":expected,
+            })
+        );
+    }
+    assert_eq!(std::fs::read(&project_path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

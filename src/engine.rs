@@ -357,6 +357,11 @@ enum Transaction {
     SnapshotIdentity {
         revision: u64,
     },
+    ChangeRequestAffectedObjects {
+        revision: u64,
+        board_id: String,
+        request_key: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1711,6 +1716,7 @@ impl Engine {
                             | Transaction::History
                             | Transaction::Descendants { .. }
                             | Transaction::SnapshotIdentity { .. }
+                            | Transaction::ChangeRequestAffectedObjects { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1732,6 +1738,23 @@ impl Engine {
                             Transaction::History => return Ok(p.history_report()),
                             Transaction::SnapshotIdentity { revision } => {
                                 return p.snapshot_identity(revision);
+                            }
+                            Transaction::ChangeRequestAffectedObjects {
+                                revision,
+                                board_id,
+                                request_key,
+                            } => {
+                                let objects = p.change_request_affected_objects(
+                                    revision,
+                                    &board_id,
+                                    &request_key,
+                                )?;
+                                return Ok(json!({
+                                    "revision": revision,
+                                    "board_id": board_id,
+                                    "request_key": request_key,
+                                    "affected_objects": objects,
+                                }));
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {
