@@ -9,6 +9,8 @@ pub(super) struct SheetTemplate {
     pub(super) name: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(super) ports: BTreeMap<String, Port>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    supply_ports: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     children: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -101,6 +103,13 @@ impl SheetTemplate {
             id(name)?;
             id(&port.net)?;
         }
+        if self
+            .supply_ports
+            .iter()
+            .any(|name| !self.ports.contains_key(name))
+        {
+            return Err(format!("template {template_id:?} marks an unknown port as supply").into());
+        }
         for (name, child) in &self.children {
             id(name)?;
             id(child)?;
@@ -125,6 +134,8 @@ struct TemplatePort {
     net: String,
     direction: super::PortDirection,
     #[serde(default)]
+    supply: bool,
+    #[serde(default)]
     role: Option<InterfaceRole>,
 }
 
@@ -135,7 +146,11 @@ impl DefineSheetTemplate {
             return Err(format!("schematic template {} already exists", self.id).into());
         }
         let mut ports = BTreeMap::new();
+        let mut supply_ports = BTreeSet::new();
         for port in self.ports {
+            if port.supply {
+                supply_ports.insert(port.name.clone());
+            }
             if matches!(
                 (port.role, port.direction),
                 (Some(InterfaceRole::Source), PortDirection::Input)
@@ -169,6 +184,7 @@ impl DefineSheetTemplate {
         let template = SheetTemplate {
             name: self.name,
             ports,
+            supply_ports,
             children: BTreeMap::new(),
             symbols: BTreeMap::new(),
             local_nets: BTreeSet::new(),
@@ -899,6 +915,12 @@ impl super::Schematic {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn has_template_supply_ports(&self) -> bool {
+        self.templates
+            .values()
+            .any(|template| !template.supply_ports.is_empty())
     }
 
     pub fn resolved_template_nets(&self) -> Result<BTreeMap<String, String>> {

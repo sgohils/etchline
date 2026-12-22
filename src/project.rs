@@ -89,6 +89,7 @@ const APPROVAL_QUORUM_FORMAT: u32 = 67;
 const CONDITIONAL_APPROVAL_FORMAT: u32 = 68;
 const REJECTION_HISTORY_FORMAT: u32 = 69;
 const APPROVAL_TRANSFER_FORMAT: u32 = 70;
+const TEMPLATE_SUPPLY_PORT_FORMAT: u32 = 71;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -214,6 +215,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CONDITIONAL_APPROVAL_FORMAT
             | REJECTION_HISTORY_FORMAT
             | APPROVAL_TRANSFER_FORMAT
+            | TEMPLATE_SUPPLY_PORT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -236,7 +238,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 68] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 69] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -420,6 +422,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 68] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TEMPLATE_SUPPLY_PORT_FORMAT,
+            "template_supply_ports",
+            board.schematic.has_template_supply_ports(),
         ),
         (
             APPROVAL_TRANSFER_FORMAT,
@@ -2869,6 +2876,7 @@ impl Project {
                 | CONDITIONAL_APPROVAL_FORMAT
                 | REJECTION_HISTORY_FORMAT
                 | APPROVAL_TRANSFER_FORMAT
+                | TEMPLATE_SUPPLY_PORT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3160,6 +3168,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TEMPLATE_SUPPLY_PORT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.schematic.has_template_supply_ports())
+        {
+            return Err("template supply ports require Etchline project format 71".into());
         }
         if project.format < APPROVAL_TRANSFER_FORMAT
             && project
@@ -6845,6 +6861,43 @@ mod tests {
         assert_eq!(reopened.format, APPROVAL_TRANSFER_FORMAT);
         assert!(reopened.board(1).unwrap().approval_transfers.is_empty());
         assert_eq!(reopened.board(2).unwrap().approval_transfers, [record]);
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn reusable_block_supply_port_survives_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-block-port-{}.etch", std::process::id()));
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let edit = serde_json::from_value(serde_json::json!({
+                    "op":"define_sheet_template","id":"power","name":"Power stage","ports":[
+                        {"name":"VIN","net":"local-in","direction":"input","supply":true},
+                        {"name":"EN","net":"enable","direction":"input"},
+                    ],
+                }))?;
+                crate::model::edit(board, edit, crate::parts::get)
+            })
+            .unwrap();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TEMPLATE_SUPPLY_PORT_FORMAT);
+        assert!(
+            !reopened
+                .board(0)
+                .unwrap()
+                .schematic
+                .has_template_supply_ports()
+        );
+        let encoded = serde_json::to_value(reopened.board(1).unwrap()).unwrap();
+        let owner = &encoded["schematic"]["templates"]["power"];
+        assert_eq!(owner["name"], "Power stage");
+        assert_eq!(owner["supply_ports"], serde_json::json!(["VIN"]));
+        assert_eq!(owner["ports"]["VIN"]["net"], "local-in");
+        assert_eq!(owner["ports"]["VIN"]["direction"], "input");
+        assert_eq!(owner["ports"]["EN"]["net"], "enable");
         fs::remove_file(path).unwrap();
     }
 

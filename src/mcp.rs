@@ -483,7 +483,7 @@ fn build_full_tools() -> Value {
         edit("define_sheet_template",json!({
             "id":name,"name":text,"ports":{"type":"array","items":object(json!({
                 "name":name,"net":name,"direction":{"enum":["input","output","bidirectional"]},
-                "role":{"enum":["source","destination","bidirectional"]}
+                "role":{"enum":["source","destination","bidirectional"]},"supply":boolean
             }), &["name","net","direction"])}
         }), &["id","name"]),
         edit("set_sheet_template_children",json!({
