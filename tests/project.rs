@@ -6723,3 +6723,19 @@ fn cli_battery_capacity_report_identifies_inputs_and_estimate() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_battery_derating_is_scoped_to_the_open_project() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("first.etch");
+    let second = workspace.join("second.etch");
+    write_battery_capacity_fixture(&first, 800000);
+    write_battery_capacity_fixture(&second, 500000);
+    let a = inspect_battery_capacity(&first);
+    let b = inspect_battery_capacity(&second);
+    assert_eq!(a["battery_id"], b["battery_id"]);
+    assert_eq!(a["derated"]["available_capacity_uah"], 1600000);
+    assert_eq!(b["derated"]["available_capacity_uah"], 1000000);
+    assert_eq!(inspect_battery_capacity(&first), a);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
