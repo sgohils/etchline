@@ -539,6 +539,24 @@ fn verify_upgrade(
     let before = fs::read(&old_project)?;
     let copy = workspace.join("upgrade-copy.etch");
     fs::copy(&old_project, &copy)?;
+    let before_upgrade = fs::read(&copy)?;
+    let interrupted = workspace.join("interrupted-upgrade.json");
+    fs::write(
+        &interrupted,
+        serde_json::to_vec(&json!([
+            {"op":"set_board_thickness","thickness_mm":2.0},
+            {"op":"unknown_upgrade_fault"}
+        ]))?,
+    )?;
+    let failed = Command::new(binary)
+        .arg("apply")
+        .arg(&copy)
+        .arg("1")
+        .arg(&interrupted)
+        .output()?;
+    if failed.status.success() || fs::read(&copy)? != before_upgrade {
+        return Err("interrupted upgrade changed the authoritative design copy".into());
+    }
     fs::write(
         &edits,
         serde_json::to_vec(&json!([{"op":"set_board_thickness","thickness_mm":2.0}]))?,
