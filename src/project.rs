@@ -1193,6 +1193,13 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.check_routing_via_spans(&board.inner_copper_layers)?;
     for footprint in board.saved_footprints() {
         crate::pad_geometry::validate_footprint_stack(footprint, Some(board))?;
+        if footprint
+            .geometry
+            .insertion_vector
+            .is_some_and(|vector| !matches!(vector, [1, 0] | [-1, 0] | [0, 1] | [0, -1]))
+        {
+            return Err(format!("invalid insertion vector in footprint {}", footprint.id).into());
+        }
     }
     for (component_id, component) in &board.components {
         component.check_rotation()?;

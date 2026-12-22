@@ -4276,6 +4276,22 @@ fn connector_constraints_check_overhang_and_the_local_facing_axis() {
 }
 
 #[test]
+fn package_insertion_vector_transforms_through_a_rotated_bottom_component_frame() {
+    let dir = Workspace::new();
+    let engine = Engine::new(dir.path("board.etch"), None);
+    engine.call("apply", json!({"revision":0,"edits":[
+        {"op":"footprint","id":"socket","revision":1,"description":"Right-angle socket","source":"synthetic fixture",
+         "pads":{"1":{"at":[0,0],"diameter":0.6}},"assembly":"through_hole","insertion_vector":[1,0]},
+        {"op":"place","id":"J1","part":"socket","library_revision":1,"at":[8,6],"rotation":90,"side":"bottom"}
+    ]})).unwrap();
+    let report = engine.call("inspect", json!({"view":"assembly"})).unwrap();
+    assert_eq!(
+        report["components"]["J1"]["insertion_vector_native"],
+        json!([0, -1])
+    );
+}
+
+#[test]
 fn placement_maximum_distance_uses_the_selected_transformed_pads() {
     let dir = Workspace::new();
     let engine = Engine::new(dir.path("board.etch"), None);

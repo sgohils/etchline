@@ -544,6 +544,8 @@ pub struct FootprintGeometry {
     pub review_dimensions: BTreeMap<String, FootprintDimension>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mechanical_datum: Option<Point>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub insertion_vector: Option<Point>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub certificate_evidence: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -568,6 +570,7 @@ impl FootprintGeometry {
             && self.pin_one_marker.is_none()
             && self.review_dimensions.is_empty()
             && self.mechanical_datum.is_none()
+            && self.insertion_vector.is_none()
             && self.certificate_evidence.is_empty()
             && self.courtyards.is_empty()
     }
@@ -1414,6 +1417,8 @@ pub enum Edit {
         #[serde(default)]
         mechanical_datum: Option<[f64; 2]>,
         #[serde(default)]
+        insertion_vector: Option<[i32; 2]>,
+        #[serde(default)]
         certificate_evidence: Box<BTreeMap<String, String>>,
     },
     AssemblyMetadata {
@@ -1978,6 +1983,11 @@ impl ComponentTransform {
         ]
     }
 
+    pub(crate) fn vector(self, local: Point) -> Point {
+        let [x, y] = placed_offset_mdeg(local, self.rotation_mdeg, self.side);
+        [x as i32, y as i32]
+    }
+
     pub(crate) fn checked_point(self, local: Point) -> Result<Point> {
         let [x, y] = placed_offset_mdeg(local, self.rotation_mdeg, self.side);
         let x = i64::from(self.at[0]) + x;
@@ -2464,6 +2474,7 @@ pub(crate) fn edit_with_report(
             pin_one_marker,
             review_dimensions,
             mechanical_datum,
+            insertion_vector,
             certificate_evidence,
         } => {
             let pads: BTreeMap<String, PadSpec> = pads
@@ -2533,6 +2544,11 @@ pub(crate) fn edit_with_report(
                 })
                 .collect::<Result<BTreeMap<_, _>>>()?;
             let mechanical_datum = mechanical_datum.map(point).transpose()?;
+            if insertion_vector
+                .is_some_and(|vector| !matches!(vector, [1, 0] | [-1, 0] | [0, 1] | [0, -1]))
+            {
+                return Err("package insertion vector must be a unit cardinal vector".into());
+            }
             for (certificate, reference) in certificate_evidence.iter() {
                 id(certificate)?;
                 let lower = reference.to_ascii_lowercase();
@@ -2668,6 +2684,7 @@ pub(crate) fn edit_with_report(
                     pin_one_marker,
                     review_dimensions,
                     mechanical_datum,
+                    insertion_vector,
                     certificate_evidence: *certificate_evidence,
                     ..FootprintGeometry::default()
                 },

@@ -159,6 +159,7 @@ fn build_full_tools() -> Value {
         "pin_one_marker":point,
         "review_dimensions":{"type":"object","additionalProperties":{"type":"object","properties":{"from":point,"to":point,"label":{"type":"string","minLength":1,"maxLength":128}},"required":["from","to","label"],"additionalProperties":false}},
         "mechanical_datum":point,
+        "insertion_vector":{"type":"array","items":{"type":"integer","enum":[-1,0,1]},"minItems":2,"maxItems":2},
         "certificate_evidence":{"type":"object","additionalProperties":{"type":"string","minLength":1,"maxLength":512}},
         "assembly":{"enum":["smd","through_hole","bare_land","wire_termination"]},
         "metadata":assembly_metadata.clone(),"courtyard":rectangle}),

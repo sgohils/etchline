@@ -319,12 +319,26 @@ pub(crate) fn inspect(board: &Board) -> BTreeMap<String, serde_json::Value> {
         .iter()
         .filter_map(|(reference, component)| {
             let metadata = effective_metadata(board, component);
-            (has_metadata(&metadata) || !component.metadata_cleared.is_empty()).then(|| {
+            let footprint = board
+                .local_footprint(&component.part, component.library_revision)
+                .cloned()
+                .or_else(|| parts::get(&component.part, component.library_revision));
+            let insertion_vector = footprint
+                .as_ref()
+                .and_then(|footprint| footprint.geometry.insertion_vector)
+                .map(|vector| {
+                    crate::model::ComponentTransform::from_component(component).vector(vector)
+                });
+            (has_metadata(&metadata)
+                || !component.metadata_cleared.is_empty()
+                || insertion_vector.is_some())
+            .then(|| {
                 (
                     reference.clone(),
                     serde_json::json!({
                         "metadata":metadata,
-                        "cleared":component.metadata_cleared
+                        "cleared":component.metadata_cleared,
+                        "insertion_vector_native":insertion_vector
                     }),
                 )
             })
