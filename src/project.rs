@@ -110,6 +110,7 @@ const PIN_CLOCK_INPUT_FORMAT: u32 = 88;
 const PIN_PAIR_ALLOCATION_FORMAT: u32 = 89;
 const PIN_PACKAGE_MIGRATION_FORMAT: u32 = 90;
 const FIRMWARE_GPIO_MAP_FORMAT: u32 = 91;
+const FIRMWARE_SIGNAL_POLARITY_FORMAT: u32 = 92;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -256,6 +257,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | PIN_PAIR_ALLOCATION_FORMAT
             | PIN_PACKAGE_MIGRATION_FORMAT
             | FIRMWARE_GPIO_MAP_FORMAT
+            | FIRMWARE_SIGNAL_POLARITY_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -278,7 +280,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 89] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 90] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -464,9 +466,14 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 89] {
             !board.mechanical.mounting_features.is_empty(),
         ),
         (
+            FIRMWARE_SIGNAL_POLARITY_FORMAT,
+            "firmware_signal_polarities",
+            board.firmware_interface.has_signal_polarities(),
+        ),
+        (
             FIRMWARE_GPIO_MAP_FORMAT,
             "firmware_gpio_maps",
-            !board.firmware_interface.is_empty(),
+            board.firmware_interface.has_gpio_maps(),
         ),
         (
             PIN_PACKAGE_MIGRATION_FORMAT,
@@ -3438,6 +3445,7 @@ impl Project {
                 | PIN_PAIR_ALLOCATION_FORMAT
                 | PIN_PACKAGE_MIGRATION_FORMAT
                 | FIRMWARE_GPIO_MAP_FORMAT
+                | FIRMWARE_SIGNAL_POLARITY_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -3730,11 +3738,19 @@ impl Project {
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
         }
+        if project.format < FIRMWARE_SIGNAL_POLARITY_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.firmware_interface.has_signal_polarities())
+        {
+            return Err("firmware signal polarities require Etchline project format 92".into());
+        }
         if project.format < FIRMWARE_GPIO_MAP_FORMAT
             && project
                 .revisions
                 .iter()
-                .any(|entry| !entry.board.firmware_interface.is_empty())
+                .any(|entry| entry.board.firmware_interface.has_gpio_maps())
         {
             return Err("firmware GPIO maps require Etchline project format 91".into());
         }
@@ -9223,6 +9239,46 @@ mod tests {
                 ],
             }])
         );
+    }
+
+    fn firmware_signal_polarity_fixture() -> Project {
+        use serde_json::json;
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"set_firmware_gpio_map","id":"control","map":{
+                    "device":"MCU1","signals":{"reset-n":"A3"},
+                }}),
+                json!({"op":"set_firmware_signal_polarity","map_id":"control","signal":"reset-n","polarity":"active_low"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn firmware_signal_polarity_survives_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-firmware-polarity-{}.etch",
+            std::process::id()
+        ));
+        let project = firmware_signal_polarity_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FIRMWARE_SIGNAL_POLARITY_FORMAT);
+        let interface =
+            serde_json::to_value(&reopened.board(1).unwrap().firmware_interface).unwrap();
+        assert_eq!(
+            interface["signal_polarities"],
+            serde_json::json!({"control":{"reset-n":"active_low"}})
+        );
+        assert_eq!(
+            interface["gpio_maps"]["control"]["signals"]["reset-n"],
+            "A3"
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

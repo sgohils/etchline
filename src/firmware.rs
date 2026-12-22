@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct FirmwareInterface {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     gpio_maps: BTreeMap<String, GpioMap>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    signal_polarities: BTreeMap<String, BTreeMap<String, SignalPolarity>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -27,6 +29,13 @@ impl GpioMap {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SignalPolarity {
+    ActiveLow,
+    ActiveHigh,
 }
 
 impl FirmwareInterface {
@@ -62,14 +71,38 @@ impl FirmwareInterface {
         }))
     }
 
+    fn require_gpio_signal(&self, map_id: &str, signal: &str) -> Result<()> {
+        let gpio = self
+            .gpio_maps
+            .get(map_id)
+            .ok_or_else(|| format!("unknown GPIO map {map_id:?}"))?;
+        if !gpio.signals.contains_key(signal) {
+            return Err(format!("unknown signal {signal:?} in GPIO map {map_id:?}").into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
-        self.gpio_maps.is_empty()
+        !self.has_gpio_maps() && !self.has_signal_polarities()
+    }
+
+    pub(crate) fn has_gpio_maps(&self) -> bool {
+        !self.gpio_maps.is_empty()
+    }
+
+    pub(crate) fn has_signal_polarities(&self) -> bool {
+        !self.signal_polarities.is_empty()
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, map) in &self.gpio_maps {
             id(name)?;
             map.validate()?;
+        }
+        for (map_id, signals) in &self.signal_polarities {
+            for signal in signals.keys() {
+                self.require_gpio_signal(map_id, signal)?;
+            }
         }
         Ok(())
     }
@@ -88,6 +121,28 @@ impl SetFirmwareGpioMap {
         id(&self.id)?;
         self.map.validate()?;
         board.firmware_interface.gpio_maps.insert(self.id, self.map);
+        Ok(())
+    }
+}
+
+/// Assign logical polarity to a GPIO signal already bound in a named map.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFirmwareSignalPolarity {
+    map_id: String,
+    signal: String,
+    polarity: SignalPolarity,
+}
+
+impl SetFirmwareSignalPolarity {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        let interface = &mut board.firmware_interface;
+        interface.require_gpio_signal(&self.map_id, &self.signal)?;
+        interface
+            .signal_polarities
+            .entry(self.map_id)
+            .or_default()
+            .insert(self.signal, self.polarity);
         Ok(())
     }
 }
