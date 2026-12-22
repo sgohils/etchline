@@ -2501,3 +2501,73 @@ fn mcp_reports_branch_origins_for_each_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_pin_reconnect_reports_follow_the_requested_revision() {
+    use etchline::model::{PinReconnectMatch, edit};
+    use etchline::project::with_project;
+
+    let dir = temporary("pin-reconnect");
+    let path = dir.join("board.etch");
+    with_project(&path, true, |project| {
+        let apply = |board: &mut etchline::model::Board, operations: Vec<Value>| {
+            for operation in operations {
+                edit(board, serde_json::from_value(operation)?, etchline::parts::get)?;
+            }
+            Ok(())
+        };
+        project.apply(0, |board| apply(board, vec![
+            json!({"op":"footprint","id":"TEST-PIN4","revision":1,"description":"Pin fixture","source":"Test","pads":{"4":{"at":[0,0],"diameter":1}}}),
+            json!({"op":"place","id":"U1","part":"TEST-PIN4","library_revision":1,"at":[5,5],"rotation":0,"side":"top"}),
+            json!({"op":"connect_pins","net":"ORIGINAL","pins":["U1.4"]}),
+        ]))?;
+        project.apply(1, |board| apply(board, vec![
+            json!({"op":"disconnect_pins","net":"ORIGINAL","pins":["U1.4"]}),
+            json!({"op":"connect_pins","net":"LEFT","pins":["U1.4"]}),
+        ]))?;
+        project.undo(2)?;
+        project.apply(3, |board| {
+            apply(board, vec![
+                json!({"op":"disconnect_pins","net":"ORIGINAL","pins":["U1.4"]}),
+                json!({"op":"connect_pins","net":"RIGHT","pins":["U1.4"]}),
+            ])?;
+            board.pin_reconnect_matches.push(PinReconnectMatch {
+                match_id: "input-four".into(), ancestor_revision: 1, left_revision: 2,
+                right_revision: 4, ancestor_pin: "U1.4".into(), left_pin: "U1.4".into(),
+                right_pin: "U1.4".into(),
+            });
+            Ok(())
+        })?;
+        project.apply(4, |board| {
+            board.pin_reconnect_matches[0].right_revision = 3;
+            Ok(())
+        })
+    }).unwrap();
+    let mut fixture: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // Place the restored branch fixture directly under the original ancestor.
+    fixture["revisions"][3]["parent"] = json!(1);
+    std::fs::write(&path, serde_json::to_vec(&fixture).unwrap()).unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let report = |session: &mut mcp::Session, revision| {
+        session
+            .tool(
+                "tx",
+                json!({"action":"pin_reconnect","revision":revision,"match_id":"input-four"}),
+            )
+            .0
+    };
+    let conflict = report(&mut session, 4);
+    let one_side = report(&mut session, 5);
+    assert_eq!(conflict["revision"], 4);
+    assert_eq!(conflict["outcome"], "conflicting_reconnects");
+    assert_eq!(conflict["right_net"], "RIGHT");
+    assert_eq!(one_side["revision"], 5);
+    assert_eq!(one_side["right_net"], "ORIGINAL");
+    assert_eq!(one_side["outcome"], "reconnected_left");
+    assert_eq!(one_side["proposed_net"], "LEFT");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

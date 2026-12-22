@@ -365,6 +365,10 @@ enum Transaction {
     BranchOrigins {
         revision: u64,
     },
+    PinReconnect {
+        revision: u64,
+        match_id: String,
+    },
     Annotation {
         revision: u64,
     },
@@ -1721,6 +1725,7 @@ impl Engine {
                             | Transaction::SnapshotIdentity { .. }
                             | Transaction::ChangeRequestAffectedObjects { .. }
                             | Transaction::BranchOrigins { .. }
+                            | Transaction::PinReconnect { .. }
                             | Transaction::Annotation { .. }
                             | Transaction::Storage
                             | Transaction::Snapshot { .. }
@@ -1762,6 +1767,9 @@ impl Engine {
                             }
                             Transaction::BranchOrigins { revision } => {
                                 return p.branch_origin_report(revision);
+                            }
+                            Transaction::PinReconnect { revision, match_id } => {
+                                return p.pin_reconnect_report(revision, &match_id);
                             }
                             Transaction::Annotation { revision } => return p.annotation(revision),
                             Transaction::MergeAnnotation {
