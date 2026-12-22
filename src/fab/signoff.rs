@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,6 +79,32 @@ pub fn audit_release_completeness(
         unchecked_members: members.difference(checked_members).cloned().collect(),
         outdated_disposition: !disposition_current,
     }
+}
+
+pub fn resolve_bundled_evidence(
+    workspace: &Path,
+    evidence_paths: &[String],
+) -> Result<Vec<PathBuf>, String> {
+    evidence_paths
+        .iter()
+        .map(|relative| {
+            let path = Path::new(relative);
+            if path.is_absolute()
+                || path
+                    .components()
+                    .any(|part| part == std::path::Component::ParentDir)
+            {
+                return Err(format!(
+                    "evidence path is outside the review bundle: {relative}"
+                ));
+            }
+            let resolved = workspace.join(path);
+            if !resolved.is_file() {
+                return Err(format!("bundled evidence is missing: {relative}"));
+            }
+            Ok(resolved)
+        })
+        .collect()
 }
 
 impl PackagingProvenance {

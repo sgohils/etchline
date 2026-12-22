@@ -412,6 +412,22 @@ fn release_audit_reports_all_three_completeness_gaps_together() {
 }
 
 #[test]
+fn fresh_workspace_resolves_only_present_relative_review_evidence() {
+    let dir = artifact_directory();
+    std::fs::create_dir_all(dir.join("reports")).unwrap();
+    std::fs::write(dir.join("reports/check.json"), "{}\n").unwrap();
+    let resolved =
+        etchline::fab::signoff::resolve_bundled_evidence(&dir, &["reports/check.json".into()])
+            .unwrap();
+    assert_eq!(resolved, vec![dir.join("reports/check.json")]);
+    assert!(
+        etchline::fab::signoff::resolve_bundled_evidence(&dir, &["../outside.json".into()],)
+            .is_err()
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn package_comparison_separates_formatting_from_physical_changes() {
     let trace = etchline::fab::ArtworkTrace {
         layer: "F.Cu".into(),
