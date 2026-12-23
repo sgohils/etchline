@@ -58,6 +58,29 @@ impl FlexConstruction {
             .ok_or_else(|| format!("unknown flex bend axis {name:?}").into())
     }
 
+    pub(crate) fn stiffener_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let stiffener = self
+            .stiffeners
+            .get(name)
+            .ok_or_else(|| format!("unknown flex stiffener {name:?}"))?;
+        let bend = self.region(&stiffener.region_id)?.bend_zone;
+        let intersection = Rect {
+            min: std::array::from_fn(|axis| stiffener.bounds.min[axis].max(bend.min[axis])),
+            max: std::array::from_fn(|axis| stiffener.bounds.max[axis].min(bend.max[axis])),
+        };
+        let overlap = (0..2)
+            .all(|axis| intersection.min[axis] < intersection.max[axis])
+            .then_some(intersection);
+        let area = overlap.map_or(0, |rect| {
+            i64::from(rect.max[0] - rect.min[0]) * i64::from(rect.max[1] - rect.min[1])
+        });
+        Ok(serde_json::json!({
+            "revision":revision,"stiffener_id":name,"region_id":stiffener.region_id,"side":stiffener.side,
+            "stiffener_um":stiffener.bounds,"bend_zone_um":bend,"overlap_um":overlap,"overlap_area_um2":area,
+            "outcome":if overlap.is_some() { "bend_zone_overlap" } else { "clear" },
+        }))
+    }
+
     pub(crate) fn bend_radius_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.bend_radii.iter().map(|(name,check)| {
             let axis = self.axis(&check.axis_id)?;

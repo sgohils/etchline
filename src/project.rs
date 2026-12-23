@@ -4398,6 +4398,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Report the positive-area overlap between a stiffener and its bend zone.
+    pub fn flex_stiffener_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .flex_construction
+            .stiffener_report(revision, name)
+    }
+
     /// Explain bend-radius findings alongside their axis, region and radius records.
     pub fn flex_bend_radius_review(&self, revision: u64) -> Result<serde_json::Value> {
         let reports = self.flex_bend_radius_reports(revision)?;
@@ -16440,6 +16447,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn flex_stiffener_intrusion_reports_intersection_with_bend_zone() {
+        let mut project = flex_stiffener_fixture();
+        let overlap = project.flex_stiffener_report(2, "plate").unwrap();
+        assert_eq!(overlap["outcome"], "bend_zone_overlap");
+        assert_eq!(
+            overlap["overlap_um"],
+            serde_json::json!({"min":[8000,4000],"max":[9000,7000]})
+        );
+        assert_eq!(overlap["overlap_area_um2"], 3_000_000);
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(flex_stiffener_input(8))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let edge_contact = project.flex_stiffener_report(3, "plate").unwrap();
+        assert_eq!(edge_contact["outcome"], "clear");
+        assert!(edge_contact["overlap_um"].is_null());
     }
 
     #[test]
