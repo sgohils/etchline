@@ -11251,6 +11251,61 @@ mod tests {
     }
 
     #[test]
+    fn dc_parallel_group_report_follows_undo_and_checkpoint_redo() {
+        use serde_json::json;
+        let mut project = dc_parallel_group_fixture();
+        let before = project
+            .dc_parallel_group_report(2, "source", "shared")
+            .unwrap();
+        project
+            .apply(2, |board| {
+                for id in ["feed", "return-feed"] {
+                    let input = serde_json::from_value(json!({
+                        "op":"set_dc_copper_branch","network_id":"source","id":id,"branch":{
+                            "from":"supply","to":"load","length_um":20000,"width_um":1000,
+                            "thickness_um":20,"resistivity_nano_ohm_m":20,
+                        },
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        let after = project
+            .dc_parallel_group_report(3, "source", "shared")
+            .unwrap();
+        assert_eq!(before["equivalent_nano_ohms"].as_f64(), Some(5000000.0));
+        assert_eq!(after["equivalent_nano_ohms"].as_f64(), Some(10000000.0));
+        project.checkpoint(3, "dc-reviewed".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .dc_parallel_group_report(project.head(), "source", "shared")
+            .unwrap();
+        assert_eq!(undone["revision"], project.head());
+        assert_eq!(
+            undone["equivalent_nano_ohms"],
+            before["equivalent_nano_ohms"]
+        );
+        assert_eq!(
+            undone["branch_resistances_nano_ohms"],
+            before["branch_resistances_nano_ohms"]
+        );
+        project.restore(project.head(), "dc-reviewed").unwrap();
+        let restored = project
+            .dc_parallel_group_report(project.head(), "source", "shared")
+            .unwrap();
+        assert_eq!(restored["revision"], project.head());
+        assert_eq!(
+            restored["equivalent_nano_ohms"],
+            after["equivalent_nano_ohms"]
+        );
+        assert_eq!(
+            restored["branch_resistances_nano_ohms"],
+            after["branch_resistances_nano_ohms"]
+        );
+    }
+
+    #[test]
     fn dc_parallel_conductor_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-dc-parallel-{}.etch", std::process::id()));
