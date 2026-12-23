@@ -14988,6 +14988,18 @@ mod tests {
     }
 
     #[test]
+    fn tolerance_corner_review_bytes_ignore_independent_corner_order() {
+        let review = |reverse| {
+            let report = tolerance_corner_fixture(reverse)
+                .tolerance_corner_review(2, "resistor")
+                .unwrap();
+            assert_eq!(report["findings"].as_array().unwrap().len(), 1);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn tolerance_corner_plan_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-tolerance-corners-{}.etch",
