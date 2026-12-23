@@ -982,3 +982,40 @@ with ZipFile("crossing.zip") as evidence:
     assert json.loads(evidence.read("clock-crossing-outcome.json")) == report
 PYTHON
 ```
+
+## Review uncertainty in a differential channel budget
+
+Enter each measured delay range in femtoseconds. Use null for an unavailable
+contribution. An unavailable package delay leaves the upper bound unknown,
+so the budget remains unresolved when the known lower bound is within the
+limit.
+
+```sh etchline-verify
+cat > channel.json <<'JSON'
+[
+  {"op":"place","id":"P","part":"POWER-2","library_revision":1,"at":[4,4],"rotation":0,"side":"top"},
+  {"op":"connect","net":"DP","pads":["P.POS"]},
+  {"op":"connect","net":"DN","pads":["P.GND"]},
+  {"op":"differential_pair","id":"lane","nets":["DP","DN"],"spacing_mm":0.3,"width_mm":0.2},
+  {"op":"set_channel_uncertainty","id":"timing","budget":{"pair_id":"lane","limit_fs":1000,"contributions_fs":{
+    "connectors":{"lower_fs":200,"upper_fs":300},"package":null
+  }}}
+]
+JSON
+etchline apply channel.etch 0 channel.json
+etchline tx channel.etch channel-uncertainty 1 timing timing.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["outcome"] == "unknown_bounds"
+assert report["missing_terms"] == ["package"]
+assert report["total_upper_fs"] is None
+assert report["inputs"]["pair_id"] == "lane"
+with ZipFile("timing.zip") as evidence:
+    assert json.loads(evidence.read("channel-uncertainty-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("channel-uncertainty-outcome.json")) == report
+PYTHON
+```
