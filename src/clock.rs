@@ -53,6 +53,25 @@ impl ClockDistribution {
             .ok_or_else(|| format!("unknown clock source {name:?}").into())
     }
 
+    pub(crate) fn fanout_limit_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let limit = self
+            .fanout_limits
+            .get(name)
+            .ok_or_else(|| format!("unknown clock fanout limit {name:?}"))?;
+        let source = self.source(&limit.source_id)?;
+        let loads = source.buffers.len();
+        let excess = loads.saturating_sub(usize::from(limit.max_loads));
+        Ok(serde_json::json!({
+            "revision":revision,"limit_id":name,"source_id":limit.source_id,"oscillator":source.oscillator,
+            "buffers":source.buffers,"loads":loads,"max_loads":limit.max_loads,"excess":excess,
+            "outcome":if excess == 0 { "within_limit" } else { "over_limit" },
+        }))
+    }
+
     pub(crate) fn divider_chain_report(
         &self,
         revision: u64,

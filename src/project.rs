@@ -4314,6 +4314,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Count direct buffer loads against the selected source limit.
+    pub fn clock_fanout_limit_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .clock_distribution
+            .fanout_limit_report(revision, name)
+    }
+
     /// Resolve each divider output using the selected revision's source frequency.
     pub fn clock_divider_chain_report(
         &self,
@@ -15277,6 +15288,18 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn a_fifth_clock_sink_exceeds_a_four_load_budget() {
+        let project = clock_fanout_fixture();
+        let report = project.clock_fanout_limit_report(1, "driver").unwrap();
+        assert_eq!(report["source_id"], "reference");
+        assert_eq!(report["loads"], 5);
+        assert_eq!(report["max_loads"], 4);
+        assert_eq!(report["excess"], 1);
+        assert_eq!(report["buffers"][4], "U6");
+        assert_eq!(report["outcome"], "over_limit");
     }
 
     #[test]
