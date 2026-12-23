@@ -4136,6 +4136,19 @@ impl Project {
     }
 
     /// Review local model graph records and link recursive include findings to their owners.
+    /// Render one voltage-controlled source in positive/negative terminal order.
+    pub fn spice_controlled_source_report(
+        &self,
+        revision: u64,
+        name: &str,
+        ground_alias_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .spice_netlists
+            .controlled_source_report(board, revision, name, ground_alias_id)
+    }
+
     /// Encode the authored passive component value for one revision.
     pub fn spice_passive_value_report(
         &self,
@@ -13332,6 +13345,34 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn spice_controlled_source_preserves_terminal_and_gain_polarity() {
+        let mut project = spice_controlled_source_fixture();
+        let negative = project
+            .spice_controlled_source_report(1, "amp", None)
+            .unwrap();
+        assert_eq!(
+            negative["line"],
+            "E616d70 n4f5554 n524554 n48494748 n4c4f57 -25e-1"
+        );
+        project
+            .apply(1, |board| {
+                let mut input = spice_controlled_source_input(25);
+                input["source"]["kind"] = serde_json::json!("voltage_controlled_current");
+                input["source"]["control"] =
+                    serde_json::json!({"positive":"LOW","negative":"HIGH"});
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+            })
+            .unwrap();
+        let positive = project
+            .spice_controlled_source_report(2, "amp", None)
+            .unwrap();
+        assert_eq!(
+            positive["line"],
+            "G616d70 n4f5554 n524554 n4c4f57 n48494748 25e-1"
+        );
     }
 
     #[test]

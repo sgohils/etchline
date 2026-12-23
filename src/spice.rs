@@ -4,6 +4,18 @@ use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+// The lowercase hex encoding is injective even in case-insensitive simulators.
+fn encoded_name(prefix: char, id: &str) -> String {
+    use std::fmt::Write;
+
+    let mut name = String::with_capacity(1 + 2 * id.len());
+    name.push(prefix);
+    for byte in id.bytes() {
+        write!(&mut name, "{byte:02x}").expect("writing into a String cannot fail");
+    }
+    name
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SpiceNetlists {
@@ -48,6 +60,62 @@ impl SpiceNetlists {
 
     pub(crate) fn has_ground_aliases(&self) -> bool {
         !self.ground_aliases.is_empty()
+    }
+
+    pub(crate) fn controlled_source_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+        ground_alias_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let source = self
+            .controlled_sources
+            .get(name)
+            .ok_or_else(|| format!("unknown SPICE controlled source {name:?}"))?;
+        let resolved = board.resolved_net_names();
+        let root = |net: &str| {
+            resolved
+                .get(net)
+                .map_or_else(|| net.to_owned(), Clone::clone)
+        };
+        let grounds = if let Some(id) = ground_alias_id {
+            let aliases = self
+                .ground_aliases
+                .get(id)
+                .ok_or_else(|| format!("unknown SPICE ground alias set {id:?}"))?;
+            aliases.nets.iter().map(|net| root(net)).collect()
+        } else {
+            BTreeSet::new()
+        };
+        let node = |net: &str| {
+            let root = root(net);
+            if root == "0" || net == "0" || grounds.contains(&root) {
+                "0".to_owned()
+            } else {
+                encoded_name('n', &root)
+            }
+        };
+        let terminals = [
+            node(&source.output.positive),
+            node(&source.output.negative),
+            node(&source.control.positive),
+            node(&source.control.negative),
+        ];
+        let prefix = match source.kind {
+            ControlledSourceKind::VoltageControlledVoltage => 'E',
+            ControlledSourceKind::VoltageControlledCurrent => 'G',
+        };
+        let instance = encoded_name(prefix, name);
+        let gain = format!(
+            "{}e{}",
+            source.gain_coefficient, source.gain_decimal_exponent
+        );
+        let line = format!("{instance} {} {gain}", terminals.join(" "));
+        Ok(serde_json::json!({
+            "revision":revision,"source_id":name,"ground_alias_id":ground_alias_id,
+            "source":source,"terminals":terminals,"instance":instance,"line":line,
+        }))
     }
 
     pub(crate) fn passive_value_report(
