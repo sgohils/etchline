@@ -4321,6 +4321,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Evaluate additive jitter budgets while preserving unknown contributions.
+    pub fn clock_jitter_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.board(revision)?
+            .clock_distribution
+            .jitter_reports(revision)
+    }
+
     /// Compare the same fanout limit across two saved revisions.
     pub fn compare_clock_fanout_reports(
         &self,
@@ -15407,6 +15414,23 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn an_unspecified_clock_jitter_contribution_keeps_total_unknown() {
+        let project = clock_jitter_fixture(false);
+        let reports = project.clock_jitter_reports(2).unwrap();
+        assert_eq!(reports[0]["budget_id"], "backup");
+        assert_eq!(reports[0]["total_fs"], 400);
+        assert_eq!(reports[0]["outcome"], "within_limit");
+        assert_eq!(reports[1]["budget_id"], "primary");
+        assert_eq!(reports[1]["known_subtotal_fs"], 300);
+        assert!(reports[1]["total_fs"].is_null());
+        assert_eq!(
+            reports[1]["missing_contributions"],
+            serde_json::json!(["buffer"])
+        );
+        assert_eq!(reports[1]["outcome"], "unknown_total");
     }
 
     #[test]

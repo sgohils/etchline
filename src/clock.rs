@@ -58,6 +58,24 @@ impl ClockDistribution {
             .ok_or_else(|| format!("unknown clock source {name:?}").into())
     }
 
+    pub(crate) fn jitter_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.jitter_budgets.iter().map(|(name,budget)| {
+            let missing: Vec<_> = budget.contributions_fs.iter()
+                .filter_map(|(name,value)| value.is_none().then_some(name)).collect();
+            let subtotal = budget.known_subtotal()?;
+            let total = missing.is_empty().then_some(subtotal);
+            let outcome = match total {
+                None => "unknown_total",
+                Some(total) if total > budget.limit_fs => "over_limit",
+                Some(_) => "within_limit",
+            };
+            Ok(serde_json::json!({
+                "revision":revision,"budget_id":name,"inputs":budget,"additive":true,
+                "known_subtotal_fs":subtotal,"total_fs":total,"missing_contributions":missing,"outcome":outcome,
+            }))
+        }).collect()
+    }
+
     pub(crate) fn fanout_limit_report(
         &self,
         revision: u64,
