@@ -3116,3 +3116,43 @@ fn mcp_thermal_reports_the_ambient_scenario_at_each_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_spice_terminal_report_identifies_the_requested_binding_revision() {
+    let dir = temporary("spice-terminals");
+    let path = dir.join("circuit.etch");
+    std::fs::write(dir.join("model.lib"), ".subckt Demo A B OUT\n.ends\n").unwrap();
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let binding = |terminals| {
+        json!({"op":"set_spice_subcircuit_binding","id":"U1",
+        "binding":{"model_id":"amp","subcircuit":"Demo","terminals":terminals}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_spice_local_model_file","id":"amp","model":{"relative_path":"model.lib"}},
+            binding(["A","B","OUT"]),
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[binding(["B","A","OUT"])]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, outcome, first) in [(1, "matches", "A"), (2, "terminal_order_mismatch", "B")] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"spice_subcircuit","revision":revision,"binding_id":"U1",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["binding_id"], "U1");
+        assert_eq!(report["declared_terminals"], json!(["A", "B", "OUT"]));
+        assert_eq!(report["binding"]["terminals"][0], first);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

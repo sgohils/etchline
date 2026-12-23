@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    SpiceSubcircuit {
+        revision: u64,
+        binding_id: String,
+    },
     ThermalAmbient {
         revision: u64,
         scenario_id: String,
@@ -1787,6 +1791,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::SpiceSubcircuit { .. }
                             | Transaction::ThermalAmbient { .. }
                             | Transaction::DcFixedCurrent { .. }
                             | Transaction::DcParallelGroup { .. }
@@ -1861,6 +1866,16 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::SpiceSubcircuit {
+                                revision,
+                                binding_id,
+                            } => {
+                                return p.spice_subcircuit_report(
+                                    revision,
+                                    &self.project,
+                                    &binding_id,
+                                );
                             }
                             Transaction::ThermalAmbient {
                                 revision,
