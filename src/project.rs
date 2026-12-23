@@ -4447,6 +4447,14 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the drill entry against the outer faces of its recorded stage.
+    pub fn hdi_laser_drill_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .hdi_construction
+            .laser_drill_report(board, revision, name)
+    }
+
     /// Inspect copper availability and buried via spans across lamination stages.
     pub fn hdi_lamination_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -17094,6 +17102,27 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_blind_hdi_hole_starts_on_the_exposed_laser_entry_face() {
+        let mut project = hdi_laser_drill_fixture();
+        let exposed = project.hdi_laser_drill_report(2, "blind").unwrap();
+        assert_eq!(
+            exposed["exposed_layers"],
+            serde_json::json!(["top", "bottom"])
+        );
+        assert_eq!(exposed["target_layer"], "core-a");
+        assert_eq!(exposed["outcome"], "blind_entry_exposed");
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(hdi_laser_drill_input("core-a"))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let buried = project.hdi_laser_drill_report(3, "blind").unwrap();
+        assert_eq!(buried["inputs"]["entry_layer"], "core-a");
+        assert_eq!(buried["outcome"], "entry_not_exposed");
     }
 
     #[test]

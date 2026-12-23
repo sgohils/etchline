@@ -84,6 +84,44 @@ impl HdiConstruction {
             .ok_or_else(|| format!("unknown lamination plan {name:?}").into())
     }
 
+    fn drill(&self, name: &str) -> Result<&LaserDrill> {
+        self.laser_drills
+            .get(name)
+            .ok_or_else(|| format!("unknown HDI laser drill {name:?}").into())
+    }
+
+    pub(crate) fn laser_drill_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let drill = self.drill(name)?;
+        let stage = self.plan(&drill.plan_id)?.stage(&drill.stage_id)?;
+        let layers: Vec<_> = board
+            .copper_layer_names()
+            .filter(|layer| stage.present_layers.contains(*layer))
+            .collect();
+        let first = layers.first().ok_or("laser drill stage has no layers")?;
+        let last = layers.last().ok_or("laser drill stage has no layers")?;
+        let target = if drill.entry_layer == drill.span.from {
+            &drill.span.to
+        } else {
+            &drill.span.from
+        };
+        let outcome = if drill.entry_layer != *first && drill.entry_layer != *last {
+            "entry_not_exposed"
+        } else if target.as_str() == *first || target.as_str() == *last {
+            "through_span"
+        } else {
+            "blind_entry_exposed"
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"drill_id":name,"inputs":drill,"exposed_layers":[first,last],
+            "target_layer":target,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn lamination_report(
         &self,
         board: &Board,
