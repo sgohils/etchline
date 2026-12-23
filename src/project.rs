@@ -4356,6 +4356,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Check each differential lane against its declared receiver window.
+    pub fn channel_deskew_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.board(revision)?
+            .channel_budgets
+            .deskew_reports(revision)
+    }
+
     /// Compare recorded cable delay across two revisions.
     pub fn compare_channel_cable_delays(
         &self,
@@ -15882,6 +15889,22 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn an_outlying_lane_exceeds_the_receiver_deskew_range() {
+        let project = channel_deskew_fixture(false);
+        let reports = project.channel_deskew_reports(2).unwrap();
+        assert_eq!(reports[0]["window_id"], "rx");
+        let lanes = reports[0]["lanes"].as_array().unwrap();
+        let outside: Vec<_> = lanes
+            .iter()
+            .filter(|lane| lane["outside_window"] == true)
+            .collect();
+        assert_eq!(outside.len(), 1);
+        assert_eq!(outside[0]["lane_id"], "lane3");
+        assert_eq!(outside[0]["skew_fs"], 500);
+        assert_eq!(reports[1]["lanes"][2]["outside_window"], false);
     }
 
     #[test]

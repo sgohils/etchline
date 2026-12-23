@@ -60,6 +60,22 @@ impl ChannelBudgets {
             && !self.has_deskew_windows()
     }
 
+    pub(crate) fn deskew_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
+        self.deskew_windows.iter().map(|(name,window)| {
+            let reference = *window.lane_delays_fs.get(&window.reference_lane).ok_or("missing receiver reference lane")?;
+            let lanes: Vec<_> = window.lane_delays_fs.iter().map(|(lane,delay)| {
+                let skew = reference.abs_diff(*delay);
+                serde_json::json!({
+                    "lane_id":lane,"delay_fs":delay,"skew_fs":skew,"outside_window":skew > window.window_fs,
+                })
+            }).collect();
+            Ok(serde_json::json!({
+                "revision":revision,"window_id":name,"reference_lane":window.reference_lane,
+                "reference_delay_fs":reference,"window_fs":window.window_fs,"lanes":lanes,
+            }))
+        }).collect()
+    }
+
     pub(crate) fn cable_delay_report(
         &self,
         revision: u64,
