@@ -13,6 +13,8 @@ pub struct ToleranceStudies {
     ranges: BTreeMap<String, ComponentRange>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     correlations: BTreeMap<String, CorrelatedVariation>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    sample_sets: BTreeMap<String, SampleSet>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -64,7 +66,7 @@ impl ComponentRange {
 
 impl ToleranceStudies {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ranges() && !self.has_correlations()
+        !self.has_ranges() && !self.has_correlations() && !self.has_sample_sets()
     }
 
     fn range(&self, name: &str) -> Result<&ComponentRange> {
@@ -73,15 +75,18 @@ impl ToleranceStudies {
             .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
     }
 
+    fn correlation(&self, name: &str) -> Result<&CorrelatedVariation> {
+        self.correlations
+            .get(name)
+            .ok_or_else(|| format!("unknown correlated tolerance {name:?}").into())
+    }
+
     pub(crate) fn correlation_report(
         &self,
         revision: u64,
         name: &str,
     ) -> Result<serde_json::Value> {
-        let variation = self
-            .correlations
-            .get(name)
-            .ok_or_else(|| format!("unknown correlated tolerance {name:?}"))?;
+        let variation = self.correlation(name)?;
         let members = variation
             .members
             .iter()
@@ -111,6 +116,10 @@ impl ToleranceStudies {
         }))
     }
 
+    pub(crate) fn has_sample_sets(&self) -> bool {
+        !self.sample_sets.is_empty()
+    }
+
     pub(crate) fn has_correlations(&self) -> bool {
         !self.correlations.is_empty()
     }
@@ -127,6 +136,10 @@ impl ToleranceStudies {
         for (name, correlation) in &self.correlations {
             id(name)?;
             correlation.validate(self)?;
+        }
+        for (name, samples) in &self.sample_sets {
+            id(name)?;
+            samples.validate(self)?;
         }
         Ok(())
     }
@@ -192,6 +205,53 @@ impl SetCorrelatedTolerance {
             .tolerance_studies
             .correlations
             .insert(self.id, self.variation);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SampleSet {
+    variation_id: String,
+    seed: u64,
+    sample_count: u16,
+    algorithm: SampleAlgorithm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SampleAlgorithm {
+    Splitmix64V1,
+}
+
+impl SampleSet {
+    fn validate(&self, studies: &ToleranceStudies) -> Result<()> {
+        let variation = studies.correlation(&self.variation_id)?;
+        if self.sample_count == 0
+            || usize::from(self.sample_count) * variation.members.len() > 10_000
+        {
+            return Err("a tolerance sample set requires at least one draw and at most 10000 component values".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save reproducible sampled positions for a named correlation group.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetToleranceSampleSet {
+    id: String,
+    samples: SampleSet,
+}
+
+impl SetToleranceSampleSet {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.samples.validate(&board.tolerance_studies)?;
+        board
+            .tolerance_studies
+            .sample_sets
+            .insert(self.id, self.samples);
         Ok(())
     }
 }

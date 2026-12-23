@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_tolerance_sample_set",json!({
+            "id":name,"samples":{"type":"object","additionalProperties":false,
+                "required":["variation_id","seed","sample_count","algorithm"],"properties":{
+                    "variation_id":name,"seed":{"type":"integer","minimum":0},
+                    "sample_count":{"type":"integer","minimum":1,"maximum":5000},
+                    "algorithm":{"enum":["splitmix64_v1"]}
+                }}
+        }), &["id","samples"]),
         edit("set_correlated_tolerance",json!({
             "id":name,"variation":{"type":"object","additionalProperties":false,
                 "required":["members","position_ppm"],"properties":{

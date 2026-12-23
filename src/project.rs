@@ -166,6 +166,7 @@ const WAVEFORM_SETTLING_FORMAT: u32 = 144;
 const WAVEFORM_ALIGNMENT_FORMAT: u32 = 145;
 const COMPONENT_TOLERANCE_FORMAT: u32 = 146;
 const CORRELATED_TOLERANCE_FORMAT: u32 = 147;
+const TOLERANCE_SAMPLE_SET_FORMAT: u32 = 148;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -368,6 +369,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | WAVEFORM_ALIGNMENT_FORMAT
             | COMPONENT_TOLERANCE_FORMAT
             | CORRELATED_TOLERANCE_FORMAT
+            | TOLERANCE_SAMPLE_SET_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -390,7 +392,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 145] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 146] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -574,6 +576,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 145] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            TOLERANCE_SAMPLE_SET_FORMAT,
+            "tolerance_sample_sets",
+            board.tolerance_studies.has_sample_sets(),
         ),
         (
             CORRELATED_TOLERANCE_FORMAT,
@@ -5074,6 +5081,7 @@ impl Project {
                 | WAVEFORM_ALIGNMENT_FORMAT
                 | COMPONENT_TOLERANCE_FORMAT
                 | CORRELATED_TOLERANCE_FORMAT
+                | TOLERANCE_SAMPLE_SET_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5365,6 +5373,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < TOLERANCE_SAMPLE_SET_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.tolerance_studies.has_sample_sets())
+        {
+            return Err("tolerance sample sets require Etchline project format 148".into());
         }
         if project.format < CORRELATED_TOLERANCE_FORMAT
             && project
@@ -14773,6 +14789,39 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn tolerance_sample_fixture(seed: u64) -> Project {
+        let mut project = correlated_tolerance_fixture();
+        project.apply(2,|board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_tolerance_sample_set","id":"probe","samples":{
+                    "variation_id":"matched","seed":seed,"sample_count":4,"algorithm":"splitmix64_v1",
+                },
+            }))?;
+            crate::model::edit(board,input,crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn tolerance_sample_set_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-tolerance-samples-{}.etch",
+            std::process::id()
+        ));
+        let project = tolerance_sample_fixture(17);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, TOLERANCE_SAMPLE_SET_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(3).unwrap().tolerance_studies).unwrap();
+        assert_eq!(
+            inputs["sample_sets"],
+            serde_json::json!({
+                "probe":{"variation_id":"matched","seed":17,"sample_count":4,"algorithm":"splitmix64_v1"},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
