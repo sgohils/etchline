@@ -3996,6 +3996,31 @@ impl Project {
             .temperature_margin_report(revision, id)
     }
 
+    /// Publish the thermal margin result with the source snapshot identity.
+    pub fn export_thermal_temperature_margin(
+        &self,
+        revision: u64,
+        id: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let result = self.thermal_temperature_margin_report(revision, id)?;
+        let source = self.snapshot_identity(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "thermal-margin-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "thermal-margin-outcome.json".into(),
+                    serde_json::to_string_pretty(&result)?,
+                ),
+            ]),
+        )?;
+        Ok(result)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()

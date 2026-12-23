@@ -7335,3 +7335,60 @@ fn offline_heatsink_finding_identifies_the_sink_and_its_component_losses() {
     std::fs::remove_dir_all(workspace).unwrap();
     std::fs::remove_dir_all(offline).unwrap();
 }
+
+#[test]
+fn thermal_margin_archive_reopens_with_revision_and_unknown_margin() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("thermal.etch");
+    write_thermal_loss_fixture(&path, 3000000);
+    with_project(&path, true, |project| project.apply(1, |board| {
+        for input in [
+            json!({"op":"set_thermal_ambient_scenario","id":"ambient","scenario":{
+                "loss_id":"regulator","ambient_millic":25000,"junction_to_ambient_mk_per_w":45000,
+            }}),
+            json!({"op":"set_thermal_temperature_margin","id":"review","margin":{"scenario_id":"ambient"}}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let before = fs::read(&path).unwrap();
+    let archive = workspace.join("margin.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["thermal-temperature-margin", "2", "review"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("thermal-margin-source.json");
+    let report = read("thermal-margin-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["margin_id"], "review");
+    assert_eq!(report["scenario_id"], "ambient");
+    assert_eq!(report["outcome"], "unknown_margin");
+    assert!(report["margin_mk"].is_null());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    fs::remove_dir_all(workspace).unwrap();
+    fs::remove_dir_all(offline).unwrap();
+}
