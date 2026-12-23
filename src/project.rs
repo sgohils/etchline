@@ -3678,6 +3678,18 @@ impl Project {
         }))
     }
 
+    /// Evaluate the branch's linear resistance correction at an authored temperature.
+    pub fn dc_temperature_report(
+        &self,
+        revision: u64,
+        network: &str,
+        model: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .temperature_report(revision, network, model)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11459,6 +11471,33 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn zero_temperature_change_preserves_the_copper_resistance() {
+        let mut project = dc_temperature_fixture();
+        let same = project
+            .dc_temperature_report(2, "source", "reference")
+            .unwrap();
+        assert_eq!(same["delta_millic"], 0);
+        assert_eq!(same["outcome"], "reference_temperature");
+        assert_eq!(same["base_nano_ohms"], 10000000);
+        assert_eq!(same["adjusted_nano_ohms"], same["base_nano_ohms"]);
+
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_temperature_model","network_id":"source","id":"reference",
+                    "model":{"branch_id":"feed","coefficient_ppm_per_c":5000,
+                        "reference_millic":20000,"temperature_millic":40000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let warm = project
+            .dc_temperature_report(3, "source", "reference")
+            .unwrap();
+        assert_eq!(warm["adjusted_nano_ohms"], 11000000);
     }
 
     #[test]

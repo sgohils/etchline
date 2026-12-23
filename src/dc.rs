@@ -203,6 +203,45 @@ impl DcNetworks {
         !self.contacts.is_empty()
     }
 
+    pub(crate) fn temperature_report(
+        &self,
+        revision: u64,
+        network: &str,
+        model_id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let model = self
+            .temperature_models
+            .get(network)
+            .and_then(|models| models.get(model_id))
+            .ok_or_else(|| format!("unknown DC temperature model {model_id:?} in {network:?}"))?;
+        let branch = self.copper_branch(network, &model.branch_id)?;
+        let delta_millic = i64::from(model.temperature_millic) - i64::from(model.reference_millic);
+        const ONE_BILLION: u128 = 1_000_000_000;
+        let correction =
+            1_000_000_000i128 + i128::from(model.coefficient_ppm_per_c) * i128::from(delta_millic);
+        let mut outcome = "invalid_linear_adjustment";
+        let mut adjusted = None;
+        if correction > 0 {
+            let (numerator, denominator) = branch.resistance_terms();
+            let scaled = numerator
+                .checked_mul(u128::try_from(correction)?)
+                .ok_or("temperature-adjusted resistance arithmetic overflow")?;
+            adjusted = Some(u64::try_from(scaled.div_ceil(denominator * ONE_BILLION))?);
+            outcome = if delta_millic == 0 {
+                "reference_temperature"
+            } else {
+                "correction_applied"
+            };
+        }
+        Ok(json!({
+            "revision":revision,"network_id":network,"model_id":model_id,"model":model,
+            "delta_millic":delta_millic,"base_nano_ohms":branch.resistance_nano_ohms()?,
+            "adjusted_nano_ohms":adjusted,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_temperature_models(&self) -> bool {
         !self.temperature_models.is_empty()
     }
