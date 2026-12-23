@@ -13413,6 +13413,41 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_spice_controlled_source_names_each_missing_input() {
+        let mut project = spice_controlled_source_fixture();
+        let before = project
+            .spice_controlled_source_report(1, "amp", None)
+            .unwrap();
+        for field in ["gain_coefficient", "control", "output"] {
+            let mut input = spice_controlled_source_input(17);
+            input["source"].as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(1, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 1);
+            assert!(
+                project
+                    .spice_controlled_source_report(2, "amp", None)
+                    .is_err()
+            );
+            assert_eq!(
+                project
+                    .spice_controlled_source_report(1, "amp", None)
+                    .unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn spice_controlled_sources_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-spice-controlled-{}.etch",
