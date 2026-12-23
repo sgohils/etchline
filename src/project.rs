@@ -4419,6 +4419,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Report the folded origin and orientation probes for a placed component.
+    pub fn fold_component_pose_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .fold_inspection
+            .component_pose_report(board, revision, name)
+    }
+
     /// Fold saved marker coordinates around the authored hinge graph.
     pub fn fold_pose_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
@@ -16699,6 +16711,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_connector_rotates_with_its_folded_island() {
+        let project = fold_component_pose_fixture();
+        let report = project.fold_component_pose_report(5, "connector").unwrap();
+        assert_eq!(report["inputs"]["component"], "J1");
+        assert_eq!(
+            report["flat_origin_um"],
+            serde_json::json!([13000, 5000, 0])
+        );
+        assert_eq!(
+            report["folded_origin_um"],
+            serde_json::json!([11000, 5000, -2000])
+        );
+        assert_eq!(
+            report["folded_local_x_probe_um"],
+            serde_json::json!([11000, 5000, -3000])
+        );
+        assert_eq!(
+            report["folded_local_y_probe_um"],
+            serde_json::json!([11000, 6000, -2000])
+        );
     }
 
     #[test]

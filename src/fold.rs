@@ -108,6 +108,45 @@ impl FoldInspection {
             .ok_or_else(|| format!("unknown fold pose {name:?}").into())
     }
 
+    pub(crate) fn component_pose_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .component_poses
+            .get(name)
+            .ok_or_else(|| format!("unknown fold component pose {name:?}"))?;
+        let component = board
+            .components
+            .get(&record.component)
+            .ok_or("missing placed fold component")?;
+        let pose = self.pose(&record.pose_id)?;
+        let graph = self.graph(&pose.graph_id)?;
+        graph.ensure_acyclic()?;
+        let flat = crate::model::ComponentTransform::from_component(component);
+        let folded = |local| {
+            let [x, y] = flat.checked_point(local)?;
+            graph
+                .transform_flat(
+                    board,
+                    &pose.angles_mdeg,
+                    &record.hinge_id,
+                    [f64::from(x), f64::from(y), 0.0],
+                )
+                .map(|point| point.map(|coordinate| coordinate.round() as i64))
+        };
+        Ok(serde_json::json!({
+            "revision":revision,"record_id":name,"inputs":record,"side":component.side,
+            "flat_origin_um":[component.at[0],component.at[1],0],
+            "folded_origin_um":folded([0,0])?,
+            "folded_local_x_probe_um":folded([1000,0])?,
+            "folded_local_y_probe_um":folded([0,1000])?,
+            "probe_offset_um":1000,
+        }))
+    }
+
     pub(crate) fn pose_report(
         &self,
         board: &Board,
