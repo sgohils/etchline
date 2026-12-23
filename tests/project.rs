@@ -7686,3 +7686,65 @@ fn offline_spice_subcircuit_finding_links_to_its_instance_and_binding() {
     );
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn spice_exclusion_archive_reopens_with_revision_and_geometry_outcome() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("simulation.etch");
+    with_project(&path, true, |project| {
+        project.apply(0, |board| {
+            for input in [
+                json!({"op":"hole","id":"H1","at":[10.0,10.0],"diameter":3.0}),
+                json!({"op":"set_spice_simulation_exclusion","id":"mounting","exclusion":{
+                    "target":"mechanical_hole","target_id":"H1","reason":"Mounting screw",
+                }}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("simulation.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["spice-exclusion-review", "1"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("spice-exclusions-source.json");
+    let report = read("spice-exclusions-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 1);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["exclusions"][0]["record"]["target_id"], "H1");
+    assert_eq!(report["exclusions"][0]["outcome"], "geometry_only");
+    assert!(report["controlled_sources"].as_array().unwrap().is_empty());
+    assert!(report["subcircuits"].as_array().unwrap().is_empty());
+    fs::remove_dir_all(offline).unwrap();
+}

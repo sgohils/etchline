@@ -4164,6 +4164,30 @@ impl Project {
         }))
     }
 
+    /// Publish independently readable simulation exclusion evidence for a revision.
+    pub fn export_spice_simulation_exclusions(
+        &self,
+        revision: u64,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.spice_simulation_exclusion_report(revision)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "spice-exclusions-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "spice-exclusions-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Resolve authored exclusions alongside the electrical device lines.
     pub fn spice_simulation_exclusion_report(&self, revision: u64) -> Result<serde_json::Value> {
         let board = self.board(revision)?;
