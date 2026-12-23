@@ -8352,3 +8352,21 @@ fn cli_clock_source_reports_oscillator_buffer_edges_and_frequency() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_clock_sources_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("main.etch");
+    let second = workspace.join("aux.etch");
+    write_clock_source_fixture(&first, "Y1", 24_000_000);
+    write_clock_source_fixture(&second, "Y8", 16_000_000);
+    let main = inspect_clock_source(&first);
+    let aux = inspect_clock_source(&second);
+    assert_eq!(main["source_id"], aux["source_id"]);
+    assert_eq!(main["edges"][0]["from"], "Y1");
+    assert_eq!(main["edges"][0]["frequency_hz"], 24_000_000);
+    assert_eq!(aux["edges"][0]["from"], "Y8");
+    assert_eq!(aux["edges"][0]["frequency_hz"], 16_000_000);
+    assert_eq!(inspect_clock_source(&first), main);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
