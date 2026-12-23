@@ -3079,3 +3079,40 @@ fn mcp_dc_fixed_current_solutions_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_thermal_reports_the_ambient_scenario_at_each_revision() {
+    let dir = temporary("thermal-ambient");
+    let path = dir.join("thermal.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let scenario = |ambient_millic| {
+        json!({"op":"set_thermal_ambient_scenario","id":"outdoor",
+        "scenario":{"loss_id":"regulator","ambient_millic":ambient_millic,
+            "junction_to_ambient_mk_per_w":45000}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            json!({"op":"set_thermal_component_loss","id":"regulator",
+                "loss":{"component":"U1","input_uw":3000000,"output_uw":2000000}}),
+            scenario(25000),
+        ]}),
+    );
+    session.tool("apply", json!({"revision":1,"edits":[scenario(35000)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, ambient, junction) in [(1, 25000, 70000), (2, 35000, 80000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"thermal_ambient","revision":revision,"scenario_id":"outdoor",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["scenario_id"], "outdoor");
+        assert_eq!(report["scenario"]["ambient_millic"], ambient);
+        assert_eq!(report["junction_millic"], junction);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

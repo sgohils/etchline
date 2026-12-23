@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    ThermalAmbient {
+        revision: u64,
+        scenario_id: String,
+    },
     DcFixedCurrent {
         revision: u64,
         network_id: String,
@@ -1783,6 +1787,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::ThermalAmbient { .. }
                             | Transaction::DcFixedCurrent { .. }
                             | Transaction::DcParallelGroup { .. }
                             | Transaction::BatteryStandbyDrain { .. }
@@ -1856,6 +1861,12 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::ThermalAmbient {
+                                revision,
+                                scenario_id,
+                            } => {
+                                return p.thermal_ambient_report(revision, &scenario_id);
                             }
                             Transaction::DcFixedCurrent {
                                 revision,
