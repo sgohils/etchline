@@ -756,6 +756,9 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("cancel_experiment_run",json!({
+            "id":name,"reason":{"type":"string","minLength":1}
+        }), &["id","reason"]),
         edit("record_experiment_run",json!({
             "id":name,"plan_id":name,"completed_jobs":{"type":"array","uniqueItems":true,
                 "items":{"type":"string","minLength":1}}

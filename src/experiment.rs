@@ -47,6 +47,39 @@ impl Experiments {
             && !self.has_runs()
     }
 
+    pub(crate) fn run_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let run = self
+            .runs
+            .get(name)
+            .ok_or_else(|| format!("unknown experiment run {name:?}"))?;
+        let cancelled = run.cancellation_reason.is_some();
+        let jobs = run.plan.jobs();
+        let outcome = if cancelled {
+            "cancelled"
+        } else if run.completed_jobs.len() == jobs.len() {
+            "completed"
+        } else {
+            "pending"
+        };
+        let jobs: Vec<_> = jobs
+            .into_iter()
+            .map(|job| {
+                let status = if run.completed_jobs.contains(&job.id) {
+                    "completed"
+                } else if cancelled {
+                    "cancelled"
+                } else {
+                    "pending"
+                };
+                serde_json::json!({"job":job,"status":status})
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"run_id":name,"plan_id":run.plan_id,
+            "outcome":outcome,"cancellation_reason":run.cancellation_reason,"jobs":jobs,
+        }))
+    }
+
     pub(crate) fn parameter_plan_report(
         &self,
         revision: u64,
@@ -432,6 +465,39 @@ impl RecordExperimentRun {
         };
         run.validate()?;
         experiments.runs.insert(self.id, run);
+        Ok(())
+    }
+}
+
+/// Cancel unfinished work in an experiment run and preserve recorded completions.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CancelExperimentRun {
+    id: String,
+    reason: String,
+}
+
+impl CancelExperimentRun {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        if self.reason.trim().is_empty() {
+            return Err("experiment cancellation requires a reason".into());
+        }
+        let run = board
+            .experiments
+            .runs
+            .get_mut(&self.id)
+            .ok_or_else(|| format!("unknown experiment run {:?}", self.id))?;
+        if let Some(recorded) = &run.cancellation_reason {
+            if recorded == &self.reason {
+                return Ok(());
+            }
+            return Err(format!("experiment run {:?} is already cancelled", self.id).into());
+        }
+        if run.completed_jobs.len() == run.plan.jobs().len() {
+            return Err("a completed experiment run cannot be cancelled".into());
+        }
+        run.cancellation_reason = Some(self.reason);
         Ok(())
     }
 }

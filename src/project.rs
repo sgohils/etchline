@@ -4223,6 +4223,11 @@ impl Project {
         Ok(report)
     }
 
+    /// Report captured jobs and the cancellation state at a chosen revision.
+    pub fn experiment_run_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?.experiments.run_report(revision, name)
+    }
+
     /// Return the jobs and an explanation linked to the source parameter plan.
     pub fn experiment_parameter_plan_review(
         &self,
@@ -14076,6 +14081,48 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn experiment_cancellation_preserves_completed_jobs_and_frozen_inputs() {
+        let mut project = experiment_run_fixture();
+        let before = project.experiment_run_report(2, "batch").unwrap();
+        assert_eq!(before["outcome"], "pending");
+        project.apply(2, |board| {
+            for input in [
+                serde_json::json!({"op":"set_experiment_parameter_plan","id":"bias","plan":{
+                    "corners":["late"],"parameter_values":{"bias_mv":[99]},
+                }}),
+                serde_json::json!({"op":"cancel_experiment_run","id":"batch","reason":"Bench unavailable"}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        let after = project.experiment_run_report(3, "batch").unwrap();
+        assert_eq!(after["outcome"], "cancelled");
+        assert_eq!(after["cancellation_reason"], "Bench unavailable");
+        let before = before["jobs"].as_array().unwrap();
+        let after = after["jobs"].as_array().unwrap();
+        assert_eq!(after.len(), 6);
+        for (old, new) in before.iter().zip(after) {
+            assert_eq!(old["job"], new["job"]);
+            assert_eq!(
+                new["status"],
+                if old["status"] == "completed" {
+                    "completed"
+                } else {
+                    "cancelled"
+                }
+            );
+        }
+        assert_eq!(
+            after
+                .iter()
+                .filter(|job| job["status"] == "completed")
+                .count(),
+            2
+        );
     }
 
     #[test]
