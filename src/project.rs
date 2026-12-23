@@ -134,6 +134,7 @@ const DC_PARALLEL_GROUP_FORMAT: u32 = 112;
 const DC_CONTACT_RESISTANCE_FORMAT: u32 = 113;
 const DC_TEMPERATURE_MODEL_FORMAT: u32 = 114;
 const DC_ISLAND_STUDY_FORMAT: u32 = 115;
+const DC_REFERENCE_SELECTION_FORMAT: u32 = 116;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -304,6 +305,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_CONTACT_RESISTANCE_FORMAT
             | DC_TEMPERATURE_MODEL_FORMAT
             | DC_ISLAND_STUDY_FORMAT
+            | DC_REFERENCE_SELECTION_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -326,7 +328,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 113] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 114] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -510,6 +512,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 113] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_REFERENCE_SELECTION_FORMAT,
+            "dc_voltage_reference_selections",
+            board.dc_networks.has_reference_selections(),
         ),
         (
             DC_ISLAND_STUDY_FORMAT,
@@ -4177,6 +4184,7 @@ impl Project {
                 | DC_CONTACT_RESISTANCE_FORMAT
                 | DC_TEMPERATURE_MODEL_FORMAT
                 | DC_ISLAND_STUDY_FORMAT
+                | DC_REFERENCE_SELECTION_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4468,6 +4476,16 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_REFERENCE_SELECTION_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_reference_selections())
+        {
+            return Err(
+                "DC voltage reference selections require Etchline project format 116".into(),
+            );
         }
         if project.format < DC_ISLAND_STUDY_FORMAT
             && project
@@ -11626,6 +11644,45 @@ mod tests {
                 {"nodes":["load","supply"],"node_voltages_uv":{"load":null,"supply":3300000},"outcome":"has_source"},
             ])
         );
+    }
+
+    fn dc_reference_fixture() -> Project {
+        use serde_json::json;
+        let mut project = dc_island_study_fixture();
+        project
+            .apply(2, |board| {
+                for input in [
+                    json!({"op":"set_dc_island_study","network_id":"source","id":"review",
+                    "study":{"source_potentials_uv":{"supply":3300000,"island-a":1800000}}}),
+                    json!({"op":"set_dc_reference_selection","network_id":"source","id":"refs",
+                    "selection":{"study_id":"review","reference_nodes":["load"]}}),
+                ] {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_reference_selection_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-dc-references-{}.etch",
+            std::process::id()
+        ));
+        let project = dc_reference_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_REFERENCE_SELECTION_FORMAT);
+        let network = serde_json::to_value(&reopened.board(3).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["reference_selections"],
+            serde_json::json!({
+                "source":{"refs":{"study_id":"review","reference_nodes":["load"]}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

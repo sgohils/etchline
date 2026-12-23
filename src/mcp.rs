@@ -655,6 +655,12 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_reference_selection",json!({
+            "network_id":name,"id":name,"selection":{"type":"object","additionalProperties":false,
+                "required":["study_id","reference_nodes"],"properties":{
+                    "study_id":name,"reference_nodes":{"type":"array","items":name,"uniqueItems":true}
+                }}
+        }), &["network_id","id","selection"]),
         edit("set_dc_island_study",json!({
             "network_id":name,"id":name,"study":{"type":"object","additionalProperties":false,
                 "required":["source_potentials_uv"],"properties":{"source_potentials_uv":{

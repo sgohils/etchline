@@ -20,6 +20,8 @@ pub struct DcNetworks {
     temperature_models: BTreeMap<String, BTreeMap<String, TemperatureModel>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     island_studies: BTreeMap<String, BTreeMap<String, IslandStudy>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    reference_selections: BTreeMap<String, BTreeMap<String, ReferenceSelection>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -94,6 +96,13 @@ struct TemperatureModel {
 #[serde(deny_unknown_fields)]
 struct IslandStudy {
     source_potentials_uv: BTreeMap<String, i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ReferenceSelection {
+    study_id: String,
+    reference_nodes: BTreeSet<String>,
 }
 
 impl DcNetworks {
@@ -365,6 +374,41 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn has_reference_selections(&self) -> bool {
+        !self.reference_selections.is_empty()
+    }
+
+    fn island_study(&self, network: &str, study_id: &str) -> Result<&IslandStudy> {
+        self.island_studies
+            .get(network)
+            .and_then(|studies| studies.get(study_id))
+            .ok_or_else(|| format!("unknown DC island study {study_id:?} in {network:?}").into())
+    }
+
+    fn validate_reference_selection(
+        &self,
+        network: &str,
+        selection: &ReferenceSelection,
+    ) -> Result<()> {
+        let study = self.island_study(network, &selection.study_id)?;
+        let graph = self.branch_graph(network)?;
+        for node in &selection.reference_nodes {
+            if !graph.contains_key(node.as_str()) {
+                return Err(format!("unknown voltage reference node {node:?}").into());
+            }
+            if study
+                .source_potentials_uv
+                .get(node)
+                .is_some_and(|&voltage| voltage != 0)
+            {
+                return Err(
+                    format!("reference node {node:?} has a nonzero source potential").into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -395,6 +439,12 @@ impl DcNetworks {
             for (study_id, study) in studies {
                 id(study_id)?;
                 self.validate_island_study(network, study)?;
+            }
+        }
+        for (network, selections) in &self.reference_selections {
+            for (name, selection) in selections {
+                id(name)?;
+                self.validate_reference_selection(network, selection)?;
             }
         }
         Ok(())
@@ -513,6 +563,29 @@ impl SetDcIslandStudy {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.study);
+        Ok(())
+    }
+}
+
+/// Record zero-voltage reference nodes for an authored DC island study.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcReferenceSelection {
+    network_id: String,
+    id: String,
+    selection: ReferenceSelection,
+}
+
+impl SetDcReferenceSelection {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_reference_selection(&self.network_id, &self.selection)?;
+        networks
+            .reference_selections
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.selection);
         Ok(())
     }
 }
