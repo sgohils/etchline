@@ -3438,3 +3438,42 @@ fn mcp_signed_fold_pose_reports_follow_the_selected_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_hdi_laser_entry_reports_follow_the_selected_revision() {
+    let dir = temporary("hdi-laser-entry");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let drill = |entry| {
+        json!({"op":"set_hdi_laser_drill","id":"hole","drill":{
+            "plan_id":"build","stage_id":"outer","entry_layer":entry,"span":{"from":"top","to":"core-a"},
+        }})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"set_copper_layers","inner":["core-a","core-b"]},
+        {"op":"set_hdi_lamination_plan","id":"build","plan":{"stages":[
+            {"id":"outer","present_layers":["top","core-a","core-b","bottom"],"buried_spans":{}},
+        ]}},
+        drill("top"),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[drill("core-a")]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, entry, outcome) in [
+        (1, "top", "blind_entry_exposed"),
+        (2, "core-a", "entry_not_exposed"),
+    ] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"hdi_laser_drill","revision":revision,"drill_id":"hole",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["drill_id"], "hole");
+        assert_eq!(report["inputs"]["entry_layer"], entry);
+        assert_eq!(report["outcome"], outcome);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}
