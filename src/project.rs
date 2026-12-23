@@ -14034,6 +14034,21 @@ mod tests {
     }
 
     #[test]
+    fn experiment_parameter_plan_review_bytes_ignore_input_order() {
+        let first = parameter_experiment_fixture(false)
+            .experiment_parameter_plan_review(1, "bias")
+            .unwrap();
+        let reversed = parameter_experiment_fixture(true)
+            .experiment_parameter_plan_review(1, "bias")
+            .unwrap();
+        assert_eq!(first["report"]["job_count"], 6);
+        assert_eq!(
+            serde_json::to_vec(&first).unwrap(),
+            serde_json::to_vec(&reversed).unwrap()
+        );
+    }
+
+    #[test]
     fn experiment_parameter_plan_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-experiment-parameters-{}.etch",
