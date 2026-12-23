@@ -192,6 +192,7 @@ const FOLD_FLAT_RECOVERY_FORMAT: u32 = 170;
 const HDI_LAMINATION_PLAN_FORMAT: u32 = 171;
 const HDI_LASER_DRILL_FORMAT: u32 = 172;
 const HDI_CAPTURE_STACK_FORMAT: u32 = 173;
+const HDI_STAGGER_CHECK_FORMAT: u32 = 174;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -420,6 +421,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | HDI_LAMINATION_PLAN_FORMAT
             | HDI_LASER_DRILL_FORMAT
             | HDI_CAPTURE_STACK_FORMAT
+            | HDI_STAGGER_CHECK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -442,7 +444,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 171] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 172] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -626,6 +628,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 171] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            HDI_STAGGER_CHECK_FORMAT,
+            "hdi_stagger_checks",
+            board.hdi_construction.has_stagger_checks(),
         ),
         (
             HDI_CAPTURE_STACK_FORMAT,
@@ -5834,6 +5841,7 @@ impl Project {
                 | HDI_LAMINATION_PLAN_FORMAT
                 | HDI_LASER_DRILL_FORMAT
                 | HDI_CAPTURE_STACK_FORMAT
+                | HDI_STAGGER_CHECK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -6125,6 +6133,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < HDI_STAGGER_CHECK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.hdi_construction.has_stagger_checks())
+        {
+            return Err("HDI stagger checks require Etchline project format 174".into());
         }
         if project.format < HDI_CAPTURE_STACK_FORMAT
             && project
@@ -17285,6 +17301,50 @@ mod tests {
                 before
             );
         }
+    }
+
+    fn hdi_stagger_input(name: &str, second_x: i32) -> serde_json::Value {
+        serde_json::json!({"op":"set_hdi_stagger_check","id":name,"check":{
+            "drills":["blind","core-hole"],"centers_um":[[8500,7500],[second_x,7500]],"minimum_um":200,
+        }})
+    }
+
+    fn hdi_stagger_fixture(reverse: bool) -> Project {
+        let mut project = hdi_capture_stack_fixture();
+        project
+            .apply(3, |board| {
+                let mut checks = [("coincident", 8500), ("separated", 8750)];
+                if reverse {
+                    checks.reverse();
+                }
+                for (name, second_x) in checks {
+                    let input = serde_json::from_value(hdi_stagger_input(name, second_x))?;
+                    crate::model::edit(board, input, crate::parts::get)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn hdi_stagger_check_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-hdi-stagger-{}.etch", std::process::id()));
+        let project = hdi_stagger_fixture(false);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, HDI_STAGGER_CHECK_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(4).unwrap().hdi_construction).unwrap();
+        assert_eq!(
+            inputs["stagger_checks"]["coincident"],
+            hdi_stagger_input("coincident", 8500)["check"]
+        );
+        assert_eq!(
+            inputs["stagger_checks"]["separated"],
+            hdi_stagger_input("separated", 8750)["check"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

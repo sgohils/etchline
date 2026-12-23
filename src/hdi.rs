@@ -1,6 +1,6 @@
 //! Authored sequential lamination data for high-density interconnect review.
 
-use crate::model::{Board, Result, ViaSpan, id};
+use crate::model::{Board, LIMIT, Point, Result, ViaSpan, id};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,6 +13,8 @@ pub struct HdiConstruction {
     laser_drills: BTreeMap<String, LaserDrill>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     capture_stacks: BTreeMap<String, CaptureStack>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    stagger_checks: BTreeMap<String, StaggerCheck>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -77,7 +79,10 @@ impl LaminationPlan {
 
 impl HdiConstruction {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_lamination_plans() && !self.has_laser_drills() && !self.has_capture_stacks()
+        !self.has_lamination_plans()
+            && !self.has_laser_drills()
+            && !self.has_capture_stacks()
+            && !self.has_stagger_checks()
     }
 
     fn plan(&self, name: &str) -> Result<&LaminationPlan> {
@@ -202,6 +207,10 @@ impl HdiConstruction {
         }))
     }
 
+    pub(crate) fn has_stagger_checks(&self) -> bool {
+        !self.stagger_checks.is_empty()
+    }
+
     pub(crate) fn has_capture_stacks(&self) -> bool {
         !self.capture_stacks.is_empty()
     }
@@ -226,6 +235,10 @@ impl HdiConstruction {
         for (name, stack) in &self.capture_stacks {
             id(name)?;
             stack.validate(board)?;
+        }
+        for (name, check) in &self.stagger_checks {
+            id(name)?;
+            check.validate(self)?;
         }
         Ok(())
     }
@@ -357,6 +370,56 @@ impl SetHdiCaptureStack {
             .hdi_construction
             .capture_stacks
             .insert(self.id, self.stack);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct StaggerCheck {
+    drills: [String; 2],
+    centers_um: [Point; 2],
+    minimum_um: u32,
+}
+
+impl StaggerCheck {
+    fn validate(&self, construction: &HdiConstruction) -> Result<()> {
+        if self.drills[0] == self.drills[1] || self.minimum_um == 0 {
+            return Err(
+                "HDI stagger checks need two distinct drills and a positive minimum".into(),
+            );
+        }
+        for drill in &self.drills {
+            construction.drill(drill)?;
+        }
+        if self
+            .centers_um
+            .iter()
+            .flatten()
+            .any(|value| !(-LIMIT..=LIMIT).contains(value))
+        {
+            return Err("HDI stagger centers exceed the board coordinate range".into());
+        }
+        Ok(())
+    }
+}
+
+/// Store the drill centers and the specified minimum planar stagger.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetHdiStaggerCheck {
+    id: String,
+    check: StaggerCheck,
+}
+
+impl SetHdiStaggerCheck {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.check.validate(&board.hdi_construction)?;
+        board
+            .hdi_construction
+            .stagger_checks
+            .insert(self.id, self.check);
         Ok(())
     }
 }
