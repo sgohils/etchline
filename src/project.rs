@@ -15809,6 +15809,33 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_channel_cable_delay_names_each_missing_input() {
+        let mut project = channel_cable_delay_fixture();
+        let before = project.channel_cable_delay_report(2, "cable").unwrap();
+        for field in ["pair_id", "length_um", "propagation_fs_per_mm"] {
+            let mut input = channel_cable_delay_input(200_000);
+            input["cable"].as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(2, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 2);
+            assert!(project.channel_cable_delay_report(3, "cable").is_err());
+            assert_eq!(
+                project.channel_cable_delay_report(2, "cable").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn channel_cable_delay_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-channel-cable-{}.etch",
