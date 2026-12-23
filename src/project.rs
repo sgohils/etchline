@@ -4028,6 +4028,18 @@ impl Project {
         Ok(result)
     }
 
+    /// Resolve an authored SPICE model file relative to the current project location.
+    pub fn spice_local_model_file_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .local_file_report(revision, project_path, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12654,6 +12666,44 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn spice_model_relative_path_resolves_after_moving_the_workspace() {
+        let root = std::env::temp_dir().join(format!("etchline-spice-move-{}", std::process::id()));
+        let original = root.join("before");
+        let moved = root.join("after");
+        fs::create_dir_all(original.join("models")).unwrap();
+        fs::write(
+            original.join("models/opamp.lib"),
+            "* Project model fixture\n",
+        )
+        .unwrap();
+        fs::write(
+            original.join("board.etch"),
+            serde_json::to_vec(&spice_local_model_fixture()).unwrap(),
+        )
+        .unwrap();
+        fs::rename(original, &moved).unwrap();
+        let path = moved.join("board.etch");
+        let project = Project::read(&path).unwrap();
+        let report = project
+            .spice_local_model_file_report(1, &path, "amplifier")
+            .unwrap();
+        assert_eq!(report["relative_path"], "models/opamp.lib");
+        assert_eq!(report["outcome"], "resolved");
+        let resolved = crate::native_path::decode(&report["resolved_path"]).unwrap();
+        assert_eq!(
+            resolved.canonicalize().unwrap(),
+            moved.join("models/opamp.lib").canonicalize().unwrap()
+        );
+
+        fs::remove_file(moved.join("models/opamp.lib")).unwrap();
+        let missing = project
+            .spice_local_model_file_report(1, &path, "amplifier")
+            .unwrap();
+        assert_eq!(missing["outcome"], "missing");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

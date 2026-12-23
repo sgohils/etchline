@@ -34,6 +34,38 @@ impl LocalModelFile {
 }
 
 impl SpiceModels {
+    fn local_file(&self, id: &str) -> Result<&LocalModelFile> {
+        self.local_files
+            .get(id)
+            .ok_or_else(|| format!("unknown local SPICE model {id:?}").into())
+    }
+
+    pub(crate) fn local_file_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let model = self.local_file(id)?;
+        let resolved = crate::workspace::resolve_report(
+            project_path,
+            &json!({
+                "base":"project_directory","path":model.relative_path,
+            }),
+        )?;
+        let outcome = if resolved["exists"] == true {
+            "resolved"
+        } else {
+            "missing"
+        };
+        Ok(json!({
+            "revision":revision,"model_id":id,"relative_path":model.relative_path,
+            "resolved_path":resolved["path"],"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.local_files.is_empty()
     }
