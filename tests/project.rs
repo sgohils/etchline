@@ -8600,3 +8600,64 @@ fn offline_channel_deskew_finding_points_to_its_window_and_lane() {
     );
     fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn channel_uncertainty_archive_preserves_revision_and_missing_package_delay() {
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let workspace = cli_path_workspace();
+    let offline = cli_path_workspace();
+    let path = workspace.join("budget.etch");
+    write_channel_connector_delay_fixture(&path, 1800);
+    with_project(&path, true, |project| {
+        project.apply(1,|board| {
+        let input = serde_json::from_value(json!({
+            "op":"set_channel_uncertainty","id":"timing","budget":{
+                "pair_id":"lane","limit_fs":1000,
+                "contributions_fs":{"connectors":{"lower_fs":200,"upper_fs":300},"package":null},
+            },
+        }))?;
+        edit(board,input,etchline::parts::get)
+    })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let archive = workspace.join("timing.zip");
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["channel-uncertainty", "2", "timing"])
+        .arg(&archive)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let copied = offline.join("copy.zip");
+    fs::copy(archive, &copied).unwrap();
+    fs::remove_dir_all(workspace).unwrap();
+    zip::ZipArchive::new(fs::File::open(copied).unwrap())
+        .unwrap()
+        .extract(&offline)
+        .unwrap();
+    let read =
+        |name| serde_json::from_slice::<Value>(&fs::read(offline.join(name)).unwrap()).unwrap();
+    let source = read("channel-uncertainty-source.json");
+    let report = read("channel-uncertainty-outcome.json");
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    );
+    assert_eq!(source["revision"], 2);
+    assert_eq!(source["snapshot_id"].as_str().unwrap().len(), 64);
+    assert_eq!(report["revision"], source["revision"]);
+    assert_eq!(report["budget_id"], "timing");
+    assert_eq!(report["missing_terms"], json!(["package"]));
+    assert_eq!(report["outcome"], "unknown_bounds");
+    assert!(report["total_upper_fs"].is_null());
+    fs::remove_dir_all(offline).unwrap();
+}

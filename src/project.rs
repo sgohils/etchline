@@ -4363,6 +4363,31 @@ impl Project {
         Ok(report)
     }
 
+    /// Publish a channel uncertainty result with its source snapshot identity.
+    pub fn export_channel_uncertainty(
+        &self,
+        revision: u64,
+        name: &str,
+        destination: &Path,
+    ) -> Result<serde_json::Value> {
+        let source = self.snapshot_identity(revision)?;
+        let report = self.channel_uncertainty_report(revision, name)?;
+        crate::fab::publish_fresh_archive(
+            destination,
+            &BTreeMap::from([
+                (
+                    "channel-uncertainty-source.json".into(),
+                    serde_json::to_string_pretty(&source)?,
+                ),
+                (
+                    "channel-uncertainty-outcome.json".into(),
+                    serde_json::to_string_pretty(&report)?,
+                ),
+            ]),
+        )?;
+        Ok(report)
+    }
+
     /// Evaluate conservative delay bounds and list unavailable inputs.
     pub fn channel_uncertainty_report(
         &self,
