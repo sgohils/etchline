@@ -175,6 +175,7 @@ const CLOCK_FANOUT_LIMIT_FORMAT: u32 = 153;
 const CLOCK_JITTER_BUDGET_FORMAT: u32 = 154;
 const CLOCK_DOMAIN_CROSSING_FORMAT: u32 = 155;
 const CHANNEL_CONNECTOR_DELAY_FORMAT: u32 = 156;
+const CHANNEL_PACKAGE_SKEW_FORMAT: u32 = 157;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -386,6 +387,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | CLOCK_JITTER_BUDGET_FORMAT
             | CLOCK_DOMAIN_CROSSING_FORMAT
             | CHANNEL_CONNECTOR_DELAY_FORMAT
+            | CHANNEL_PACKAGE_SKEW_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -408,7 +410,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 154] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 155] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -592,6 +594,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 154] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            CHANNEL_PACKAGE_SKEW_FORMAT,
+            "channel_package_skews",
+            board.channel_budgets.has_package_skews(),
         ),
         (
             CHANNEL_CONNECTOR_DELAY_FORMAT,
@@ -5350,6 +5357,7 @@ impl Project {
                 | CLOCK_JITTER_BUDGET_FORMAT
                 | CLOCK_DOMAIN_CROSSING_FORMAT
                 | CHANNEL_CONNECTOR_DELAY_FORMAT
+                | CHANNEL_PACKAGE_SKEW_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5641,6 +5649,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < CHANNEL_PACKAGE_SKEW_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.channel_budgets.has_package_skews())
+        {
+            return Err("channel package skews require Etchline project format 157".into());
         }
         if project.format < CHANNEL_CONNECTOR_DELAY_FORMAT
             && project
@@ -15620,6 +15636,41 @@ mod tests {
             ])
         );
         assert_eq!(report["total_fs"], 3000);
+    }
+
+    fn channel_package_skew_input(receiver: i64) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_channel_package_skew","id":"packages","package":{
+                "pair_id":"lane","offsets_fs":{"U1":400,"U2":receiver},
+            },
+        })
+    }
+
+    fn channel_package_skew_fixture() -> Project {
+        let mut project = channel_pair_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(channel_package_skew_input(-400))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn channel_package_skew_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-channel-skew-{}.etch", std::process::id()));
+        let project = channel_package_skew_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, CHANNEL_PACKAGE_SKEW_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(2).unwrap().channel_budgets).unwrap();
+        assert_eq!(
+            inputs["package_skews"]["packages"],
+            channel_package_skew_input(-400)["package"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

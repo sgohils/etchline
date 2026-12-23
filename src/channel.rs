@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct ChannelBudgets {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     connector_delays: BTreeMap<String, ConnectorDelays>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    package_skews: BTreeMap<String, PackageSkew>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -48,7 +50,7 @@ impl ConnectorDelays {
 
 impl ChannelBudgets {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_connector_delays()
+        !self.has_connector_delays() && !self.has_package_skews()
     }
 
     pub(crate) fn connector_delay_report(
@@ -75,6 +77,10 @@ impl ChannelBudgets {
         }))
     }
 
+    pub(crate) fn has_package_skews(&self) -> bool {
+        !self.package_skews.is_empty()
+    }
+
     pub(crate) fn has_connector_delays(&self) -> bool {
         !self.connector_delays.is_empty()
     }
@@ -83,6 +89,10 @@ impl ChannelBudgets {
         for (name, delays) in &self.connector_delays {
             id(name)?;
             delays.validate(board)?;
+        }
+        for (name, package) in &self.package_skews {
+            id(name)?;
+            package.validate(board)?;
         }
         Ok(())
     }
@@ -104,6 +114,52 @@ impl SetChannelConnectorDelays {
             .channel_budgets
             .connector_delays
             .insert(self.id, self.connectors);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PackageSkew {
+    pair_id: String,
+    offsets_fs: BTreeMap<String, i64>,
+}
+
+impl PackageSkew {
+    fn total_skew(&self) -> Result<i64> {
+        let sum: i128 = self.offsets_fs.values().copied().map(i128::from).sum();
+        i64::try_from(sum).map_err(|_| "package skew total exceeds signed femtoseconds".into())
+    }
+
+    fn validate(&self, board: &Board) -> Result<()> {
+        validate_pair(board, &self.pair_id)?;
+        if !(1..=1000).contains(&self.offsets_fs.len()) {
+            return Err("a channel package skew record requires 1 to 1000 offsets".into());
+        }
+        for name in self.offsets_fs.keys() {
+            id(name)?;
+        }
+        self.total_skew()?;
+        Ok(())
+    }
+}
+
+/// Store signed package contributions measured first leg minus second leg.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetChannelPackageSkew {
+    id: String,
+    package: PackageSkew,
+}
+
+impl SetChannelPackageSkew {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.package.validate(board)?;
+        board
+            .channel_budgets
+            .package_skews
+            .insert(self.id, self.package);
         Ok(())
     }
 }

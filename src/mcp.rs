@@ -759,6 +759,13 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_channel_package_skew",json!({
+            "id":name,"package":{"type":"object","additionalProperties":false,
+                "required":["pair_id","offsets_fs"],"properties":{
+                    "pair_id":name,"offsets_fs":{"type":"object","minProperties":1,"maxProperties":1000,
+                        "additionalProperties":{"type":"integer"}}
+                }}
+        }), &["id","package"]),
         edit("set_channel_connector_delays",json!({
             "id":name,"connectors":{"type":"object","additionalProperties":false,
                 "required":["pair_id","delays_fs"],"properties":{
