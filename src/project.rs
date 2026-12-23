@@ -16776,6 +16776,36 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_fold_component_pose_reports_each_missing_input() {
+        let mut project = fold_component_pose_fixture();
+        let before = project.fold_component_pose_report(5, "connector").unwrap();
+        for field in ["pose_id", "component", "hinge_id"] {
+            let mut input = fold_component_pose_input("root");
+            input["component_pose"]
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            let error = project
+                .apply(5, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 5);
+            assert!(project.fold_component_pose_report(6, "connector").is_err());
+            assert_eq!(
+                project.fold_component_pose_report(5, "connector").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn fold_component_pose_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-fold-component-{}.etch",
