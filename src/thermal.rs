@@ -13,6 +13,8 @@ pub struct ThermalEstimates {
     ambient_scenarios: BTreeMap<String, AmbientScenario>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     resistance_chains: BTreeMap<String, ResistanceChain>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    shared_heatsinks: BTreeMap<String, SharedHeatsink>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -72,6 +74,14 @@ impl ResistanceChain {
         }
         Ok(())
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SharedHeatsink {
+    loss_ids: BTreeSet<String>,
+    ambient_millic: i32,
+    sink_to_ambient_mk_per_w: u32,
 }
 
 fn temperature_rise_mk(power_uw: u64, resistance_mk_per_w: u64) -> Result<i64> {
@@ -150,6 +160,28 @@ impl ThermalEstimates {
         !self.resistance_chains.is_empty()
     }
 
+    pub(crate) fn has_shared_heatsinks(&self) -> bool {
+        !self.shared_heatsinks.is_empty()
+    }
+
+    fn validate_heatsink(&self, heatsink: &SharedHeatsink) -> Result<()> {
+        if heatsink.loss_ids.is_empty() {
+            return Err("shared heatsink needs at least one component loss".into());
+        }
+        let mut components = BTreeSet::new();
+        for loss_id in &heatsink.loss_ids {
+            let loss = self.component_loss(loss_id)?;
+            if !components.insert(&loss.component) {
+                return Err(format!(
+                    "heatsink has multiple losses from component {:?}",
+                    loss.component
+                )
+                .into());
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, loss) in &self.component_losses {
             id(name)?;
@@ -162,6 +194,10 @@ impl ThermalEstimates {
         for (chain_id, chain) in &self.resistance_chains {
             id(chain_id)?;
             chain.validate()?;
+        }
+        for (sink_id, heatsink) in &self.shared_heatsinks {
+            id(sink_id)?;
+            self.validate_heatsink(heatsink)?;
         }
         Ok(())
     }
@@ -221,6 +257,24 @@ impl SetThermalResistanceChain {
             .thermal_estimates
             .resistance_chains
             .insert(self.id, self.chain);
+        Ok(())
+    }
+}
+
+/// Associate one heatsink and its thermal resistance with several component loss records.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetThermalSharedHeatsink {
+    id: String,
+    heatsink: SharedHeatsink,
+}
+
+impl SetThermalSharedHeatsink {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let estimates = &mut board.thermal_estimates;
+        estimates.validate_heatsink(&self.heatsink)?;
+        estimates.shared_heatsinks.insert(self.id, self.heatsink);
         Ok(())
     }
 }

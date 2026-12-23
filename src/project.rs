@@ -142,6 +142,7 @@ const DC_CURRENT_BALANCE_FORMAT: u32 = 120;
 const THERMAL_COMPONENT_LOSS_FORMAT: u32 = 121;
 const THERMAL_AMBIENT_SCENARIO_FORMAT: u32 = 122;
 const THERMAL_RESISTANCE_CHAIN_FORMAT: u32 = 123;
+const THERMAL_SHARED_HEATSINK_FORMAT: u32 = 124;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -320,6 +321,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | THERMAL_COMPONENT_LOSS_FORMAT
             | THERMAL_AMBIENT_SCENARIO_FORMAT
             | THERMAL_RESISTANCE_CHAIN_FORMAT
+            | THERMAL_SHARED_HEATSINK_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -342,7 +344,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 121] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 122] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -526,6 +528,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 121] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            THERMAL_SHARED_HEATSINK_FORMAT,
+            "thermal_shared_heatsinks",
+            board.thermal_estimates.has_shared_heatsinks(),
         ),
         (
             THERMAL_RESISTANCE_CHAIN_FORMAT,
@@ -4397,6 +4404,7 @@ impl Project {
                 | THERMAL_COMPONENT_LOSS_FORMAT
                 | THERMAL_AMBIENT_SCENARIO_FORMAT
                 | THERMAL_RESISTANCE_CHAIN_FORMAT
+                | THERMAL_SHARED_HEATSINK_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4688,6 +4696,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < THERMAL_SHARED_HEATSINK_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.thermal_estimates.has_shared_heatsinks())
+        {
+            return Err("thermal shared heatsinks require Etchline project format 124".into());
         }
         if project.format < THERMAL_RESISTANCE_CHAIN_FORMAT
             && project
@@ -12436,6 +12452,43 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn thermal_shared_heatsink_fixture() -> Project {
+        use serde_json::json;
+        let mut project = thermal_component_loss_fixture();
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_thermal_component_loss","id":"driver","loss":{
+                    "component":"U2","input_uw":700000,"output_uw":200000,
+                }}),
+                json!({"op":"set_thermal_shared_heatsink","id":"common","heatsink":{
+                    "loss_ids":["regulator","driver"],"ambient_millic":25000,"sink_to_ambient_mk_per_w":10000,
+                }}),
+            ] {
+                crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn shared_heatsink_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-thermal-sink-{}.etch", std::process::id()));
+        let project = thermal_shared_heatsink_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, THERMAL_SHARED_HEATSINK_FORMAT);
+        let thermal = serde_json::to_value(&reopened.board(2).unwrap().thermal_estimates).unwrap();
+        assert_eq!(
+            thermal["shared_heatsinks"],
+            serde_json::json!({
+                "common":{"loss_ids":["driver","regulator"],"ambient_millic":25000,"sink_to_ambient_mk_per_w":10000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
