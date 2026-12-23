@@ -3821,6 +3821,18 @@ impl Project {
         }))
     }
 
+    /// Compare a DC node's solved voltage with its stored minimum.
+    pub fn dc_voltage_margin_report(
+        &self,
+        revision: u64,
+        network: &str,
+        limit: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .voltage_margin_report(revision, network, limit)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11995,6 +12007,19 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn a_remote_dc_load_can_fall_below_its_minimum_voltage() {
+        let project = dc_voltage_limit_fixture();
+        let report = project
+            .dc_voltage_margin_report(2, "main", "load-min")
+            .unwrap();
+        assert_eq!(report["limit"]["node"], "load");
+        assert_eq!(report["limit"]["minimum_uv"], 950000);
+        assert_eq!(report["outcome"], "below_minimum");
+        let margin = report["margin_uv"].as_f64().unwrap();
+        assert!((margin + 50000.0).abs() < 0.001, "{margin}");
     }
 
     #[test]

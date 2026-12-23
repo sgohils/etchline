@@ -225,6 +225,33 @@ impl DcNetworks {
         }))
     }
 
+    pub(crate) fn voltage_margin_report(
+        &self,
+        revision: u64,
+        network: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let limit = self
+            .voltage_limits
+            .get(network)
+            .and_then(|limits| limits.get(id))
+            .ok_or_else(|| format!("unknown voltage limit {id:?} in {network:?}"))?;
+        let point = self.operating_point(network, &limit.study_id)?;
+        let voltage_uv = point.node_voltages_uv[limit.node.as_str()];
+        let margin_uv = voltage_uv.map(|voltage| voltage - limit.minimum_uv as f64);
+        let outcome = match margin_uv {
+            Some(margin) if margin < 0.0 => "below_minimum",
+            Some(_) => "meets_minimum",
+            None => "unresolved_voltage",
+        };
+        Ok(json!({
+            "revision":revision,"network_id":network,"limit_id":id,"limit":limit,
+            "voltage_uv":voltage_uv,"margin_uv":margin_uv,"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn fixed_current_report(
         &self,
         revision: u64,
