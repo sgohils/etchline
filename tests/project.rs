@@ -7018,3 +7018,63 @@ fn dc_island_archive_reopens_with_revision_and_floating_nodes() {
     fs::remove_dir_all(workspace).unwrap();
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_dc_reference_fixture(path: &std::path::Path, references: &[&str]) {
+    use serde_json::json;
+    write_dc_branch_fixture(path, 10000);
+    with_project(path, true, |project| {
+        project.apply(1, |board| {
+            for input in [
+                json!({"op":"set_dc_copper_branch","network_id":"source","id":"aux","branch":{
+                    "from":"aux-source","to":"aux-return","length_um":10000,"width_um":1000,
+                    "thickness_um":20,"resistivity_nano_ohm_m":20,
+                }}),
+                json!({"op":"set_dc_island_study","network_id":"source","id":"review",
+                "study":{"source_potentials_uv":{"supply":3300000,"aux-source":1800000}}}),
+                json!({"op":"set_dc_reference_selection","network_id":"source","id":"refs",
+                "selection":{"study_id":"review","reference_nodes":references}}),
+            ] {
+                edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+            }
+            Ok(())
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_dc_references(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["dc-reference-review", "2", "source", "refs"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_dc_reference_review_identifies_the_missing_source_reference() {
+    use serde_json::json;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("network.etch");
+    write_dc_reference_fixture(&path, &["load"]);
+    let before = std::fs::read(&path).unwrap();
+    let report = inspect_dc_references(&path);
+    assert_eq!(report["revision"], 2);
+    assert_eq!(report["network_id"], "source");
+    assert_eq!(report["selection_id"], "refs");
+    assert_eq!(
+        report["selection"],
+        json!({"study_id":"review","reference_nodes":["load"]})
+    );
+    assert_eq!(report["outcome"], "missing_references");
+    assert_eq!(report["components"][0]["sources"], json!(["aux-source"]));
+    assert_eq!(report["components"][0]["outcome"], "missing_reference");
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
