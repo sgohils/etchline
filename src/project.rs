@@ -14252,6 +14252,42 @@ mod tests {
     }
 
     #[test]
+    fn waveform_crossing_measurement_follows_undo_and_checkpoint_redo() {
+        let mut project = waveform_crossing_fixture();
+        let first = project.waveform_crossing_report(2, "half").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_waveform_crossing","id":"half","crossing":{
+                        "trace_id":"rail","threshold_uv":800_000,"edge":"rising",
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.waveform_crossing_report(3, "half").unwrap();
+        assert_eq!(first["times_ps"], serde_json::json!([7000]));
+        assert_eq!(second["times_ps"], serde_json::json!([9000]));
+        project.checkpoint(3, "reviewed-crossing".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .waveform_crossing_report(project.head(), "half")
+            .unwrap();
+        project
+            .restore(project.head(), "reviewed-crossing")
+            .unwrap();
+        let redone = project
+            .waveform_crossing_report(project.head(), "half")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn waveform_crossing_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-waveform-crossing-{}.etch",
