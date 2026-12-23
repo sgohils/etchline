@@ -733,3 +733,36 @@ with ZipFile("balance.zip") as evidence:
     assert json.loads(evidence.read("dc-balance-outcome.json")) == report
 PYTHON
 ```
+
+## Review a junction temperature with an unknown maximum
+
+Use the example power and ambient values to estimate junction temperature.
+With no maximum specified, the report records the estimate and leaves the
+margin unknown.
+
+```sh etchline-verify
+cat > thermal-edits.json <<'JSON'
+[
+  {"op":"set_thermal_component_loss","id":"regulator",
+   "loss":{"component":"U1","input_uw":3000000,"output_uw":2000000}},
+  {"op":"set_thermal_ambient_scenario","id":"ambient","scenario":{
+    "loss_id":"regulator","ambient_millic":25000,"junction_to_ambient_mk_per_w":45000}},
+  {"op":"set_thermal_temperature_margin","id":"review","margin":{"scenario_id":"ambient"}}
+]
+JSON
+etchline apply thermal-demo.etch 0 thermal-edits.json
+etchline tx thermal-demo.etch thermal-temperature-margin 1 review margin.zip > margin.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("margin.json").read_text())
+assert report["junction_millic"] == 70000
+assert report["margin_mk"] is None
+assert report["outcome"] == "unknown_margin"
+with ZipFile("margin.zip") as evidence:
+    assert json.loads(evidence.read("thermal-margin-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("thermal-margin-outcome.json")) == report
+PYTHON
+```
