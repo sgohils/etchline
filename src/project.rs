@@ -164,6 +164,7 @@ const WAVEFORM_CROSSING_FORMAT: u32 = 142;
 const WAVEFORM_PULSE_WIDTH_FORMAT: u32 = 143;
 const WAVEFORM_SETTLING_FORMAT: u32 = 144;
 const WAVEFORM_ALIGNMENT_FORMAT: u32 = 145;
+const COMPONENT_TOLERANCE_FORMAT: u32 = 146;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -364,6 +365,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | WAVEFORM_PULSE_WIDTH_FORMAT
             | WAVEFORM_SETTLING_FORMAT
             | WAVEFORM_ALIGNMENT_FORMAT
+            | COMPONENT_TOLERANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -386,7 +388,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 143] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 144] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -570,6 +572,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 143] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            COMPONENT_TOLERANCE_FORMAT,
+            "component_tolerance_ranges",
+            board.tolerance_studies.has_ranges(),
         ),
         (
             WAVEFORM_ALIGNMENT_FORMAT,
@@ -4606,6 +4613,7 @@ impl Project {
         board.spice_netlists.validate(&board)?;
         board.experiments.validate()?;
         board.waveforms.validate()?;
+        board.tolerance_studies.validate()?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -5035,6 +5043,7 @@ impl Project {
                 | WAVEFORM_PULSE_WIDTH_FORMAT
                 | WAVEFORM_SETTLING_FORMAT
                 | WAVEFORM_ALIGNMENT_FORMAT
+                | COMPONENT_TOLERANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5326,6 +5335,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < COMPONENT_TOLERANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.tolerance_studies.has_ranges())
+        {
+            return Err("component tolerance ranges require Etchline project format 146".into());
         }
         if project.format < WAVEFORM_ALIGNMENT_FORMAT
             && project
@@ -6370,6 +6387,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.spice_netlists.validate(board)?;
     board.experiments.validate()?;
     board.waveforms.validate()?;
+    board.tolerance_studies.validate()?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -14607,6 +14625,41 @@ mod tests {
         assert_eq!(missing["outcome"], "trigger_missing");
         assert!(missing["offset_ps"].is_null());
         assert!(missing["aligned_reference_sample_times_ps"].is_null());
+    }
+
+    fn tolerance_range_fixture(nominal: u64, tolerance_ppm: u32) -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_component_tolerance","component":"R1","range":{
+                        "unit":"microohm","nominal":nominal,"tolerance_ppm":tolerance_ppm,
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn component_tolerance_range_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-tolerance-range-{}.etch",
+            std::process::id()
+        ));
+        let project = tolerance_range_fixture(100_000_000, 50_000);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, COMPONENT_TOLERANCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().tolerance_studies).unwrap();
+        assert_eq!(
+            inputs["ranges"],
+            serde_json::json!({
+                "R1":{"unit":"microohm","nominal":100_000_000,"tolerance_ppm":50_000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

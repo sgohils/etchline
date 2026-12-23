@@ -42,6 +42,7 @@ pub mod spice_model;
 mod stackup;
 mod stitch;
 pub mod thermal;
+pub mod tolerance;
 pub mod viewer;
 mod visual;
 pub mod waveform;

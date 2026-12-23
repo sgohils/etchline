@@ -759,6 +759,14 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_component_tolerance",json!({
+            "component":name,"range":{"type":"object","additionalProperties":false,
+                "required":["unit","nominal","tolerance_ppm"],"properties":{
+                    "unit":{"enum":["microohm","femtofarad","picohenry"]},
+                    "nominal":{"type":"integer","minimum":1,"maximum":9223372036854775807u64},
+                    "tolerance_ppm":{"type":"integer","minimum":0,"maximum":1000000}
+                }}
+        }), &["component","range"]),
         edit("set_waveform_alignment",json!({
             "id":name,"alignment":{"type":"object","additionalProperties":false,
                 "required":["reference_crossing_id","observed_crossing_id"],"properties":{

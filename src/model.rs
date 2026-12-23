@@ -1414,6 +1414,11 @@ pub struct Board {
     pub experiments: crate::experiment::Experiments,
     #[serde(default, skip_serializing_if = "crate::waveform::Waveforms::is_empty")]
     pub waveforms: crate::waveform::Waveforms,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::tolerance::ToleranceStudies::is_empty"
+    )]
+    pub tolerance_studies: crate::tolerance::ToleranceStudies,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2091,6 +2096,7 @@ pub enum Edit {
     SetWaveformPulseWidth(crate::waveform::SetWaveformPulseWidth),
     SetWaveformSettlingCheck(crate::waveform::SetWaveformSettlingCheck),
     SetWaveformAlignment(crate::waveform::SetWaveformAlignment),
+    SetComponentTolerance(crate::tolerance::SetComponentTolerance),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2700,6 +2706,7 @@ pub(crate) fn edit_with_report(
         Edit::SetWaveformPulseWidth(pulse) => pulse.put(board)?,
         Edit::SetWaveformSettlingCheck(check) => check.put(board)?,
         Edit::SetWaveformAlignment(alignment) => alignment.put(board)?,
+        Edit::SetComponentTolerance(tolerance) => tolerance.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
