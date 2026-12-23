@@ -86,3 +86,25 @@ pub(super) fn subcircuit_terminals(text: &str, target: &str) -> Result<Option<Ve
     }
     Ok(declaration)
 }
+
+// Ngspice user manual, .LIB section: local section declarations are enclosed by .LIB and .ENDL.
+pub(super) fn library_corners(text: &str) -> std::collections::BTreeSet<String> {
+    let mut section: Option<&str> = None;
+    let mut corners = std::collections::BTreeSet::new();
+    for line in text.lines() {
+        let mut fields = declaration_text(line).split_whitespace();
+        let Some(directive) = fields.next() else {
+            continue;
+        };
+        let name = fields.next();
+        if directive.eq_ignore_ascii_case(".lib") && fields.next().is_none() {
+            section = name;
+        } else if directive.eq_ignore_ascii_case(".endl")
+            && let Some(opened) = section.take()
+            && name.is_none_or(|closed| opened.eq_ignore_ascii_case(closed))
+        {
+            corners.insert(opened.to_ascii_lowercase());
+        }
+    }
+    corners
+}

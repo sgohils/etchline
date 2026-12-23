@@ -171,6 +171,39 @@ impl SpiceModels {
         !self.subcircuit_bindings.is_empty()
     }
 
+    pub(crate) fn corner_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let selection = self
+            .corner_selections
+            .get(id)
+            .ok_or_else(|| format!("unknown SPICE corner selection {id:?}"))?;
+        let model = self.local_file(&selection.model_id)?;
+        let model_text = declarations::read_model(project_path, &model.relative_path)?;
+        let available = model_text
+            .as_deref()
+            .map(declarations::library_corners)
+            .unwrap_or_default();
+        let matched = available.contains(&selection.corner.to_ascii_lowercase());
+        let outcome = if model_text.is_none() {
+            "model_file_missing"
+        } else if matched {
+            "resolved"
+        } else {
+            "unresolved_corner"
+        };
+        Ok(json!({
+            "revision":revision,"selection_id":id,"selection":selection,
+            "relative_path":model.relative_path,"available_corners":available,
+            "resolved_corner":matched.then_some(&selection.corner),"outcome":outcome,
+        }))
+    }
+
     pub(crate) fn has_corner_selections(&self) -> bool {
         !self.corner_selections.is_empty()
     }

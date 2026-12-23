@@ -4066,6 +4066,18 @@ impl Project {
             .subcircuit_report(revision, project_path, binding)
     }
 
+    /// Check a selected SPICE library section against the current local model file.
+    pub fn spice_model_corner_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .corner_report(revision, project_path, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12852,6 +12864,33 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    fn write_spice_corner_file(case: &str) -> std::path::PathBuf {
+        let workspace = std::env::temp_dir().join(format!(
+            "etchline-spice-corner-{case}-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(workspace.join("models")).unwrap();
+        let input = ".LIB Typical\n.ENDL Typical\n.lib fast\n.endl\n.lib external.lib slow\n";
+        fs::write(workspace.join("models/opamp.lib"), input).unwrap();
+        workspace
+    }
+
+    #[test]
+    fn missing_slow_spice_corner_stays_unresolved() {
+        let workspace = write_spice_corner_file("missing");
+        let path = workspace.join("board.etch");
+        let project = spice_corner_fixture();
+        let report = project.spice_model_corner_report(2, &path, "cpu").unwrap();
+        assert_eq!(report["outcome"], "unresolved_corner");
+        assert_eq!(report["selection"]["corner"], "slow");
+        assert_eq!(
+            report["available_corners"],
+            serde_json::json!(["fast", "typical"])
+        );
+        assert!(report["resolved_corner"].is_null());
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
