@@ -655,6 +655,12 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_contact_resistance",json!({
+            "network_id":name,"id":name,"contact":{"type":"object","additionalProperties":false,
+                "required":["branch_id","resistance_nano_ohms"],"properties":{
+                    "branch_id":name,"resistance_nano_ohms":{"type":"integer","minimum":1}
+                }}
+        }), &["network_id","id","contact"]),
         edit("set_dc_parallel_group",json!({
             "network_id":name,"id":name,"group":{"type":"object","additionalProperties":false,
                 "required":["branches"],"properties":{"branches":{

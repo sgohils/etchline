@@ -131,6 +131,7 @@ const BATTERY_RESERVE_FORMAT: u32 = 109;
 const BATTERY_RUNTIME_SCENARIO_FORMAT: u32 = 110;
 const DC_COPPER_BRANCH_FORMAT: u32 = 111;
 const DC_PARALLEL_GROUP_FORMAT: u32 = 112;
+const DC_CONTACT_RESISTANCE_FORMAT: u32 = 113;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -298,6 +299,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | BATTERY_RUNTIME_SCENARIO_FORMAT
             | DC_COPPER_BRANCH_FORMAT
             | DC_PARALLEL_GROUP_FORMAT
+            | DC_CONTACT_RESISTANCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -320,7 +322,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 110] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 111] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -504,6 +506,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 110] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_CONTACT_RESISTANCE_FORMAT,
+            "dc_contact_resistances",
+            board.dc_networks.has_contacts(),
         ),
         (
             DC_PARALLEL_GROUP_FORMAT,
@@ -4069,6 +4076,7 @@ impl Project {
                 | BATTERY_RUNTIME_SCENARIO_FORMAT
                 | DC_COPPER_BRANCH_FORMAT
                 | DC_PARALLEL_GROUP_FORMAT
+                | DC_CONTACT_RESISTANCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4360,6 +4368,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_CONTACT_RESISTANCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_contacts())
+        {
+            return Err("DC contact resistances require Etchline project format 113".into());
         }
         if project.format < DC_PARALLEL_GROUP_FORMAT
             && project
@@ -11303,6 +11319,38 @@ mod tests {
             restored["branch_resistances_nano_ohms"],
             after["branch_resistances_nano_ohms"]
         );
+    }
+
+    fn dc_contact_fixture() -> Project {
+        let mut project = copper_branch_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_contact_resistance","network_id":"source","id":"connector",
+                    "contact":{"branch_id":"feed","resistance_nano_ohms":2000000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_contact_resistance_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-dc-contact-{}.etch", std::process::id()));
+        let project = dc_contact_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_CONTACT_RESISTANCE_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["contacts"],
+            serde_json::json!({
+                "source":{"connector":{"branch_id":"feed","resistance_nano_ohms":2000000}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

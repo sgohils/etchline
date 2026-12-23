@@ -4,7 +4,7 @@ use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    num::NonZeroU32,
+    num::{NonZeroU32, NonZeroU64},
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -14,6 +14,8 @@ pub struct DcNetworks {
     copper_branches: BTreeMap<String, BTreeMap<String, CopperBranch>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     parallel_groups: BTreeMap<String, BTreeMap<String, ParallelGroup>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    contacts: BTreeMap<String, BTreeMap<String, ContactResistance>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -66,6 +68,13 @@ impl CopperBranch {
             (&self.to, &self.from)
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ContactResistance {
+    branch_id: String,
+    resistance_nano_ohms: NonZeroU64,
 }
 
 impl DcNetworks {
@@ -143,6 +152,10 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn has_contacts(&self) -> bool {
+        !self.contacts.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -155,6 +168,12 @@ impl DcNetworks {
             for (group_id, group) in groups {
                 id(group_id)?;
                 self.validate_parallel_group(network, group)?;
+            }
+        }
+        for (network, contacts) in &self.contacts {
+            for (contact_id, contact) in contacts {
+                id(contact_id)?;
+                self.copper_branch(network, &contact.branch_id)?;
             }
         }
         Ok(())
@@ -204,6 +223,29 @@ impl SetDcParallelGroup {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.group);
+        Ok(())
+    }
+}
+
+/// Record a contact's series resistance on a named copper branch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcContactResistance {
+    network_id: String,
+    id: String,
+    contact: ContactResistance,
+}
+
+impl SetDcContactResistance {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.copper_branch(&self.network_id, &self.contact.branch_id)?;
+        networks
+            .contacts
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.contact);
         Ok(())
     }
 }
