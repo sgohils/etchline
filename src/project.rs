@@ -13918,6 +13918,37 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_transient_sampling_identifies_the_missing_time() {
+        let mut project = transient_experiment_fixture(6, 3);
+        let before = project.transient_sampling_report(1, "startup").unwrap();
+        for (field, sampling) in [
+            ("step_ns", serde_json::json!({"stop_ns":9})),
+            ("stop_ns", serde_json::json!({"step_ns":4})),
+        ] {
+            let error = project
+                .apply(1, |board| {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_transient_sampling","id":"startup","sampling":sampling,
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 1);
+            assert!(project.transient_sampling_report(2, "startup").is_err());
+            assert_eq!(
+                project.transient_sampling_report(1, "startup").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn transient_sampling_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-experiment-time-{}.etch",
