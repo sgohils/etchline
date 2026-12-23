@@ -15212,6 +15212,36 @@ mod tests {
     }
 
     #[test]
+    fn clock_divider_report_follows_undo_and_checkpoint_redo() {
+        let mut project = clock_divider_fixture();
+        let first = project.clock_divider_chain_report(2, "processor").unwrap();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(clock_divider_input(3))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.clock_divider_chain_report(3, "processor").unwrap();
+        assert_eq!(first["stages"][0]["frequency_hz"], 6_000_000);
+        assert_eq!(second["stages"][0]["frequency_hz"], 8_000_000);
+        project.checkpoint(3, "reviewed-divider".into()).unwrap();
+        project.undo(3).unwrap();
+        let undone = project
+            .clock_divider_chain_report(project.head(), "processor")
+            .unwrap();
+        project.restore(project.head(), "reviewed-divider").unwrap();
+        let redone = project
+            .clock_divider_chain_report(project.head(), "processor")
+            .unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn clock_divider_chain_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-clock-divider-{}.etch",
