@@ -14383,6 +14383,37 @@ mod tests {
     }
 
     #[test]
+    fn waveform_incomplete_pulse_measurement_identifies_its_missing_field() {
+        let mut project = waveform_pulse_fixture();
+        let before = project.waveform_pulse_width_report(1, "active").unwrap();
+        for (field, pulse) in [
+            ("trace_id", serde_json::json!({"threshold_uv":250_000})),
+            ("threshold_uv", serde_json::json!({"trace_id":"rail"})),
+        ] {
+            let error = project
+                .apply(1, |board| {
+                    let input = serde_json::from_value(serde_json::json!({
+                        "op":"set_waveform_pulse_width","id":"active","pulse":pulse,
+                    }))?;
+                    crate::model::edit(board, input, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 1);
+            assert!(project.waveform_pulse_width_report(2, "active").is_err());
+            assert_eq!(
+                project.waveform_pulse_width_report(1, "active").unwrap(),
+                before
+            );
+        }
+    }
+
+    #[test]
     fn waveform_pulse_width_inputs_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-waveform-pulse-{}.etch",
