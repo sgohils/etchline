@@ -149,6 +149,7 @@ const SPICE_SUBCIRCUIT_BINDING_FORMAT: u32 = 127;
 const SPICE_CORNER_SELECTION_FORMAT: u32 = 128;
 const SPICE_INCLUDE_GRAPH_FORMAT: u32 = 129;
 const SPICE_REDISTRIBUTION_FORMAT: u32 = 130;
+const SPICE_GROUND_ALIASES_FORMAT: u32 = 131;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -334,6 +335,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_CORNER_SELECTION_FORMAT
             | SPICE_INCLUDE_GRAPH_FORMAT
             | SPICE_REDISTRIBUTION_FORMAT
+            | SPICE_GROUND_ALIASES_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -356,7 +358,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 128] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 129] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -540,6 +542,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 128] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_GROUND_ALIASES_FORMAT,
+            "spice_ground_aliases",
+            board.spice_netlists.has_ground_aliases(),
         ),
         (
             SPICE_REDISTRIBUTION_FORMAT,
@@ -4189,6 +4196,7 @@ impl Project {
         board.dc_networks.validate()?;
         board.thermal_estimates.validate()?;
         board.spice_models.validate()?;
+        board.spice_netlists.validate(&board)?;
         self.append(board, Some(self.head));
         Ok(result)
     }
@@ -4603,6 +4611,7 @@ impl Project {
                 | SPICE_CORNER_SELECTION_FORMAT
                 | SPICE_INCLUDE_GRAPH_FORMAT
                 | SPICE_REDISTRIBUTION_FORMAT
+                | SPICE_GROUND_ALIASES_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4894,6 +4903,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_GROUND_ALIASES_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_netlists.has_ground_aliases())
+        {
+            return Err("SPICE ground aliases require Etchline project format 131".into());
         }
         if project.format < SPICE_REDISTRIBUTION_FORMAT
             && project
@@ -5813,6 +5830,7 @@ pub(crate) fn validate_saved_board(board: &Board) -> Result<()> {
     board.dc_networks.validate()?;
     board.thermal_estimates.validate()?;
     board.spice_models.validate()?;
+    board.spice_netlists.validate(board)?;
     Board::validate_copper_layers(&board.inner_copper_layers)?;
     board.check_track_layers(&board.inner_copper_layers)?;
     board.check_keepout_layers(&board.inner_copper_layers)?;
@@ -13143,6 +13161,39 @@ mod tests {
         assert_eq!(report["models"]["bias"]["outcome"], "restricted");
         assert!(report["models"]["bias"]["archive_path"].is_null());
         fs::remove_dir_all(workspace).unwrap();
+    }
+
+    fn spice_ground_alias_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            board.nets.insert("AGND".into(), Default::default());
+            board.nets.insert("DGND".into(), Default::default());
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_spice_ground_aliases","id":"nominal","aliases":{"nets":["DGND","AGND"]},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_ground_alias_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-grounds-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_ground_alias_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_GROUND_ALIASES_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().spice_netlists).unwrap();
+        assert_eq!(
+            inputs["ground_aliases"],
+            serde_json::json!({
+                "nominal":{"nets":["AGND","DGND"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

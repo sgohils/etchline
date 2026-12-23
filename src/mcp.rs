@@ -756,6 +756,11 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_ground_aliases",json!({
+            "id":name,"aliases":{"type":"object","additionalProperties":false,
+                "required":["nets"],"properties":{"nets":{"type":"array","minItems":1,
+                    "uniqueItems":true,"items":{"type":"string","minLength":1}}}}
+        }), &["id","aliases"]),
         edit("set_spice_model_redistribution",json!({
             "model_id":name,"redistribution":{"enum":["shareable","restricted"]}
         }), &["model_id","redistribution"]),

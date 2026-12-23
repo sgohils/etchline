@@ -1405,6 +1405,8 @@ pub struct Board {
         skip_serializing_if = "crate::spice_model::SpiceModels::is_empty"
     )]
     pub spice_models: crate::spice_model::SpiceModels,
+    #[serde(default, skip_serializing_if = "crate::spice::SpiceNetlists::is_empty")]
+    pub spice_netlists: crate::spice::SpiceNetlists,
     pub outline: Option<Rect>,
     #[serde(default, skip_serializing_if = "is_default_dfm_preset")]
     pub dfm_preset: crate::dfm::Preset,
@@ -2066,6 +2068,7 @@ pub enum Edit {
     SetSpiceCornerSelection(crate::spice_model::SetSpiceCornerSelection),
     SetSpiceIncludeGraph(crate::spice_model::SetSpiceIncludeGraph),
     SetSpiceModelRedistribution(crate::spice_model::SetSpiceModelRedistribution),
+    SetSpiceGroundAliases(crate::spice::SetSpiceGroundAliases),
     DefineBusRange(crate::schematic::DefineBusRange),
     DefineBusSliceConnection(crate::schematic::DefineBusSliceConnection),
     SetSparseBusMembers(crate::schematic::SetSparseBusMembers),
@@ -2659,6 +2662,7 @@ pub(crate) fn edit_with_report(
         Edit::SetSpiceCornerSelection(selection) => selection.put(board)?,
         Edit::SetSpiceIncludeGraph(graph) => graph.put(board)?,
         Edit::SetSpiceModelRedistribution(flag) => flag.put(board)?,
+        Edit::SetSpiceGroundAliases(aliases) => aliases.put(board)?,
         Edit::DefineBusRange(range) => range.put(board)?,
         Edit::DefineBusSliceConnection(slice) => slice.put(board)?,
         Edit::SetSparseBusMembers(members) => members.put(board)?,
