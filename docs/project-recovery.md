@@ -803,3 +803,42 @@ with ZipFile("models.zip") as evidence:
     assert json.loads(evidence.read("spice-model-outcome.json")) == report
 PYTHON
 ```
+
+## Review SPICE simulation exclusions
+
+Save an exclusion when a mechanical feature needs an explanation in the
+simulation evidence. The review records the hole as geometry and lists the
+electrical device lines separately. The ZIP carries the source revision,
+snapshot identity and review result.
+
+```sh etchline-verify
+cat > simulation-edits.json <<'JSON'
+[
+  {"op":"hole","id":"H1","at":[10,10],"diameter":3},
+  {"op":"set_spice_simulation_exclusion","id":"mounting","exclusion":{"target":"mechanical_hole","target_id":"H1","reason":"Enclosure mounting"}}
+]
+JSON
+etchline apply simulation.etch 0 simulation-edits.json
+etchline tx simulation.etch spice-exclusion-review 1 simulation.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["revision"] == 1
+assert report["exclusions"] == [{
+    "id": "mounting",
+    "outcome": "geometry_only",
+    "record": {
+        "target": "mechanical_hole",
+        "target_id": "H1",
+        "reason": "Enclosure mounting",
+    },
+}]
+assert report["controlled_sources"] == report["subcircuits"] == []
+with ZipFile("simulation.zip") as evidence:
+    assert json.loads(evidence.read("spice-exclusions-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("spice-exclusions-outcome.json")) == report
+PYTHON
+```
