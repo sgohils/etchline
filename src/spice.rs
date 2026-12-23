@@ -38,6 +38,33 @@ impl SpiceNetlists {
         !self.ground_aliases.is_empty()
     }
 
+    pub(crate) fn ground_alias_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let aliases = self
+            .ground_aliases
+            .get(name)
+            .ok_or_else(|| format!("unknown SPICE ground alias set {name:?}"))?;
+        let resolved_names = board.resolved_net_names();
+        let nodes: Vec<_> = aliases
+            .nets
+            .iter()
+            .map(|net| {
+                serde_json::json!({
+                    "source_net":net,
+                    "resolved_net":resolved_names.get(net).unwrap_or(net),
+                    "node":"0",
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"alias_id":name,"outcome":"resolved","nodes":nodes,
+        }))
+    }
+
     pub(crate) fn validate(&self, board: &Board) -> Result<()> {
         for (name, aliases) in &self.ground_aliases {
             id(name)?;

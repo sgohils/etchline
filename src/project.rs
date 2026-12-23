@@ -4122,6 +4122,18 @@ impl Project {
     }
 
     /// Review local model graph records and link recursive include findings to their owners.
+    /// Resolve the declared return nets for one revision to SPICE node zero.
+    pub fn spice_ground_alias_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .spice_netlists
+            .ground_alias_report(board, revision, name)
+    }
+
     pub fn spice_include_graph_review(&self, revision: u64) -> Result<serde_json::Value> {
         self.board(revision)?
             .spice_models
@@ -13174,6 +13186,21 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn spice_ground_aliases_map_each_declared_return_to_node_zero() {
+        let project = spice_ground_alias_fixture();
+        let report = project.spice_ground_alias_report(1, "nominal").unwrap();
+        assert_eq!(report["revision"], 1);
+        assert_eq!(
+            report["nodes"],
+            serde_json::json!([
+                {"source_net":"AGND","resolved_net":"AGND","node":"0"},
+                {"source_net":"DGND","resolved_net":"DGND","node":"0"},
+            ])
+        );
+        assert!(project.spice_ground_alias_report(0, "nominal").is_err());
     }
 
     #[test]
