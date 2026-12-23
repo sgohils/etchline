@@ -3357,3 +3357,44 @@ fn mcp_channel_package_skew_reports_follow_the_requested_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_flex_layer_availability_follows_the_requested_revision() {
+    let dir = temporary("flex-availability");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let availability = |layers: &[&str]| {
+        json!({"op":"set_flex_layer_availability","id":"seam",
+        "availability":{"region_id":"hinge","seam":"left","flex_layers":layers}})
+    };
+    session.tool(
+        "apply",
+        json!({"revision":0,"edits":[
+            {"op":"set_flex_region","id":"hinge","bounds_mm":{"min":[5,3],"max":[15,8]},
+                "bend_zone_mm":{"min":[8,3],"max":[12,8]}},
+            {"op":"set_copper_layers","inner":["inner1"]},
+            availability(&["top","bottom"]),
+        ]}),
+    );
+    session.tool(
+        "apply",
+        json!({"revision":1,"edits":[availability(&["top","inner1","bottom"])]}),
+    );
+    let before = std::fs::read(&path).unwrap();
+    for (revision, continues) in [(1, false), (2, true)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"flex_layer_availability","revision":revision,"availability_id":"seam",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["region_id"], "hinge");
+        assert_eq!(report["layers"][1]["layer"], "inner1");
+        assert_eq!(report["layers"][1]["continues_into_flex"], continues);
+        assert_eq!(report["layers"][1]["terminates_at_um"].is_null(), continues);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

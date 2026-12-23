@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    FlexLayerAvailability {
+        revision: u64,
+        availability_id: String,
+    },
     ChannelPackageSkew {
         revision: u64,
         record_id: String,
@@ -1815,6 +1819,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::FlexLayerAvailability { .. }
                             | Transaction::ChannelPackageSkew { .. }
                             | Transaction::ClockDividerChain { .. }
                             | Transaction::CorrelatedTolerance { .. }
@@ -1896,6 +1901,13 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::FlexLayerAvailability {
+                                revision,
+                                availability_id,
+                            } => {
+                                return p
+                                    .flex_layer_availability_report(revision, &availability_id);
                             }
                             Transaction::ChannelPackageSkew {
                                 revision,
