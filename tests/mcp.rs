@@ -3290,3 +3290,35 @@ fn mcp_correlated_tolerances_report_values_from_each_revision() {
     session.close();
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn mcp_clock_divider_reports_follow_the_requested_revision() {
+    let dir = temporary("clock-divider");
+    let path = dir.join("board.etch");
+    let mut session = mcp::Session::spawn(BIN, &path, &dir.join("artifacts"), None);
+    let divider = |factor| {
+        json!({"op":"set_clock_divider_chain","id":"processor",
+        "chain":{"source_id":"reference","stages":[{"id":"prescale","divide_by":factor}]}})
+    };
+    session.tool("apply",json!({"revision":0,"edits":[
+        {"op":"set_clock_source","id":"reference","source":{"oscillator":"Y1","frequency_hz":24_000_000,"buffers":[]}},
+        divider(4),
+    ]}));
+    session.tool("apply", json!({"revision":1,"edits":[divider(3)]}));
+    let before = std::fs::read(&path).unwrap();
+    for (revision, factor, frequency) in [(1, 4, 6_000_000), (2, 3, 8_000_000)] {
+        let (report, _) = session.tool(
+            "tx",
+            json!({
+                "action":"clock_divider_chain","revision":revision,"chain_id":"processor",
+            }),
+        );
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["chain_id"], "processor");
+        assert_eq!(report["stages"][0]["divide_by"], factor);
+        assert_eq!(report["stages"][0]["frequency_hz"], frequency);
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    session.close();
+    std::fs::remove_dir_all(dir).unwrap();
+}

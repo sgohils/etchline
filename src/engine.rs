@@ -385,6 +385,10 @@ enum Transaction {
         revision: u64,
         migration_id: String,
     },
+    ClockDividerChain {
+        revision: u64,
+        chain_id: String,
+    },
     CorrelatedTolerance {
         revision: u64,
         variation_id: String,
@@ -1807,6 +1811,7 @@ impl Engine {
                             | Transaction::ApprovalQuorum { .. }
                             | Transaction::BlockParameters { .. }
                             | Transaction::BlockParameterMigration { .. }
+                            | Transaction::ClockDividerChain { .. }
                             | Transaction::CorrelatedTolerance { .. }
                             | Transaction::WaveformCrossing { .. }
                             | Transaction::ExperimentAcDecades { .. }
@@ -1886,6 +1891,9 @@ impl Engine {
                                 migration_id,
                             } => {
                                 return p.block_parameter_migration_report(revision, &migration_id);
+                            }
+                            Transaction::ClockDividerChain { revision, chain_id } => {
+                                return p.clock_divider_chain_report(revision, &chain_id);
                             }
                             Transaction::CorrelatedTolerance {
                                 revision,
