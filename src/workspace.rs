@@ -361,7 +361,7 @@ pub(crate) fn is_relative_file(path: &Path) -> bool {
             .all(|component| matches!(component, Component::Normal(_) | Component::CurDir))
 }
 
-fn project_directory(project: &Path) -> Result<PathBuf> {
+pub(crate) fn project_directory(project: &Path) -> Result<PathBuf> {
     let project = std::path::absolute(project)?;
     let parent = project
         .parent()

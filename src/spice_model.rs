@@ -1,5 +1,7 @@
 //! Relative model file references for project-local SPICE bindings.
 
+mod declarations;
+
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -106,6 +108,54 @@ impl SpiceModels {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.local_files.is_empty()
+    }
+
+    pub(crate) fn subcircuit_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let binding = self
+            .subcircuit_bindings
+            .get(id)
+            .ok_or_else(|| format!("unknown SPICE subcircuit binding {id:?}"))?;
+        let model = self.local_file(&binding.model_id)?;
+        let content = declarations::read_model(project_path, &model.relative_path)?;
+        let declared = content
+            .as_deref()
+            .map(|text| declarations::subcircuit_terminals(text, &binding.subcircuit))
+            .transpose()?
+            .flatten();
+        let outcome = match &declared {
+            None if content.is_none() => "model_file_missing",
+            None => "subcircuit_missing",
+            Some(terminals) => {
+                let expected: Vec<_> = binding
+                    .terminals
+                    .iter()
+                    .map(|pin| pin.to_ascii_lowercase())
+                    .collect();
+                let actual: Vec<_> = terminals
+                    .iter()
+                    .map(|pin| pin.to_ascii_lowercase())
+                    .collect();
+                if expected == actual {
+                    "matches"
+                } else if expected.iter().collect::<BTreeSet<_>>() == actual.iter().collect()
+                    && expected.len() == actual.len()
+                {
+                    "terminal_order_mismatch"
+                } else {
+                    "terminal_mismatch"
+                }
+            }
+        };
+        Ok(json!({
+            "revision":revision,"binding_id":id,"binding":binding,"relative_path":model.relative_path,
+            "declared_terminals":declared,"outcome":outcome,
+        }))
     }
 
     pub(crate) fn has_subcircuit_bindings(&self) -> bool {

@@ -4047,6 +4047,18 @@ impl Project {
             .local_file_report(revision, project_path, id)
     }
 
+    /// Compare expected terminal order with the local model's subcircuit declaration.
+    pub fn spice_subcircuit_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        binding: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .subcircuit_report(revision, project_path, binding)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12735,6 +12747,36 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn spice_subcircuit_detects_reversed_terminal_order() {
+        let workspace = std::env::temp_dir().join(format!(
+            "etchline-spice-terminal-order-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(workspace.join("models")).unwrap();
+        fs::write(
+            workspace.join("models/opamp.lib"),
+            "* fixture\n.SUBCKT demo IN- IN+\n+ OUT params: gain=2\n.ENDS\n",
+        )
+        .unwrap();
+        let project = spice_subcircuit_fixture();
+        let path = workspace.join("board.etch");
+        let report = project.spice_subcircuit_report(2, &path, "U1").unwrap();
+        assert_eq!(report["outcome"], "terminal_order_mismatch");
+        assert_eq!(
+            report["declared_terminals"],
+            serde_json::json!(["IN-", "IN+", "OUT"])
+        );
+        fs::write(
+            workspace.join("models/opamp.lib"),
+            ".subckt Demo in+ in- out gain = 2\n.ends\n",
+        )
+        .unwrap();
+        let matches = project.spice_subcircuit_report(2, &path, "U1").unwrap();
+        assert_eq!(matches["outcome"], "matches");
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]
