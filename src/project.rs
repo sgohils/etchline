@@ -13552,6 +13552,17 @@ mod tests {
     }
 
     #[test]
+    fn spice_hierarchical_subcircuit_review_bytes_ignore_independent_order() {
+        let report = |reverse| {
+            let project = spice_hierarchical_subcircuit_fixture(reverse);
+            let review = project.spice_hierarchical_subcircuit_review(2).unwrap();
+            assert_eq!(review["findings"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&review).unwrap()
+        };
+        assert_eq!(report(false), report(true));
+    }
+
+    #[test]
     fn spice_hierarchical_subcircuits_survive_project_round_trip() {
         let path = std::env::temp_dir().join(format!(
             "etchline-spice-hierarchy-{}.etch",
