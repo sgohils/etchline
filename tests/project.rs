@@ -9022,3 +9022,54 @@ fn fold_flat_archive_preserves_revision_and_restored_coordinates() {
     assert_eq!(report["markers"][0]["restored_um"], json!([13000, 5000, 0]));
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_hdi_lamination_fixture(path: &std::path::Path, buildup: &str) {
+    use serde_json::json;
+    with_project(path,true,|project| project.apply(0,|board| {
+        for input in [
+            json!({"op":"set_copper_layers","inner":["core-a","core-b"]}),
+            json!({"op":"set_hdi_lamination_plan","id":"build","plan":{"stages":[
+                {"id":"core","present_layers":["core-a","core-b"],"buried_spans":{"pair":{"from":"core-a","to":"core-b"}}},
+                {"id":buildup,"present_layers":["top","core-a","core-b","bottom"],"buried_spans":{}},
+            ]}}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+}
+
+fn inspect_hdi_lamination(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["hdi-lamination", "1", "build"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_hdi_lamination_report_names_stage_order_and_buried_pair() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("lamination.etch");
+    write_hdi_lamination_fixture(&path, "outer");
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_hdi_lamination(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["plan_id"], "build");
+    assert_eq!(report["outcome"], "resolved");
+    assert_eq!(report["first_outer_stage"], "outer");
+    assert_eq!(report["stages"][0]["stage_id"], "core");
+    assert_eq!(
+        report["stages"][0]["buried_spans"]["pair"],
+        serde_json::json!({"from":"core-a","to":"core-b"})
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
