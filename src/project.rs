@@ -4307,6 +4307,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve each divider output using the selected revision's source frequency.
+    pub fn clock_divider_chain_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .clock_distribution
+            .divider_chain_report(revision, name)
+    }
+
     /// Inspect a saved oscillator and its direct buffer connections.
     pub fn clock_source_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -15174,6 +15185,30 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn clock_divide_by_four_quarters_oscillator_frequency() {
+        let mut project = clock_divider_fixture();
+        let report = project.clock_divider_chain_report(2, "processor").unwrap();
+        assert_eq!(report["source_id"], "reference");
+        assert_eq!(report["source_frequency_hz"], 24_000_000);
+        assert_eq!(report["stages"][0]["frequency_hz"], 6_000_000);
+        assert_eq!(report["stages"][1]["frequency_hz"], 3_000_000);
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(clock_divider_input(7))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let fractional = project.clock_divider_chain_report(3, "processor").unwrap();
+        assert_eq!(
+            fractional["stages"][0]["ratio"],
+            serde_json::json!({
+                "numerator_hz":24_000_000,"denominator":7,
+            })
+        );
+        assert!(fractional["stages"][0]["frequency_hz"].is_null());
     }
 
     #[test]

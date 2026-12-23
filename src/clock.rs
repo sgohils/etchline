@@ -51,6 +51,37 @@ impl ClockDistribution {
             .ok_or_else(|| format!("unknown clock source {name:?}").into())
     }
 
+    pub(crate) fn divider_chain_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let chain = self
+            .divider_chains
+            .get(name)
+            .ok_or_else(|| format!("unknown clock divider chain {name:?}"))?;
+        let source = self.source(&chain.source_id)?;
+        let mut stages = Vec::with_capacity(chain.stages.len());
+        let mut product = 1_u64;
+        for stage in &chain.stages {
+            product = product
+                .checked_mul(u64::from(stage.divide_by))
+                .ok_or("clock divider chain divisor exceeds u64")?;
+            let whole_hz = source
+                .frequency_hz
+                .is_multiple_of(product)
+                .then(|| source.frequency_hz / product);
+            stages.push(serde_json::json!({
+                "id":stage.id,"divide_by":stage.divide_by,"frequency_hz":whole_hz,
+                "ratio":{"numerator_hz":source.frequency_hz,"denominator":product},
+            }));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"chain_id":name,"source_id":chain.source_id,
+            "source_frequency_hz":source.frequency_hz,"stages":stages,
+        }))
+    }
+
     pub(crate) fn source_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let source = self.source(name)?;
         let edges: Vec<_> = source
