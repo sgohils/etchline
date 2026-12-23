@@ -4426,6 +4426,33 @@ impl Project {
         Ok(report)
     }
 
+    /// Link clearance findings to the sequence, stage and overlapping envelopes.
+    pub fn fold_sequence_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.fold_sequence_reports(revision)?;
+        let mut findings = Vec::new();
+        for report in &reports {
+            for stage in report["stages"]
+                .as_array()
+                .ok_or("missing fold report stages")?
+            {
+                for collision in stage["collisions"]
+                    .as_array()
+                    .ok_or("missing fold stage collisions")?
+                {
+                    findings.push(serde_json::json!({
+                        "kind":"fold_envelope_overlap","sequence_id":report["sequence_id"],
+                        "pose_id":stage["pose_id"],"envelopes":collision["envelopes"],
+                        "message":"The two folded bounding boxes overlap at this saved pose.",
+                    }));
+                }
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Review conservative envelope overlaps at each of the saved fold stages.
     pub fn fold_sequence_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         let board = self.board(revision)?;

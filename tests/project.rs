@@ -8906,3 +8906,60 @@ fn cli_fold_hinge_parent_graphs_are_isolated_across_projects() {
     assert_eq!(inspect_fold_hinges(&first), acyclic);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_fold_sequence_finding_names_the_affected_pose_and_envelopes() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("sequence.etch");
+    write_fold_hinge_fixture(&path, None);
+    with_project(&path, true, |project| {
+        project.apply(2,|board| {
+        for (name,angle) in [("start",-90_000),("middle",0),("end",90_000)] {
+            let input = serde_json::from_value(json!({"op":"set_fold_pose","id":name,"pose":{
+                "graph_id":"assembly","angles_mdeg":{"tab":angle},"markers":{},
+            }}))?;
+            edit(board,input,etchline::parts::get)?;
+        }
+        let input = serde_json::from_value(json!({"op":"set_fold_sequence","id":"sweep","sequence":{
+            "stages":["start","middle","end"],"envelopes":{
+                "tab":{"hinge_id":"tab","min_um":[12900,4900,-100],"max_um":[13100,5100,100]},
+                "fixture":{"min_um":[12900,4800,-250],"max_um":[13200,5200,250]},
+            },
+        }}))?;
+        edit(board,input,etchline::parts::get)
+    })
+    })
+    .unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["fold-sequence-review", "3"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let sequence = &review["reports"][0];
+    assert_eq!(finding["sequence_id"], sequence["sequence_id"]);
+    assert_eq!(finding["pose_id"], sequence["stages"][1]["pose_id"]);
+    assert_eq!(finding["pose_id"], "middle");
+    assert_eq!(finding["envelopes"], json!(["fixture", "tab"]));
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("bounding boxes overlap")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
