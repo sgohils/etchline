@@ -156,6 +156,7 @@ const SPICE_HIERARCHICAL_SUBCIRCUIT_FORMAT: u32 = 134;
 const SPICE_SIMULATION_EXCLUSION_FORMAT: u32 = 135;
 const EXPERIMENT_DC_SWEEP_FORMAT: u32 = 136;
 const EXPERIMENT_AC_DECADES_FORMAT: u32 = 137;
+const EXPERIMENT_TRANSIENT_SAMPLING_FORMAT: u32 = 138;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -348,6 +349,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_SIMULATION_EXCLUSION_FORMAT
             | EXPERIMENT_DC_SWEEP_FORMAT
             | EXPERIMENT_AC_DECADES_FORMAT
+            | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -370,7 +372,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 135] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 136] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -554,6 +556,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 135] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            EXPERIMENT_TRANSIENT_SAMPLING_FORMAT,
+            "experiment_transient_sampling",
+            board.experiments.has_transient_samples(),
         ),
         (
             EXPERIMENT_AC_DECADES_FORMAT,
@@ -4791,6 +4798,7 @@ impl Project {
                 | SPICE_SIMULATION_EXCLUSION_FORMAT
                 | EXPERIMENT_DC_SWEEP_FORMAT
                 | EXPERIMENT_AC_DECADES_FORMAT
+                | EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5082,6 +5090,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < EXPERIMENT_TRANSIENT_SAMPLING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.experiments.has_transient_samples())
+        {
+            return Err("transient sampling requires Etchline project format 138".into());
         }
         if project.format < EXPERIMENT_AC_DECADES_FORMAT
             && project
@@ -13821,6 +13837,37 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn transient_experiment_fixture(stop_ns: u64, step_ns: u64) -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_transient_sampling","id":"startup","sampling":{"stop_ns":stop_ns,"step_ns":step_ns},
+            }))?;
+            crate::model::edit(board, input, crate::parts::get)
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn transient_sampling_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-experiment-time-{}.etch",
+            std::process::id()
+        ));
+        let project = transient_experiment_fixture(100_000, 2500);
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, EXPERIMENT_TRANSIENT_SAMPLING_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().experiments).unwrap();
+        assert_eq!(
+            inputs["transient_samples"],
+            serde_json::json!({
+                "startup":{"stop_ns":100_000,"step_ns":2500},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

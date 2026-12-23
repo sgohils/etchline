@@ -11,6 +11,8 @@ pub struct Experiments {
     dc_sweeps: BTreeMap<String, DcSweep>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     ac_decades: BTreeMap<String, AcDecades>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    transient_samples: BTreeMap<String, TransientSampling>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -34,7 +36,7 @@ impl DcSweep {
 
 impl Experiments {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_dc_sweeps() && !self.has_ac_decades()
+        !self.has_dc_sweeps() && !self.has_ac_decades() && !self.has_transient_samples()
     }
 
     pub(crate) fn ac_decades_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
@@ -87,6 +89,10 @@ impl Experiments {
         }))
     }
 
+    pub(crate) fn has_transient_samples(&self) -> bool {
+        !self.transient_samples.is_empty()
+    }
+
     pub(crate) fn has_ac_decades(&self) -> bool {
         !self.ac_decades.is_empty()
     }
@@ -103,6 +109,10 @@ impl Experiments {
         for (name, grid) in &self.ac_decades {
             id(name)?;
             grid.validate()?;
+        }
+        for (name, sampling) in &self.transient_samples {
+            id(name)?;
+            sampling.validate()?;
         }
         Ok(())
     }
@@ -163,6 +173,42 @@ impl SetAcDecades {
         id(&self.id)?;
         self.sweep.validate()?;
         board.experiments.ac_decades.insert(self.id, self.sweep);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TransientSampling {
+    stop_ns: u64,
+    step_ns: u64,
+}
+
+impl TransientSampling {
+    fn validate(&self) -> Result<()> {
+        if self.stop_ns == 0 || self.step_ns == 0 {
+            return Err("transient stop_ns and step_ns must be positive".into());
+        }
+        Ok(())
+    }
+}
+
+/// Save the requested transient sampling interval and stop time in nanoseconds.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetTransientSampling {
+    id: String,
+    sampling: TransientSampling,
+}
+
+impl SetTransientSampling {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.sampling.validate()?;
+        board
+            .experiments
+            .transient_samples
+            .insert(self.id, self.sampling);
         Ok(())
     }
 }

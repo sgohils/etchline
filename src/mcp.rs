@@ -756,6 +756,13 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_transient_sampling",json!({
+            "id":name,"sampling":{"type":"object","additionalProperties":false,
+                "required":["stop_ns","step_ns"],"properties":{
+                    "stop_ns":{"type":"integer","minimum":1},
+                    "step_ns":{"type":"integer","minimum":1}
+                }}
+        }), &["id","sampling"]),
         edit("set_ac_decades",json!({
             "id":name,"sweep":{"type":"object","additionalProperties":false,
                 "required":["start_mhz","stop_mhz","points_per_decade"],"properties":{
