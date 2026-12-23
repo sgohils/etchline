@@ -80,6 +80,33 @@ impl ToleranceStudies {
             .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
     }
 
+    pub(crate) fn corner_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let plan = self
+            .corner_plans
+            .get(name)
+            .ok_or_else(|| format!("unknown tolerance corner plan {name:?}"))?;
+        let mut assignments = BTreeMap::<&BTreeMap<String, u64>, Vec<&str>>::new();
+        for (corner, values) in &plan.corners {
+            assignments.entry(values).or_default().push(corner.as_str());
+        }
+        let runs: Vec<_> = assignments
+            .into_iter()
+            .map(|(values, source_ids)| {
+                serde_json::json!({
+                    "values":values,"source_corner_ids":source_ids,
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"plan_id":name,"source_corner_count":plan.corners.len(),
+            "run_count":runs.len(),"runs":runs,
+        }))
+    }
+
     pub(crate) fn sample_set_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let samples = self
             .sample_sets

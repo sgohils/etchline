@@ -4286,6 +4286,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Group identical component endpoint assignments into the same run.
+    pub fn tolerance_corner_plan_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .tolerance_studies
+            .corner_plan_report(revision, name)
+    }
+
     /// Compare saved tolerance draws from two project revisions.
     pub fn compare_tolerance_sample_sets(
         &self,
@@ -14942,6 +14953,21 @@ mod tests {
             crate::model::edit(board,input,crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn duplicate_tolerance_endpoints_share_one_run_and_keep_source_ids() {
+        let project = tolerance_corner_fixture(false);
+        let report = project.tolerance_corner_plan_report(2, "resistor").unwrap();
+        assert_eq!(report["source_corner_count"], 3);
+        assert_eq!(report["run_count"], 2);
+        assert_eq!(
+            report["runs"],
+            serde_json::json!([
+                {"values":{"R1":95_000_000},"source_corner_ids":["alias","min"]},
+                {"values":{"R1":105_000_000},"source_corner_ids":["max"]},
+            ])
+        );
     }
 
     #[test]
