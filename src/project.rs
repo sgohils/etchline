@@ -185,6 +185,7 @@ const FLEX_BEND_AXIS_FORMAT: u32 = 163;
 const FLEX_BEND_RADIUS_FORMAT: u32 = 164;
 const FLEX_STIFFENER_FORMAT: u32 = 165;
 const FOLD_HINGE_GRAPH_FORMAT: u32 = 166;
+const FOLD_POSE_FORMAT: u32 = 167;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -406,6 +407,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | FLEX_BEND_RADIUS_FORMAT
             | FLEX_STIFFENER_FORMAT
             | FOLD_HINGE_GRAPH_FORMAT
+            | FOLD_POSE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -428,7 +430,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 164] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 165] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -612,6 +614,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 164] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            FOLD_POSE_FORMAT,
+            "fold_poses",
+            board.fold_inspection.has_poses(),
         ),
         (
             FOLD_HINGE_GRAPH_FORMAT,
@@ -5637,6 +5644,7 @@ impl Project {
                 | FLEX_BEND_RADIUS_FORMAT
                 | FLEX_STIFFENER_FORMAT
                 | FOLD_HINGE_GRAPH_FORMAT
+                | FOLD_POSE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5928,6 +5936,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < FOLD_POSE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.fold_inspection.has_poses())
+        {
+            return Err("fold poses require Etchline project format 167".into());
         }
         if project.format < FOLD_HINGE_GRAPH_FORMAT
             && project
@@ -16557,6 +16573,39 @@ mod tests {
         assert!(cyclic["fold_order"].is_null());
         assert_eq!(cyclic["outcome"], "cyclic");
         assert_eq!(cyclic["cycle"], serde_json::json!(["root", "tab"]));
+    }
+
+    fn fold_pose_input(angle: i32) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_fold_pose","id":"folded","pose":{
+                "graph_id":"assembly","angles_mdeg":{"tab":angle},
+                "markers":{"tip":{"hinge_id":"tab","flat_um":[13000,5000,0]}},
+            },
+        })
+    }
+
+    fn fold_pose_fixture() -> Project {
+        let mut project = fold_hinge_fixture(None);
+        project
+            .apply(3, |board| {
+                let input = serde_json::from_value(fold_pose_input(90_000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn signed_fold_pose_inputs_survive_project_round_trip() {
+        let path =
+            std::env::temp_dir().join(format!("etchline-fold-pose-{}.etch", std::process::id()));
+        let project = fold_pose_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, FOLD_POSE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(4).unwrap().fold_inspection).unwrap();
+        assert_eq!(inputs["poses"]["folded"], fold_pose_input(90_000)["pose"]);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

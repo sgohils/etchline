@@ -759,6 +759,19 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_fold_pose",json!({
+            "id":name,"pose":{"type":"object","additionalProperties":false,
+                "required":["graph_id","angles_mdeg","markers"],"properties":{
+                    "graph_id":name,"angles_mdeg":{"type":"object","maxProperties":256,
+                        "additionalProperties":{"type":"integer","minimum":-180000,"maximum":180000}},
+                    "markers":{"type":"object","maxProperties":1000,
+                        "additionalProperties":{"type":"object","additionalProperties":false,
+                            "required":["hinge_id","flat_um"],"properties":{
+                                "hinge_id":name,"flat_um":{"type":"array","minItems":3,"maxItems":3,
+                                    "items":{"type":"integer","minimum":-200000,"maximum":200000}}
+                            }}}
+                }}
+        }), &["id","pose"]),
         edit("set_fold_hinge_graph",json!({
             "id":name,"graph":{"type":"object","additionalProperties":false,"required":["hinges"],
                 "properties":{"hinges":{"type":"object","minProperties":1,"maxProperties":256,

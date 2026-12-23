@@ -1,6 +1,6 @@
 //! Saved rigid-flex hinge graphs for folded board review.
 
-use crate::model::{Board, Result, id};
+use crate::model::{Board, LIMIT, Result, id};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct FoldInspection {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     hinge_graphs: BTreeMap<String, HingeGraph>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    poses: BTreeMap<String, FoldPose>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -55,7 +57,7 @@ impl HingeGraph {
 
 impl FoldInspection {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_hinge_graphs()
+        !self.has_hinge_graphs() && !self.has_poses()
     }
 
     fn graph(&self, name: &str) -> Result<&HingeGraph> {
@@ -80,6 +82,10 @@ impl FoldInspection {
         }))
     }
 
+    pub(crate) fn has_poses(&self) -> bool {
+        !self.poses.is_empty()
+    }
+
     pub(crate) fn has_hinge_graphs(&self) -> bool {
         !self.hinge_graphs.is_empty()
     }
@@ -88,6 +94,10 @@ impl FoldInspection {
         for (name, graph) in &self.hinge_graphs {
             id(name)?;
             graph.validate(board)?;
+        }
+        for (name, pose) in &self.poses {
+            id(name)?;
+            pose.validate(self)?;
         }
         Ok(())
     }
@@ -109,6 +119,73 @@ impl SetFoldHingeGraph {
             .fold_inspection
             .hinge_graphs
             .insert(self.id, self.graph);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FoldPose {
+    graph_id: String,
+    angles_mdeg: BTreeMap<String, i32>,
+    markers: BTreeMap<String, FoldMarker>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct FoldMarker {
+    hinge_id: String,
+    flat_um: [i32; 3],
+}
+
+impl HingeGraph {
+    fn hinge(&self, name: &str) -> Result<&Hinge> {
+        self.hinges
+            .get(name)
+            .ok_or_else(|| format!("unknown fold hinge {name:?}").into())
+    }
+}
+
+impl FoldPose {
+    fn validate(&self, inspection: &FoldInspection) -> Result<()> {
+        let graph = inspection.graph(&self.graph_id)?;
+        if self.markers.len() > 1000 {
+            return Err("a fold pose supports at most 1000 markers".into());
+        }
+        for (hinge, angle) in &self.angles_mdeg {
+            graph.hinge(hinge)?;
+            if !(-180_000..=180_000).contains(angle) {
+                return Err("fold angles must be from -180000 to 180000 millidegrees".into());
+            }
+        }
+        for (name, marker) in &self.markers {
+            id(name)?;
+            graph.hinge(&marker.hinge_id)?;
+            if marker
+                .flat_um
+                .iter()
+                .any(|value| !(-LIMIT..=LIMIT).contains(value))
+            {
+                return Err("fold marker outside the authored coordinate range".into());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Save the signed hinge angles and flat reference points for a fold pose.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetFoldPose {
+    id: String,
+    pose: FoldPose,
+}
+
+impl SetFoldPose {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.pose.validate(&board.fold_inspection)?;
+        board.fold_inspection.poses.insert(self.id, self.pose);
         Ok(())
     }
 }
