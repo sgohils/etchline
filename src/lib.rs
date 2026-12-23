@@ -4,6 +4,7 @@ pub mod apertures;
 pub mod battery;
 mod copper_lock;
 pub mod dc;
+mod dependency_order;
 pub mod dfm;
 pub mod engine;
 pub mod error;

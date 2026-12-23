@@ -4100,6 +4100,13 @@ impl Project {
         }))
     }
 
+    /// Resolve the authored include order or report a concrete cycle in the local model graph.
+    pub fn spice_include_graph_report(&self, revision: u64, id: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .include_graph_report(revision, id)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -12986,6 +12993,34 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn recursive_spice_include_names_the_cycle_models() {
+        let mut project = spice_include_graph_fixture();
+        let report = project.spice_include_graph_report(2, "main").unwrap();
+        assert_eq!(report["outcome"], "recursive_include");
+        assert_eq!(
+            report["cycle_models"],
+            serde_json::json!(["amplifier", "bias"])
+        );
+        assert_eq!(report["include_order"], serde_json::json!([]));
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_spice_include_graph","id":"main","graph":{
+                        "includes":{"amplifier":["bias"],"bias":[]},
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let resolved = project.spice_include_graph_report(3, "main").unwrap();
+        assert_eq!(resolved["outcome"], "ordered");
+        assert_eq!(
+            resolved["include_order"],
+            serde_json::json!(["bias", "amplifier"])
+        );
     }
 
     #[test]

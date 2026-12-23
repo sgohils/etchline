@@ -216,6 +216,28 @@ impl SpiceModels {
         !self.corner_selections.is_empty()
     }
 
+    pub(crate) fn include_graph_report(
+        &self,
+        revision: u64,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+        let graph = self
+            .include_graphs
+            .get(id)
+            .ok_or_else(|| format!("unknown SPICE include graph {id:?}"))?;
+        let order = crate::dependency_order::dependency_order(&graph.includes)?;
+        let mut models = BTreeMap::new();
+        for name in graph.includes.keys() {
+            models.insert(name, &self.local_file(name)?.relative_path);
+        }
+        Ok(json!({
+            "revision":revision,"graph_id":id,"models":models,"includes":graph.includes,
+            "include_order":order.ready_order,"blocked_models":order.blocked,"cycle_models":order.cycle,
+            "outcome":if order.cycle.is_empty() {"ordered"} else {"recursive_include"},
+        }))
+    }
+
     pub(crate) fn has_include_graphs(&self) -> bool {
         !self.include_graphs.is_empty()
     }
