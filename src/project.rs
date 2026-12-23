@@ -4121,6 +4121,18 @@ impl Project {
             .include_graph_review(revision)
     }
 
+    /// Preview local SPICE model files eligible for a shared export.
+    pub fn spice_shared_model_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        graph: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .spice_models
+            .shared_model_report(revision, project_path, graph)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -13093,6 +13105,26 @@ mod tests {
             Ok(())
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn restricted_spice_model_is_omitted_from_shared_export_selection() {
+        let workspace =
+            std::env::temp_dir().join(format!("etchline-spice-share-{}", std::process::id()));
+        fs::create_dir_all(workspace.join("models")).unwrap();
+        fs::write(workspace.join("models/opamp.lib"), "* Shareable").unwrap();
+        fs::write(workspace.join("models/bias.lib"), "* Restricted").unwrap();
+        let path = workspace.join("board.etch");
+        let project = spice_redistribution_fixture();
+        let report = project.spice_shared_model_report(3, &path, "main").unwrap();
+        assert_eq!(report["included_models"], serde_json::json!(["amplifier"]));
+        assert_eq!(
+            report["models"]["amplifier"]["archive_path"],
+            "model-files/models/opamp.lib"
+        );
+        assert_eq!(report["models"]["bias"]["outcome"], "restricted");
+        assert!(report["models"]["bias"]["archive_path"].is_null());
+        fs::remove_dir_all(workspace).unwrap();
     }
 
     #[test]

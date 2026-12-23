@@ -1,11 +1,15 @@
 //! Read .SUBCKT terminal declarations from a local model file.
 
 use crate::model::Result;
-use std::{fs::File, io::Read, path::Path};
+use std::{
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+};
 
 const MAX_MODEL_BYTES: u64 = 32 * 1024 * 1024;
 
-pub(super) fn read_model(project: &Path, relative_path: &str) -> Result<Option<String>> {
+pub(super) fn model_path(project: &Path, relative_path: &str) -> Result<Option<PathBuf>> {
     let directory = crate::workspace::project_directory(project)?;
     let path = match directory.join(relative_path).canonicalize() {
         Ok(path) => path,
@@ -18,6 +22,13 @@ pub(super) fn read_model(project: &Path, relative_path: &str) -> Result<Option<S
     if !path.is_file() {
         return Ok(None);
     }
+    Ok(Some(path))
+}
+
+pub(super) fn read_model(project: &Path, relative_path: &str) -> Result<Option<String>> {
+    let Some(path) = model_path(project, relative_path)? else {
+        return Ok(None);
+    };
     let mut data = Vec::new();
     File::open(path)?
         .take(MAX_MODEL_BYTES + 1)

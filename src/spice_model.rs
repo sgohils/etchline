@@ -6,7 +6,7 @@ use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -96,6 +96,19 @@ impl SubcircuitBinding {
             }
         }
         Ok(())
+    }
+}
+
+struct SharedModelPlan {
+    report: serde_json::Value,
+    members: BTreeMap<String, PathBuf>,
+}
+
+impl SharedModelPlan {
+    fn into_parts(self) -> (serde_json::Value, BTreeMap<String, PathBuf>) {
+        let mut report = self.report;
+        report["archive_entries"] = serde_json::json!(self.members.keys().collect::<Vec<_>>());
+        (report, self.members)
     }
 }
 
@@ -284,6 +297,95 @@ impl SpiceModels {
             }
         }
         Ok(())
+    }
+
+    fn shared_model_plan(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<SharedModelPlan> {
+        use serde_json::json;
+        use std::path::Component;
+
+        let graph = self
+            .include_graphs
+            .get(id)
+            .ok_or_else(|| format!("unknown SPICE include graph {id:?}"))?;
+        let order = crate::dependency_order::dependency_order(&graph.includes)?;
+        let mut restricted_paths = BTreeSet::new();
+        for (model_id, flag) in &self.redistribution {
+            if *flag == Redistribution::Restricted
+                && let Some(path) = declarations::model_path(
+                    project_path,
+                    &self.local_file(model_id)?.relative_path,
+                )?
+            {
+                restricted_paths.insert(path);
+            }
+        }
+
+        let mut exported = BTreeSet::new();
+        let mut members = BTreeMap::new();
+        let mut results = BTreeMap::new();
+        for &name in order.ready_order.iter().chain(&order.blocked) {
+            let model = self.local_file(name)?;
+            let mut archive_path = None;
+            let outcome = match self.redistribution.get(name) {
+                None => "permission_missing",
+                Some(Redistribution::Restricted) => "restricted",
+                Some(Redistribution::Shareable) if order.blocked.contains(name) => {
+                    "recursive_include"
+                }
+                Some(Redistribution::Shareable)
+                    if graph.includes[name]
+                        .iter()
+                        .any(|other| !exported.contains(other)) =>
+                {
+                    "dependency_unavailable"
+                }
+                Some(Redistribution::Shareable) => {
+                    match declarations::model_path(project_path, &model.relative_path)? {
+                        None => "model_file_missing",
+                        Some(path) if restricted_paths.contains(&path) => "restricted_file_alias",
+                        Some(path) => {
+                            let parts = Path::new(&model.relative_path)
+                                .components()
+                                .filter_map(|component| match component {
+                                    Component::Normal(part) => part.to_str(),
+                                    _ => None,
+                                })
+                                .collect::<Vec<_>>()
+                                .join("/");
+                            let entry = format!("model-files/{parts}");
+                            members.insert(entry.clone(), path);
+                            exported.insert(name.to_owned());
+                            archive_path = Some(entry);
+                            "included"
+                        }
+                    }
+                }
+            };
+            results.insert(name, json!({
+                "relative_path":model.relative_path,"outcome":outcome,"archive_path":archive_path,
+            }));
+        }
+        Ok(SharedModelPlan {
+            report: json!({"revision":revision,"graph_id":id,"models":results,"included_models":exported}),
+            members,
+        })
+    }
+
+    pub(crate) fn shared_model_report(
+        &self,
+        revision: u64,
+        project_path: &Path,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(self
+            .shared_model_plan(revision, project_path, id)?
+            .into_parts()
+            .0)
     }
 
     pub(crate) fn has_redistribution_flags(&self) -> bool {
