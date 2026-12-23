@@ -42,6 +42,41 @@ impl FlexConstruction {
             .ok_or_else(|| format!("unknown flex region {name:?}").into())
     }
 
+    pub(crate) fn layer_availability_report(
+        &self,
+        board: &Board,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let record = self
+            .layer_availability
+            .get(name)
+            .ok_or_else(|| format!("unknown flex layer availability {name:?}"))?;
+        let bounds = self.region(&record.region_id)?.bounds;
+        let [left, bottom] = bounds.min;
+        let [right, top] = bounds.max;
+        let edge = match record.seam {
+            RegionSide::Left => [[left, bottom], [left, top]],
+            RegionSide::Right => [[right, bottom], [right, top]],
+            RegionSide::Bottom => [[left, bottom], [right, bottom]],
+            RegionSide::Top => [[left, top], [right, top]],
+        };
+        let layers: Vec<_> = board
+            .copper_layer_names()
+            .map(|layer| {
+                let continues = record.flex_layers.contains(layer);
+                serde_json::json!({
+                    "layer":layer,"continues_into_flex":continues,
+                    "terminates_at_um":(!continues).then_some(edge),
+                })
+            })
+            .collect();
+        Ok(serde_json::json!({
+            "revision":revision,"availability_id":name,"region_id":record.region_id,
+            "seam_um":edge,"layers":layers,
+        }))
+    }
+
     pub(crate) fn region_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         let region = self.region(name)?;
         let inside = (0..2).all(|axis| {

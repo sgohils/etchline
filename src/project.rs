@@ -4377,6 +4377,18 @@ impl Project {
         Ok(report)
     }
 
+    /// Resolve the extent of each copper layer at a named flex seam.
+    pub fn flex_layer_availability_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        let board = self.board(revision)?;
+        board
+            .flex_construction
+            .layer_availability_report(board, revision, name)
+    }
+
     /// Check that the authored bend zone stays inside its flexible region.
     pub fn flex_region_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
         self.board(revision)?
@@ -16140,6 +16152,25 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn rigid_only_copper_layer_terminates_at_the_recorded_flex_seam() {
+        let project = flex_layer_fixture();
+        let report = project.flex_layer_availability_report(2, "seam").unwrap();
+        assert_eq!(report["region_id"], "hinge");
+        assert_eq!(
+            report["seam_um"],
+            serde_json::json!([[5000, 3000], [5000, 8000]])
+        );
+        assert_eq!(
+            report["layers"],
+            serde_json::json!([
+                {"layer":"top","continues_into_flex":true,"terminates_at_um":null},
+                {"layer":"inner1","continues_into_flex":false,"terminates_at_um":[[5000,3000],[5000,8000]]},
+                {"layer":"bottom","continues_into_flex":true,"terminates_at_um":null},
+            ])
+        );
     }
 
     #[test]
