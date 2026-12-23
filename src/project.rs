@@ -4356,6 +4356,29 @@ impl Project {
         Ok(report)
     }
 
+    /// Link failed receiver window checks to the saved window and affected lane.
+    pub fn channel_deskew_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.channel_deskew_reports(revision)?;
+        let mut findings = Vec::new();
+        for report in &reports {
+            let lanes = report["lanes"]
+                .as_array()
+                .ok_or("missing deskew report lanes")?;
+            for lane in lanes.iter().filter(|lane| lane["outside_window"] == true) {
+                findings.push(serde_json::json!({
+                    "kind":"receiver_window_exceeded","window_id":report["window_id"],
+                    "lane_id":lane["lane_id"],"reference_lane":report["reference_lane"],
+                    "window_fs":report["window_fs"],"skew_fs":lane["skew_fs"],
+                    "message":"The lane arrival differs from the reference by more than the receiver window.",
+                }));
+            }
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Check each differential lane against its declared receiver window.
     pub fn channel_deskew_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.board(revision)?

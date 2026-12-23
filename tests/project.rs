@@ -8546,3 +8546,57 @@ fn cli_channel_connector_delays_are_isolated_across_projects() {
     assert_eq!(inspect_channel_connector_delays(&first), a);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_channel_deskew_finding_points_to_its_window_and_lane() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("deskew.etch");
+    write_channel_connector_delay_fixture(&path, 1800);
+    with_project(&path,true,|project| project.apply(1,|board| {
+        board.nets.insert("P2".into(),Default::default());
+        board.nets.insert("N2".into(),Default::default());
+        for input in [
+            json!({"op":"differential_pair","id":"lane2","nets":["P2","N2"],"spacing_mm":0.3,"width_mm":0.2}),
+            json!({"op":"set_channel_deskew_window","id":"rx","window":{
+                "reference_lane":"lane","window_fs":300,"lane_delays_fs":{"lane":1000,"lane2":1500},
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["channel-deskew-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    assert_eq!(finding["window_id"], review["reports"][0]["window_id"]);
+    assert_eq!(
+        finding["lane_id"],
+        review["reports"][0]["lanes"][1]["lane_id"]
+    );
+    assert_eq!(finding["skew_fs"], 500);
+    assert_eq!(finding["window_fs"], 300);
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("more than the receiver window")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
