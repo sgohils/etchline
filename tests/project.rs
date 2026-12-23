@@ -8302,3 +8302,53 @@ fn tolerance_yield_archive_reopens_with_input_revision_and_case_counts() {
     assert_eq!(report["cases"]["A09"], "fail");
     fs::remove_dir_all(offline).unwrap();
 }
+
+fn write_clock_source_fixture(path: &std::path::Path, oscillator: &str, frequency_hz: u64) {
+    with_project(path, true, |project| {
+        project.apply(0, |board| {
+            let input = serde_json::from_value(serde_json::json!({
+                "op":"set_clock_source","id":"reference","source":{
+                    "oscillator":oscillator,"frequency_hz":frequency_hz,"buffers":["U3","U2"],
+                },
+            }))?;
+            edit(board, input, etchline::parts::get)
+        })
+    })
+    .unwrap();
+}
+
+fn inspect_clock_source(path: &std::path::Path) -> serde_json::Value {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(path)
+        .args(["clock-source", "1", "reference"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn cli_clock_source_reports_oscillator_buffer_edges_and_frequency() {
+    let workspace = cli_path_workspace();
+    let path = workspace.join("clock.etch");
+    write_clock_source_fixture(&path, "Y1", 24_000_000);
+    let original = std::fs::read(&path).unwrap();
+    let report = inspect_clock_source(&path);
+    assert_eq!(report["revision"], 1);
+    assert_eq!(report["source_id"], "reference");
+    assert_eq!(report["outcome"], "resolved");
+    assert_eq!(
+        report["edges"],
+        serde_json::json!([
+            {"from":"Y1","to":"U2","frequency_hz":24_000_000},
+            {"from":"Y1","to":"U3","frequency_hz":24_000_000},
+        ])
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
