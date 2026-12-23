@@ -3787,6 +3787,18 @@ impl Project {
             .fixed_current_report(revision, network, study)
     }
 
+    /// Compare solved branch currents oriented away from their common source.
+    pub fn dc_source_sharing_report(
+        &self,
+        revision: u64,
+        network: &str,
+        sharing: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .dc_networks
+            .source_sharing_report(revision, network, sharing)
+    }
+
     fn entry(&self, revision: u64) -> Result<&Revision> {
         usize::try_from(revision)
             .ok()
@@ -11860,6 +11872,19 @@ mod tests {
             crate::model::edit(board, input, crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn equal_copper_branches_carry_equal_current_away_from_a_source() {
+        let project = dc_source_sharing_fixture();
+        let report = project
+            .dc_source_sharing_report(2, "main", "parallel")
+            .unwrap();
+        assert_eq!(report["outcome"], "balanced");
+        let first = report["outgoing_ua"]["feed"].as_f64().unwrap();
+        let second = report["outgoing_ua"]["alternate"].as_f64().unwrap();
+        assert!((first - 400000.0).abs() < 0.001, "{first}");
+        assert!((first - second).abs() < 0.001, "{first} vs {second}");
     }
 
     #[test]

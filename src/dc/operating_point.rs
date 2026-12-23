@@ -186,6 +186,45 @@ impl DcNetworks {
         Ok(result)
     }
 
+    pub(crate) fn source_sharing_report(
+        &self,
+        revision: u64,
+        network: &str,
+        id: &str,
+    ) -> Result<serde_json::Value> {
+        use serde_json::json;
+
+        let sharing = self
+            .source_sharing
+            .get(network)
+            .and_then(|records| records.get(id))
+            .ok_or_else(|| format!("unknown source sharing record {id:?} in {network:?}"))?;
+        let point = self.operating_point(network, &sharing.study_id)?;
+        let mut currents = BTreeMap::new();
+        for branch_id in &sharing.branches {
+            let branch = point
+                .branch_currents
+                .get(branch_id.as_str())
+                .ok_or_else(|| {
+                    format!("source sharing branch {branch_id:?} had no solved current")
+                })?;
+            let outgoing = if branch.from == sharing.source_node {
+                branch.current_ua
+            } else {
+                -branch.current_ua
+            };
+            currents.insert(branch_id, outgoing);
+        }
+        let minimum = currents.values().copied().fold(f64::INFINITY, f64::min);
+        let maximum = currents.values().copied().fold(f64::NEG_INFINITY, f64::max);
+        let spread_ua = maximum - minimum;
+        Ok(json!({
+            "revision":revision,"network_id":network,"sharing_id":id,"sharing":sharing,
+            "outgoing_ua":currents,"spread_ua":spread_ua,
+            "outcome":if spread_ua <= sharing.tolerance_ua as f64 {"balanced"} else {"imbalanced"},
+        }))
+    }
+
     pub(crate) fn fixed_current_report(
         &self,
         revision: u64,
