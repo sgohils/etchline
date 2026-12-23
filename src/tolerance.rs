@@ -75,6 +75,31 @@ impl ToleranceStudies {
             .ok_or_else(|| format!("unknown component tolerance {name:?}").into())
     }
 
+    pub(crate) fn sample_set_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let samples = self
+            .sample_sets
+            .get(name)
+            .ok_or_else(|| format!("unknown tolerance sample set {name:?}"))?;
+        let variation = self.correlation(&samples.variation_id)?;
+        let mut state = samples.seed;
+        let mut draws = Vec::with_capacity(usize::from(samples.sample_count));
+        for index in 0..samples.sample_count {
+            let position = samples.algorithm.next_position(&mut state)?;
+            let values = variation
+                .members
+                .iter()
+                .map(|member| {
+                    let range = self.range(member)?;
+                    Ok((member, range.value_at(position)?))
+                })
+                .collect::<Result<BTreeMap<_, _>>>()?;
+            draws.push(serde_json::json!({"index":index,"position_ppm":position,"values":values}));
+        }
+        Ok(serde_json::json!({
+            "revision":revision,"sample_set_id":name,"inputs":samples,"draws":draws,
+        }))
+    }
+
     fn correlation(&self, name: &str) -> Result<&CorrelatedVariation> {
         self.correlations
             .get(name)
@@ -222,6 +247,24 @@ struct SampleSet {
 #[serde(rename_all = "snake_case")]
 enum SampleAlgorithm {
     Splitmix64V1,
+}
+
+impl SampleAlgorithm {
+    fn next_position(self, state: &mut u64) -> Result<i32> {
+        let bits = match self {
+            Self::Splitmix64V1 => {
+                *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                let mut mixed = *state;
+                mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                mixed ^ (mixed >> 31)
+            }
+        };
+        // Multiply high maps the simulation draw to both endpoints of the ppm interval.
+        let width = u128::from(2 * PARTS_PER_MILLION + 1);
+        let index = i32::try_from((u128::from(bits) * width) >> 64)?;
+        Ok(index - i32::try_from(PARTS_PER_MILLION)?)
+    }
 }
 
 impl SampleSet {

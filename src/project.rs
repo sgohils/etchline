@@ -4279,6 +4279,17 @@ impl Project {
         Ok(report)
     }
 
+    /// Generate the reproducible position and matched values for each requested draw.
+    pub fn tolerance_sample_set_report(
+        &self,
+        revision: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .tolerance_studies
+            .sample_set_report(revision, name)
+    }
+
     /// Apply one common tolerance position to the selected matched components.
     pub fn correlated_tolerance_report(
         &self,
@@ -14802,6 +14813,32 @@ mod tests {
             crate::model::edit(board,input,crate::parts::get)
         }).unwrap();
         project
+    }
+
+    #[test]
+    fn seeded_tolerance_draws_are_stable_and_keep_matched_values_together() {
+        let first = tolerance_sample_fixture(17)
+            .tolerance_sample_set_report(3, "probe")
+            .unwrap();
+        let repeat = tolerance_sample_fixture(17)
+            .tolerance_sample_set_report(3, "probe")
+            .unwrap();
+        let other = tolerance_sample_fixture(18)
+            .tolerance_sample_set_report(3, "probe")
+            .unwrap();
+        assert_eq!(first, repeat);
+        assert_ne!(first["draws"], other["draws"]);
+        let draws = first["draws"].as_array().unwrap();
+        let positions: Vec<_> = draws
+            .iter()
+            .map(|draw| draw["position_ppm"].as_i64().unwrap())
+            .collect();
+        assert_eq!(positions, [4042, -217_133, -343_341, -552_208]);
+        for draw in draws {
+            assert_eq!(draw["values"]["R1"], draw["values"]["R2"]);
+            let value = draw["values"]["R1"].as_u64().unwrap();
+            assert!((95_000_000..=105_000_000).contains(&value));
+        }
     }
 
     #[test]
