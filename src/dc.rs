@@ -28,6 +28,8 @@ pub struct DcNetworks {
     fixed_current_studies: BTreeMap<String, BTreeMap<String, FixedCurrentStudy>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     source_sharing: BTreeMap<String, BTreeMap<String, SourceSharing>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    voltage_limits: BTreeMap<String, BTreeMap<String, VoltageLimit>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -125,6 +127,14 @@ struct SourceSharing {
     source_node: String,
     branches: BTreeSet<String>,
     tolerance_ua: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VoltageLimit {
+    study_id: String,
+    node: String,
+    minimum_uv: i64,
 }
 
 fn connected_components<'a>(graph: &BTreeMap<&'a str, Vec<&'a str>>) -> Vec<BTreeSet<&'a str>> {
@@ -534,6 +544,21 @@ impl DcNetworks {
         Ok(())
     }
 
+    pub(crate) fn has_voltage_limits(&self) -> bool {
+        !self.voltage_limits.is_empty()
+    }
+
+    fn validate_voltage_limit(&self, network: &str, limit: &VoltageLimit) -> Result<()> {
+        self.fixed_current_study(network, &limit.study_id)?;
+        if !self
+            .branch_graph(network)?
+            .contains_key(limit.node.as_str())
+        {
+            return Err(format!("unknown voltage margin node {:?}", limit.node).into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (network, branches) in &self.copper_branches {
             id(network)?;
@@ -582,6 +607,12 @@ impl DcNetworks {
             for (sharing_id, sharing) in records {
                 id(sharing_id)?;
                 self.validate_source_sharing(network, sharing)?;
+            }
+        }
+        for (network, limits) in &self.voltage_limits {
+            for (limit_id, limit) in limits {
+                id(limit_id)?;
+                self.validate_voltage_limit(network, limit)?;
             }
         }
         Ok(())
@@ -769,6 +800,29 @@ impl SetDcSourceSharing {
             .entry(self.network_id)
             .or_default()
             .insert(self.id, self.sharing);
+        Ok(())
+    }
+}
+
+/// Specify the minimum voltage at one node in a fixed current study.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetDcVoltageLimit {
+    network_id: String,
+    id: String,
+    limit: VoltageLimit,
+}
+
+impl SetDcVoltageLimit {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let networks = &mut board.dc_networks;
+        networks.validate_voltage_limit(&self.network_id, &self.limit)?;
+        networks
+            .voltage_limits
+            .entry(self.network_id)
+            .or_default()
+            .insert(self.id, self.limit);
         Ok(())
     }
 }

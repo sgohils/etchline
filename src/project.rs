@@ -137,6 +137,7 @@ const DC_ISLAND_STUDY_FORMAT: u32 = 115;
 const DC_REFERENCE_SELECTION_FORMAT: u32 = 116;
 const DC_FIXED_CURRENT_FORMAT: u32 = 117;
 const DC_SOURCE_SHARING_FORMAT: u32 = 118;
+const DC_VOLTAGE_LIMIT_FORMAT: u32 = 119;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -310,6 +311,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | DC_REFERENCE_SELECTION_FORMAT
             | DC_FIXED_CURRENT_FORMAT
             | DC_SOURCE_SHARING_FORMAT
+            | DC_VOLTAGE_LIMIT_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -332,7 +334,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 116] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 117] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -516,6 +518,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 116] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            DC_VOLTAGE_LIMIT_FORMAT,
+            "dc_voltage_limits",
+            board.dc_networks.has_voltage_limits(),
         ),
         (
             DC_SOURCE_SHARING_FORMAT,
@@ -4252,6 +4259,7 @@ impl Project {
                 | DC_REFERENCE_SELECTION_FORMAT
                 | DC_FIXED_CURRENT_FORMAT
                 | DC_SOURCE_SHARING_FORMAT
+                | DC_VOLTAGE_LIMIT_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4543,6 +4551,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < DC_VOLTAGE_LIMIT_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.dc_networks.has_voltage_limits())
+        {
+            return Err("DC voltage limits require Etchline project format 119".into());
         }
         if project.format < DC_SOURCE_SHARING_FORMAT
             && project
@@ -11965,6 +11981,40 @@ mod tests {
                 .unwrap(),
             before
         );
+    }
+
+    fn dc_voltage_limit_fixture() -> Project {
+        let mut project = dc_fixed_current_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_dc_voltage_limit","network_id":"main","id":"load-min",
+                    "limit":{"study_id":"loaded","node":"load","minimum_uv":950000},
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn dc_voltage_margin_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-dc-voltage-margin-{}.etch",
+            std::process::id()
+        ));
+        let project = dc_voltage_limit_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, DC_VOLTAGE_LIMIT_FORMAT);
+        let network = serde_json::to_value(&reopened.board(2).unwrap().dc_networks).unwrap();
+        assert_eq!(
+            network["voltage_limits"],
+            serde_json::json!({
+                "main":{"load-min":{"study_id":"loaded","node":"load","minimum_uv":950000}},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

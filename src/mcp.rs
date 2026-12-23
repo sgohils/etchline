@@ -655,6 +655,12 @@ fn build_full_tools() -> Value {
                     "derating_ppm":{"type":"integer","minimum":0,"maximum":1000000}
                 }}
         }), &["id","capacity"]),
+        edit("set_dc_voltage_limit",json!({
+            "network_id":name,"id":name,"limit":{"type":"object","additionalProperties":false,
+                "required":["study_id","node","minimum_uv"],"properties":{
+                    "study_id":name,"node":name,"minimum_uv":{"type":"integer"}
+                }}
+        }), &["network_id","id","limit"]),
         edit("set_dc_source_sharing",json!({
             "network_id":name,"id":name,"sharing":{"type":"object","additionalProperties":false,
                 "required":["study_id","source_node","branches","tolerance_ua"],"properties":{
