@@ -7632,3 +7632,57 @@ fn cli_spice_ground_alias_sets_are_project_local() {
     assert_eq!(inspect_spice_ground_aliases(&analog), analog_report);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_spice_subcircuit_finding_links_to_its_instance_and_binding() {
+    use serde_json::json;
+
+    let workspace = cli_path_workspace();
+    let path = workspace.join("hierarchy.etch");
+    with_project(&path, true, |project| project.apply(0, |board| {
+        for input in [
+            json!({"op":"define_sheet_template","id":"cell","name":"Cell"}),
+            json!({"op":"instantiate_sheet_template","path":"root/A","template":"cell"}),
+            json!({"op":"set_spice_local_model_file","id":"model","model":{"relative_path":"model.lib"}}),
+            json!({"op":"set_spice_subcircuit_binding","id":"cell","binding":{
+                "model_id":"model","subcircuit":"DemoCell","terminals":["RETURN"]}}),
+            json!({"op":"set_spice_hierarchical_subcircuit","id":"stage","instance":{
+                "path":"root/A","binding_id":"cell","nets":["0"]}}),
+        ] {
+            edit(board, serde_json::from_value(input)?, etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["spice-subcircuit-review", "1"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    std::fs::write(&offline, output.stdout).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let review: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    let instance = &review["report"]["instances"][0];
+    assert_eq!(review["revision"], 1);
+    assert_eq!(finding["record_id"], instance["id"]);
+    assert_eq!(finding["source_path"], "root/A");
+    assert_eq!(finding["binding_id"], instance["binding_id"]);
+    assert_eq!(instance["terminal_order"], json!(["RETURN"]));
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("terminal order from binding cell")
+    );
+    std::fs::remove_dir_all(workspace).unwrap();
+}

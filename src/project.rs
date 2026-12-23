@@ -4157,6 +4157,28 @@ impl Project {
         }))
     }
 
+    /// Annotate subcircuit lines with their hierarchical source and terminal binding.
+    pub fn spice_hierarchical_subcircuit_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let report = self.spice_hierarchical_subcircuit_report(revision, None)?;
+        let findings: Vec<_> = report["instances"].as_array().into_iter().flatten().map(|instance| {
+            serde_json::json!({
+                "kind":"hierarchical_instance",
+                "record_id":instance["id"],"source_path":instance["path"],
+                "binding_id":instance["binding_id"],"instance":instance["instance"],
+                "message":format!(
+                    "SPICE instance {} uses the full sheet path {} and the terminal order from binding {}.",
+                    instance["instance"].as_str().unwrap_or_default(),
+                    instance["path"].as_str().unwrap_or_default(),
+                    instance["binding_id"].as_str().unwrap_or_default(),
+                ),
+            })
+        }).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_sha256":snapshot_digest(self.board(revision)?)?,
+            "report":report,"findings":findings,
+        }))
+    }
+
     /// Render every selected hierarchical subcircuit for one revision.
     pub fn spice_hierarchical_subcircuit_report(
         &self,
