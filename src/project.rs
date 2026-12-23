@@ -4391,6 +4391,22 @@ impl Project {
         Ok(report)
     }
 
+    /// Explain bend-radius findings alongside their axis, region and radius records.
+    pub fn flex_bend_radius_review(&self, revision: u64) -> Result<serde_json::Value> {
+        let reports = self.flex_bend_radius_reports(revision)?;
+        let findings: Vec<_> = reports.iter().filter(|report| report["outcome"] == "below_minimum")
+            .map(|report| serde_json::json!({
+                "kind":"bend_radius_below_minimum","radius_id":report["radius_id"],
+                "axis_id":report["axis_id"],"region_id":report["region_id"],
+                "shortfall_um":report["shortfall_um"],
+                "message":"The proposed bend radius is smaller than the saved minimum for this axis.",
+            })).collect();
+        Ok(serde_json::json!({
+            "revision":revision,"snapshot_id":snapshot_digest(self.board(revision)?)?,
+            "reports":reports,"findings":findings,
+        }))
+    }
+
     /// Compare each proposed radius with its explicitly specified minimum.
     pub fn flex_bend_radius_reports(&self, revision: u64) -> Result<Vec<serde_json::Value>> {
         self.board(revision)?

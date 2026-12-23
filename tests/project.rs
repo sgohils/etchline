@@ -8728,3 +8728,53 @@ fn cli_flex_regions_are_isolated_across_projects() {
     assert_eq!(inspect_flex_region(&first), inside);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn offline_flex_radius_finding_links_the_axis_and_saved_minimum() {
+    use serde_json::{Value, json};
+    use std::fs;
+    let workspace = cli_path_workspace();
+    let path = workspace.join("radius.etch");
+    write_flex_region_fixture(&path, 12);
+    with_project(&path,true,|project| project.apply(1,|board| {
+        for input in [
+            json!({"op":"set_flex_bend_axis","id":"axis","region_id":"hinge","endpoints_mm":[[10,3],[10,8]]}),
+            json!({"op":"set_flex_bend_radius","id":"tight","radius":{
+                "axis_id":"axis","proposed_um":600,"minimum_um":800,
+            }}),
+        ] {
+            edit(board,serde_json::from_value(input)?,etchline::parts::get)?;
+        }
+        Ok(())
+    })).unwrap();
+    let original = fs::read(&path).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_etchline"))
+        .arg("tx")
+        .arg(&path)
+        .args(["flex-radius-review", "2"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    let offline = workspace.join("offline.json");
+    fs::write(&offline, output.stdout).unwrap();
+    fs::remove_file(&path).unwrap();
+    let review: Value = serde_json::from_slice(&fs::read(offline).unwrap()).unwrap();
+    let finding = &review["findings"][0];
+    assert_eq!(finding["radius_id"], review["reports"][0]["radius_id"]);
+    assert_eq!(finding["axis_id"], "axis");
+    assert_eq!(finding["region_id"], "hinge");
+    assert_eq!(finding["shortfall_um"], 200);
+    assert_eq!(review["reports"][0]["minimum_um"], 800);
+    assert!(
+        finding["message"]
+            .as_str()
+            .unwrap()
+            .contains("smaller than the saved minimum")
+    );
+    fs::remove_dir_all(workspace).unwrap();
+}
