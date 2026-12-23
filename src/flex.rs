@@ -34,6 +34,24 @@ impl FlexConstruction {
         !self.has_regions()
     }
 
+    fn region(&self, name: &str) -> Result<&FlexRegion> {
+        self.regions
+            .get(name)
+            .ok_or_else(|| format!("unknown flex region {name:?}").into())
+    }
+
+    pub(crate) fn region_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        let region = self.region(name)?;
+        let inside = (0..2).all(|axis| {
+            region.bend_zone.min[axis] >= region.bounds.min[axis]
+                && region.bend_zone.max[axis] <= region.bounds.max[axis]
+        });
+        Ok(serde_json::json!({
+            "revision":revision,"region_id":name,"bounds_um":region.bounds,"bend_zone_um":region.bend_zone,
+            "outcome":if inside { "bend_inside_flex" } else { "bend_outside_flex" },
+        }))
+    }
+
     pub(crate) fn has_regions(&self) -> bool {
         !self.regions.is_empty()
     }

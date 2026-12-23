@@ -4370,6 +4370,13 @@ impl Project {
         Ok(report)
     }
 
+    /// Check that the authored bend zone stays inside its flexible region.
+    pub fn flex_region_report(&self, revision: u64, name: &str) -> Result<serde_json::Value> {
+        self.board(revision)?
+            .flex_construction
+            .region_report(revision, name)
+    }
+
     /// Publish a channel uncertainty result with its source snapshot identity.
     pub fn export_channel_uncertainty(
         &self,
@@ -16070,6 +16077,29 @@ mod tests {
             })
             .unwrap();
         project
+    }
+
+    #[test]
+    fn flex_bend_zone_spans_only_the_flexible_region() {
+        let mut project = flex_region_fixture();
+        let inside = project.flex_region_report(1, "hinge").unwrap();
+        assert_eq!(
+            inside["bend_zone_um"]["max"],
+            serde_json::json!([12000, 8000])
+        );
+        assert_eq!(inside["outcome"], "bend_inside_flex");
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(flex_region_input(16))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let outside = project.flex_region_report(2, "hinge").unwrap();
+        assert_eq!(
+            outside["bend_zone_um"]["max"],
+            serde_json::json!([16000, 8000])
+        );
+        assert_eq!(outside["outcome"], "bend_outside_flex");
     }
 
     #[test]
