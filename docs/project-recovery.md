@@ -881,3 +881,39 @@ with ZipFile("batch.zip") as evidence:
     assert json.loads(evidence.read("experiment-run-outcome.json")) == result
 PYTHON
 ```
+
+## Align two waveform traces at their triggers
+
+Save a crossing for each trace and select the two crossings for alignment.
+Etchline translates the reference by the difference between the first matching
+observed and reference trigger times. The report records the offset and shifted
+reference sample times in picoseconds.
+
+```sh etchline-verify
+cat > traces.json <<'JSON'
+[
+  {"op":"set_voltage_trace","id":"reference","trace":{"unit":"V","samples":[{"time_ns":10,"value":0},{"time_ns":20,"value":1}]}},
+  {"op":"set_voltage_trace","id":"observed","trace":{"unit":"V","samples":[{"time_ns":0,"value":0},{"time_ns":10,"value":1}]}},
+  {"op":"set_waveform_crossing","id":"reference-edge","crossing":{"trace_id":"reference","threshold_uv":500000,"edge":"rising"}},
+  {"op":"set_waveform_crossing","id":"observed-edge","crossing":{"trace_id":"observed","threshold_uv":500000,"edge":"rising"}},
+  {"op":"set_waveform_alignment","id":"trigger","alignment":{"reference_crossing_id":"reference-edge","observed_crossing_id":"observed-edge"}}
+]
+JSON
+etchline apply traces.etch 0 traces.json
+etchline tx traces.etch waveform-alignment 1 trigger alignment.zip > alignment.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("alignment.json").read_text())
+assert report["outcome"] == "aligned"
+assert report["reference_trigger_ps"] == 15000
+assert report["aligned_reference_trigger_ps"] == report["observed_trigger_ps"] == 5000
+assert report["offset_ps"] == -10000
+assert report["aligned_reference_sample_times_ps"] == [0, 10000]
+with ZipFile("alignment.zip") as evidence:
+    assert json.loads(evidence.read("waveform-alignment-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("waveform-alignment-outcome.json")) == report
+PYTHON
+```
