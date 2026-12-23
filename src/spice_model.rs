@@ -2,13 +2,18 @@
 
 use crate::model::{Board, Result, id};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SpiceModels {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     local_files: BTreeMap<String, LocalModelFile>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    subcircuit_bindings: BTreeMap<String, SubcircuitBinding>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -28,6 +33,39 @@ impl LocalModelFile {
             return Err(
                 "SPICE model file needs a portable path relative to the project directory".into(),
             );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SubcircuitBinding {
+    model_id: String,
+    subcircuit: String,
+    terminals: Vec<String>,
+}
+
+fn validate_spice_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_+-.!#:%".contains(&byte))
+    {
+        return Err(format!("invalid SPICE name {name:?}").into());
+    }
+    Ok(())
+}
+
+impl SubcircuitBinding {
+    fn validate(&self) -> Result<()> {
+        validate_spice_name(&self.subcircuit)?;
+        let mut terminals = BTreeSet::new();
+        for terminal in &self.terminals {
+            validate_spice_name(terminal)?;
+            if !terminals.insert(terminal.to_ascii_lowercase()) {
+                return Err(format!("duplicate subcircuit terminal {terminal:?}").into());
+            }
         }
         Ok(())
     }
@@ -70,10 +108,19 @@ impl SpiceModels {
         self.local_files.is_empty()
     }
 
+    pub(crate) fn has_subcircuit_bindings(&self) -> bool {
+        !self.subcircuit_bindings.is_empty()
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         for (name, model) in &self.local_files {
             id(name)?;
             model.validate()?;
+        }
+        for (name, binding) in &self.subcircuit_bindings {
+            id(name)?;
+            self.local_file(&binding.model_id)?;
+            binding.validate()?;
         }
         Ok(())
     }
@@ -92,6 +139,25 @@ impl SetSpiceLocalModelFile {
         id(&self.id)?;
         self.model.validate()?;
         board.spice_models.local_files.insert(self.id, self.model);
+        Ok(())
+    }
+}
+
+/// Declare the terminal order expected from one local subcircuit model.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceSubcircuitBinding {
+    id: String,
+    binding: SubcircuitBinding,
+}
+
+impl SetSpiceSubcircuitBinding {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        let models = &mut board.spice_models;
+        models.local_file(&self.binding.model_id)?;
+        self.binding.validate()?;
+        models.subcircuit_bindings.insert(self.id, self.binding);
         Ok(())
     }
 }

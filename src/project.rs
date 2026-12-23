@@ -145,6 +145,7 @@ const THERMAL_RESISTANCE_CHAIN_FORMAT: u32 = 123;
 const THERMAL_SHARED_HEATSINK_FORMAT: u32 = 124;
 const THERMAL_TEMPERATURE_MARGIN_FORMAT: u32 = 125;
 const SPICE_LOCAL_MODEL_FILE_FORMAT: u32 = 126;
+const SPICE_SUBCIRCUIT_BINDING_FORMAT: u32 = 127;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -326,6 +327,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | THERMAL_SHARED_HEATSINK_FORMAT
             | THERMAL_TEMPERATURE_MARGIN_FORMAT
             | SPICE_LOCAL_MODEL_FILE_FORMAT
+            | SPICE_SUBCIRCUIT_BINDING_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -348,7 +350,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 124] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 125] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -532,6 +534,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 124] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_SUBCIRCUIT_BINDING_FORMAT,
+            "spice_subcircuit_bindings",
+            board.spice_models.has_subcircuit_bindings(),
         ),
         (
             SPICE_LOCAL_MODEL_FILE_FORMAT,
@@ -4488,6 +4495,7 @@ impl Project {
                 | THERMAL_SHARED_HEATSINK_FORMAT
                 | THERMAL_TEMPERATURE_MARGIN_FORMAT
                 | SPICE_LOCAL_MODEL_FILE_FORMAT
+                | SPICE_SUBCIRCUIT_BINDING_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4779,6 +4787,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_SUBCIRCUIT_BINDING_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_models.has_subcircuit_bindings())
+        {
+            return Err("SPICE subcircuit bindings require Etchline project format 127".into());
         }
         if project.format < SPICE_LOCAL_MODEL_FILE_FORMAT
             && project
@@ -12704,6 +12720,41 @@ mod tests {
             .unwrap();
         assert_eq!(missing["outcome"], "missing");
         fs::remove_dir_all(root).unwrap();
+    }
+
+    fn spice_subcircuit_fixture() -> Project {
+        let mut project = spice_local_model_fixture();
+        project
+            .apply(1, |board| {
+                let input = serde_json::from_value(serde_json::json!({
+                    "op":"set_spice_subcircuit_binding","id":"U1","binding":{
+                        "model_id":"amplifier","subcircuit":"Demo","terminals":["IN+","IN-","OUT"],
+                    },
+                }))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_subcircuit_terminal_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-subcircuit-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_subcircuit_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_SUBCIRCUIT_BINDING_FORMAT);
+        let models = serde_json::to_value(&reopened.board(2).unwrap().spice_models).unwrap();
+        assert_eq!(
+            models["subcircuit_bindings"],
+            serde_json::json!({
+                "U1":{"model_id":"amplifier","subcircuit":"Demo","terminals":["IN+","IN-","OUT"]},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
