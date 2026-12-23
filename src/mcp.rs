@@ -759,6 +759,12 @@ fn build_full_tools() -> Value {
         edit("cancel_experiment_run",json!({
             "id":name,"reason":{"type":"string","minLength":1}
         }), &["id","reason"]),
+        edit("set_waveform_pulse_width",json!({
+            "id":name,"pulse":{"type":"object","additionalProperties":false,
+                "required":["trace_id","threshold_uv"],"properties":{
+                    "trace_id":name,"threshold_uv":{"type":"integer"}
+                }}
+        }), &["id","pulse"]),
         edit("set_waveform_crossing",json!({
             "id":name,"crossing":{"type":"object","additionalProperties":false,
                 "required":["trace_id","threshold_uv","edge"],"properties":{

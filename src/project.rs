@@ -161,6 +161,7 @@ const EXPERIMENT_PARAMETER_PLAN_FORMAT: u32 = 139;
 const EXPERIMENT_RUN_FORMAT: u32 = 140;
 const VOLTAGE_TRACE_FORMAT: u32 = 141;
 const WAVEFORM_CROSSING_FORMAT: u32 = 142;
+const WAVEFORM_PULSE_WIDTH_FORMAT: u32 = 143;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -358,6 +359,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | EXPERIMENT_RUN_FORMAT
             | VOLTAGE_TRACE_FORMAT
             | WAVEFORM_CROSSING_FORMAT
+            | WAVEFORM_PULSE_WIDTH_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -380,7 +382,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 140] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 141] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -564,6 +566,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 140] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            WAVEFORM_PULSE_WIDTH_FORMAT,
+            "waveform_pulse_widths",
+            board.waveforms.has_pulse_widths(),
         ),
         (
             WAVEFORM_CROSSING_FORMAT,
@@ -4927,6 +4934,7 @@ impl Project {
                 | EXPERIMENT_RUN_FORMAT
                 | VOLTAGE_TRACE_FORMAT
                 | WAVEFORM_CROSSING_FORMAT
+                | WAVEFORM_PULSE_WIDTH_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -5218,6 +5226,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < WAVEFORM_PULSE_WIDTH_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.waveforms.has_pulse_widths())
+        {
+            return Err("waveform pulse widths require Etchline project format 143".into());
         }
         if project.format < WAVEFORM_CROSSING_FORMAT
             && project
@@ -14285,6 +14301,45 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn waveform_pulse_fixture() -> Project {
+        let mut project = Project::default();
+        project.apply(0, |board| {
+            for input in [
+                serde_json::json!({"op":"set_voltage_trace","id":"rail","trace":{"unit":"V","samples":[
+                    {"time_ns":0,"value":0},{"time_ns":10,"value":1},
+                    {"time_ns":20,"value":0},{"time_ns":30,"value":1},
+                ]}}),
+                serde_json::json!({"op":"set_waveform_pulse_width","id":"active","pulse":{
+                    "trace_id":"rail","threshold_uv":500_000,
+                }}),
+            ] {
+                crate::model::edit(board,serde_json::from_value(input)?,crate::parts::get)?;
+            }
+            Ok(())
+        }).unwrap();
+        project
+    }
+
+    #[test]
+    fn waveform_pulse_width_inputs_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-waveform-pulse-{}.etch",
+            std::process::id()
+        ));
+        let project = waveform_pulse_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, WAVEFORM_PULSE_WIDTH_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().waveforms).unwrap();
+        assert_eq!(
+            inputs["pulse_widths"],
+            serde_json::json!({
+                "active":{"trace_id":"rail","threshold_uv":500_000},
+            })
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

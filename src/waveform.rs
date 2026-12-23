@@ -11,6 +11,8 @@ pub struct Waveforms {
     traces: BTreeMap<String, VoltageTrace>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     crossings: BTreeMap<String, Crossing>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pulse_widths: BTreeMap<String, PulseWidth>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -146,7 +148,11 @@ impl Waveforms {
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_traces() && !self.has_crossings()
+        !self.has_traces() && !self.has_crossings() && !self.has_pulse_widths()
+    }
+
+    pub(crate) fn has_pulse_widths(&self) -> bool {
+        !self.pulse_widths.is_empty()
     }
 
     pub(crate) fn has_crossings(&self) -> bool {
@@ -165,6 +171,10 @@ impl Waveforms {
         for (name, crossing) in &self.crossings {
             id(name)?;
             self.trace(&crossing.trace_id)?;
+        }
+        for (name, pulse) in &self.pulse_widths {
+            id(name)?;
+            self.trace(&pulse.trace_id)?;
         }
         Ok(())
     }
@@ -215,6 +225,30 @@ impl SetWaveformCrossing {
         id(&self.id)?;
         board.waveforms.trace(&self.crossing.trace_id)?;
         board.waveforms.crossings.insert(self.id, self.crossing);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PulseWidth {
+    trace_id: String,
+    threshold_uv: i64,
+}
+
+/// Save the trace and active-high voltage threshold for a pulse-width measurement.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetWaveformPulseWidth {
+    id: String,
+    pulse: PulseWidth,
+}
+
+impl SetWaveformPulseWidth {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        board.waveforms.trace(&self.pulse.trace_id)?;
+        board.waveforms.pulse_widths.insert(self.id, self.pulse);
         Ok(())
     }
 }
