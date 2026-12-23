@@ -151,6 +151,7 @@ const SPICE_INCLUDE_GRAPH_FORMAT: u32 = 129;
 const SPICE_REDISTRIBUTION_FORMAT: u32 = 130;
 const SPICE_GROUND_ALIASES_FORMAT: u32 = 131;
 const SPICE_PASSIVE_VALUE_FORMAT: u32 = 132;
+const SPICE_CONTROLLED_SOURCE_FORMAT: u32 = 133;
 
 fn has_pad_layer_overrides(board: &Board) -> bool {
     if board
@@ -338,6 +339,7 @@ pub(crate) fn compatibility_preview(path: &std::path::Path) -> Result<serde_json
             | SPICE_REDISTRIBUTION_FORMAT
             | SPICE_GROUND_ALIASES_FORMAT
             | SPICE_PASSIVE_VALUE_FORMAT
+            | SPICE_CONTROLLED_SOURCE_FORMAT
     );
     let compatible = format >= minimum && format <= maximum && supported;
     Ok(serde_json::json!({
@@ -360,7 +362,7 @@ pub(crate) fn snapshot_digest(board: &Board) -> Result<String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-fn format_features(board: &Board) -> [(u32, &'static str, bool); 130] {
+fn format_features(board: &Board) -> [(u32, &'static str, bool); 131] {
     let mut pours = board.pour.iter().chain(board.pours.values());
     [
         (
@@ -544,6 +546,11 @@ fn format_features(board: &Board) -> [(u32, &'static str, bool); 130] {
             DATUM_MOUNTING_FEATURE_FORMAT,
             "datum_local_mounting_features",
             !board.mechanical.mounting_features.is_empty(),
+        ),
+        (
+            SPICE_CONTROLLED_SOURCE_FORMAT,
+            "spice_controlled_sources",
+            board.spice_netlists.has_controlled_sources(),
         ),
         (
             SPICE_PASSIVE_VALUE_FORMAT,
@@ -4643,6 +4650,7 @@ impl Project {
                 | SPICE_REDISTRIBUTION_FORMAT
                 | SPICE_GROUND_ALIASES_FORMAT
                 | SPICE_PASSIVE_VALUE_FORMAT
+                | SPICE_CONTROLLED_SOURCE_FORMAT
         ) || !valid_topology(
             project.head,
             project.revisions.iter().map(|entry| entry.parent),
@@ -4934,6 +4942,14 @@ impl Project {
                 .any(|entry| !entry.board.mechanical.mounting_features.is_empty())
         {
             return Err("datum-local mounting features require Etchline project format 44".into());
+        }
+        if project.format < SPICE_CONTROLLED_SOURCE_FORMAT
+            && project
+                .revisions
+                .iter()
+                .any(|entry| entry.board.spice_netlists.has_controlled_sources())
+        {
+            return Err("SPICE controlled sources require Etchline project format 133".into());
         }
         if project.format < SPICE_PASSIVE_VALUE_FORMAT
             && project
@@ -13291,6 +13307,49 @@ mod tests {
             expected.as_object_mut().unwrap().remove("revision");
             assert_eq!(actual, expected);
         }
+    }
+
+    fn spice_controlled_source_input(gain: i64) -> serde_json::Value {
+        serde_json::json!({
+            "op":"set_spice_controlled_source","id":"amp","source":{
+                "kind":"voltage_controlled_voltage",
+                "output":{"positive":"OUT","negative":"RET"},
+                "control":{"positive":"HIGH","negative":"LOW"},
+                "gain_coefficient":gain,"gain_decimal_exponent":-1,
+            },
+        })
+    }
+
+    fn spice_controlled_source_fixture() -> Project {
+        let mut project = Project::default();
+        project
+            .apply(0, |board| {
+                for net in ["OUT", "RET", "HIGH", "LOW"] {
+                    board.nets.insert(net.into(), Default::default());
+                }
+                let input = serde_json::from_value(spice_controlled_source_input(-25))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        project
+    }
+
+    #[test]
+    fn spice_controlled_sources_survive_project_round_trip() {
+        let path = std::env::temp_dir().join(format!(
+            "etchline-spice-controlled-{}.etch",
+            std::process::id()
+        ));
+        let project = spice_controlled_source_fixture();
+        fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+        let reopened = Project::read(&path).unwrap();
+        assert_eq!(reopened.format, SPICE_CONTROLLED_SOURCE_FORMAT);
+        let inputs = serde_json::to_value(&reopened.board(1).unwrap().spice_netlists).unwrap();
+        assert_eq!(
+            inputs["controlled_sources"]["amp"],
+            spice_controlled_source_input(-25)["source"]
+        );
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

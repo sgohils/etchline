@@ -756,6 +756,21 @@ fn build_full_tools() -> Value {
                     "output_uw":{"type":"integer","minimum":0}
                 }}
         }), &["id","loss"]),
+        edit("set_spice_controlled_source",json!({
+            "id":name,"source":{"type":"object","additionalProperties":false,
+                "required":["kind","output","control","gain_coefficient","gain_decimal_exponent"],
+                "properties":{
+                    "kind":{"enum":["voltage_controlled_voltage","voltage_controlled_current"]},
+                    "output":{"type":"object","additionalProperties":false,
+                        "required":["positive","negative"],"properties":{
+                            "positive":{"type":"string","minLength":1},"negative":{"type":"string","minLength":1}}},
+                    "control":{"type":"object","additionalProperties":false,
+                        "required":["positive","negative"],"properties":{
+                            "positive":{"type":"string","minLength":1},"negative":{"type":"string","minLength":1}}},
+                    "gain_coefficient":{"type":"integer"},
+                    "gain_decimal_exponent":{"type":"integer","minimum":-30,"maximum":30}
+                }}
+        }), &["id","source"]),
         edit("set_spice_passive_value",json!({
             "component":name,"value":{"type":"object","additionalProperties":false,
                 "required":["kind","coefficient","decimal_exponent"],"properties":{

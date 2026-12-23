@@ -11,6 +11,8 @@ pub struct SpiceNetlists {
     ground_aliases: BTreeMap<String, GroundAliases>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     passive_values: BTreeMap<String, PassiveValue>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    controlled_sources: BTreeMap<String, ControlledSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -33,7 +35,11 @@ impl GroundAliases {
 
 impl SpiceNetlists {
     pub(crate) fn is_empty(&self) -> bool {
-        !self.has_ground_aliases() && !self.has_passive_values()
+        !self.has_ground_aliases() && !self.has_passive_values() && !self.has_controlled_sources()
+    }
+
+    pub(crate) fn has_controlled_sources(&self) -> bool {
+        !self.controlled_sources.is_empty()
     }
 
     pub(crate) fn has_passive_values(&self) -> bool {
@@ -100,6 +106,10 @@ impl SpiceNetlists {
         for (component, passive) in &self.passive_values {
             id(component)?;
             passive.validate()?;
+        }
+        for (source_id, source) in &self.controlled_sources {
+            id(source_id)?;
+            source.validate(board)?;
         }
         Ok(())
     }
@@ -168,6 +178,71 @@ impl SetSpicePassiveValue {
             .spice_netlists
             .passive_values
             .insert(self.component, self.value);
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ControlledSource {
+    kind: ControlledSourceKind,
+    output: TerminalPair,
+    control: TerminalPair,
+    gain_coefficient: i64,
+    gain_decimal_exponent: i8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ControlledSourceKind {
+    VoltageControlledVoltage,
+    VoltageControlledCurrent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TerminalPair {
+    positive: String,
+    negative: String,
+}
+
+impl ControlledSource {
+    fn validate(&self, board: &Board) -> Result<()> {
+        if !(-30..=30).contains(&self.gain_decimal_exponent) {
+            return Err(
+                "SPICE controlled source gain needs a decimal exponent from -30 to 30".into(),
+            );
+        }
+        for net in [
+            &self.output.positive,
+            &self.output.negative,
+            &self.control.positive,
+            &self.control.negative,
+        ] {
+            if net != "0" {
+                board.require_net(net)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Store an ideal voltage-controlled source with ordered terminal pairs.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetSpiceControlledSource {
+    id: String,
+    source: ControlledSource,
+}
+
+impl SetSpiceControlledSource {
+    pub(crate) fn put(self, board: &mut Board) -> Result<()> {
+        id(&self.id)?;
+        self.source.validate(board)?;
+        board
+            .spice_netlists
+            .controlled_sources
+            .insert(self.id, self.source);
         Ok(())
     }
 }
