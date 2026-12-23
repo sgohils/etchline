@@ -658,3 +658,39 @@ with ZipFile("battery.zip") as evidence:
     assert json.loads(evidence.read("battery-runtime-outcome.json")) == report
 PYTHON
 ```
+
+## Find a floating island in a DC network
+
+The example has a branch with a prescribed supply voltage and an independent
+branch between A and B. The review reports connectivity and prescribed source
+potentials. Its floating nodes have null voltage values.
+
+```sh etchline-verify
+cat > dc-edits.json <<'JSON'
+[
+  {"op":"set_dc_copper_branch","network_id":"source","id":"feed","branch":{
+    "from":"supply","to":"load","length_um":10000,"width_um":1000,
+    "thickness_um":20,"resistivity_nano_ohm_m":20}},
+  {"op":"set_dc_copper_branch","network_id":"source","id":"island","branch":{
+    "from":"A","to":"B","length_um":10000,"width_um":1000,
+    "thickness_um":20,"resistivity_nano_ohm_m":20}},
+  {"op":"set_dc_island_study","network_id":"source","id":"review",
+   "study":{"source_potentials_uv":{"supply":3300000}}}
+]
+JSON
+etchline apply dc-demo.etch 0 dc-edits.json
+etchline tx dc-demo.etch dc-island-study 1 source review islands.zip > outcome.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("outcome.json").read_text())
+assert report["floating_count"] == 1
+floating = next(component for component in report["components"] if component["outcome"] == "floating")
+assert floating["node_voltages_uv"] == {"A": None, "B": None}
+with ZipFile("islands.zip") as evidence:
+    assert json.loads(evidence.read("dc-island-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("dc-island-outcome.json")) == report
+PYTHON
+```
