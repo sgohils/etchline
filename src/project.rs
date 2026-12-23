@@ -4349,6 +4349,20 @@ impl Project {
         Ok(report)
     }
 
+    /// Compare recorded cable delay across two revisions.
+    pub fn compare_channel_cable_delays(
+        &self,
+        old: u64,
+        new: u64,
+        name: &str,
+    ) -> Result<serde_json::Value> {
+        Ok(serde_json::json!({
+            "record_id":name,
+            "old":self.channel_cable_delay_report(old,name)?,
+            "new":self.channel_cable_delay_report(new,name)?,
+        }))
+    }
+
     /// Resolve cable delay from length and propagation rate at a saved revision.
     pub fn channel_cable_delay_report(
         &self,
@@ -15775,6 +15789,23 @@ mod tests {
             first["inputs"]["propagation_fs_per_mm"],
             second["inputs"]["propagation_fs_per_mm"]
         );
+    }
+
+    #[test]
+    fn channel_cable_comparison_swaps_inputs_and_results() {
+        let mut project = channel_cable_delay_fixture();
+        project
+            .apply(2, |board| {
+                let input = serde_json::from_value(channel_cable_delay_input(200_000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let forward = project.compare_channel_cable_delays(2, 3, "cable").unwrap();
+        let reverse = project.compare_channel_cable_delays(3, 2, "cable").unwrap();
+        assert_eq!(forward["old"], reverse["new"]);
+        assert_eq!(forward["new"], reverse["old"]);
+        assert_eq!(forward["old"]["delay_fs"], 500_000);
+        assert_eq!(forward["new"]["delay_fs"], 1_000_000);
     }
 
     #[test]
