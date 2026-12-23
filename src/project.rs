@@ -16299,6 +16299,30 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_flex_bend_axis_identifies_each_missing_input() {
+        let mut project = flex_axis_fixture();
+        let before = project.flex_bend_axis_report(2, "axis").unwrap();
+        for field in ["region_id", "endpoints_mm"] {
+            let mut input = flex_axis_input([[11, 3], [11, 8]]);
+            input.as_object_mut().unwrap().remove(field);
+            let error = project
+                .apply(2, |board| {
+                    crate::model::edit(board, serde_json::from_value(input)?, crate::parts::get)
+                })
+                .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("missing field `{field}`")),
+                "{error}"
+            );
+            assert_eq!(project.head(), 2);
+            assert!(project.flex_bend_axis_report(3, "axis").is_err());
+            assert_eq!(project.flex_bend_axis_report(2, "axis").unwrap(), before);
+        }
+    }
+
+    #[test]
     fn flex_bend_axis_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-flex-axis-{}.etch", std::process::id()));
