@@ -1019,3 +1019,37 @@ with ZipFile("timing.zip") as evidence:
     assert json.loads(evidence.read("channel-uncertainty-outcome.json")) == report
 PYTHON
 ```
+
+## Locate stiffener overlap with a bend zone
+
+Supply the flat rectangular bounds in millimeters. The review reports the
+positive-area intersection of the stiffener footprint and bend zone in
+micrometers. The archive records which revision supplied the bounds.
+
+```sh etchline-verify
+cat > flex.json <<'JSON'
+[
+  {"op":"set_flex_region","id":"hinge","bounds_mm":{"min":[5,3],"max":[15,8]},
+    "bend_zone_mm":{"min":[8,3],"max":[12,8]}},
+  {"op":"set_flex_stiffener","id":"plate","region_id":"hinge","side":"bottom",
+    "bounds_mm":{"min":[6,4],"max":[9,7]}}
+]
+JSON
+etchline apply flex.etch 0 flex.json
+etchline tx flex.etch flex-stiffener 1 plate plate.zip > review.json
+python3 - <<'PYTHON'
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+report = json.loads(Path("review.json").read_text())
+assert report["region_id"] == "hinge"
+assert report["stiffener_id"] == "plate"
+assert report["outcome"] == "bend_zone_overlap"
+assert report["overlap_um"] == {"min": [8000, 4000], "max": [9000, 7000]}
+assert report["overlap_area_um2"] == 3000000
+with ZipFile("plate.zip") as evidence:
+    assert json.loads(evidence.read("flex-stiffener-source.json"))["revision"] == 1
+    assert json.loads(evidence.read("flex-stiffener-outcome.json")) == report
+PYTHON
+```
