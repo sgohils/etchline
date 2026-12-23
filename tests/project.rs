@@ -8708,3 +8708,23 @@ fn cli_flex_region_report_names_bounds_bend_and_containment() {
     assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::remove_dir_all(workspace).unwrap();
 }
+
+#[test]
+fn cli_flex_regions_are_isolated_across_projects() {
+    let workspace = cli_path_workspace();
+    let first = workspace.join("inside.etch");
+    let second = workspace.join("outside.etch");
+    write_flex_region_fixture(&first, 12);
+    write_flex_region_fixture(&second, 16);
+    let inside = inspect_flex_region(&first);
+    let outside = inspect_flex_region(&second);
+    assert_eq!(inside["region_id"], outside["region_id"]);
+    assert_eq!(inside["outcome"], "bend_inside_flex");
+    assert_eq!(outside["outcome"], "bend_outside_flex");
+    assert_eq!(
+        outside["bend_zone_um"]["max"],
+        serde_json::json!([16000, 8000])
+    );
+    assert_eq!(inspect_flex_region(&first), inside);
+    std::fs::remove_dir_all(workspace).unwrap();
+}
