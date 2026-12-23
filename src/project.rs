@@ -15454,6 +15454,18 @@ mod tests {
     }
 
     #[test]
+    fn clock_jitter_review_bytes_ignore_independent_budget_order() {
+        let review = |reverse| {
+            let report = clock_jitter_fixture(reverse)
+                .clock_jitter_review(2)
+                .unwrap();
+            assert_eq!(report["reports"].as_array().unwrap().len(), 2);
+            serde_json::to_vec(&report).unwrap()
+        };
+        assert_eq!(review(false), review(true));
+    }
+
+    #[test]
     fn clock_jitter_budget_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-clock-jitter-{}.etch", std::process::id()));
