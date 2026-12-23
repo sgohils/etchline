@@ -16635,6 +16635,32 @@ mod tests {
     }
 
     #[test]
+    fn signed_fold_pose_follows_undo_and_checkpoint_redo() {
+        let mut project = fold_pose_fixture();
+        let first = project.fold_pose_report(4, "folded").unwrap();
+        project
+            .apply(4, |board| {
+                let input = serde_json::from_value(fold_pose_input(-90_000))?;
+                crate::model::edit(board, input, crate::parts::get)
+            })
+            .unwrap();
+        let second = project.fold_pose_report(5, "folded").unwrap();
+        assert_eq!(first["markers"][0]["folded_um"][2], -2000);
+        assert_eq!(second["markers"][0]["folded_um"][2], 2000);
+        project.checkpoint(5, "reviewed-fold".into()).unwrap();
+        project.undo(5).unwrap();
+        let undone = project.fold_pose_report(project.head(), "folded").unwrap();
+        project.restore(project.head(), "reviewed-fold").unwrap();
+        let redone = project.fold_pose_report(project.head(), "folded").unwrap();
+        for (mut actual, mut expected) in [(undone, first), (redone, second)] {
+            assert_ne!(actual["revision"], expected["revision"]);
+            actual.as_object_mut().unwrap().remove("revision");
+            expected.as_object_mut().unwrap().remove("revision");
+            assert_eq!(actual, expected);
+        }
+    }
+
+    #[test]
     fn signed_fold_pose_inputs_survive_project_round_trip() {
         let path =
             std::env::temp_dir().join(format!("etchline-fold-pose-{}.etch", std::process::id()));
